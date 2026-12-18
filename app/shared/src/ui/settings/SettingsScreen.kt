@@ -85,6 +85,7 @@ internal fun Settings(state: AppState) {
         SettingsLink("酒馆兼容", if (state.plugins.tavernEnabled) "已启用" else "未启用") { showTavern = true }
         if (showTavern) CardSheet("酒馆兼容", { showTavern = false }) { TavernSettings(state) }
         SettingsLink("开发者选项", if (state.developerMode) "已启用" else "未启用") { state.panel = Panel.DeveloperOptions }
+        SettingsLink("关于") { state.panel = Panel.About }
     }
 }
 

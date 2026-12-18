@@ -62,8 +62,9 @@ internal object AppIcons {
     val Qwen = icon("通义千问", Res.drawable.brand_qwen)
     val SiliconCloud = icon("硅基流动", Res.drawable.brand_siliconcloud)
     val Zhipu = icon("智谱", Res.drawable.brand_zhipu)
+    val LuminaWeave = icon("LuminaWeave", Res.drawable.brand_luminaweave)
     val Compose = icon("Compose", Res.drawable.compose_multiplatform)
-    val colorLogos = setOf(Claude, DeepSeek, Gemini, Qwen, SiliconCloud, Zhipu, Compose)
+    val colorLogos = setOf(Claude, DeepSeek, Gemini, Qwen, SiliconCloud, Zhipu, Compose, LuminaWeave)
 
     val interfaceIcons by lazy { collect { it.startsWith("ic_") } }
     val brands by lazy { collect { it.startsWith("brand_") || it == "compose_multiplatform" } }

@@ -45,6 +45,7 @@ import io.github.kineks0_0.luminaweave.ui.settings.Settings
 import io.github.kineks0_0.luminaweave.ui.settings.PluginLogPage
 import io.github.kineks0_0.luminaweave.ui.settings.DesignSystemPage
 import io.github.kineks0_0.luminaweave.ui.settings.DeveloperOptionsPage
+import io.github.kineks0_0.luminaweave.ui.settings.AboutPage
 import io.github.kineks0_0.luminaweave.ui.settings.DisplayPage
 import io.github.kineks0_0.luminaweave.ui.settings.StreamingPreviewPage
 import io.github.kineks0_0.luminaweave.ui.settings.ModelServicesPage
@@ -128,7 +129,7 @@ internal fun AppContent(state: AppState, dark: Boolean, onWelcomeClosed: () -> U
         val panel = state.panel
         val detail = when (panel) {
             Panel.Role, Panel.Services, Panel.Overview, Panel.StreamingPreview,
-            Panel.Display, Panel.DeveloperOptions, Panel.DesignSystem, Panel.PluginLog -> panel
+            Panel.Display, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog -> panel
             Panel.Preset, Panel.Books -> panel.takeIf { state.tab == Tab.Settings }
             else -> null
         }
@@ -137,6 +138,7 @@ internal fun AppContent(state: AppState, dark: Boolean, onWelcomeClosed: () -> U
                 Panel.Role -> RolePanel(state, closeDrawer)
                 Panel.Services -> ModelServicesPage(state)
                 Panel.Display -> DisplayPage(state)
+                Panel.About -> AboutPage { state.panel = null }
                 Panel.DeveloperOptions -> DeveloperOptionsPage(state)
                 Panel.PluginLog -> if (state.developerMode) PluginLogPage(state.tavern.session) { state.panel = Panel.DeveloperOptions }
                 Panel.DesignSystem -> DesignSystemPage { state.panel = Panel.DeveloperOptions }
