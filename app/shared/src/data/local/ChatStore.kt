@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import io.github.kineks0_0.luminaweave.domain.update.UpdatePreferences
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
@@ -61,7 +62,8 @@ internal class ChatStore(path: String) : ConversationStore {
         val pageHeight: IntRange, val webPreferences: WebPreferences, val webFrames: Map<WebFrameKey, WebFrameSize>,
         val plugins: List<PluginPackage>,
         val pluginOverrides: Map<Pair<String, Int>, Boolean>,
-        val views: Map<Int, ViewChoice>, val catalog: String?, val tavernScopes: Map<String, JsonObject>
+        val views: Map<Int, ViewChoice>, val catalog: String?, val tavernScopes: Map<String, JsonObject>,
+        val updates: UpdatePreferences
     )
 
     class SavedChat(
@@ -151,6 +153,8 @@ internal class ChatStore(path: String) : ConversationStore {
         execSQL("""CREATE TABLE IF NOT EXISTS model_config(id TEXT PRIMARY KEY, service TEXT, model TEXT,
             capacity INTEGER, maxOutput INTEGER, UNIQUE(service, model))""")
         execSQL("CREATE TABLE IF NOT EXISTS model_limits(model TEXT PRIMARY KEY, maxInput INTEGER, outputLimit INTEGER, estimated INTEGER)")
+        execSQL("""CREATE TABLE IF NOT EXISTS update_settings(id INTEGER PRIMARY KEY,
+            automatic INTEGER, prereleases INTEGER, checkedAt INTEGER, ignored TEXT)""")
         execSQL("CREATE TABLE IF NOT EXISTS model_catalog(id INTEGER PRIMARY KEY, data TEXT)")
         execSQL("""CREATE TABLE IF NOT EXISTS model_thinking(model TEXT PRIMARY KEY, levels TEXT, detected INTEGER,
             defaultLevel TEXT, chat TEXT, compression TEXT, organization TEXT, title TEXT)""")
@@ -282,6 +286,10 @@ internal class ChatStore(path: String) : ConversationStore {
         library.globalScripts = readScripts("") ?: emptyList()
         library.retries = prefs["retries"] ?: 1
         library.tokenUnit = TokenUnit.entries[prefs["tokenUnit"] ?: 0]
+        val updates = prepare("SELECT automatic, prereleases, checkedAt, ignored FROM update_settings WHERE id=1").use {
+            if (it.step()) UpdatePreferences(it.getBoolean(0), it.getBoolean(1), it.getLong(2), it.getText(3))
+            else UpdatePreferences()
+        }
         val catalog = prepare("SELECT data FROM model_catalog WHERE id=1").use { if (it.step()) it.getText(0) else null }
         library.scanDepth = prefs["scanDepth"] ?: if (previousVersion in 1..5) migrateScanDepth(library) else library.scanDepth
         val plugins = builtIns.toMutableList()
@@ -330,7 +338,7 @@ internal class ChatStore(path: String) : ConversationStore {
             prefs["uiScalePercent"] ?: 100, prefs["followSystemFontScale"] != 0,
             prefs["inlinePages"] == 1, prefs["tavernEnabled"] == 1, prefs["tavernHelper"] != 0, prefs["restrictTavernNetwork"] == 1,
             (prefs["pageMinHeight"] ?: DefaultPageHeight.first)..(prefs["pageMaxHeight"] ?: DefaultPageHeight.last),
-            webPreferences, frames, plugins, overrides, views, catalog, scopes)
+            webPreferences, frames, plugins, overrides, views, catalog, scopes, updates)
     }
 
     // 旧深度只计历史。默认预设关闭世界书时，优先从开启世界书的预设迁移。
@@ -804,6 +812,11 @@ internal class ChatStore(path: String) : ConversationStore {
 
     fun updateThinking(id: String, settings: Thinking) {
         writes.trySend { saveThinking(id, settings) }
+    }
+
+    fun saveUpdates(settings: UpdatePreferences) {
+        write("INSERT OR REPLACE INTO update_settings VALUES(1,?,?,?,?)",
+            settings.automatic, settings.prereleases, settings.checkedAt, settings.ignored)
     }
 
     suspend fun saveCatalog(data: String) = commit {

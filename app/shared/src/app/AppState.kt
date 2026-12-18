@@ -84,6 +84,7 @@ internal class AppState(
     val events = MessageEvents()
     val plugins = DeveloperPlugins(store, events, chats, viewModelScope)
     val tavern = TavernRuntime(this, store)
+    val updates = UpdateChecker(store)
     private var nextChatId = 1
     var renamingChat by mutableStateOf<Conversation?>(null)
     var deletingChat by mutableStateOf<Conversation?>(null)
@@ -234,6 +235,7 @@ internal class AppState(
         if (chats.isNotEmpty()) return
         val saved = store.loaded.await() ?: return
         library = saved.library
+        updates.restore(saved.updates)
         tavern.scopes.putAll(saved.tavernScopes)
         developerMode = saved.developerMode
         PluginLog.enable(developerMode)

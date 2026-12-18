@@ -46,6 +46,7 @@ import io.github.kineks0_0.luminaweave.ui.settings.PluginLogPage
 import io.github.kineks0_0.luminaweave.ui.settings.DesignSystemPage
 import io.github.kineks0_0.luminaweave.ui.settings.DeveloperOptionsPage
 import io.github.kineks0_0.luminaweave.ui.settings.AboutPage
+import io.github.kineks0_0.luminaweave.ui.settings.UpdateDialog
 import io.github.kineks0_0.luminaweave.ui.settings.DisplayPage
 import io.github.kineks0_0.luminaweave.ui.settings.StreamingPreviewPage
 import io.github.kineks0_0.luminaweave.ui.settings.ModelServicesPage
@@ -138,7 +139,7 @@ internal fun AppContent(state: AppState, dark: Boolean, onWelcomeClosed: () -> U
                 Panel.Role -> RolePanel(state, closeDrawer)
                 Panel.Services -> ModelServicesPage(state)
                 Panel.Display -> DisplayPage(state)
-                Panel.About -> AboutPage { state.panel = null }
+                Panel.About -> AboutPage(state.updates) { state.panel = null }
                 Panel.DeveloperOptions -> DeveloperOptionsPage(state)
                 Panel.PluginLog -> if (state.developerMode) PluginLogPage(state.tavern.session) { state.panel = Panel.DeveloperOptions }
                 Panel.DesignSystem -> DesignSystemPage { state.panel = Panel.DeveloperOptions }
@@ -161,6 +162,7 @@ internal fun AppContent(state: AppState, dark: Boolean, onWelcomeClosed: () -> U
         TavernScripts(state)
         WebMonitor(state.webPreferences, state.developerMode)
         SessionDialogs(state)
+        state.updates.prompt?.let { UpdateDialog(state.updates, it) }
         state.deleting?.let { item -> DeleteDialog(state, item) }
     }
 }

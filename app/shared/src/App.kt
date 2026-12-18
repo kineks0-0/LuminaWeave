@@ -9,6 +9,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.kineks0_0.luminaweave.app.navigation.Panel
+import io.github.kineks0_0.luminaweave.ui.settings.appVersionName
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.data.local.ChatStore
 import io.github.kineks0_0.luminaweave.ui.AppContent
@@ -30,6 +35,17 @@ fun LuminaApp(
 ) {
     val state = viewModel { AppState(showWelcome, databasePath?.let(::ChatStore)) }
     LaunchedEffect(state) { state.restore() }
+    val updates = state.updates
+    val version = appVersionName()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    if (databasePath != null && version != null && state.chats.isNotEmpty() &&
+        state.panel != Panel.Welcome && updates.preferences.automatic) {
+        LaunchedEffect(lifecycle, updates, updates.preferences.prereleases) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                updates.monitor(version)
+            }
+        }
+    }
     val dark = state.appearance.isDark(isSystemInDarkTheme())
     LaunchedEffect(dark) { onDarkThemeChanged(dark) }
     val system = LocalDensity.current
