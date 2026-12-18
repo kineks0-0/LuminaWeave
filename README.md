@@ -80,16 +80,11 @@ python3 scripts/run-android.py
 
 ### Android Release 签名
 
-将 [app/key.properties.example](app/key.properties.example) 复制为 `app/key.properties`，填写密钥库的绝对路径、密钥库密码、密钥别名和密钥密码。密钥库请存放在仓库外并单独备份。
-
-在 `app/` 下构建，用 Android SDK Build Tools 中的 `apksigner` 核对签名证书。
+将[签名配置模板](app/key.properties.example)复制为 `app/key.properties`，填好后在 `app/` 下运行构建命令。未提供该文件时会生成未签名的 APK。
 
 ```sh
 ./kotlin build -m androidApp -p android -v release
-apksigner verify --print-certs build/tasks/_androidApp_buildAndroidRelease/gradle-project-release.apk
 ```
-
-没有 `key.properties` 时，Amper 会提示缺少签名配置，Debug 构建不受影响。此时 Release 产物为 `gradle-project-release-unsigned.apk`，同目录下的已签名 APK 可能来自上一次构建。
 
 ## 插件开发
 
