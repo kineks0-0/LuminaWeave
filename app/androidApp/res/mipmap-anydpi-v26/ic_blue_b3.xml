@@ -1,0 +1,50 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <background android:drawable="@drawable/launcher_blue"/>
+    <foreground>
+        <vector android:width="108dp" android:height="108dp" android:viewportWidth="648" android:viewportHeight="648">
+            <group android:translateX="108" android:translateY="108" android:pivotX="216" android:pivotY="216"
+                android:scaleX="0.95" android:scaleY="0.95">
+                <path android:fillType="evenOdd" android:pathData="M-120 360Q41 291 127 239L133 253Q52 313 -43 450L-116 469Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient android:startX="-17" android:startY="398" android:endX="126" android:endY="247">
+                            <item android:offset="0" android:color="#ffffff"/>
+                            <item android:offset="0.5" android:color="#e9f0ff"/>
+                            <item android:offset="1" android:color="#c6ddf7"/>
+                        </gradient>
+                    </aapt:attr>
+                </path>
+                <path android:fillType="evenOdd" android:pathData="M99 260C77 231 115 151 149 151C185 151 172 207 130 239L110 254L100 250Z M114 230Q150 196 148 176C137 170 115 208 114 230Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient android:startX="103" android:startY="172" android:endX="113" android:endY="254">
+                            <item android:offset="0" android:color="#ffffff"/>
+                            <item android:offset="0.5" android:color="#f4f6ff"/>
+                            <item android:offset="1" android:color="#c6ddf7"/>
+                        </gradient>
+                    </aapt:attr>
+                </path>
+                <path android:fillType="evenOdd" android:pathData="M132 188C116 222 115 254 130 254C141 254 155 233 168 222C177 214 187 218 189 229C193 245 193 253 200 247L226 222C235 212 243 216 245 227C250 244 255 243 269 230Q297 203 330 134L344 138Q322 224 277 259C258 274 239 267 231 252Q229 248 225 252L204 271C187 288 176 278 169 256Q168 253 165 256C146 277 124 290 104 273C87 255 101 212 132 188Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient android:startX="118" android:startY="233" android:endX="314" android:endY="202">
+                            <item android:offset="0" android:color="#f4f7ff"/>
+                            <item android:offset="0.2" android:color="#ffffff"/>
+                            <item android:offset="0.4" android:color="#e9f0ff"/>
+                            <item android:offset="0.6" android:color="#ffffff"/>
+                            <item android:offset="0.8" android:color="#e9f0ff"/>
+                            <item android:offset="1" android:color="#ffffff"/>
+                        </gradient>
+                    </aapt:attr>
+                </path>
+                <path android:fillType="evenOdd" android:pathData="M333.0 74.4 Q337.0 68.3 341.0 74.4 L353.1 94.4 Q355.0 97.8 358.6 99.9 L378.6 112.0 Q384.7 116.0 378.6 120.0 L358.6 132.1 Q355.2 134.0 353.1 137.6 L341.0 157.6 Q337.0 163.7 333.0 157.6 L320.9 137.6 Q319.0 134.2 315.4 132.1 L295.4 120.0 Q289.3 116.0 295.4 112.0 L315.4 99.9 Q318.8 98.0 320.9 94.4 L333.0 74.4Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient android:startX="319" android:startY="90" android:endX="355" android:endY="155">
+                            <item android:offset="0" android:color="#ffffff"/>
+                            <item android:offset="0.5" android:color="#ffffff"/>
+                            <item android:offset="1" android:color="#e9f0ff"/>
+                        </gradient>
+                    </aapt:attr>
+                </path>
+            </group>
+        </vector>
+    </foreground>
+</adaptive-icon>

@@ -1,0 +1,117 @@
+package io.github.kineks0_0.luminaweave.domain.plugin
+
+import io.github.kineks0_0.luminaweave.domain.prompt.LocalPrompt
+import kotlinx.serialization.json.*
+
+internal const val ReadRoles = "role.list"
+internal const val FillDraft = "draft.fill"
+internal const val EditEvents = "message.edited"
+internal const val ReadMessage = "message.read"
+internal const val WriteExtension = "extension.write"
+internal const val ComposePrompt = "prompt.compose"
+internal const val RequestModel = "model.request"
+
+internal val BuiltInPluginDefaults = mapOf(
+    "luminaweave.role-shelf" to false,
+    "luminaweave.visual-novel" to false
+)
+
+internal val PluginPermissions = mapOf(
+    EditEvents to "订阅消息编辑事件",
+    ReadMessage to "读取消息正文",
+    WriteExtension to "写入插件自身数据",
+    ReadRoles to "读取角色名称与封面",
+    FillDraft to "点击选项填入草稿",
+    ComposePrompt to "编排提示词",
+    RequestModel to "单独请求聊天模型"
+)
+
+internal object TavernCompatibility {
+    const val id = "luminaweave.tavern"
+    const val name = "酒馆兼容"
+}
+
+internal data class ChatFeatures(
+    val scanAfterRegex: Boolean = false, val tavern: Boolean = false, val frontend: PluginPackage? = null
+)
+
+internal data class PluginPackage(
+    val manifest: String,
+    val script: String,
+    val enabled: Boolean = false,
+    val defaultEnabled: Boolean = false
+) {
+    private val info = Json.parseToJsonElement(manifest).jsonObject
+    val id = info.field("id")
+    val tavernPages = id == TavernCompatibility.id
+    val builtIn = tavernPages || id in BuiltInPluginDefaults
+    val name = info.field("name")
+    val version = info.field("version")
+    val entry = info.field("entry")
+    val scripts = info.pluginScripts(entry)
+    val declarations = info["declarations"]?.jsonArray.orEmpty().associate {
+        it.jsonObject.field("name") to it.jsonObject.field("purpose")
+    }
+    val views = info["views"]?.jsonObject.orEmpty().map { (key, name) ->
+        val slot = ViewSlot.entries.firstOrNull { it.key == key } ?: error("未知的插件界面位置。")
+        require(name.jsonPrimitive.isString && name.jsonPrimitive.content.isNotBlank())
+        slot to name.jsonPrimitive.content
+    }.toMap()
+    val owner get() = "plugin:$id"
+    val scope = info["scope"]?.jsonPrimitive?.content ?: "session"
+    val supportsChats get() = scope != "application"
+    val sessionEvents = info["sessionEvents"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }.toSet()
+    val requests = info["requests"]?.jsonObject.orEmpty().mapValues { (_, value) ->
+        value.jsonPrimitive.also { require(it.isString && it.content.isNotBlank()) }.content
+    }
+
+    private val prompt = info["prompt"]?.jsonObject
+    val scanAfterRegex = prompt?.get("scanAfterRegex")?.jsonPrimitive?.boolean == true
+
+    // 场景、回复格式只在选中对应的界面时生效。
+    val localPrompt = prompt?.takeUnless { it.size == 1 && "scanAfterRegex" in it }?.let { prompt ->
+        require(views.keys.any { it != ViewSlot.Home } && ComposePrompt in declarations)
+        val scene = prompt["scene"]?.let { prompt.field("scene") }.orEmpty()
+        val format = prompt["format"]?.let { prompt.field("format") }.orEmpty()
+        val structured = prompt["extension"]?.jsonPrimitive?.boolean == true
+        require(!structured || (format.isNotBlank() && WriteExtension in declarations))
+        LocalPrompt(name, scene, format, owner.takeIf { structured })
+    }
+
+    fun allows(permission: String) = permission in PluginPermissions && permission in declarations
+
+    init {
+        if (tavernPages) {
+            require(info["tavernPages"] == JsonPrimitive(true) && name == TavernCompatibility.name &&
+                scope == "session" && views.isEmpty() &&
+                (declarations.keys == setOf(ReadMessage) || declarations.keys == setOf(ReadMessage, FillDraft, WriteExtension)) &&
+                sessionEvents.isEmpty() && requests.isEmpty() && prompt == null) { "此标识仅用于酒馆网页适配包。" }
+        }
+        require(!scanAfterRegex || (supportsChats && ComposePrompt in declarations)) { "世界书扫描需声明编排提示词的能力。" }
+        require(info["sdk"] == JsonPrimitive(1)) { "插件需要不同版本的 SDK，目前支持 SDK 1。" }
+        require(scope in setOf("application", "session", "both")) { "不支持该插件作用范围。" }
+        require(requests.isEmpty() || (supportsChats && ComposePrompt in declarations)) { "独立请求需声明编排提示词的能力。" }
+        require(sessionEvents.all { it in setOf("activate", "open", "manual") }) { "不支持该会话事件。" }
+        for (slot in views.keys) {
+            if (slot == ViewSlot.Home) require(scope != "session" && ReadRoles in declarations) { "首页需声明读取角色列表的能力。" }
+            else require(supportsChats && ReadMessage in declarations) { "会话界面需声明读取消息正文的能力。" }
+        }
+        require(script.isNotBlank()) { "入口脚本为空。" }
+    }
+
+    private fun JsonObject.field(key: String): String {
+        val field = this[key] as? JsonPrimitive
+        require(field != null && field.isString && field.content.isNotBlank()) { "插件清单缺少 $key。" }
+        return field.content
+    }
+}
+
+internal fun JsonObject.pluginScripts(entry: String): List<String> {
+    val modules = this["modules"]?.jsonArray.orEmpty().map {
+        val name = (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content.orEmpty()
+        require(name.endsWith(".js") && '/' !in name && '\\' !in name && name != entry) { "插件模块文件名无效。" }
+        name
+    }
+    require(modules.distinct().size == modules.size) { "插件模块列表存在重复项。" }
+    return modules + entry
+}

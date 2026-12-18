@@ -1,0 +1,246 @@
+package io.github.kineks0_0.luminaweave.ui.settings
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.ModelBatch
+import io.github.kineks0_0.luminaweave.app.ModelDraft
+import io.github.kineks0_0.luminaweave.app.ModelOptions
+import io.github.kineks0_0.luminaweave.app.navigation.Tab
+import io.github.kineks0_0.luminaweave.domain.library.item
+import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.platform.encryptsServiceKeys
+import io.github.kineks0_0.luminaweave.ui.components.*
+import io.github.kineks0_0.luminaweave.ui.theme.*
+import io.ktor.http.Url
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.launch
+
+internal enum class ServiceMode { Picker, NewService, Connection, Model, Batch }
+
+@Composable
+internal fun ServiceForm(
+    state: AppState,
+    service: ChatService? = state.editingService,
+    model: ChatModel? = state.editingModel,
+    mode: ServiceMode = ServiceMode.Picker,
+    done: () -> Unit
+) {
+    val showConnection = (mode != ServiceMode.Model && mode != ServiceMode.Batch) || service?.needsKey == true
+    var name by remember { mutableStateOf(service?.name.orEmpty()) }
+    var protocol by remember { mutableStateOf(service?.protocol ?: ServiceProtocol.ChatCompletions) }
+    var address by remember { mutableStateOf(service?.url.orEmpty()) }
+    var key by remember { mutableStateOf(service?.key.orEmpty()) }
+    val serviceId = remember { service?.id ?: Uuid.random().toString() }
+    val url = serviceUrl(address)
+    val provider = serviceIcon(name, url)
+    val requiresKey = ServicePreset.forUrl(url) != null || (service?.needsKey == true && service.url == url)
+    val canConnect = url != null && (!requiresKey || key.isNotBlank())
+    val target = if (!showConnection) service else url?.let {
+        ChatService(serviceId, name.trim().ifEmpty { Url(it).host }, it, key.trim(),
+            requiresKey = requiresKey || key.isNotBlank(), protocol = protocol)
+    }
+    if (mode != ServiceMode.Connection) LaunchedEffect(state) { state.loadCatalog() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(RowPadding)) {
+        if (mode == ServiceMode.Picker) PanelTitle(if (model == null) "添加模型服务" else "编辑模型")
+        if (showConnection) {
+            if (mode == ServiceMode.Connection) {
+                MenuSetting("协议", protocol.label) {
+                    for (option in ServiceProtocol.entries) {
+                        Option(option.label, option == protocol) { protocol = option }
+                    }
+                }
+            } else Text(protocol.label, style = SectionTextStyle)
+            AppTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
+                leadingIcon = { Glyph(provider, tint = Color.Unspecified) },
+                label = { Text("服务名称") }, placeholder = { Text("默认使用主机名") })
+            AppTextField(address, {
+                // 地址变化后需重新填写密钥，避免把原服务的密钥发给新地址。
+                if (it != address) key = ""
+                address = it
+            }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("服务地址") },
+                placeholder = { Text("https://api.example.com/v1") }, isError = address.isNotBlank() && url == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+            if (address.isNotBlank() && url == null) Text("请输入 HTTPS 地址，本机可用 HTTP", color = MaterialTheme.colorScheme.error)
+            AppTextField(key, { key = it }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text(if (requiresKey) "API 密钥" else "API 密钥（可选）") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            if (!encryptsServiceKeys) Text("桌面调试版会将密钥明文保存在本地数据库中", style = NoteTextStyle)
+            if (service != null && state.library.configs.values.count { it.serviceId == service.id } > 1) {
+                Text("同一服务的模型共用协议、地址和密钥", style = NoteTextStyle)
+            }
+            if (mode == ServiceMode.Connection) {
+                PrimaryButton({
+                    state.updateService(target ?: return@PrimaryButton)
+                    done()
+                }, Modifier.fillMaxWidth().heightIn(min = ItemHeight), enabled = canConnect) {
+                    Text("保存", style = RowTextStyle, fontWeight = Title)
+                }
+                return@Column
+            }
+        }
+        val catalog = state.catalog
+        if (catalog == null) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            return@Column
+        }
+        val existing = state.library.configs.values.filter { it.serviceId == serviceId && it.id != model?.id }
+            .mapTo(mutableSetOf()) { it.modelId }
+        val source = remember(url, key, protocol, catalog) {
+            ModelSource(state, target, url?.let { catalog.models(it) }.orEmpty())
+        }
+        if (model == null && mode != ServiceMode.Model) {
+            val batch = remember(url) { ModelBatch(serviceId) }
+            if (!showConnection && target != null) Text(target.name, style = SectionTextStyle)
+            ModelBatchFields(state, target, source, batch, existing, mode == ServiceMode.Batch, done)
+        } else {
+            val initial = model?.let {
+                val title = state.library.name(it.id).takeUnless { name -> name == it.modelId }
+                ModelDraft(it, title.orEmpty(), edited = true)
+            }
+            ModelEditor(initial, source, existing, state.library.tokenUnit,
+                if (state.tab == Tab.Settings) "保存" else "保存并选用") { draft ->
+                state.configureModel(draft.model.item(draft.displayName), target, draft.model)
+                done()
+            }
+        }
+    }
+}
+
+internal class ModelSource(
+    private val state: AppState, val service: ChatService?, private val catalog: Map<String, ListedModel>
+) {
+    val enabled get() = service != null && !service.needsKey
+    var options by mutableStateOf(ModelOptions(service?.preset, catalog, emptyMap()))
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    var fetched = false
+        private set
+
+    suspend fun refresh() {
+        val target = service ?: return
+        loading = true
+        error = null
+        try {
+            val models = state.listModels(target)
+            if (models.isEmpty()) error = "没有可用模型，可手动填写 ID"
+            else {
+                options = ModelOptions(target.preset, catalog, models.associateBy { it.id })
+                fetched = true
+            }
+        } catch (e: ChatFailure) {
+            error = e.hint + "，可手动填写 ID"
+        } finally {
+            loading = false
+        }
+    }
+}
+
+@Composable
+internal fun ChooseModels(
+    source: ModelSource, existing: Set<String>, initial: List<String>, single: Boolean, unit: TokenUnit,
+    close: () -> Unit, apply: (Set<String>) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(source) { if (!source.fetched) source.refresh() }
+    ModelSelectionSheet(source.options, source.service?.icon ?: chatCompletionsIcon, unit, existing, initial,
+        single, source.loading, source.error, { scope.launch { source.refresh() } }, close, apply)
+}
+
+@Composable
+private fun ModelBatchFields(
+    state: AppState, target: ChatService?, source: ModelSource, batch: ModelBatch, existing: Set<String>,
+    openPicker: Boolean, done: () -> Unit
+) {
+    var choosing by remember { mutableStateOf(openPicker && source.enabled) }
+    var manual by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<ModelDraft?>(null) }
+    val rows = batch.rows
+    val ids = rows.map { it.model.modelId }
+    val unit = state.library.tokenUnit
+    val provider = target?.icon ?: chatCompletionsIcon
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (rows.isEmpty()) "模型列表" else "模型列表 ${rows.size}", Modifier.weight(1f), style = SectionTextStyle)
+        TextButton({ choosing = true }, enabled = source.enabled) { Text("选择模型") }
+        TextButton({ manual = true }, enabled = target != null) { Text("手动添加") }
+    }
+    if (rows.isNotEmpty()) LazyColumn(Modifier.fillMaxWidth().heightIn(max = ItemHeight * 6)) {
+        items(rows, key = { it.model.id }) { row ->
+            val model = row.model
+            HorizontalDivider()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clickable { editing = row }.heightIn(min = ItemHeight).padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(IconGap), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(modelIcon(model.modelId, provider), tint = Color.Unspecified)
+                    Column(Modifier.weight(1f)) {
+                        Text(row.title, style = RowTextStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val capacity = if (model.estimated) "估算" else "上下文"
+                        Text("$capacity ${unit.format(model.capacity)} · 输出 ${unit.format(model.maxOutput)}", style = NoteTextStyle)
+                    }
+                    Glyph(AppIcons.ChevronRight, size = 18, tint = Muted)
+                }
+                IconButton({ batch.remove(row) }) { Glyph(AppIcons.Close, "移除${row.title}", 18, Muted) }
+            }
+        }
+    }
+    val selected = rows.firstOrNull { it.model.id == batch.selected }
+    val select = state.tab != Tab.Settings || state.setsDefaultModel
+    if (select && rows.size > 1 && selected != null) {
+        MenuSetting(if (state.setsDefaultModel) "默认模型" else "本次选用", selected.title) {
+            for (row in rows) Option(row.title, row == selected) { batch.select(row) }
+        }
+    }
+    PrimaryButton({
+        if (target == null || selected == null) return@PrimaryButton
+        state.configureModels(target, rows.map { it.model.item(it.displayName) to it.model }, selected.model.id)
+        done()
+    }, Modifier.fillMaxWidth().heightIn(min = ItemHeight), enabled = source.enabled && selected != null) {
+        Text(if (select) "保存并选用" else "保存", fontSize = RowTextStyle.fontSize, fontWeight = Title)
+    }
+    if (manual) ManualModels(existing + ids, { manual = false }) {
+        batch.applySelection(ids + it, existing, source.options)
+        manual = false
+    }
+    editing?.let { draft ->
+        val close = { editing = null }
+        Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            DetailPage("编辑模型", close, {
+                IconButton({ choosing = true }, enabled = source.enabled) { Glyph(AppIcons.ListChecks, "批量添加模型") }
+            }) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = RowPadding),
+                    verticalArrangement = Arrangement.spacedBy(RowPadding)) {
+                    ModelEditor(draft, source, existing + (ids - draft.model.modelId), unit, "保存") {
+                        batch.replace(it)
+                        close()
+                    }
+                }
+            }
+        }
+    }
+    if (choosing) ChooseModels(source, existing, ids, false, unit, { choosing = false }) { selection ->
+        batch.applySelection(selection, existing, source.options)
+        if (editing?.model?.modelId !in selection) editing = null
+        choosing = false
+    }
+}

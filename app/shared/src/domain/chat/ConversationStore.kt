@@ -1,0 +1,29 @@
+package io.github.kineks0_0.luminaweave.domain.chat
+
+import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
+import io.github.kineks0_0.luminaweave.domain.prompt.RequestSnapshot
+import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
+
+/** 会话运行时只提交变更，数据库的打开、恢复和关闭由应用管理。 */
+internal interface ConversationStore {
+    fun select(chat: Int, id: Int, node: Int, visited: Long)
+    fun rename(chat: Int, title: String)
+    suspend fun edit(chat: Int, message: ChatMessage): Boolean
+    suspend fun saveExtension(chat: Int, message: Int, owner: String, data: MessageExtension): Boolean
+    fun clearPersona(use: PersonaUse)
+    fun draft(chat: Int, id: Int, text: String)
+    fun request(chat: Int, snapshot: RequestSnapshot)
+    suspend fun saveSummary(chat: Int, branch: Int, summary: MemorySummary): Boolean
+    fun updateReply(chat: Int, message: ChatMessage)
+    fun reject(chat: Int, branch: Branch, user: Int)
+
+    fun saveBranch(
+        chat: Int,
+        branch: Branch,
+        message: ChatMessage?,
+        select: Boolean = false,
+        clearDraftOf: Int? = null,
+        inherited: Map<PersonaUse, String> = emptyMap(),
+        copyHistory: Boolean = false
+    )
+}

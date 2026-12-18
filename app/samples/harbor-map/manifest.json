@@ -1,0 +1,14 @@
+{
+  "id": "example.harbor-map",
+  "name": "港城地图",
+  "version": "1.0.0",
+  "sdk": 1,
+  "scope": "session",
+  "entry": "main.js",
+  "requests": { "derived": "预览派生组合", "standalone": "预览独立组合" },
+  "declarations": [
+    { "name": "prompt.compose", "purpose": "用地图自带的地名录生成查询。" },
+    { "name": "message.read", "purpose": "派生时沿用主聊天设定、世界书和最近五条消息。" },
+    { "name": "model.request", "purpose": "确认预览后发送独立请求，使用当前聊天模型，可能计费。" }
+  ]
+}

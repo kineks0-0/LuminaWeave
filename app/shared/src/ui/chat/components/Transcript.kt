@@ -1,0 +1,388 @@
+package io.github.kineks0_0.luminaweave.ui.chat.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FloatSpringSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import io.github.kineks0_0.luminaweave.app.StreamingFollow
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.chat.reasoning
+import io.github.kineks0_0.luminaweave.ui.components.Glyph
+import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
+import io.github.kineks0_0.luminaweave.ui.components.motionTween
+import io.github.kineks0_0.luminaweave.ui.theme.*
+import kotlinx.coroutines.launch
+
+private val JumpThreshold = 48.dp
+
+@Composable
+internal fun Transcript(
+    chat: Conversation, retry: () -> Unit, regenerate: (ChatMessage) -> Unit, overview: () -> Unit,
+    retryCompression: (Boolean) -> Unit,
+    editInComposer: (ChatMessage) -> Unit = { chat.rewindToEdit(it) },
+    replyContent: (ChatMessage) -> (@Composable () -> Unit)? = { null },
+    initialMessageId: Int? = null,
+    chooseOpening: (() -> Unit)? = null
+) {
+    var editing by remember { mutableStateOf<ChatMessage?>(null) }
+    var inline by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf<Int?>(null) }
+    val display = remember(chat, chat.active) { MessageDisplay(chat) }
+    val measurer = rememberTextMeasurer(cacheSize = 48)
+    val tree = chat.tree
+    val inHistory = chat.inHistory
+    // 重组前可能先测量列表，消息快照要与等待占位保持一致。
+    val messages = if (inHistory) chat.messages else chat.active.messages.toList()
+    val receiving = chat.generatingBranch == chat.active && !inHistory
+    val awaiting = chat.active.awaitingFirstChunk && !inHistory
+    val bottomIndex = messages.size + if (awaiting) 1 else 0
+    val scroll = rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex)
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val availableHeight = remember(scroll) { derivedStateOf { scroll.layoutInfo.viewportSize.height } }
+    val bottomSnapPx = with(density) { 16.dp.roundToPx() }
+    val jumpThresholdPx = with(density) { JumpThreshold.roundToPx() }
+    val headerHeightPx = with(density) { TouchTarget.roundToPx() }
+
+    val summaries = chat.active.summaries.groupBy { it.at }
+    val compression = chat.active.compression
+
+    var autoFollow by remember(chat.active) { mutableStateOf(initialMessageId == null) }
+    val waiting = awaiting && receiving
+    var pendingReasoningExpanded by remember(chat.active, waiting) { mutableStateOf(true) }
+    val expandedReasonings = remember(chat.active) { mutableStateMapOf<Int, Boolean>() }
+    val togglePendingReasoning = { pendingReasoningExpanded = !pendingReasoningExpanded }
+
+    var rootTop by remember { mutableFloatStateOf(0f) }
+    var pendingTopInRoot by remember { mutableFloatStateOf(0f) }
+    var pendingBottomInRoot by remember { mutableFloatStateOf(0f) }
+    var pendingVisible by remember { mutableStateOf(false) }
+
+    val tailMessage = messages.lastOrNull()
+    // 同一轮的提问和回复共用定位条件，首段到达时保留用户的阅读位置。
+    val turnId = if (tailMessage?.fromUser == true) tailMessage.id else tailMessage?.parentId ?: 0
+    LaunchedEffect(chat.active, initialMessageId, turnId) {
+        expanded = null
+        editing = null
+        autoFollow = initialMessageId == null
+        val target = initialMessageId?.let { id -> messages.indexOfFirst { it.id == id } }
+        scroll.requestScrollToItem(target?.takeIf { it >= 0 } ?: bottomIndex)
+    }
+
+    val progress = remember(chat.active, tailMessage?.id, receiving) { mutableIntStateOf(0) }
+
+    // 内容向下增长，回看时由列表保留首个可见项和偏移量。
+    val nestedScroll = remember(scroll, bottomSnapPx, display) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f && scroll.canScrollBackward) autoFollow = false
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (consumed.y < 0f && display.pending.isEmpty()) {
+                    autoFollow = scroll.bottomGap() <= bottomSnapPx
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    if (autoFollow) FollowBottomEffect(scroll, bottomIndex, receiving)
+
+    val edit: (ChatMessage, Int?) -> Unit = { message, shortHeight ->
+        expanded = null
+        inline = shortHeight != null && shortHeight * 3 < availableHeight.value
+        editing = message
+    }
+    if (!inline) editing?.let { message -> MessageEditor(chat, message, false) { editing = null } }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { if (it.isAttached) rootTop = it.positionInRoot().y }
+            .nestedScroll(nestedScroll)
+    ) {
+        LazyColumn(
+            Modifier.fillMaxSize(), state = scroll,
+            contentPadding = PaddingValues(horizontal = TranscriptInset, vertical = 22.dp)
+        ) {
+            itemsIndexed(
+                messages,
+                // 等待、流式输出和历史回复沿用同一标识，发送下一条时保留已挂载的网页。
+                key = { _, message -> if (message.fromUser) message.id else "reply-${message.parentId}" }
+            ) { index, message ->
+                val depth = messages.lastIndex - index
+                val streaming = depth == 0 && receiving && !message.fromUser
+                val options = tree.siblings(message)
+                val hasSiblings = options.size > 1
+                val openingPicker = chooseOpening != null && message.parentId == 0 && chat.openings.size > 1 &&
+                    options.count { it.target.opening == chat.active.opening } == 1
+                val divider = !openingPicker && hasSiblings && message.fromUser && message.id != options.first().message.id
+                val expand: () -> Unit = {
+                    if (hasSiblings) expanded = if (expanded == message.id) null else message.id
+                    else overview()
+                }
+                val gap = if (index < bottomIndex - 1) MessageSpacing else 0.dp
+                Column(Modifier.fillMaxWidth().padding(bottom = gap)) {
+                    if (divider) NewBranchDivider(expand)
+                    if (divider && expanded == message.id) BranchChoices(chat, message, options, overview) { expanded = null }
+                    if (inline && editing?.id == message.id) {
+                        MessageEditor(chat, message, true) { editing = null }
+                    } else {
+                        val reasoning = remember(message.extensions, message.contentRevision) { message.reasoning() }
+                        if (reasoning != null) {
+                            val thought = chat.displayReasoning(reasoning.text, depth)
+                            if (thought.isNotBlank()) {
+                                val isExpanded = expandedReasonings[message.id] ?: false
+                                ReasoningSection(
+                                    text = thought,
+                                    expanded = isExpanded,
+                                    onToggle = { expandedReasonings[message.id] = !isExpanded },
+                                    seconds = reasoning.seconds
+                                )
+                            }
+                        }
+                        val content = if (message.fromUser || streaming) null else replyContent(message)
+                        MessageItem(chat, message, depth, streaming, scroll, edit, regenerate, editInComposer,
+                            expand, content, display, measurer, progress)
+                    }
+                    if (message.interrupted && !streaming) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("生成中断", color = Muted)
+                            TextButton({ regenerate(message) }, enabled = !chat.busy) { Text("重新生成") }
+                        }
+                    }
+                    if (openingPicker) {
+                        TextButton(chooseOpening) {
+                            val opening = chat.active.opening
+                            val label = chat.openingLabel(opening)
+                            Text(if (opening in chat.role.openingIds) "$label / ${chat.role.openings.size}" else "$label · 切换开场白")
+                        }
+                    } else if (hasSiblings && !divider) {
+                        BranchPicker(chat, options, message, expand)
+                        if (expanded == message.id) BranchChoices(chat, message, options, overview) { expanded = null }
+                    }
+                    val at = index + 1
+                    val records = summaries[at].orEmpty()
+                    for (record in records) MemoryEntry(record, availableHeight, records.size > 1)
+                    if (compression?.at == at) CompressionStatus(chat, compression, retryCompression)
+                }
+            }
+            if (awaiting) item(key = "reply-${tailMessage?.id ?: 0}") {
+                if (receiving) {
+                    val thought = chat.displayReasoning(chat.pendingReasoning, 0)
+                    if (thought.isNotBlank()) {
+                        DisposableEffect(Unit) {
+                            onDispose { pendingVisible = false }
+                        }
+                        ReasoningSection(
+                            text = thought,
+                            expanded = pendingReasoningExpanded,
+                            onToggle = togglePendingReasoning,
+                            seconds = null,
+                            onPositioned = { coords ->
+                                if (coords.isAttached) {
+                                    val top = coords.positionInRoot().y
+                                    pendingTopInRoot = top
+                                    pendingBottomInRoot = top + coords.size.height
+                                    pendingVisible = true
+                                }
+                            }
+                        )
+                    } else {
+                        WaitingIndicator(Modifier.padding(horizontal = 4.dp))
+                    }
+                } else Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(chat.active.error ?: "未收到回复", color = Muted, modifier = Modifier.weight(1f, fill = false))
+                    TextButton(retry, enabled = !chat.generating) { Text("重试") }
+                }
+            }
+            // 独立的末尾定位点，长于一屏的消息也能直接滚到最后一行。
+            item(key = "transcript_end") { Spacer(Modifier) }
+        }
+
+        if (!receiving) PreloadTavernPages(chat, scroll, display)
+
+        // 流式思考展开且内容顶部滚出视口上方时，显示吸顶折叠头。
+        val showStickyHeader by remember(awaiting, receiving, pendingReasoningExpanded, headerHeightPx) {
+            derivedStateOf {
+                if (!awaiting || !receiving || !pendingReasoningExpanded || !pendingVisible) return@derivedStateOf false
+                val top = pendingTopInRoot - rootTop
+                val bottom = pendingBottomInRoot - rootTop
+                top < 0f && bottom > headerHeightPx * 0.5f
+            }
+        }
+        if (showStickyHeader) {
+            StickyReasoningHeader(
+                onCollapse = togglePendingReasoning,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        }
+
+        val showJump by remember(scroll, jumpThresholdPx) {
+            derivedStateOf { !autoFollow && scroll.bottomGap() > jumpThresholdPx }
+        }
+        val returnMotion = motionTween<Float>(TransitionMillis)
+        JumpToBottomButton(
+            visible = showJump,
+            onClick = {
+                scope.launch {
+                    // 末条消息仍在视口内时，直接使用实测距离，避免按超长消息的整项高度估算。
+                    val gap = scroll.bottomGap()
+                    if (gap == Int.MAX_VALUE) scroll.animateScrollToItem(bottomIndex)
+                    else scroll.animateScrollBy(gap.toFloat(), returnMotion)
+                    autoFollow = true
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = Spacing.Lg.size)
+        )
+    }
+}
+
+@Composable
+private fun StickyReasoningHeader(onCollapse: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().background(PageSurface)) {
+        ReasoningHeader(
+            label = "正在思考…",
+            expanded = true,
+            streaming = true,
+            onToggle = onCollapse,
+            modifier = Modifier.padding(horizontal = TranscriptInset + 4.dp)
+        )
+        HorizontalDivider(thickness = StrokeWidth.Fine, color = Soft)
+    }
+}
+
+private fun LazyListState.bottomGap(): Int {
+    if (!canScrollForward) return 0
+    val info = layoutInfo
+    val last = info.visibleItemsInfo.lastOrNull { it.index == info.totalItemsCount - 2 } ?: return Int.MAX_VALUE
+    return last.offset + last.size + info.afterContentPadding - info.viewportEndOffset
+}
+
+@Composable
+internal fun FollowBottomEffect(scroll: LazyListState, bottomIndex: Int, receiving: Boolean) {
+    val mode = LocalStreamingFollow.current
+    if (mode == StreamingFollow.Height) {
+        // 消息自身逐帧增高，列表只负责在下次测量时对齐底部。
+        LaunchedEffect(scroll, bottomIndex, receiving) {
+            snapshotFlow {
+                if (scroll.isScrollInProgress) return@snapshotFlow null
+                val height = if (receiving) scroll.layoutInfo.visibleItemsInfo.lastOrNull { it.index == bottomIndex - 1 }?.size else null
+                height to scroll.canScrollForward
+            }.collect { end ->
+                if (end != null && (end.first != null || end.second)) scroll.requestScrollToItem(bottomIndex)
+            }
+        }
+        return
+    }
+
+    val motionScale = LocalMotionScale.current
+    val shortDistance = with(LocalDensity.current) { JumpThreshold.roundToPx() }
+    val isReceiving by rememberUpdatedState(receiving)
+    LaunchedEffect(scroll, mode, motionScale, shortDistance) {
+        snapshotFlow {
+            if (!scroll.isScrollInProgress && scroll.canScrollForward) scroll.layoutInfo else null
+        }.collect { info ->
+            if (info == null) return@collect
+            val gap = scroll.bottomGap()
+            val scale = motionScale * (coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f)
+            if (isReceiving && scale > 0 && gap in 1..info.viewportSize.height) {
+                launch { scroll.followBottom(mode, scale, shortDistance) }
+            } else {
+                scroll.requestScrollToItem(info.totalItemsCount - 1)
+            }
+        }
+    }
+}
+
+// 慢帧最多推进 32 毫秒，避免一次走完整段动画。
+private suspend fun LazyListState.followBottom(mode: StreamingFollow, scale: Float, shortDistance: Int) = scroll {
+    val spring = if (mode == StreamingFollow.Spring) {
+        val stiffness = if (bottomGap() <= shortDistance) Spring.StiffnessMedium else Spring.StiffnessMediumLow * 2
+        FloatSpringSpec(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = stiffness)
+    } else null
+    var previous = withFrameNanos { it }
+    var remaining = 0
+    var velocity = 0f
+    while (canScrollForward) {
+        val now = withFrameNanos { it }
+        val gap = bottomGap()
+        if (gap !in 1..layoutInfo.viewportSize.height) break
+        val elapsed = ((now - previous).coerceAtMost(32_000_000L) / scale).toLong()
+        previous = now
+        val distance = gap.toFloat()
+        val step = if (spring == null) {
+            if (gap > remaining) {
+                val duration = if (gap <= shortDistance) FeedbackMillis else TransitionMillis
+                velocity = distance * 1000f / duration
+            }
+            velocity * elapsed / 1_000_000_000f
+        } else {
+            val delta = spring.getValueFromNanos(elapsed, 0f, distance, velocity)
+            velocity = spring.getVelocityFromNanos(elapsed, 0f, distance, velocity)
+            delta
+        }
+        if (scrollBy(step.coerceIn(1f, distance)) == 0f) break
+        if (spring == null) remaining = bottomGap()
+    }
+}
+
+@Composable
+private fun JumpToBottomButton(
+    visible: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(motionTween(FeedbackMillis)) + scaleIn(motionTween(FeedbackMillis), initialScale = 0.88f),
+        exit = fadeOut(motionTween(FeedbackMillis)) + scaleOut(motionTween(FeedbackMillis), targetScale = 0.88f)
+    ) {
+        Surface(
+            onClick = onClick,
+            modifier = Modifier
+                .size(40.dp)
+                .shadow(ComposerElevation, CircleShape, ambientColor = ComposerAmbientShadow, spotColor = ComposerSpotShadow)
+                .border(ComposerBorder, ComposerOutline, CircleShape),
+            shape = CircleShape,
+            color = PanelSurface
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Glyph(AppIcons.ChevronDown, "回到底部", IconSizes.Medium, Ink)
+            }
+        }
+    }
+}

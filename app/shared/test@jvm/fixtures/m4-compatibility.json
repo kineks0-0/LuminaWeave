@@ -1,0 +1,50 @@
+{
+  "spec": "chara_card_v3",
+  "spec_version": "3.0",
+  "data": {
+    "name": "潮汐",
+    "description": "{{char}}是港城信使。",
+    "personality": "{{char}}说话简短。",
+    "scenario": "{{user}}在等船。",
+    "first_mes": "{{user}}，我是{{char}}。码头见。",
+    "alternate_greetings": [
+      "{{user}}，钟楼见。",
+      "{{User}}，我是{{CHAR}}。"
+    ],
+    "group_only_greetings": [],
+    "mes_example": "<START>\n{{user}}: 王城下雨了吗？\n{{char}}: 雨停了。",
+    "system_prompt": "保留项甲",
+    "post_history_instructions": "保留项乙",
+    "creator_notes": "选择第二条开场白，用标准预设输入「渡口 fog airport /east/west」。在发送前预览中核对来源。",
+    "creator": "",
+    "character_version": "1",
+    "tags": [],
+    "extensions": {
+      "audit": {
+        "note": "保留项丙"
+      }
+    },
+    "character_book": {
+      "name": "潮汐航路",
+      "extensions": {},
+      "entries": [
+        {"id":1,"comment":"航线乙","keys":["渡口"],"content":"乙线向南。","enabled":true,"constant":false,"use_regex":false,"insertion_order":20,"extensions":{}},
+        {"id":2,"comment":"航线甲","keys":["渡口"],"content":"甲线向北。","enabled":true,"constant":false,"use_regex":false,"insertion_order":10,"extensions":{}},
+        {"id":3,"comment":"码头剧情","keys":["渡口"],"content":"@@is_greeting 0\n码头剧情的暗号是白帆。","enabled":true,"constant":false,"use_regex":false,"insertion_order":30,"extensions":{}},
+        {"id":4,"comment":"整词","keys":["port"],"content":"港口设有灯塔。","enabled":true,"constant":false,"use_regex":false,"insertion_order":40,"extensions":{"match_whole_words":true}},
+        {"id":5,"comment":"雾号","keys":["FOG"],"content":"浓雾时鸣笛三声。","enabled":true,"constant":false,"use_regex":false,"insertion_order":50,"extensions":{"case_sensitive":true}},
+        {"id":6,"comment":"延后通知","keys":["渡口"],"content":"十条消息后换班。","enabled":true,"constant":false,"use_regex":false,"insertion_order":60,"extensions":{"delay":10}},
+        {"id":7,"comment":"概率为零","keys":["渡口"],"content":"这条航线没有班船。","enabled":true,"constant":false,"use_regex":false,"insertion_order":70,"extensions":{"probability":0}},
+        {"id":8,"comment":"字面路径","keys":["/east/west"],"content":"旧地图标有东西岸步道。","enabled":true,"constant":false,"use_regex":false,"insertion_order":80,"extensions":{}},
+        {"id":9,"comment":"开场隔离","keys":["码头"],"content":"这里是码头专用的路线。","enabled":true,"constant":false,"use_regex":false,"insertion_order":90,"extensions":{}},
+        {"id":10,"comment":"示例隔离","keys":["王城"],"content":"这里是王城专用的路线。","enabled":true,"constant":false,"use_regex":false,"insertion_order":100,"extensions":{}},
+        {"id":11,"comment":"停用","keys":["渡口"],"content":"航线已经停用。","enabled":false,"constant":false,"use_regex":false,"insertion_order":110,"extensions":{}},
+        {"id":12,"comment":"组合","keys":["渡口"],"content":"需同时出示船票。","enabled":true,"constant":false,"use_regex":false,"insertion_order":120,"extensions":{},"selective":true,"secondary_keys":["船票"]},
+        {"id":13,"comment":"显式概率","keys":["渡口"],"content":"启用概率开关，概率为零。","enabled":true,"constant":false,"use_regex":false,"insertion_order":130,"extensions":{"probability":0,"useProbability":true}},
+        {"id":14,"comment":"正则","keys":["渡口"],"content":"只适用于正则匹配。","enabled":true,"constant":false,"use_regex":true,"insertion_order":140,"extensions":{}},
+        {"id":15,"comment":"常驻","keys":[],"content":"{{char}}替{{user}}保管一封信。","enabled":true,"constant":true,"use_regex":false,"insertion_order":150,"extensions":{}},
+        {"id":16,"comment":"大小写对照","keys":["FOG"],"content":"只在出现大写雾号时生效。","enabled":true,"constant":false,"use_regex":false,"insertion_order":160,"extensions":{},"case_sensitive":true}
+      ]
+    }
+  }
+}

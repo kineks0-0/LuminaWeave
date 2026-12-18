@@ -1,0 +1,116 @@
+package io.github.kineks0_0.luminaweave.app
+
+import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
+import io.github.kineks0_0.luminaweave.data.local.importPreset
+import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.library.item
+import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.prompt.*
+import kotlinx.coroutines.*
+import kotlin.test.*
+
+class TavernVariablesTest {
+    @Test
+    fun branchStateSurvivesEditsAndRestartWithoutCountingPreviews() = withDatabase { path ->
+        var reply = "爬坡。{{addvar::体力::-2}}还剩{{getvar::体力}}。"
+        val calls = mutableListOf<List<PromptPart>>()
+        val client = object : ChatClient {
+            override suspend fun models(service: ChatService) = emptyList<ListedModel>()
+            override suspend fun stream(service: ChatService, model: ChatModel, parts: List<PromptPart>,
+                retries: Int, onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?,
+                onReasoning: ((String) -> Unit)?): Int? {
+                onSent()
+                if (parts.any { it.purpose == PromptPurpose.Turn }) {
+                    calls.add(parts)
+                    reply.chunked(3).forEach(onText)
+                } else onText("山路行程")
+                return null
+            }
+        }
+        val card = readCharacterCard("""{"name":"向导","description":"体力值 {{getvar::体力}}",
+            "first_mes":"{{setvar::体力::10}}出发。","alternate_greetings":["{{setvar::体力::3}}返程。"]}""".encodeToByteArray())
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                assertTrue(state.saveCharacter(card, true))
+                val chat = state.current
+                chat.rename("山路")
+                assertTrue(chat.storyVariables.isEmpty())
+                state.plugins.enableTavern(true)
+                val model = ChatModel("test", "service", "test-model", 4096, 512)
+                state.configureModel(model.item(""), ChatService(model.serviceId, "测试", "http://localhost", ""), model)
+                val preset = importPreset("""{"main_prompt":"{{decvar::体力}}点","name":"消耗"}""")
+                state.selectPreset(state.addPreset(preset.title, preset.defaults.copy(historyLimit = 2)))
+                val session = TavernSession(state)
+                val start = chat.messages.first()
+                assertTrue(session.apply(start, """{"draft":"上山","chat":{"行装":"水壶"}}"""))
+                assertEquals("上山", chat.draft)
+                repeat(3) {
+                    assertTrue(chat.promptPlan().compose(debug = true).parts.any { it.text == "9点" })
+                    assertEquals("10", chat.storyVariables["体力"])
+                }
+                val preview = chat.preview.parts
+                chat.send(this)
+                withTimeout(5000) { while (chat.busy) delay(10) }
+                assertEquals(preview, calls.single())
+                val first = chat.active
+                val message = chat.messages.last()
+                assertEquals(reply, message.text)
+                assertEquals("爬坡。还剩8。", chat.displayText(message, 0))
+                assertEquals("8", chat.storyVariables["体力"])
+                assertTrue(chat.buildPrompt(input = "继续").any { "体力值 8" in it.text })
+                reply = "避开山路。"
+                chat.regenerate(this, message)
+                withTimeout(5000) { while (chat.busy) delay(10) }
+                assertEquals(preview.map { it.role to it.text }, calls.last().map { it.role to it.text })
+                assertEquals("10", chat.storyVariables["体力"])
+                assertEquals("水壶", chat.storyVariables["行装"])
+                assertNull(session.snapshot)
+                assertFalse(session.apply(start, """{"draft":"旧分支"}"""))
+                assertEquals("", chat.draft)
+                val second = chat.active
+                chat.select(first, first.messages.first().id)
+                assertEquals("10", chat.storyVariables["体力"])
+                TavernSession(state).apply(start, """{"chat":{"行装":"背包"}}""")
+                assertEquals("背包", chat.storyVariables["行装"])
+                chat.select(second)
+                assertEquals("水壶", chat.storyVariables["行装"])
+                chat.select(first, start.id)
+                assertTrue(chat.editMessage(chat.messages.first(), "{{setvar::体力::7}}出发。"))
+                chat.select(first)
+                assertEquals("5", chat.storyVariables["体力"])
+                assertEquals("爬坡。还剩5。", chat.displayText(message, 0))
+                assertNull(chat.storyVariables["行装"])
+                chat.select(second)
+                assertEquals("7", chat.storyVariables["体力"])
+                chat.select(first)
+            }
+            reopen(path, client) { state ->
+                val chat = state.current
+                assertEquals("5", chat.storyVariables["体力"])
+                chat.select(chat.branches.last())
+                assertEquals("7", chat.storyVariables["体力"])
+                chat.selectOpening(chat.openings.last())
+                assertEquals("3", chat.storyVariables["体力"])
+                state.plugins.enableTavern(false)
+                assertTrue(chat.storyVariables.isEmpty())
+                assertEquals(chat.messages.first().text, chat.displayText(chat.messages.first(), 0))
+            }
+        }
+    }
+
+    @Test
+    fun onlyFinishedAssistantMessagesChangeState() {
+        val greeting = ChatMessage(1, 0, false, "{{setvar::n::2}}{{setvar::路::东}}")
+        val user = ChatMessage(2, 1, true, "{{incvar::n}}{{getvar::n}}")
+        val answer = ChatMessage(3, 2, false, "{{incvar::n}} {{addvar::路::岸}}{{getvar::路}}{{deletevar::路}}{{hasvar::路}}")
+        val partial = answer.copy(interrupted = true).withVariableCommands()
+        val pending = TavernStory(listOf(greeting, user, partial))
+        assertEquals("2", pending.values["n"])
+        assertEquals("{{incvar::n}}2", pending.text(user))
+        val story = TavernStory(listOf(greeting, user, answer.withVariableCommands()))
+        assertEquals("3 东岸false", story.text(answer))
+        assertEquals(mapOf("n" to "3"), story.values)
+    }
+}

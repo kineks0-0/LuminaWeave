@@ -1,0 +1,159 @@
+package io.github.kineks0_0.luminaweave.ui.library
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
+import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.library.Kind
+import io.github.kineks0_0.luminaweave.domain.library.LibraryData
+import io.github.kineks0_0.luminaweave.ui.components.AppTextField
+import io.github.kineks0_0.luminaweave.ui.components.Glyph
+import io.github.kineks0_0.luminaweave.ui.components.LibraryCover
+import io.github.kineks0_0.luminaweave.ui.components.rememberCoverPicker
+import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
+import io.github.kineks0_0.luminaweave.ui.components.CheckRow
+import io.github.kineks0_0.luminaweave.ui.theme.*
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CardSheet(
+    title: String, close: () -> Unit, action: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = PanelSurface) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = SheetInset, vertical = RowPadding)) {
+            Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                Text(title, Modifier.align(Alignment.Center), style = LocalTextStyle.current.merge(SheetTitleStyle))
+                Box(Modifier.align(Alignment.CenterEnd)) { action() }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun ProfileFields(
+    label: String, name: String, image: ByteArray?, rename: (String) -> Unit, pick: (ByteArray) -> Unit,
+    fallbackRole: Role? = null
+) {
+    var failed by remember { mutableStateOf(false) }
+    val choose = rememberCoverPicker { data ->
+        failed = data == null
+        if (data != null) pick(data)
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(84.dp).clickable(onClick = choose)) {
+            LibraryCover(name, image, Modifier.fillMaxSize().clip(CircleShape), fallbackRole)
+            Box(Modifier.align(Alignment.BottomEnd).background(PageSurface, CircleShape).padding(5.dp)) {
+                Glyph(AppIcons.Camera, "选择图片", 18)
+            }
+        }
+        AppTextField(name, rename, Modifier.weight(1f).padding(start = 16.dp), singleLine = true,
+            label = { Text(label) })
+    }
+    if (failed) Text("无法读取图片，请重新选择", color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
+internal fun BookLinks(state: AppState, draft: CharacterDraft) {
+    var showEntries by remember { mutableStateOf(false) }
+    val book = draft.bundledBook
+    draft.importWarning?.let { Text(it, Modifier.padding(vertical = 10.dp), color = Muted) }
+    if (book != null) {
+        val change: (Boolean) -> Unit = { state.characterDraft = draft.copy(includeBook = it) }
+        Row(Modifier.fillMaxWidth().clickable { showEntries = true }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Glyph(AppIcons.Book, size = 20)
+            Column(Modifier.weight(1f).padding(start = IconGap)) {
+                Text(book.title, fontWeight = Title)
+                val disabled = book.entries.count { it.unsupported != null }
+                val summary = if (disabled == 0) "" else " · ${disabled} 条将停用"
+                Text("${book.entries.size} 条目$summary", color = Muted, fontSize = NoteTextStyle.fontSize)
+            }
+            Glyph(AppIcons.ChevronRight, size = 19)
+        }
+        CheckRow("一并导入并关联", draft.includeBook, change)
+        if (showEntries) CardSheet(book.title, { showEntries = false }) {
+            for (entry in book.entries) {
+                val rule = when {
+                    entry.unsupported != null -> "将停用 · ${entry.unsupported}"
+                    !entry.enabled -> "已停用"
+                    else -> listOf(entry.trigger, entry.placement).filter { it.isNotEmpty() }.joinToString(" · ")
+                }
+                Text(entry.title, Modifier.padding(top = 12.dp), fontWeight = Title)
+                Text(rule, Modifier.padding(top = 4.dp, bottom = 10.dp), color = Muted, fontSize = SectionTextStyle.fontSize)
+            }
+            HorizontalDivider()
+            CheckRow("一并导入并关联", draft.includeBook, change)
+        }
+    }
+    LinkedBooks(state.library, draft.linkedBooks) { state.characterDraft = draft.copy(linkedBooks = it) }
+}
+
+@Composable
+internal fun LinkedBooks(library: LibraryData, linked: List<String>, change: (List<String>) -> Unit) {
+    var showLinks by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable { showLinks = true }.padding(vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Glyph(AppIcons.Book, size = 20)
+        Text("关联世界书", Modifier.padding(start = IconGap), fontWeight = Title)
+        Text(linked.mapNotNull { library.name(it) }.joinToString("、"),
+            Modifier.weight(1f).padding(horizontal = 10.dp), color = Muted)
+        Glyph(AppIcons.Plus, size = 20)
+    }
+    if (showLinks) BookLinkSheet("关联世界书", library, linked, { showLinks = false }, change)
+}
+
+@Composable
+internal fun BookLinkSheet(
+    title: String, library: LibraryData, linked: List<String>, close: () -> Unit, change: (List<String>) -> Unit
+) {
+    CardSheet(title, close) {
+        val choices = library.items.filter { it.kind == Kind.Book }
+        if (choices.isEmpty()) Text("暂无世界书", color = Muted)
+        for (item in choices) CheckRow(item.title, item.id in linked) { checked ->
+            change(if (checked) linked + item.id else linked - item.id)
+        }
+        TextButton(close, Modifier.align(Alignment.End)) { Text("完成") }
+    }
+}
+
+@Composable
+internal fun DuplicateNames(
+    library: LibraryData, draft: CharacterDraft, startChat: Boolean,
+    close: () -> Unit, save: (CharacterDraft) -> Unit
+) {
+    val role = draft.role
+    val book = draft.book
+    val suggestedRole = library.suggestName(Kind.Character, role.title.trim(), role.id)
+    val suggestedBook = book?.let { library.suggestName(Kind.Book, it.title) }
+    var roleName by remember { mutableStateOf(suggestedRole) }
+    var bookName by remember { mutableStateOf(suggestedBook.orEmpty()) }
+    val validRole = roleName.isNotBlank() && library.suggestName(Kind.Character, roleName.trim(), role.id) == roleName.trim()
+    val validBook = book == null || (bookName.isNotBlank() && library.suggestName(Kind.Book, bookName.trim()) == bookName.trim())
+    CardSheet("已有同名内容", close) {
+        if (suggestedRole != role.title.trim()) {
+            AppTextField(roleName, { roleName = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                label = { Text("角色") }, singleLine = true, isError = !validRole)
+        }
+        if (book != null && suggestedBook != book.title) {
+            AppTextField(bookName, { bookName = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                label = { Text("世界书") }, singleLine = true, isError = !validBook)
+        }
+        Text("原有资料和关联将保留", Modifier.padding(vertical = 14.dp), color = Muted)
+        PrimaryButton({
+            save(draft.copy(role = role.copy(title = roleName.trim()), bundledBook = book?.copy(title = bookName.trim())))
+        }, Modifier.fillMaxWidth().height(54.dp), enabled = validRole && validBook) {
+            Text(if (startChat) "另存并开始会话" else "另存", fontSize = RowTextStyle.fontSize)
+        }
+    }
+}

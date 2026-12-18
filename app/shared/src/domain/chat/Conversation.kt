@@ -1,0 +1,705 @@
+package io.github.kineks0_0.luminaweave.domain.chat
+
+import androidx.compose.runtime.*
+import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.character.streamSimulatedReply
+import io.github.kineks0_0.luminaweave.domain.library.LibraryData
+import io.github.kineks0_0.luminaweave.domain.library.bookUses
+import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
+import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
+import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
+import io.github.kineks0_0.luminaweave.domain.llm.ChatService
+import io.github.kineks0_0.luminaweave.domain.llm.Effort
+import io.github.kineks0_0.luminaweave.domain.llm.countInput
+import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
+import io.github.kineks0_0.luminaweave.domain.plugin.ChatFeatures
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernStopped
+import io.github.kineks0_0.luminaweave.domain.plugin.tavernPageOwner
+import io.github.kineks0_0.luminaweave.domain.plugin.withVariableCommands
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.RequestSnapshot
+import io.github.kineks0_0.luminaweave.domain.prompt.RequestScope
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPlan
+import io.github.kineks0_0.luminaweave.domain.prompt.LocalPrompt
+import io.github.kineks0_0.luminaweave.domain.prompt.ChatComponents
+import io.github.kineks0_0.luminaweave.domain.summary.ConversationMemory
+import io.github.kineks0_0.luminaweave.domain.summary.checkBudget
+import io.github.kineks0_0.luminaweave.domain.prompt.ScanOptions
+import io.github.kineks0_0.luminaweave.domain.prompt.BookEvents
+import io.github.kineks0_0.luminaweave.domain.regex.Target
+import io.github.kineks0_0.luminaweave.domain.regex.applyScripts
+import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
+import io.github.kineks0_0.luminaweave.domain.regex.ScriptOwner
+import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
+import io.github.kineks0_0.luminaweave.domain.character.expandNames
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.time.Clock
+import kotlin.time.TimeSource
+import kotlinx.coroutines.*
+
+// 负游标用于回到无开场会话的首条消息之前准备分叉；对应的待生效身份使用独立哨兵，避免与消息 ID 1 冲突。
+internal const val HistoryStart = -1
+internal const val PendingHistoryStart = Int.MIN_VALUE
+
+/** 单个会话的剧情路径和回复任务。用户切换分支后，回复仍写入发起请求的分支。 */
+internal class Conversation(
+    val id: Int,
+    initialRole: Role,
+    title: String,
+    time: String,
+    paths: List<Branch>,
+    selectedBranchId: Int,
+    private val store: ConversationStore?,
+    private val client: ChatClient,
+    val library: LibraryData,
+    private val events: MessageEvents,
+    node: Int = 0,
+    lastRequest: RequestSnapshot? = null,
+    private val experience: (Conversation) -> LocalPrompt? = { null },
+    private val syncTavern: suspend (Conversation, Branch) -> Unit = { _, _ -> },
+    features: (Conversation) -> ChatFeatures = { ChatFeatures() }
+) {
+    var role by mutableStateOf(initialRole)
+    var storedTitle by mutableStateOf(title)
+        private set
+    val title get() = storedTitle.ifBlank { role.title }
+    private var titleJob: Job? = null
+    var time by mutableStateOf(time)
+    val branches = paths.toMutableStateList()
+    var active by mutableStateOf(branches.first { it.id == selectedBranchId })
+        private set
+    val tree by derivedStateOf { BranchTree(branches, active) }
+    val preset get() = library.preset(id)
+    private val chatFeatures by derivedStateOf { features(this) }
+    val tavernEnabled get() = chatFeatures.tavern
+    val tavernFrontend get() = if (tavernEnabled) chatFeatures.frontend else null
+    val storyPath by derivedStateOf(structuralEqualityPolicy()) { messages.filterNot { it.interrupted } }
+    val story by derivedStateOf { if (tavernEnabled) TavernStory(storyPath, active.id, active.tavernFrames) else null }
+    val storyVariables get() = story?.values.orEmpty()
+    val memory = ConversationMemory(this, client, store)
+    val summary get() = active.summaryAt(messages.size)
+    /** 选择器按新版卡片排序，已开始的旧版本仍可沿原分支继续。 */
+    val openings: List<Int> get() = buildSet {
+        role.openings.forEachIndexed { index, text -> add(if (text.isBlank()) -1 else role.openingIds[index]) }
+        branches.forEach { add(it.opening) }
+    }.toList()
+
+    fun openingLabel(id: Int): String {
+        if (id == -1) return "原剧情"
+        val index = role.openingIds.indexOf(id)
+        return if (index < 0) "旧版开场白" else "开场白 ${index + 1}"
+    }
+    private var lastVisit = paths.maxOf { it.visited }
+    private var returnPosition: Pair<Branch, Int>? = null
+    private var nextMessageId = paths.maxOf { it.messages.lastOrNull()?.id ?: 0 } + 1
+
+    // 0 表示跟随分支末尾。回看时只截取可见路径，原分支的后续仍保存在 active.messages。
+    private var cursor by mutableStateOf(node)
+    val inHistory get() = cursor != 0
+    val historyPosition get() = cursor
+    // 回看期间选的身份暂存到负节点，发送时只继承到新分支。
+    val pendingPersona get() = when {
+        !inHistory -> null
+        cursor == HistoryStart -> PersonaUse(id, active.id, PendingHistoryStart)
+        else -> PersonaUse(id, active.id, -cursor)
+    }
+    val messages: List<ChatMessage>
+        get() {
+            if (!inHistory) return active.messages
+            if (cursor == HistoryStart) return emptyList()
+            val endIndex = active.messages.indexOfFirst { it.id == cursor }
+            return active.messages.take(endIndex + 1)
+        }
+
+    var lastRequest by mutableStateOf(lastRequest)
+        private set
+    var checkingBudget by mutableStateOf(false)
+        private set
+    var notice by mutableStateOf<String?>(null)
+    var draft: String
+        get() = active.draft
+        set(value) {
+            notice = null
+            active.draft = value
+            store?.draft(id, active.id, value)
+        }
+
+    var generatingBranch by mutableStateOf<Branch?>(null)
+        private set
+    val generating get() = generatingBranch != null
+    var pendingReasoning by mutableStateOf("")
+        private set
+    private var reasoningStart = TimeSource.Monotonic.markNow()
+    private var replyJob: Job? = null
+    private var replyScope: CoroutineScope? = null
+    private var budgetJob: Job? = null
+    var savingMessage by mutableStateOf(false)
+        private set
+    val busy get() = generating || checkingBudget || savingMessage
+
+    fun rename(value: String) {
+        if (value.isBlank()) return
+        titleJob?.cancel()
+        storedTitle = value.trim()
+        store?.rename(id, storedTitle)
+    }
+
+    fun cancelTasks() {
+        branches.forEach {
+            it.compression?.result?.cancel()
+            it.backgroundCheck?.cancel()
+        }
+        titleJob?.cancel()
+        budgetJob?.cancel()
+        replyScope = null
+        stop()
+    }
+
+    private fun clearPendingPersona() {
+        val use = pendingPersona ?: return
+        if (library.personas.remove(use) != null) store?.clearPersona(use)
+    }
+
+    fun select(branch: Branch, node: Int = 0) {
+        val destination = when {
+            node == HistoryStart && branch.messages.isEmpty() -> 0
+            node == branch.messages.lastOrNull()?.id -> 0
+            else -> node
+        }
+        if (branch == active && destination == cursor) return
+        returnPosition = if (destination != 0) active to cursor else null
+        moveTo(branch, destination)
+    }
+
+    fun returnToOrigin() {
+        val origin = returnPosition
+        returnPosition = null
+        moveTo(origin?.first ?: active, origin?.second ?: 0)
+    }
+
+    private fun moveTo(branch: Branch, node: Int) {
+        notice = null
+        if (branch.opening == active.opening) clearPendingPersona()
+        active = branch
+        cursor = node
+        branch.position = node
+        branch.visited = ++lastVisit
+        store?.select(id, branch.id, node, branch.visited)
+    }
+
+    private fun lastBranch(openingId: Int) = branches.filter { it.opening == openingId }.maxByOrNull { it.visited }
+
+    fun openingText(openingId: Int): String {
+        val existing = lastBranch(openingId)
+        if (existing != null) return existing.messages.firstOrNull()?.text ?: "空白对话"
+        val index = role.openingIds.indexOf(openingId)
+        if (index < 0) return "空白对话"
+        return role.greeting(index, library.name(library.personas[PersonaUse(id)]))
+    }
+
+    /** 仅首次进入时创建起点。已有开场保留消息原文，后续分叉按各自最后的访问位置恢复。 */
+    fun selectOpening(openingId: Int) {
+        if (active.opening == openingId || openingId !in openings) return
+        // 切换开场不是回看历史，不能把另一段剧情记成「回到原处」的目标。
+        returnPosition = null
+        val existing = lastBranch(openingId)
+        if (existing != null) {
+            moveTo(existing, existing.position)
+            return
+        }
+        val greeting = if (openingId < 0) null else ChatMessage(nextMessageId++, 0, false, openingText(openingId))
+        val branch = Branch(branches.last().id + 1, listOfNotNull(greeting), visited = ++lastVisit, opening = openingId)
+        branches.add(branch)
+        active = branch
+        cursor = 0
+        notice = null
+        store?.saveBranch(id, branch, greeting, select = true)
+    }
+
+    private fun replaceMessage(message: ChatMessage) {
+        for (branch in branches) {
+            val index = branch.messages.indexOfFirst { it.id == message.id }
+            if (index >= 0) branch.messages[index] = message
+        }
+    }
+
+    suspend fun editMessage(message: ChatMessage, text: String): Boolean {
+        if (busy || text.isBlank()) return false
+        val current = messages.firstOrNull { it.id == message.id } ?: return false
+        if (current.contentRevision != message.contentRevision) return false
+        if (current.text == text) return true
+        val edited = current.copy(text = text, contentRevision = current.contentRevision + 1, extensions = emptyMap())
+        val updated = if (tavernEnabled) edited.withVariableCommands() else edited
+        savingMessage = true
+        try {
+            if (store?.edit(id, updated) == false) return false
+            // 保存正文期间，其他插件仍可写入上一版本的扩展。
+            val before = tree.node(current.id).message
+            val saved = updated.copy(extensions = before.extensions + updated.extensions)
+            replaceMessage(saved)
+            events.edited(id, before, saved)
+            return true
+        } finally {
+            savingMessage = false
+        }
+    }
+
+    suspend fun saveExtension(messageId: Int, owner: String, data: MessageExtension): Boolean {
+        if (tree.node(messageId).message.contentRevision != data.basedOnRevision) return false
+        if (generatingBranch?.messages?.lastOrNull()?.id == messageId) return false
+        if (store?.saveExtension(id, messageId, owner, data) == false) return false
+        // 扩展写入不占用正文编辑锁。提交后从最新节点合并，保留并行完成的其他扩展。
+        val current = tree.node(messageId).message
+        if (current.contentRevision != data.basedOnRevision) return false
+        replaceMessage(current.copy(extensions = current.extensions + (owner to data)))
+        return true
+    }
+
+    private fun fork(path: List<ChatMessage>, origin: Branch, position: Int, persona: String?): Branch {
+        val next = Branch(branches.last().id + 1, path, visited = ++lastVisit, opening = origin.opening)
+        for ((index, message) in path.withIndex()) {
+            val data = message.extensions[tavernPageOwner(origin.id)] ?: continue
+            val copy = message.copy(extensions = message.extensions + (tavernPageOwner(next.id) to data))
+            replaceMessage(copy)
+            next.messages[index] = copy
+        }
+        next.summaries.addAll(origin.summaries.filter { it.at <= path.size })
+        // 新分支继承分支起点及分叉前的身份切换，后续剧情中的身份不带过来。
+        val nodes = path.mapTo(mutableSetOf(0)) { it.id }
+        val inherited = library.personas.filterKeys { it.chat == id && it.branch == origin.id && it.node in nodes }
+        for ((use, persona) in inherited) library.personas[use.copy(branch = next.id)] = persona
+        val personaNode = if (position == HistoryStart) 0 else position
+        if (position != 0 && personaNode in nodes && persona != null) {
+            library.personas[PersonaUse(id, next.id, personaNode)] = persona
+        }
+        if (active == origin && cursor == position) {
+            clearPendingPersona()
+            returnPosition = null
+            active = next
+            cursor = 0
+        }
+        branches.add(next)
+        return next
+    }
+
+    fun stop() {
+        val branch = generatingBranch ?: return
+        replyJob?.cancel()
+        finishReply(branch, stopped = true)
+        if (tavernEnabled) branch.tavernEvent("generation_stopped")
+    }
+
+    // 自然结束和主动停止都保留普通回复。首段前停止时没有回复节点需要更新。
+    private fun finishReply(branch: Branch, owner: String? = null, payload: String? = null, variables: Boolean = false, stopped: Boolean = false) {
+        pendingReasoning = ""
+        if (branch.awaitingFirstChunk) {
+            branch.awaitingFirstChunk = false
+            store?.saveBranch(id, branch, message = null)
+        } else {
+            val last = branch.messages.last()
+            val reply = if (owner != null && payload != null) {
+                last.copy(interrupted = false, text = last.text.trimEnd(),
+                    extensions = last.extensions + (owner to MessageExtension(last.contentRevision, payload)))
+            } else last.copy(interrupted = false)
+            val completed = when {
+                stopped && reply.text.contains("<UpdateVariable", true) -> reply.copy(
+                    extensions = reply.extensions + (TavernStopped to MessageExtension(reply.contentRevision, "1")))
+                variables && tavernEnabled -> reply.withVariableCommands()
+                else -> reply
+            }
+            branch.messages[branch.messages.lastIndex] = completed
+            store?.updateReply(id, completed)
+            replyScope?.let { checkAfterReply(it, branch) }
+        }
+        generatingBranch = null
+        replyJob = null
+        replyScope = null
+    }
+
+    fun send(scope: CoroutineScope) {
+        val prompt = draft.trim()
+        if (prompt.isEmpty()) return
+        val origin = active
+        val position = cursor
+        val path = messages.toList()
+        val sender = library.persona(this, path)
+        prepareRequest(scope, path, prompt) { request ->
+            val originalDraft = origin.draft
+            origin.draft = ""
+            val target = if (position == 0) origin else fork(path, origin, position, sender)
+            val parentId = path.lastOrNull()?.id ?: 0
+            val userMessage = ChatMessage(nextMessageId++, parentId, fromUser = true, text = prompt,
+                senderId = sender)
+            target.messages.add(userMessage)
+            generate(
+                scope, target, userMessage, request,
+                newBranch = target != origin,
+                clearDraftOf = origin.id.takeIf { target != origin },
+                originalDraft = originalDraft
+            )
+        }
+    }
+
+    fun retry(scope: CoroutineScope) {
+        if (generating || inHistory || !active.awaitingFirstChunk) return
+        // 重试复用原用户消息，输入框里可能已经是下一轮的草稿。
+        val origin = active
+        val path = messages.toList()
+        prepareRequest(scope, path) { generate(scope, origin, path.lastOrNull(), it) }
+    }
+
+    fun regenerate(scope: CoroutineScope, message: ChatMessage) {
+        if (busy) return
+        val index = messages.indexOf(message)
+        if (index < 0) return
+        // 回复从父节点分叉；用户消息保留自身，分支末尾无回复时直接补生成。
+        val path = messages.take(if (message.fromUser) index + 1 else index)
+        val origin = active
+        val position = cursor
+        val sender = library.persona(this, path)
+        prepareRequest(scope, path) {
+            if (message.fromUser && origin.messages.lastOrNull()?.id == message.id) {
+                generate(scope, origin, message, it, newBranch = false)
+            } else {
+                val target = fork(path, origin, position, sender)
+                generate(scope, target, path.lastOrNull(), it, newBranch = true)
+            }
+        }
+    }
+
+    fun rewindToEdit(message: ChatMessage): Boolean {
+        if (!message.fromUser) return false
+        val index = messages.indexOf(message)
+        if (index < 0) return false
+        val target = if (index == 0) HistoryStart else messages[index - 1].id
+        select(active, target)
+        draft = when {
+            draft.isEmpty() -> message.text
+            draft.endsWith('\n') -> draft + message.text
+            else -> "$draft\n${message.text}"
+        }
+        return true
+    }
+
+    val scriptOverrides = mutableStateMapOf<String, Boolean>()
+    class ScriptGroup(val owner: ScriptOwner, val rules: List<RegexScript>) {
+        val title get() = owner.source.label
+        fun key(script: RegexScript) = "${owner.source}:${owner.id}:${script.id}"
+    }
+    val scriptGroups by derivedStateOf {
+        listOf(
+            ScriptGroup(ScriptOwner.Global, library.globalScripts),
+            ScriptGroup(ScriptOwner(ScriptSource.Preset, preset.id), library.settingsFor(preset).scripts),
+            ScriptGroup(ScriptOwner(ScriptSource.Character, role.id), role.scripts)
+        )
+    }
+    val scripts by derivedStateOf {
+        scriptGroups.flatMap { group ->
+            group.rules.filter { it.error == null && (scriptOverrides[group.key(it)] ?: it.enabled) }
+                .map { if (it.enabled) it else it.copy(enabled = true) }
+        }
+    }
+
+    fun displayText(message: ChatMessage, depth: Int): String {
+        val text = story?.text(message) ?: message.text
+        if (scripts.isEmpty()) return text
+        val user = library.name(message.senderId ?: library.persona(this))
+        return scripts.applyScripts(text, if (message.fromUser) Target.User else Target.Reply, depth, display = true) {
+            expandNames(it, role.title, user)
+        }
+    }
+
+    fun displayReasoning(text: String, depth: Int): String {
+        if (text.isEmpty() || scripts.isEmpty()) return text
+        val user = library.name(library.persona(this))
+        return scripts.applyScripts(text, Target.Thought, depth, display = true) { expandNames(it, role.title, user) }
+    }
+
+    var localPrompt by mutableStateOf<LocalPrompt?>(null)
+
+    fun promptPlan(
+        path: List<ChatMessage> = messages, input: String = draft.trim(), branch: Branch = active,
+        personaId: String? = library.persona(this, path, branch)
+    ): PromptPlan {
+        val settings = library.settingsFor(preset)
+        val persona = personaId?.let { library.profiles[it] }
+        val uses = library.bookUses(this, persona?.id).filterNot { it.disabled }
+        val books = uses.mapNotNull { library.worldBooks[it.id] }
+        val summary = branch.summaryAt(path.size)
+        val recent = path.drop(summary?.covered ?: 0)
+        val snapshot = when {
+            !tavernEnabled -> null
+            branch == active && path == messages -> story
+            else -> TavernStory(path, branch.id, branch.tavernFrames)
+        }
+        return PromptPlan(role, persona, recent, input, books, settings, experience(this) ?: localPrompt,
+            library.profiles.toMap(), bookSources = uses.associate { it.id to it.label }, scanDepth = library.scanDepth,
+            summary = summary?.part, scripts = scripts, story = snapshot,
+            scan = ScanOptions(path.toList(), id, library.recursionSteps, library.bookBudget,
+                memory.chatModel?.modelId.orEmpty(), chatFeatures.scanAfterRegex))
+    }
+
+    // 普通预览与发送共用当前草稿的最终消息。调试明细仅由预览页持有。
+    val draftPlan by derivedStateOf { promptPlan() }
+    val preview by derivedStateOf { draftPlan.compose() }
+
+    fun buildPrompt(path: List<ChatMessage> = messages, input: String = draft.trim()): List<PromptPart> =
+        if (path == messages && input == draft.trim()) preview.parts else promptPlan(path, input).compose().parts
+
+    private class Request(
+        val service: ChatService, val config: ChatModel, val parts: List<PromptPart>, val preset: String,
+        val structured: LocalPrompt?, val activations: List<String>
+    )
+
+    private fun checkAfterReply(scope: CoroutineScope, branch: Branch) {
+        if (branch.compression == null) checkHistory(scope, branch, branch.messages.toList())
+    }
+
+    fun compress(scope: CoroutineScope, keep: Int) {
+        if (busy || active.compression?.result?.isActive == true) return
+        checkHistory(scope, active, messages.toList(), keep)
+    }
+
+    /** 后台检查取完整分支，手动压缩只取当前可见路径。两者都不读取未提交的草稿。 */
+    private fun checkHistory(scope: CoroutineScope, branch: Branch, path: List<ChatMessage>, keep: Int? = null) {
+        val summaryModel = memory.model ?: return
+        val model = memory.chatModel ?: summaryModel
+        val base = branch.summaryAt(path.size)
+        val covered = base?.covered ?: 0
+        branch.backgroundCheck?.cancel()
+        branch.backgroundCheck = scope.launch {
+            if (tavernEnabled) syncTavern(this@Conversation, branch)
+            val plan = promptPlan(path, "", branch)
+            val budget = withContext(Dispatchers.Default) {
+                plan.input.checkBudget(plan.compose().parts, model, summaryModel, path.size - covered, keep)
+            }
+            if (budget.compress == 0 || branch.summaryAt(path.size) != base || !summaryModel.matchesExceptThinking(memory.model) ||
+                !model.matchesExceptThinking(memory.chatModel ?: summaryModel)) return@launch
+            if (keep == null && (path != branch.messages || branch.compression != null)) return@launch
+            memory.compress(scope, branch, path.size, covered + budget.compress, base, summaryModel)
+        }
+    }
+
+    private fun prepareRequest(
+        scope: CoroutineScope,
+        path: List<ChatMessage>,
+        input: String = "",
+        start: (Request?) -> Unit
+    ) {
+        if (busy) return
+        notice = null
+        // 本地模拟回复没有远端模型配置，直接走同一套消息写入流程。
+        val model = library.configs[library.models[id]] ?: return start(null)
+        val service = library.services.getValue(model.serviceId)
+        if (service.needsKey) {
+            notice = "请在模型设置中重新填写 API 密钥"
+            return
+        }
+        val branch = active
+        val sender = library.persona(this, path)
+        val base = branch.summaryAt(path.size)
+        val covered = base?.covered ?: 0
+        val summaryModel = memory.model ?: model
+        val selected = experience(this)
+        checkingBudget = true
+        budgetJob = scope.launch {
+            try {
+                if (tavernEnabled) syncTavern(this@Conversation, branch)
+                val usePreview = branch == active && path == messages && input == draft.trim()
+                val plan = if (usePreview) draftPlan else promptPlan(path, input, branch, sender)
+                val composed = if (usePreview) preview else plan.compose()
+                val parts = composed.parts
+                val budget = withContext(Dispatchers.Default) {
+                    plan.input.checkBudget(parts, model, summaryModel, path.size - covered)
+                }
+                fun changed() = experience(this@Conversation) !== selected ||
+                    chatFeatures.scanAfterRegex != plan.input.scan.afterRegex ||
+                    tavernEnabled != (plan.input.story != null) ||
+                    !model.matchesExceptThinking(memory.chatModel) || library.services[model.serviceId] !== service ||
+                    (input.isNotEmpty() && input != branch.draft.trim())
+                if (changed()) return@launch
+                if (budget.turnTooLarge) {
+                    if (active == branch) notice = "未发送，本轮输入已超出可用预算"
+                    return@launch
+                }
+                // 后台压缩和发送复用同一任务。等待期间可以查看其他分支，发送仍使用提交时的路径。
+                branch.backgroundCheck?.join()
+                if (changed()) return@launch
+                val ongoing = branch.compression
+                // 回到更早的节点时，后面的摘要不适用。仅在旧节点也需要压缩时排队。
+                if (budget.compress > 0 && ongoing != null && ongoing.at > path.size) {
+                    ongoing.result.join()
+                    if (changed()) return@launch
+                }
+                val pending = branch.compression?.takeIf { plan.input.settings.history && it.at <= path.size }
+                val updated = branch.summaryAt(path.size) != base
+                val request = when {
+                    pending != null && (pending.error == null || budget.compress > 0) -> pending.result
+                    !updated && budget.compress > 0 ->
+                        memory.compress(scope, branch, path.size, covered + budget.compress, base, summaryModel)
+                    else -> null
+                }
+                if (request != null && !request.await()) return@launch
+                if (changed()) return@launch
+                val result = if (request != null || updated) {
+                    promptPlan(path, input, branch, sender).compose()
+                } else {
+                    val latest = if (branch == active && path == messages) buildPrompt(path, input)
+                        else promptPlan(path, input, branch, sender).compose().parts
+                    if (latest != parts) return@launch
+                    composed
+                }
+                val finalParts = result.parts
+                val tokens = if (finalParts === parts) budget.tokens else withContext(Dispatchers.Default) {
+                    countInput(model.modelId, finalParts)
+                }
+                if (changed()) return@launch
+                if (tokens.total > model.inputLimit) {
+                    if (active == branch) notice = "未发送，预计超出 ${library.tokenUnit.format(tokens.total - model.inputLimit)}"
+                } else {
+                    val structured = selected?.takeIf {
+                        it.extensionOwner != null && ChatComponents.format in plan.components
+                    }
+                    start(Request(service, model, finalParts, preset.id, structured, result.activations))
+                }
+            } finally {
+                checkingBudget = false
+            }
+        }
+    }
+
+    private fun generate(
+        scope: CoroutineScope,
+        branch: Branch,
+        userMessage: ChatMessage?,
+        request: Request?,
+        newBranch: Boolean = false,
+        clearDraftOf: Int? = null,
+        originalDraft: String? = null
+    ) {
+        val parentId = userMessage?.id ?: 0
+        val variables = tavernEnabled
+        replyScope = scope
+        generatingBranch = branch
+        branch.awaitingFirstChunk = true
+        branch.error = null
+        val inherited = if (newBranch) {
+            library.personas.filterKeys { it.chat == id && it.branch == branch.id }
+        } else emptyMap()
+        store?.saveBranch(id, branch, userMessage, select = newBranch && active == branch,
+            clearDraftOf = clearDraftOf, inherited = inherited, copyHistory = newBranch)
+
+        replyJob = scope.launch {
+            val activations = request?.activations ?: promptPlan(branch.messages, "", branch).compose().activations
+            if (variables) branch.tavernEvent("generation_started", JsonPrimitive(if (newBranch && userMessage == null) "regenerate" else "normal"))
+            val onText = { chunk: String ->
+                appendReply(branch, parentId, chunk, activations)
+                if (variables) branch.tavernEvent("stream_token_received", JsonPrimitive(chunk))
+            }
+            val structured = request?.structured
+            val decoder = if (structured != null) StructuredReply(onText) else null
+            try {
+                if (request == null) {
+                    role.streamSimulatedReply(userMessage?.text.orEmpty(), onText)
+                } else {
+                    val effort = request.config.thinking.chatEffort
+                    client.stream(
+                        request.service, request.config, request.parts, library.retries,
+                        onSent = { recordRequest(branch, parentId, request) },
+                        onText = if (decoder == null) onText else decoder::append,
+                        effort = effort,
+                        onReasoning = if (effort == Effort.None) null else { delta -> appendReasoning(branch, delta) }
+                    )
+                }
+                val payload = decoder?.finish()
+                if (branch.awaitingFirstChunk) throw ChatFailure("未收到回复正文")
+                // 插件停用或切换时只保留正文。
+                val owner = structured?.takeIf { experience(this@Conversation) === it }?.extensionOwner
+                finishReply(branch, owner, payload, variables)
+                if (variables) branch.tavernEvent("generation_ended", JsonPrimitive(branch.messages.lastIndex))
+                if (storedTitle.isEmpty() && userMessage?.fromUser == true) {
+                    val input = branch.messages.first { it.fromUser }.text
+                    val reply = branch.messages.last().text
+                    // 先保存首行，生成标题时切换会话、退出或请求失败也能识别这段会话。
+                    rename(firstLineTitle(input))
+                    if (request != null) titleJob = scope.launch {
+                        val result = client.generateTitle(request.service, request.config, input, reply)
+                        ensureActive()
+                        storedTitle = result
+                        store?.rename(id, result)
+                    }
+                }
+            } catch (failure: ChatFailure) {
+                pendingReasoning = ""
+                handleFailure(branch, parentId, originalDraft, failure)
+                if (variables) branch.tavernEvent("generation_stopped")
+                generatingBranch = null
+                replyJob = null
+                replyScope = null
+                if (branch.messages.lastOrNull()?.interrupted == true) checkAfterReply(scope, branch)
+            }
+        }
+    }
+
+    private fun recordRequest(branch: Branch, userMessageId: Int, request: Request) {
+        val scope = RequestScope(branch.id, request.preset, request.service.endpoint, request.config.modelId)
+        val snapshot = RequestSnapshot(userMessageId, Clock.System.now().toEpochMilliseconds(), request.parts, scope)
+        lastRequest = snapshot
+        store?.request(id, snapshot)
+    }
+
+    private fun appendReasoning(branch: Branch, delta: String) {
+        if (branch.awaitingFirstChunk) {
+            if (pendingReasoning.isEmpty()) reasoningStart = TimeSource.Monotonic.markNow()
+            pendingReasoning = if (delta.isEmpty()) "" else pendingReasoning + delta
+            return
+        }
+        // 有些服务在正文开始后才发出完整的思考摘要，保留在同一条回复中。
+        val last = branch.messages.last()
+        val previous = last.reasoning()
+        val thought = ReplyReasoning(previous?.text.orEmpty() + delta, previous?.seconds ?: 0)
+        branch.messages[branch.messages.lastIndex] = last.copy(
+            extensions = last.extensions + (ReasoningOwner to thought.extension(last.contentRevision)))
+    }
+
+    private fun appendReply(branch: Branch, userMessageId: Int, chunk: String, activations: List<String>) {
+        if (branch.awaitingFirstChunk) {
+            // 首段落盘时先标记为中断，正常结束或主动停止时再清除。进程退出也能恢复已收到的正文。
+            val events = buildMap {
+                if (activations.isNotEmpty()) put(BookEvents, MessageExtension(0, JsonArray(activations.map(::JsonPrimitive)).toString()))
+                if (pendingReasoning.isNotBlank()) {
+                    val thought = ReplyReasoning(pendingReasoning, reasoningStart.elapsedNow().inWholeSeconds)
+                    put(ReasoningOwner, thought.extension(0))
+                }
+            }
+            pendingReasoning = ""
+            val first = ChatMessage(nextMessageId++, userMessageId, fromUser = false, text = chunk,
+                interrupted = true, extensions = events)
+            branch.awaitingFirstChunk = false
+            branch.messages.add(first)
+            store?.saveBranch(id, branch, first)
+        } else {
+            val last = branch.messages.last()
+            val updated = last.copy(text = last.text + chunk)
+            branch.messages[branch.messages.lastIndex] = updated
+            store?.updateReply(id, updated)
+        }
+    }
+
+    private fun handleFailure(branch: Branch, userMessageId: Int, originalDraft: String?, failure: ChatFailure) {
+        // 已有正文时保留中断标记。首段前失败则保留用户消息供重试，只有新输入超限才退回草稿。
+        if (!branch.awaitingFirstChunk) return
+        if (!failure.overLimit || originalDraft == null) {
+            branch.error = failure.hint
+            return
+        }
+        branch.messages.removeAt(branch.messages.lastIndex)
+        branch.awaitingFirstChunk = false
+        // 等待期间用户可能已开始写下一条。
+        branch.draft = if (branch.draft.isEmpty()) originalDraft else originalDraft + "\n" + branch.draft
+        store?.reject(id, branch, userMessageId)
+        if (active == branch) notice = failure.hint
+    }
+}

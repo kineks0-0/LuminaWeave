@@ -1,0 +1,43 @@
+product:
+  type: kmp/lib
+  platforms: [ jvm, android ]
+
+dependencies:
+  - $compose.runtime
+  - $compose.foundation
+  - $compose.material3
+  - $compose.ui
+  - $compose.components.resources
+  - $compose.preview
+  - $compose.hotReload.runtimeApi
+  - $libs.androidx.lifecycle.viewmodel.compose
+  - $libs.androidx.lifecycle.runtime.compose
+  - androidx.navigationevent:navigationevent-compose:1.1.1
+  - androidx.sqlite:sqlite-bundled:2.6.2
+  - ai.koog:prompt-executor-openai-client:1.4.0
+  - ai.koog:http-client-ktor:1.4.0
+  - io.ktor:ktor-client-okhttp:3.3.3
+  - com.knuddels:jtokkit:1.1.0
+  - io.github.dokar3:quickjs-kt:1.1.3
+
+  - org.webjars.npm:zod:4.6.5
+  - org.webjars.npm:lodash:4.18.1
+  - org.webjars.npm:js-yaml:4.3.3
+  - org.webjars.npm:fast-json-patch:3.1.1
+
+dependencies@android:
+  - org.webjars:jquery:3.7.1
+  - $libs.androidx.activity.compose
+  - $compose.uiTooling
+
+test-dependencies@jvm:
+  - $compose.desktop.currentOs
+  - $libs.kotlinx.coroutines.swing
+
+settings:
+  compose:
+    enabled: true
+    resources:
+      packageName: io.github.kineks0_0.luminaweave.resources
+      # Generate public accessors so other modules (and previews) can use Res.*
+      exposedAccessors: true

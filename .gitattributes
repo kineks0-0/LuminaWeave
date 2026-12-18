@@ -1,0 +1,2 @@
+app/kotlin text eol=lf
+app/kotlin.bat text eol=crlf

@@ -1,0 +1,27 @@
+package io.github.kineks0_0.luminaweave.app.plugins
+
+import com.dokar.quickjs.binding.function
+import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
+import kotlinx.serialization.json.*
+
+/** 仅传入当前回复的显示文本。页面外的叙述由宿主按原始区间截取。 */
+internal suspend fun PluginPackage.tavernPages(text: String, source: String): List<TavernPage> {
+    require(tavernPages)
+    val result = runScript(source, """
+        if (typeof pages !== "function") throw new Error("未注册酒馆网页适配回调。")
+        JSON.stringify(await pages(displayText()))
+    """) { function("displayText") { text } }
+    var cursor = 0
+    return Json.parseToJsonElement(result).jsonArray.map {
+        val page = it.jsonObject
+        val start = page.getValue("start").jsonPrimitive.int
+        val end = page.getValue("end").jsonPrimitive.int
+        val html = page.getValue("html").jsonPrimitive
+        require(start >= cursor && start < end && end <= text.length && html.isString && html.content.isNotBlank()) {
+            "网页片段或位置无效。"
+        }
+        cursor = end
+        TavernPage(start until end, html.content, page["helper"]?.jsonPrimitive?.content)
+    }
+}

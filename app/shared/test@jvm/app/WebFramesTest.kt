@@ -1,0 +1,153 @@
+package io.github.kineks0_0.luminaweave.app
+
+import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
+import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
+import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
+import io.github.kineks0_0.luminaweave.domain.plugin.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlin.test.*
+
+class WebFramesTest {
+    @Test
+    fun restoreOnlyStartsWhenAllowed() {
+        val web = WebPreview(mode = WebRestore.Dwell, seconds = 4)
+        assertEquals(0L, web.delayMillis(true))
+        assertEquals(4000L, web.delayMillis(false))
+        assertNull(web.copy(mode = WebRestore.Latest).delayMillis(false))
+        assertEquals(0L, web.copy(mode = WebRestore.All).delayMillis(false))
+        assertNull(web.copy(automatic = false).delayMillis(true))
+        assertNull(web.copy(automatic = false).delayMillis(false))
+        assertEquals(web, WebPreferences.read(WebPreferences(preview = web).values()).preview)
+        assertTrue(WebPreferences.read(emptyMap()).preview.enabled)
+        assertFalse(WebPreferences.read(mapOf("webPreview" to 0)).preview.enabled)
+    }
+
+    @Test
+    fun latestLimitCountsFromTheEndOfOneReply() {
+        val latest = WebPreview(enabled = true, mode = WebRestore.Latest, latestLimit = 2)
+        assertEquals(0L, latest.delayMillis(true, 1))
+        assertEquals(0L, latest.delayMillis(true, 2))
+        assertNull(latest.delayMillis(true, 3))
+        assertNull(latest.delayMillis(false, 1))
+        assertEquals(0L, latest.copy(latestLimit = 0).delayMillis(true, 31))
+        assertEquals(0L, latest.copy(mode = WebRestore.Dwell).delayMillis(true, 3))
+        assertEquals(0L, latest.copy(mode = WebRestore.All).delayMillis(false, 3))
+        assertEquals(latest, WebPreferences.read(WebPreferences(preview = latest).values()).preview)
+        assertEquals(0, WebPreferences.read(emptyMap()).preview.latestLimit)
+    }
+
+    private val frame = WebFrameKey(3, 1, 2, 0, 0)
+    private val html = "<div>旧消息</div>"
+    private val bytes = byteArrayOf(7, 8, 9)
+
+    @Test
+    fun returningDuringReleaseWaitsForThePicture() = withDatabase { path ->
+        reopen(path) { state ->
+            state.changeWebPreferences(WebPreferences(preview = WebPreview(enabled = true)))
+            val frames = state.tavern.frames
+            val ready = CompletableDeferred<Unit>()
+            val size = WebFrameSize(320, 220, 350, "layout")
+            frames.save(frame, size, html, prepare = { ready.await() }) { bytes }
+            assertEquals(size, frames.sizes[frame])
+            val picture = async(start = CoroutineStart.UNDISPATCHED) { frames.read(frame, html) }
+            assertFalse(picture.isCompleted)
+            ready.complete(Unit)
+            assertContentEquals(bytes, picture.await())
+        }
+    }
+
+    @Test
+    fun restoreSizeBeforeDecodingAndDiscardOnEdit() = withDatabase { path ->
+        val layout = TavernPageSizes.Layout(readTavernFrontend(), 64..460, 1f, 1f)
+        val size = WebFrameSize(320, 220, 350, layout.profile)
+        reopen(path) { state ->
+            assertTrue(state.webPreferences.preview.enabled)
+            state.tavern.frames.save(frame, size, html) { bytes }
+            assertContentEquals(bytes, state.tavern.frames.read(frame, html))
+        }
+        reopen(path) { state ->
+            val reply = state.tavern.pageSizes.reply(3, 2, html, layout, frame = frame)
+            assertEquals(220, reply.height(0, 320))
+            assertEquals(350, reply.height(null, 320))
+            assertNull(reply.height(0, 480))
+            val frames = state.tavern.frames
+            assertContentEquals(bytes, frames.read(frame, html))
+            assertNull(frames.read(frame.copy(branch = 2), html))
+            assertNull(frames.read(frame.copy(index = 1), html))
+            assertNull(frames.read(frame, "已变更"))
+            val chat = state.chats.single { it.id == 3 }
+            assertTrue(chat.editMessage(chat.messages.last(), "修改正文"))
+            assertFalse(frame in frames.sizes)
+            assertNull(frames.read(frame, html))
+        }
+    }
+
+    @Test
+    fun editingCancelsQueuedCaptureAndInvalidatesOnlyTheEditedChat() = withDatabase { path ->
+        reopen(path) { state ->
+            val chat = state.chats.single { it.id == frame.chat }
+            val frames = state.tavern.frames
+            val edits = mutableListOf<Pair<Int, Int>>()
+            val stop = TavernSession(state, chat).observeEdits { id, revision -> edits += id to revision }
+            val message = chat.messages.last()
+            state.events.edited(chat.id + 1, message, message)
+            assertTrue(edits.isEmpty())
+            val waiting = CompletableDeferred<Unit>()
+            val job = assertNotNull(frames.save(frame, WebFrameSize(320, 220, 350, "layout"), html,
+                prepare = { waiting.await() }) { bytes })
+            assertTrue(chat.editMessage(message, "更新网页"))
+            job.join()
+            assertTrue(job.isCancelled)
+            assertEquals(listOf(message.id to message.contentRevision + 1), edits)
+            assertNull(frames.read(frame, html))
+            assertEquals(0 to 0L, frames.usage.value)
+            stop()
+            state.events.edited(chat.id, message, message)
+            assertEquals(1, edits.size)
+        }
+    }
+
+    @Test
+    fun reducingCapacityEvictsOldPicturesAndRestoresByteCount() = withDatabase { path ->
+        reopen(path) { state ->
+            val frames = state.tavern.frames
+            repeat(3) { index ->
+                val key = frame.copy(index = index)
+                frames.save(key, WebFrameSize(320, 200, 600, "layout"), html) { bytes }
+                assertContentEquals(bytes, frames.read(key, html))
+            }
+            assertEquals(3 to 9L, frames.usage.value)
+            state.changeWebPreferences(WebPreferences(preview = WebPreview(capacity = 2)))
+            assertEquals(2 to 6L, frames.usage.value)
+            assertNull(frames.read(frame, html))
+        }
+        reopen(path) { state ->
+            val frames = state.tavern.frames
+            assertEquals(2, state.webPreferences.preview.capacity)
+            assertEquals(2 to 6L, frames.usage.value)
+            frames.save(frame, WebFrameSize(320, 220, 650, "layout"), html) { bytes }
+            assertContentEquals(bytes, frames.read(frame, html))
+            assertNull(frames.read(frame.copy(index = 1), html))
+            assertEquals(2 to 6L, frames.usage.value)
+        }
+    }
+
+    @Test
+    fun disablingOrDeletingClearsPictures() = withDatabase { path ->
+        reopen(path) { state ->
+            val frames = state.tavern.frames
+            val enabled = WebPreferences(preview = WebPreview(enabled = true))
+            repeat(2) { round ->
+                state.changeWebPreferences(enabled)
+                frames.save(frame, WebFrameSize(360, 300, 410, "layout"), html) { bytes }
+                assertContentEquals(bytes, frames.read(frame, html))
+                if (round == 0) state.changeWebPreferences(WebPreferences(preview = WebPreview(enabled = false)))
+                else assertTrue(state.deleteChat(state.chats.single { it.id == frame.chat }))
+                assertNull(frames.read(frame, html))
+                assertTrue(frames.sizes.isEmpty())
+            }
+        }
+    }
+}

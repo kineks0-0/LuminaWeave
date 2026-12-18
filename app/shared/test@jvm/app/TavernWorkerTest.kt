@@ -1,0 +1,171 @@
+package io.github.kineks0_0.luminaweave.app
+
+import io.github.kineks0_0.luminaweave.app.plugins.TavernWorker
+import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
+import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.domain.plugin.*
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
+import kotlin.test.*
+
+class TavernWorkerTest {
+    @Test
+    fun cardsKeepScriptOrderAndDisabledFolders() {
+        val scripts = readTavernHelper("""{"data":{"extensions":{"tavern_helper":{"scripts":[
+            {"type":"folder","enabled":false,"scripts":[{"id":"child","content":"f()"}]},
+            {"id":"dom","content":"document.title = 'page'"},
+            {"id":"module","content":"import 'https://cdn.jsdelivr.net/gh/MagicalAstrogy/MagVarUpdate@master/artifact/bundle.js'"}
+        ]}}}}""").scripts
+        assertEquals(listOf("child", "dom", "module"), scripts.map { it.id })
+        assertFalse(scripts.first().enabled)
+        assertTrue(scripts[1].browser)
+        assertFalse(scripts[2].browser)
+    }
+
+    @Test
+    fun scriptActivationAndSwitchesAreScopedToTheChat() = withDatabase { path ->
+        val card = readCharacterCard("""{"name":"港口","description":"海路","first_mes":"登船",
+            "extensions":{"tavern_helper":{"scripts":[{"id":"port","name":"码头","enabled":true,
+            "content":"insertOrAssignVariables({port:'east'})"}]}}}""".encodeToByteArray())
+        reopen(path) { state ->
+            state.plugins.enableTavern(true)
+            assertTrue(state.saveCharacter(card, true))
+            state.tavern.refresh()
+            val chat = state.current
+            assertEquals("east", chat.storyVariables["port"])
+            val old = state.tavern.session!!
+            val script = chat.role.tavernScripts.single()
+            state.plugins.setScriptEnabled(chat, script, false)
+            state.tavern.refresh()
+            assertTrue(state.tavern.session!!.scripts.isEmpty())
+            state.start(chat.role)
+            assertTrue(state.plugins.scriptEnabled(state.current, script))
+            assertFalse(old.apply(null, """{"chat":{"port":"wrong"}}"""))
+            state.open(chat)
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            assertFalse(state.plugins.scriptEnabled(chat, chat.role.tavernScripts.single()))
+            assertEquals("east", chat.storyVariables["port"])
+        }
+    }
+
+    @Test
+    fun moduleAndEventsRunWithoutWebView() = runBlocking {
+        val plugin = readTavernFrontend()
+        val engine = TavernWorker("测试")
+        val scripts = listOf(TavernScript("trip", "行程", """
+            import lodash from 'lodash'
+            export const step = lodash.clamp(3, 0, 2)
+            $(async () => {
+                await waitGlobalInitialized('Mvu')
+                insertOrAssignVariables({start: step})
+                eventOn(tavern_events.MESSAGE_RECEIVED, i => {
+                    insertOrAssignVariables({reply: getChatMessages(i)[0].message})
+                })
+            })
+        """, true))
+        val start = """{"chatId":"1:1","variables":{},"messages":[]}"""
+        try {
+            engine.start(plugin, scripts, start)
+            assertEquals("""[{"chat":{"start":2}}]""", engine.drain().toString())
+            val next = start.replace("[]", """[{"id":1,"text":"出发","data":{}}]""")
+            engine.update(next)
+            assertEquals("""[{"chat":{"reply":"出发"}}]""", engine.drain().toString())
+            engine.update(next)
+            assertTrue(engine.drain().isEmpty())
+        } finally {
+            engine.close()
+        }
+    }
+
+    @Test
+    fun eventsWorldBooksAndOpeningSelectionUseTheCurrentSession() = runBlocking {
+        val worker = TavernWorker("会话")
+        val data = """{"chatId":"9:1","variables":{},"swipe":0,"swipes":["登船","返航"],
+            "messages":[{"id":8,"text":"登船","data":{}}],
+            "initvars":["<initvar>\ndistance: 3\n</initvar>"],
+            "books":[{"name":"航线","sources":["Character"],"entries":[{"name":"码头","content":"起点"}]}]}"""
+        val script = TavernScript("route", "航线", """
+            const {primary} = await getCharWorldbookNames('current')
+            const [entry] = await getWorldbook(primary)
+            const [opening] = getChatMessages("0", { include_swipes: true })
+            const order = []
+            for (const name of ['GENERATION_STARTED', 'STREAM_TOKEN_RECEIVED', 'GENERATION_ENDED']) {
+                eventOn(tavern_events[name], arg => order.push(arg))
+            }
+            eventOn(tavern_events.GENERATION_ENDED, async () => {
+                const next = await Mvu.parseMessage("<UpdateVariable>_.add('distance',2)</UpdateVariable>", Mvu.getCurrentMvuData())
+                if (Mvu.getMvuVariable(next, 'distance', {category:'delta'}) !== '3->5') throw Error('delta')
+                if (substitudeMacros('{{get_message_variable::stat_data.distance}}') !== '3') throw Error('macro')
+                await Mvu.setMvuVariable(next, 'distance', 6)
+                if (Mvu.getMvuVariable(next, 'distance') !== 6 || Mvu.getCurrentMvuData().stat_data.distance !== 3) throw Error("parse")
+                await Mvu.replaceCurrentMvuData(next)
+                insertOrAssignVariables({entry:entry.content, name:opening.swipes[1], order})
+                await setChatMessages([{message_id:0, swipe_id:1}])
+                await createChatMessages([{role:'user',message:'齐备'}])
+                await triggerSlash('/trigger')
+            })
+        """, true)
+        try {
+            worker.start(readTavernFrontend(), listOf(script), data)
+            worker.event("generation_started", JsonArray(listOf(JsonPrimitive("normal"))))
+            worker.event("stream_token_received", JsonArray(listOf(JsonPrimitive("文字"))))
+            worker.event("generation_ended", JsonArray(listOf(JsonPrimitive(2))))
+            val actions = worker.drain()
+            assertEquals("6", actions.first().getValue("messages").jsonObject.getValue("0")
+                .jsonObject.getValue("stat_data").jsonObject["distance"].toString())
+            assertEquals("""{"entry":"起点","name":"返航","order":["normal","文字",2]}""",
+                actions.firstNotNullOf { it["chat"] }.toString())
+            assertEquals(1, actions.firstNotNullOf { it["opening"] }.jsonPrimitive.int)
+            assertEquals("齐备", actions.single { "draft" in it }["draft"]!!.jsonPrimitive.content)
+        } finally {
+            worker.close()
+        }
+    }
+    @Test
+    fun eachListenerUsesItsOwnScriptDataAndDoesNotResetTheFloor() = runBlocking {
+        val js = TavernWorker("变量")
+        val source = """eventOn('step', async () => {
+            const v = getVariables({type:'script'})
+            const data = {stat_data:{hp:4}}
+            if (!(await Mvu.reloadInitVar(data)) || await Mvu.reloadInitVar(data)) throw Error('reload')
+            replaceVariables({index:v.index+1, hp:data.stat_data.hp}, {type:'script'})
+        })"""
+        try {
+            js.start(readTavernFrontend(), listOf("a", "b").map { TavernScript(it, it, source, true) },
+                """{"messages":[],"variables":{},"initvars":["hp: 5"],"scopes":{"script:a":{"index":0},"script:b":{"index":10}}}""")
+            js.event("step")
+            val vars = js.drain().flatMap { it.getValue("scopes").jsonObject.entries }.associate { it.key to it.value }
+            assertEquals("""{"index":1,"hp":4}""", vars["script:a"].toString())
+            assertEquals("""{"index":11,"hp":4}""", vars["script:b"].toString())
+        } finally {
+            js.close()
+        }
+    }
+
+    @Test
+    fun cardProvidedParserTakesPrecedenceAndDoesNotFallBackOnRejection() = runBlocking {
+        val js = TavernWorker("自带 MVU")
+        val script = TavernScript("mvu", "MVU", """
+            initializeGlobal('Mvu', {...Mvu, async parseMessage(text, data) {
+                if (text.includes('skip')) throw Error('skip')
+                data.stat_data.hp += 3
+                return data
+            }})
+        """, true)
+        val data = """{"variables":{},"initvars":["hp: 5"],"messages":[
+            {"id":1,"data":{},"text":"<UpdateVariable>_.add('hp',1)</UpdateVariable>"},
+            {"id":2,"data":{},"text":"skip<UpdateVariable>_.add('hp',1)</UpdateVariable>"}
+        ]}"""
+        try {
+            js.start(readTavernFrontend(), listOf(script), data)
+            assertEquals("""{"hp":8}""", js.frames()["0"].toString())
+            assertNull(js.frames()["1"])
+            js.update(data)
+            assertEquals("""{"hp":8}""", js.frames()["0"].toString())
+        } finally {
+            js.close()
+        }
+    }
+}

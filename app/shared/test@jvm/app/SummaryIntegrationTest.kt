@@ -1,0 +1,371 @@
+package io.github.kineks0_0.luminaweave.app
+
+import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.chat.Branch
+import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.library.Kind
+import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
+import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.prompt.*
+import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
+import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
+import kotlin.test.*
+import kotlinx.coroutines.*
+
+class SummaryIntegrationTest {
+    private val service = ChatService("s", "本地", "http://localhost", "")
+    private val chatModel = ChatModel("m", service.id, "local", 8512, 512)
+    private val batches = mutableListOf<List<PromptPart>>()
+    private val requests = mutableListOf<List<PromptPart>>()
+    private val replyEfforts = mutableListOf<Effort?>()
+    private val started = CompletableDeferred<Unit>()
+    private var gate: CompletableDeferred<Unit>? = null
+    private val client = object : ChatClient {
+        override suspend fun models(service: ChatService) = emptyList<ListedModel>()
+        override suspend fun stream(service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
+            onSent: () -> Unit, onText: (String) -> Unit,
+            effort: Effort?, onReasoning: ((String) -> Unit)?): Int? {
+            onSent()
+            if (parts.any { it.source == "压缩指令" }) {
+                batches.add(parts)
+                started.complete(Unit)
+                gate?.await()
+                if (model.id == "limited" && batches.size == 2) throw ChatFailure("不可用")
+                onText("摘要${batches.size}")
+            } else {
+                replyEfforts.add(effort)
+                requests.add(parts)
+                onText("回复${requests.size}")
+            }
+            return null
+        }
+    }
+
+    private fun AppState.setup(limit: Int = 100, keep: Int = 20): Conversation {
+        start(Role.Assistant)
+        current.rename("验收")
+        configureModel(LibraryItem(chatModel.id, Kind.Model, "本地"), service, chatModel)
+        updatePreset(current.preset, PromptSettings(historyLimit = limit).copy(keepRecent = keep))
+        return current
+    }
+
+    private suspend fun CoroutineScope.exchange(chat: Conversation, text: String) {
+        chat.draft = text
+        chat.send(this)
+        withTimeout(3000) { while (chat.busy) delay(1) }
+        chat.active.backgroundCheck?.join()
+    }
+
+    @Test
+    fun incrementalHistorySurvivesReplayForkAndEdit() = withDatabase { path ->
+        reopen(path, client) { state ->
+            val chat = state.setup()
+            repeat(50) { exchange(chat, "输入${it + 1}") }
+            chat.active.compression?.result?.await()
+            assertEquals(80, chat.summary?.covered)
+            assertEquals(requests.last().dropLast(19), batches.single().dropLast(1))
+            assertEquals("回复40", batches.single()[batches.single().lastIndex - 1].text)
+            repeat(20) { exchange(chat, "输入${it + 51}") }
+            chat.draft = "留到下轮"
+            val snapshot = chat.lastRequest
+            chat.compress(this, 20)
+            chat.active.backgroundCheck?.join()
+            chat.active.compression?.result?.await()
+            assertEquals(snapshot, chat.lastRequest)
+            assertEquals(listOf(100, 140), chat.active.summaries.map { it.at })
+            assertEquals(120, chat.summary?.covered)
+            val prefix = batches.last().dropLast(1)
+            assertEquals(requests.last().dropLast(19), prefix)
+            assertEquals("此前对话摘要\n摘要1", prefix.takeLast(41).first().text)
+            assertEquals("输入41", prefix.takeLast(40).first().text)
+            assertEquals("回复60", prefix.last().text)
+        }
+        reopen(path, client) { state ->
+            val chat = state.current
+            val original = chat.active
+            assertEquals("留到下轮", chat.draft)
+            assertEquals("摘要2", chat.summary?.text)
+            assertEquals(20, chat.draftPlan.input.history.size)
+            chat.select(original, original.messages[89].id)
+            assertNull(chat.summary)
+            assertEquals(90, chat.draftPlan.input.history.size)
+            chat.select(original, original.messages[109].id)
+            assertEquals("摘要1", chat.summary?.text)
+            assertEquals(30, chat.draftPlan.input.history.size)
+            exchange(chat, "分支输入")
+            assertNotSame(original, chat.active)
+            assertEquals("摘要1", chat.active.summaries.single().text)
+            assertTrue(chat.memory.edit(chat.active, 112, assertNotNull(chat.summary), "今晚会合"))
+            assertEquals("摘要2", original.summaryAt(140)?.text)
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            assertEquals(listOf("摘要1", "今晚会合"), chat.active.summaries.map { it.text })
+            assertEquals("摘要1", chat.active.summaryAt(110)?.text)
+            assertEquals("今晚会合", chat.summary?.text)
+            assertEquals(140, chat.branches.first().messages.size)
+        }
+    }
+
+    @Test
+    fun restartPreservesTheSentPrefixAndOnlyAppendsEnabledInstructions() = withDatabase { path ->
+        reopen(path, client) { state ->
+            val chat = state.setup()
+            exchange(chat, "钟楼见")
+            val settings = state.library.settingsFor(chat.preset)
+            val instructions = listOf(
+                PromptBlock(BlockType.Text, text = "记录 {{char}} 的约定。"),
+                PromptBlock(BlockType.Text, text = "不要发送", enabled = false),
+                PromptBlock(BlockType.Main, text = "压缩为一句话。")
+            )
+            state.updatePreset(chat.preset, settings.copy(compression = CompressionPreset(blocks = instructions)))
+            chat.draft = "下一轮草稿"
+        }
+        reopen(path, client) { state ->
+            val chat = state.current
+            val sent = assertNotNull(chat.lastRequest)
+            chat.compress(this, 0)
+            chat.active.backgroundCheck?.join()
+            chat.active.compression?.result?.await()
+            val request = batches.single()
+            assertEquals(sent.parts, request.take(sent.parts.size))
+            assertEquals(requests.single(), sent.parts)
+            assertEquals(listOf("回复1", "记录 ${chat.role.title} 的约定。", "压缩为一句话。"),
+                request.drop(sent.parts.size).map { it.text })
+            assertEquals(listOf("assistant", "user", "user"), request.takeLast(3).map { it.role })
+            assertSame(sent, chat.lastRequest)
+            assertEquals("下一轮草稿", chat.draft)
+        }
+    }
+
+    @Test
+    fun movedTurnAndCustomRolesSurviveRestartAndPartialCompression() = withDatabase { path ->
+        reopen(path, client) { state ->
+            val chat = state.setup()
+            val settings = chat.preset.defaults.attach(PromptText("提示", "固定要求"), false, PromptRole.User)
+                .attach(PromptText("范例", "示例回复"), false, PromptRole.Assistant)
+            state.updatePreset(chat.preset, settings.move(settings.blocks.lastIndex, 0))
+            exchange(chat, "前文")
+            exchange(chat, "留在近期")
+            assertEquals("留在近期", requests.last().first().text)
+        }
+        reopen(path, client) { state ->
+            val chat = state.current
+            assertEquals(requests.last(), chat.lastRequest!!.parts)
+            chat.compress(this, 2)
+            chat.active.backgroundCheck?.join()
+            chat.active.compression?.result?.await()
+            val batch = batches.single()
+            assertEquals(listOf("前文", "回复1"), batch.filter { it.dialogue }.map { it.text })
+            assertTrue(batch.none { it.text == "留在近期" || it.text == "回复2" })
+            assertEquals("user", batch.single { it.text == "固定要求" }.role)
+            assertEquals("assistant", batch.single { it.text == "示例回复" }.role)
+        }
+    }
+
+    @Test
+    fun snapshotKeepsOnlyWorldBookEntriesAlsoActiveWithinCoverage() = runBlocking {
+        val state = AppState(false, client = client)
+        val chat = state.setup()
+        val book = WorldBook("port", "港城", listOf(
+            WorldEntry("始终", "常驻设定", constant = true),
+            WorldEntry("前文", "已知地点", listOf("东岸")),
+            WorldEntry("后文", "周三闭馆", listOf("档案馆"))
+        ))
+        state.library.worldBooks[book.id] = book
+        state.library.globalBooks.add(book.id)
+        exchange(chat, "东岸见")
+        exchange(chat, "档案馆在哪")
+        val original = assertNotNull(chat.lastRequest)
+        assertTrue(original.parts.any { it.text == "周三闭馆" })
+        chat.compress(this, 2)
+        chat.active.backgroundCheck?.join()
+        chat.active.compression?.result?.await()
+        val prefix = batches.single().dropLast(1)
+        assertTrue(prefix.any { it.text == "常驻设定" })
+        assertTrue(prefix.any { it.text == "已知地点" })
+        assertEquals(original.parts.dropLast(1).filterNot { it.text == "周三闭馆" }, prefix)
+        assertEquals(original, chat.lastRequest)
+    }
+
+    @Test
+    fun disablingSnapshotOnlySendsTheSelectedHistoryAndCustomInstructions() = runBlocking {
+        val state = AppState(false, client = client)
+        val chat = state.setup()
+        exchange(chat, "钟楼见")
+        val settings = state.library.settingsFor(chat.preset)
+        state.updatePreset(chat.preset, settings.copy(compression = CompressionPreset(false,
+            listOf(PromptBlock(BlockType.Main, text = "记录时间")))))
+        chat.compress(this, 1)
+        chat.active.backgroundCheck?.join()
+        chat.active.compression?.result?.await()
+        assertEquals(listOf("用户\n钟楼见", "记录时间"), batches.single().map { it.text })
+    }
+
+    @Test
+    fun changingPresetOrModelDoesNotSendTheOldSystemPrompt() = runBlocking {
+        val state = AppState(false, client = client)
+        val chat = state.setup()
+        exchange(chat, "原文")
+        val model = chatModel.copy(id = "other", modelId = "another")
+        state.library.configs[model.id] = model
+        state.selectSummaryModel(model.id)
+        chat.compress(this, 1)
+        chat.active.backgroundCheck?.join()
+        chat.active.compression?.result?.await()
+        assertEquals("用户\n原文", batches.single().first().text)
+        state.selectSummaryModel(null)
+        state.selectPreset(PromptPreset.Light)
+        chat.memory.compress(this, chat.active, 2, 1, null, chatModel).await()
+        assertEquals("用户\n原文", batches.last().first().text)
+        assertTrue(batches.flatten().none { it.role == "system" })
+    }
+
+    @Test
+    fun changingEffortWhileWaitingForCompressionOnlyAffectsNextTurn() = runBlocking {
+        val state = AppState(false, client = client)
+        val chat = state.setup(6, 2)
+        val settings = Thinking(manual = listOf(Effort.Low, Effort.High), chat = Effort.Low)
+        state.library.configs[chatModel.id] = chatModel.copy(thinking = settings)
+        gate = CompletableDeferred()
+        repeat(3) { exchange(chat, "第${it + 1}轮") }
+        withTimeout(3000) { started.await() }
+        chat.draft = "已提交"
+        chat.send(this)
+        state.setChatEffort(chatModel.id, Effort.High)
+        gate!!.complete(Unit)
+        withTimeout(3000) { while (chat.busy) delay(1) }
+        assertEquals("已提交", requests.last().last().text)
+        assertEquals(Effort.Low, replyEfforts.last())
+        exchange(chat, "下一轮")
+        assertEquals(Effort.High, replyEfforts.last())
+    }
+
+    @Test
+    fun submittedTurnWaitsOnceAndStaysOnOriginalBranch() = runBlocking {
+        val chat = AppState(false, client = client).setup(6, 2)
+        val east = chat.active
+        val west = Branch(2, emptyList(), draft = "西岸草稿")
+        chat.branches.add(west)
+        gate = CompletableDeferred()
+        repeat(3) { exchange(chat, "第${it + 1}轮") }
+        withTimeout(3000) { started.await() }
+        chat.draft = "东岸"
+        chat.send(this)
+        chat.select(west)
+        chat.send(this)
+        assertTrue(chat.checkingBudget)
+        assertEquals(3, requests.size)
+        gate!!.complete(Unit)
+        withTimeout(3000) { while (chat.busy) delay(1) }
+        assertSame(west, chat.active)
+        assertEquals("西岸草稿", chat.draft)
+        assertTrue(west.messages.isEmpty())
+        assertNull(chat.summary)
+        assertEquals(4, requests.size)
+        assertEquals("东岸", east.messages[6].text)
+        assertEquals(1, batches.size)
+        assertEquals(listOf("此前对话摘要\n摘要1", "第3轮", "回复3", "东岸"), requests.last().takeLast(4).map { it.text })
+    }
+
+    @Test
+    fun unrelatedBranchCanReplyWhileBackgroundSummaryIsPending() = runBlocking {
+        val chat = AppState(false, client = client).setup(6, 2)
+        val east = chat.active
+        val west = Branch(2, emptyList())
+        chat.branches.add(west)
+        gate = CompletableDeferred()
+        repeat(3) { exchange(chat, "东岸") }
+        withTimeout(3000) { started.await() }
+        chat.select(west)
+        exchange(chat, "西岸")
+        assertEquals("回复4", chat.messages.last().text)
+        val snapshot = assertNotNull(chat.lastRequest)
+        gate!!.complete(Unit)
+        east.compression?.result?.await()
+        assertNull(chat.summary)
+        assertEquals(4, east.summaries.single().covered)
+        assertEquals(snapshot, chat.lastRequest)
+    }
+
+    @Test
+    fun oldNodeWaitsForItsOwnSummaryBeforeCreatingBranch() = runBlocking {
+        val state = AppState(false, client = client)
+        val chat = state.setup()
+        repeat(4) { exchange(chat, "原文${it + 1}") }
+        val original = chat.active
+        chat.select(original, original.messages[3].id)
+        state.updatePreset(chat.preset, PromptSettings(historyLimit = 4).copy(keepRecent = 1))
+        gate = CompletableDeferred()
+        chat.draft = "新剧情"
+        chat.send(this)
+        withTimeout(3000) { started.await() }
+        assertEquals(1, chat.branches.size)
+        assertEquals("新剧情", chat.draft)
+        gate!!.complete(Unit)
+        withTimeout(3000) { while (chat.busy) delay(1) }
+        assertEquals(2, chat.branches.size)
+        assertEquals(8, original.messages.size)
+        assertEquals(6, chat.messages.size)
+        assertEquals(3, chat.summary?.covered)
+        assertEquals(listOf("此前对话摘要\n摘要1", "回复2", "新剧情"), requests.last().takeLast(3).map { it.text })
+        assertTrue(batches.single().none { "原文3" in it.text || "新剧情" in it.text })
+    }
+
+    @Test
+    fun switchingToChatModelOnlyResumesRemainingBatches() = runBlocking {
+        val state = AppState(false, client = client)
+        val chat = state.setup()
+        val capacity = countInput("summary", CompressionPreset().instructions()).total + 130 + 60
+        val limited = ChatModel("limited", service.id, "summary", capacity, 60)
+        state.library.configs[limited.id] = limited
+        state.selectSummaryModel(limited.id)
+        exchange(chat, "甲".repeat(90))
+        exchange(chat, "乙".repeat(90))
+        val snapshot = chat.lastRequest
+        chat.compress(this, 0)
+        chat.active.backgroundCheck?.join()
+        assertFalse(assertNotNull(chat.active.compression).result.await())
+        assertNull(chat.summary)
+        assertEquals("不可用", chat.active.compression?.error)
+        chat.memory.retry(this, chat.active, useChat = true)
+        chat.active.compression?.result?.await()
+        assertEquals("已有摘要\n摘要1", batches.last().first().text)
+        assertTrue(batches.last().none { '甲' in it.text })
+        assertTrue(batches.last().any { '乙' in it.text })
+        assertEquals(4, chat.active.summaries.single().covered)
+        assertEquals(limited, chat.memory.model)
+        assertEquals(snapshot, chat.lastRequest)
+    }
+
+    @Test
+    fun oversizedDraftSkipsCompressionAndOversizedPromptKeepsDraftAndSnapshot() = runBlocking {
+        val state = AppState(false, client = client)
+        val chat = state.setup()
+        exchange(chat, "首轮")
+        val snapshot = assertNotNull(chat.lastRequest)
+        exchange(chat, "文".repeat(7994))
+        assertTrue(batches.isEmpty())
+        assertEquals(7994, chat.draft.length)
+        assertEquals(snapshot, chat.lastRequest)
+
+        fun fixed(length: Int) = state.updatePreset(chat.preset, PromptSettings(listOf(
+            PromptBlock(BlockType.Text, text = "设".repeat(length)), PromptBlock(BlockType.History)
+        )))
+        fixed(8573)
+        exchange(chat, "新输入")
+        assertEquals(1, batches.size)
+        assertEquals(2, chat.summary?.covered)
+        assertEquals(2, chat.messages.size)
+        assertEquals("新输入", chat.draft)
+        assertEquals(snapshot, chat.lastRequest)
+        assertEquals(1, requests.size)
+        assertEquals(8600, countInput("local", chat.preview.parts).total)
+        assertTrue("600 Token" in chat.notice.orEmpty())
+        fixed(7873)
+        exchange(chat, "新输入")
+        assertEquals(7900, countInput("local", requests.last()).total)
+        assertEquals(2, requests.size)
+        assertEquals("", chat.draft)
+    }
+}

@@ -1,0 +1,190 @@
+package io.github.kineks0_0.luminaweave.ui.chat.panels
+
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import kotlinx.coroutines.launch
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.navigation.Panel
+import io.github.kineks0_0.luminaweave.ui.components.CheckRow
+import io.github.kineks0_0.luminaweave.ui.components.Action
+import io.github.kineks0_0.luminaweave.ui.components.PanelTitle
+import io.github.kineks0_0.luminaweave.ui.components.SegmentedTabs
+import io.github.kineks0_0.luminaweave.ui.components.SegmentTab
+import io.github.kineks0_0.luminaweave.ui.settings.PresetPicker
+import io.github.kineks0_0.luminaweave.ui.components.Glyph
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.kineks0_0.luminaweave.ui.library.PersonaPicker
+import io.github.kineks0_0.luminaweave.ui.settings.ModelPicker
+import io.github.kineks0_0.luminaweave.ui.settings.ServiceForm
+import io.github.kineks0_0.luminaweave.ui.theme.*
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ChatPanel(state: AppState, panel: Panel, go: (Panel?) -> Unit) {
+    if (panel == Panel.Preview) {
+        PromptPreview(state) { go(null) }
+        return
+    }
+    val pickingModel = panel == Panel.Model
+    val sheet = if (pickingModel) rememberBottomSheetState(SheetValue.Hidden)
+        else rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    val handleHeight = 39.dp
+    val expansion = if (pickingModel) rememberModelExpansion(sheet) else null
+    ModalBottomSheet(
+        onDismissRequest = { go(null) },
+        sheetState = sheet,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !pickingModel),
+        containerColor = PanelSurface,
+        scrimColor = OverlayScrim,
+        dragHandle = {
+            val handle = if (expansion != null) Modifier.nestedScroll(expansion).verticalScroll(rememberScrollState())
+                else Modifier
+            Box(handle.height(handleHeight).wrapContentHeight().size(46.dp, 5.dp).background(SheetHandle, CircleShape))
+        }
+    ) {
+        val limit = if (expansion != null) {
+            val scope = rememberCoroutineScope()
+            NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = true) {
+                scope.launch {
+                    sheet.hide()
+                    go(null)
+                }
+            }
+            val bottom = BottomSheetDefaults.modalWindowInsets.asPaddingValues().calculateBottomPadding()
+            val height = with(LocalDensity.current) {
+                (LocalWindowInfo.current.containerSize.height - expansion.gap).toDp()
+            }
+            Modifier.heightIn(max = height - handleHeight - bottom).nestedScroll(expansion)
+        } else Modifier
+        Column(limit.verticalScroll(rememberScrollState()).padding(start = PageInset, end = PageInset, bottom = PageInset)) {
+            when (panel) {
+                Panel.Welcome -> {
+                    Text("连接聊天模型", Modifier.padding(top = 11.dp), style = LocalTextStyle.current.merge(WelcomeTitleStyle))
+                    Spacer(Modifier.height(26.dp))
+                    Action("选择服务商") { go(Panel.Model) }
+                    TextButton({ go(null) }, Modifier.padding(top = 8.dp).fillMaxWidth().height(54.dp)) {
+                        Text("暂时跳过", style = LocalTextStyle.current.merge(SubheadingStyle))
+                    }
+                }
+                Panel.Model -> ModelPicker(state, go)
+                Panel.SummaryModel -> MemoryModelPicker(state, "记忆压缩模型", state.library.summaryModel) {
+                    state.selectSummaryModel(it)
+                    go(null)
+                }
+                Panel.OrganizationModel -> MemoryModelPicker(state, "记忆整理模型", state.library.organizationModel) {
+                    state.selectOrganizationModel(it)
+                    go(null)
+                }
+                Panel.Memory -> MemoryPanel(state, go)
+                Panel.Usage -> UsagePanel(state, go)
+                Panel.Service -> ServiceForm(state) { go(null) }
+                Panel.Persona -> PersonaPicker(state, go)
+                Panel.Books -> ChatBooksPanel(state) { go(Panel.Options) }
+                Panel.Regex -> {
+                    val chat = state.current
+                    var local by remember(chat.id) { mutableStateOf(false) }
+                    PanelTitle("正则") { go(Panel.Options) }
+                    if (chat.scriptGroups.all { it.rules.isEmpty() }) Text("暂无正则", color = Muted)
+                    else SegmentedTabs(if (local) 1 else 0, 2f) {
+                        SegmentTab("全局生效", !local) { local = false }
+                        SegmentTab("仅本次会话", local) { local = true }
+                    }
+                    for (group in chat.scriptGroups) {
+                        if (group.rules.isEmpty()) continue
+                        Text(group.title, style = NoteTextStyle)
+                        for (script in group.rules) {
+                            if (script.error != null) {
+                                Text("${script.name} · ${script.error}", style = NoteTextStyle)
+                                continue
+                            }
+                            val override = chat.scriptOverrides[group.key(script)]
+                            val checked = if (local) override ?: script.enabled else script.enabled
+                            CheckRow(script.name, checked) { enabled ->
+                                state.setScriptEnabled(group, script, enabled, local)
+                            }
+                        }
+                    }
+                    if (local && chat.scriptOverrides.isNotEmpty()) {
+                        TextButton({ chat.scriptOverrides.clear() }) { Text("恢复默认") }
+                    }
+                }
+                Panel.Preset -> PresetPicker(state, go)
+                Panel.Opening -> {
+                    val chat = state.current
+                    PanelTitle("切换开场白") { go(Panel.Options) }
+                    for (opening in chat.openings) {
+                        Row(Modifier.fillMaxWidth().clickable {
+                            chat.selectOpening(opening)
+                            go(null)
+                        }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(chat.openingLabel(opening), fontWeight = Title)
+                                Text(chat.openingText(opening), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (opening == chat.active.opening) Glyph(AppIcons.Check, "当前开场白", 20)
+                        }
+                    }
+                }
+                Panel.Options -> ChatOptionsPanel(state, go)
+                Panel.Plugins -> ChatPluginsPanel(state) { go(Panel.Options) }
+                Panel.Overview, Panel.Role, Panel.Preview, Panel.Services, Panel.StreamingPreview,
+                Panel.Display, Panel.DeveloperOptions, Panel.DesignSystem, Panel.PluginLog -> Unit
+            }
+        }
+    }
+    if (pickingModel && sheet.hasExpandedState) {
+        LaunchedEffect(sheet) { sheet.expand() }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun rememberModelExpansion(sheet: SheetState): ModelExpansion {
+    val maxGap = LocalWindowInfo.current.containerSize.height * 0.1f
+    return remember(sheet, maxGap) { ModelExpansion(maxGap) }
+}
+
+private class ModelExpansion(private val maxGap: Float) : NestedScrollConnection {
+    var gap by mutableFloatStateOf(maxGap)
+        private set
+
+    private fun drag(delta: Float): Offset {
+        val previous = gap
+        gap = (previous + delta).coerceIn(0f, maxGap)
+        return Offset(0f, gap - previous)
+    }
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+        if (source == NestedScrollSource.UserInput && available.y < 0) drag(available.y) else Offset.Zero
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        if (source == NestedScrollSource.UserInput && available.y > 0) drag(available.y) else Offset.Zero
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        if (gap == 0f || gap == maxGap) return Velocity.Zero
+        val projected = gap + available.y * 0.12f
+        val target = if (projected < maxGap / 2) 0f else maxGap
+        animate(gap, target, initialVelocity = available.y, animationSpec = spring(stiffness = 400f)) { value, _ ->
+            gap = value.coerceIn(0f, maxGap)
+        }
+        return Velocity(0f, available.y)
+    }
+}

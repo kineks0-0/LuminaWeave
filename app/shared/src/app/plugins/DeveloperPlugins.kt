@@ -1,0 +1,220 @@
+package io.github.kineks0_0.luminaweave.app.plugins
+
+import androidx.compose.runtime.*
+import io.github.kineks0_0.luminaweave.data.local.ChatStore
+import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
+import io.github.kineks0_0.luminaweave.domain.chat.*
+import io.github.kineks0_0.luminaweave.domain.plugin.*
+import kotlinx.coroutines.*
+
+internal class DeveloperPlugins(
+    private val store: ChatStore?,
+    private val events: MessageEvents,
+    private val chats: List<Conversation>,
+    private val scope: CoroutineScope
+) {
+    private var bundled by mutableStateOf<PluginPackage?>(null)
+    private var update by mutableStateOf<PluginPackage?>(null)
+    val frontend get() = update ?: bundled
+    // 旧版独立包只有网页入口，保留其网页识别规则，同时使用内置会话运行时。
+    val tavernEngine get() = update?.takeIf { "onTavernRuntime" in it.script } ?: bundled
+    val frontendUpdated get() = update != null
+
+    suspend fun loadFrontend() {
+        if (bundled == null) bundled = readTavernFrontend()
+    }
+
+    val installed = mutableStateListOf<PluginPackage>()
+    val activationErrors = mutableStateMapOf<String, String>()
+    private val overrides = mutableStateMapOf<Pair<String, Int>, Boolean>()
+    private val runtimes = mutableStateMapOf<String, TimelinePlugin>()
+    private val jobs = mutableMapOf<String, Job>()
+    // 与预设的用法一致，0 存放应用选择，正数对应实际会话。
+    private val choices = mutableStateMapOf<Int, ViewChoice>()
+
+    fun selected(chat: Conversation? = null): SelectedView? {
+        val choice = choices[chat?.id ?: 0] ?: return null
+        val plugin = installed.find { it.id == choice.pluginId } ?: return null
+        if (!plugin.enabled || choice.slot !in plugin.views) return null
+        if (chat == null) {
+            if (choice.slot != ViewSlot.Home || !plugin.allows(ReadRoles)) return null
+        } else if (choice.slot == ViewSlot.Home || !active(plugin, chat) || !plugin.allows(ReadMessage)) return null
+        return SelectedView(plugin, choice.slot)
+    }
+
+    fun prompt(chat: Conversation) = selected(chat)?.plugin?.localPrompt
+
+    var tavernEnabled by mutableStateOf(false)
+        private set
+
+    var tavernHelper by mutableStateOf(true)
+        private set
+
+    fun enableTavernHelper(enabled: Boolean) {
+        tavernHelper = enabled
+        store?.preference("tavernHelper", enabled)
+    }
+
+    fun enableTavern(enabled: Boolean) {
+        tavernEnabled = enabled
+        store?.preference("tavernEnabled", enabled)
+        PluginLog.write(TavernCompatibility.name, if (enabled) "全局启用" else "全局停用")
+    }
+
+    val chatPlugins get() = installed.filter { it.supportsChats && it.enabled }
+
+    fun scriptEnabled(chat: Conversation, script: TavernScript) = overrides[script.key to chat.id] ?: script.enabled
+
+    suspend fun setScriptEnabled(chat: Conversation, script: TavernScript, enabled: Boolean) {
+        val override = enabled.takeIf { it != script.enabled }
+        if (store?.setChatPlugin(chat.id, script.key, override) == false) return
+        val key = script.key to chat.id
+        if (override == null) overrides.remove(key) else overrides[key] = override
+    }
+
+    fun features(chat: Conversation) = ChatFeatures(
+        scanAfterRegex = tavernEnabled || chatPlugins.any {
+            it.scanAfterRegex && it.allows(ComposePrompt) && active(it, chat)
+        },
+        tavern = tavernEnabled, frontend = frontend
+    )
+
+    fun select(chat: Conversation?, view: SelectedView?) {
+        val id = chat?.id ?: 0
+        if (view == null) choices.remove(id)
+        else {
+            require((chat == null) == (view.slot == ViewSlot.Home) && view.slot in view.plugin.views)
+            choices[id] = ViewChoice(view.plugin.id, view.slot)
+        }
+        store?.selectView(id, choices[id])
+    }
+
+    fun runtime(plugin: PluginPackage) = runtimes[plugin.id]
+    fun overrideFor(plugin: PluginPackage, chat: Conversation) = overrides[plugin.id to chat.id]
+    fun active(plugin: PluginPackage, chat: Conversation) = plugin.enabled && plugin.supportsChats &&
+        (overrideFor(plugin, chat) ?: plugin.defaultEnabled)
+
+    fun restore(saved: ChatStore.Saved) {
+        tavernEnabled = saved.tavernEnabled
+        tavernHelper = saved.tavernHelper
+        update = saved.plugins.firstOrNull { it.tavernPages }
+        installed.addAll(saved.plugins.filterNot { it.tavernPages })
+        overrides.putAll(saved.pluginOverrides)
+        choices.putAll(saved.views)
+        for (plugin in installed) restart(plugin)
+        chats.firstOrNull()?.let(::open)
+    }
+
+    private fun stop(id: String) {
+        jobs.remove(id)?.cancel()
+        runtimes.remove(id)
+    }
+
+    private fun restart(plugin: PluginPackage) {
+        PluginLog.write(plugin.name, if (plugin.enabled) "启动插件 ${plugin.version}" else "插件已停用")
+        stop(plugin.id)
+        if (!plugin.enabled) return
+        val runtime = if (plugin.supportsChats && EditEvents in plugin.declarations) TimelinePlugin(plugin) else null
+        if (runtime != null) runtimes[plugin.id] = runtime
+        jobs[plugin.id] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (plugin.scope != "session") launch {
+                try {
+                    plugin.activate()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    activationErrors[plugin.id] = e.message ?: "应用插件启动失败。"
+                }
+            }
+            runtime?.listen(events) { id -> chats.find { it.id == id && active(plugin, it) } }
+        }
+        if (runtime != null) for (chat in chats) if (active(plugin, chat)) runtime.session(chat.id, "activate")
+    }
+
+    fun open(chat: Conversation) {
+        for (plugin in installed) if (active(plugin, chat)) runtime(plugin)?.session(chat.id, "open")
+    }
+
+    fun forget(chatId: Int) {
+        choices.remove(chatId)
+        overrides.keys.removeAll { it.second == chatId }
+        for (plugin in installed) {
+            runtime(plugin)?.forget(chatId)
+        }
+    }
+
+    suspend fun restoreFrontend() = setFrontend(null)
+
+    private suspend fun setFrontend(candidate: PluginPackage?) = withContext(NonCancellable) {
+        check(store?.saveTavernFrontend(candidate) != false) { "无法保存酒馆网页适配包。" }
+        update = candidate
+        PluginLog.write(TavernCompatibility.name, "使用网页适配包 ${frontend?.version}")
+    }
+
+    /** 安装时仅用示例数据试运行，更新沿用已保存的开关。 */
+    suspend fun install(candidate: PluginPackage) {
+        if (candidate.tavernPages) {
+            val sample = "出发。<div>船票</div>抵达。"
+            val pages = candidate.tavernPages(sample, "试运行")
+            require(pages.singleOrNull()?.range?.let { sample.substring(it) } == "<div>船票</div>") {
+                "酒馆网页适配包未正确识别示例页面。"
+            }
+            return setFrontend(candidate)
+        }
+        require(!candidate.builtIn) { "不能覆盖内建插件。" }
+        if (candidate.scope != "session") candidate.activate()
+        if (candidate.supportsChats) {
+            val sample = MessageEdited(1, 1, 1, false)
+            if ((!candidate.scanAfterRegex && candidate.views.isEmpty() && candidate.requests.isEmpty()) ||
+                EditEvents in candidate.declarations) {
+                candidate.timelineTitle(sample, "角色抵达东岸码头。", false, preview = true)
+            }
+            for (id in candidate.requests.keys) candidate.composeRequest(id, "东岸码头")
+            for (reason in candidate.sessionEvents) candidate.requestUpdates(1, false, reason, listOf(sample))
+        }
+        for (slot in candidate.views.keys) {
+            val view = SelectedView(candidate, slot)
+            view.render(mapOf("current" to "角色"), "角色抵达东岸码头。")
+        }
+        val current = installed.find { it.id == candidate.id }
+        save(candidate.copy(enabled = current?.enabled == true, defaultEnabled = current?.defaultEnabled == true))
+    }
+
+    suspend fun enable(plugin: PluginPackage, enabled: Boolean) {
+        if (plugin.tavernPages) enableTavern(enabled) else save(plugin.copy(enabled = enabled))
+    }
+
+    suspend fun setDefault(plugin: PluginPackage, enabled: Boolean) = save(plugin.copy(defaultEnabled = enabled))
+
+    suspend fun setOverride(plugin: PluginPackage, chat: Conversation, enabled: Boolean?) = withContext(NonCancellable) {
+        require(!plugin.tavernPages && plugin.supportsChats && chat in chats)
+        if (store?.setChatPlugin(chat.id, plugin.id, enabled) == false) return@withContext
+        val key = plugin.id to chat.id
+        val wasActive = active(plugin, chat)
+        if (enabled == null) overrides.remove(key) else overrides[key] = enabled
+        PluginLog.write(plugin.name, "会话 ${chat.id} " + if (active(plugin, chat)) "启用" else "停用")
+        if (!active(plugin, chat)) runtime(plugin)?.forget(chat.id)
+        else if (!wasActive) runtime(plugin)?.session(chat.id, "activate")
+        Unit
+    }
+
+    // 离开设置页也要完成已提交的变更，保持内存和数据库一致。
+    private suspend fun save(plugin: PluginPackage) = withContext(NonCancellable) {
+        check(store?.savePlugin(plugin) != false) { "无法保存插件。" }
+        val index = installed.indexOfFirst { it.id == plugin.id }
+        if (index < 0) installed.add(plugin) else installed[index] = plugin
+        activationErrors.remove(plugin.id)
+        restart(plugin)
+    }
+
+    suspend fun uninstall(plugin: PluginPackage) = withContext(NonCancellable) {
+        require(!plugin.builtIn) { "内建插件只能停用。" }
+        check(store?.deletePlugin(plugin.id) != false) { "无法卸载插件。" }
+        stop(plugin.id)
+        PluginLog.write(plugin.name, "已卸载")
+        overrides.keys.removeAll { it.first == plugin.id }
+        choices.entries.removeAll { it.value.pluginId == plugin.id }
+        activationErrors.remove(plugin.id)
+        installed.remove(plugin)
+    }
+}

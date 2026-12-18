@@ -1,0 +1,62 @@
+package io.github.kineks0_0.luminaweave.ui.settings
+
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.navigation.Panel
+import io.github.kineks0_0.luminaweave.app.navigation.Tab
+import io.github.kineks0_0.luminaweave.domain.library.LibraryData
+import io.github.kineks0_0.luminaweave.domain.library.demoModel
+import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
+import io.github.kineks0_0.luminaweave.domain.llm.ChatService
+import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
+import io.github.kineks0_0.luminaweave.ui.theme.AppIcons
+import io.github.kineks0_0.luminaweave.ui.components.*
+import io.github.kineks0_0.luminaweave.ui.theme.SectionTextStyle
+
+@Composable
+internal fun ModelPicker(state: AppState, go: (Panel?) -> Unit) {
+    val settings = state.tab == Tab.Settings
+    val selected = state.library.models[if (settings) 0 else state.current.id]
+    PanelTitle(if (settings) "聊天模型" else "选择聊天模型")
+    val current = state.library.configs[selected]
+    if (current != null) EffortSlider(current.thinking) { state.setChatEffort(current.id, it) }
+    ConfiguredModels(state.library, selected, chatPicker = true) { service, model ->
+        if (service.needsKey) state.editService(service, model) else {
+            state.configureModel(state.library.items.first { it.id == model.id })
+            if (model.thinking.levels.isEmpty()) go(null)
+        }
+    }
+    if (state.library.services.isNotEmpty()) GroupDivider()
+    for (preset in ServicePreset.entries) {
+        if (state.library.services.values.none { it.preset == preset }) {
+            PanelRow(serviceIcon(preset.name, preset.baseUrl), "添加 ${preset.name} 服务") {
+                state.editService(preset.newService())
+            }
+        }
+    }
+    PanelRow(chatCompletionsIcon, "自定义服务", "OpenAI 兼容") { state.editService() }
+    if (state.developerMode || demoModel in state.library.items) {
+        PanelRow(AppIcons.HardDrive, "模拟模型", "本地", selected == demoModel.id, showChevron = false) {
+            state.configureModel()
+            go(null)
+        }
+    }
+}
+
+@Composable
+internal fun ConfiguredModels(
+    library: LibraryData, selected: String?, chatPicker: Boolean = false, choose: (ChatService, ChatModel) -> Unit
+) {
+    for (service in library.services.values) {
+        Text(service.name, style = SectionTextStyle)
+        val icon = service.icon
+        for (model in library.configs.values.filter { it.serviceId == service.id }) {
+            val title = library.name(model.id) ?: model.modelId
+            PanelRow(modelIcon(model.modelId, icon), title, if (chatPicker) model.thinking.chatLabel else "",
+                selected = model.id == selected, showChevron = !chatPicker) {
+                choose(service, model)
+            }
+        }
+    }
+}

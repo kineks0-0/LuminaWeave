@@ -1,0 +1,842 @@
+package io.github.kineks0_0.luminaweave.ui.chat
+
+import io.github.kineks0_0.luminaweave.app.Lan
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.use
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.sampleState
+import io.github.kineks0_0.luminaweave.app.StreamingAnimation
+import io.github.kineks0_0.luminaweave.app.StreamingFollow
+import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.HistoryStart
+import io.github.kineks0_0.luminaweave.domain.library.item
+import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
+import io.github.kineks0_0.luminaweave.domain.regex.Target
+import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
+import io.github.kineks0_0.luminaweave.ui.chat.components.LocalSmoothStreaming
+import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingAnimation
+import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingFollow
+import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
+import io.github.kineks0_0.luminaweave.ui.settings.StreamingPreviewPage
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.jetbrains.skia.Bitmap
+import kotlin.test.*
+
+class TranscriptTest {
+    @Test
+    fun sendingNextMessageKeepsVisibleReplyMounted() {
+        val chat = AppState(false).current
+        chat.active.messages.add(ChatMessage(1, 0, false, "网页选项"))
+        var mounts = 0
+        var releases = 0
+        ImageComposeScene(360, 640) {
+            Transcript(chat, {}, {}, {}, {}, replyContent = { message ->
+                {
+                    DisposableEffect(message.id) {
+                        mounts++
+                        onDispose { releases++ }
+                    }
+                    androidx.compose.material3.Text(message.text)
+                }
+            })
+        }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(4) { scene.render(time++ * 16_666_667L).close() }
+            settle()
+            assertEquals(1, mounts)
+            chat.active.messages.add(ChatMessage(2, 1, true, "选项一"))
+            chat.active.awaitingFirstChunk = true
+            settle()
+            assertEquals(0, releases)
+            assertEquals(1, mounts)
+            chat.active.awaitingFirstChunk = false
+            chat.active.messages.add(ChatMessage(3, 2, false, "下一条回复"))
+            // 首段到达后，列表可能在下一次重组前先测量。
+            Snapshot.sendApplyNotifications()
+            scene.sendPointerEvent(PointerEventType.Move, Offset(180f, 320f))
+            settle()
+            assertEquals(0, releases)
+            assertEquals(2, mounts)
+        }
+    }
+
+    @Test
+    fun resizingMovesTheReplyWithoutRebuildingItsContent() {
+        val chat = AppState(false).current
+        val reply = ChatMessage(1, 0, false, "沿岸的路灯渐次亮起。".repeat(300))
+        chat.active.messages.add(reply)
+        chat.active.summaries.add(MemorySummary(1, 1, 1, null, "抵达东岸。"))
+        var lookups = 0
+        ImageComposeScene(360, 640) {
+            Transcript(chat, {}, {}, {}, {}, replyContent = {
+                lookups++
+                null
+            })
+        }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(3) { scene.render(time++ * 16_666_667L).close() }
+            fun bottom(text: String) = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                .single { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == text }
+                .boundsInRoot.bottom
+
+            settle()
+            val initial = lookups
+            assertTrue(initial > 0)
+            val end = bottom(reply.text)
+            for (size in listOf(560, 480, 400, 640)) {
+                scene.constraints = Constraints(maxWidth = 360, maxHeight = size)
+                settle()
+                assertEquals(end - (640 - size), bottom(reply.text))
+            }
+            assertEquals(initial, lookups)
+
+            val updated = reply.copy(text = reply.text + "晚安。")
+            chat.active.messages[0] = updated
+            settle()
+            assertEquals(end, bottom(updated.text))
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun messageMenuCopiesDisplayTextAndDiffersForUserAndReply() {
+        val state = AppState(false)
+        val chat = state.current
+        chat.library.globalScripts = listOf(
+            RegexScript(
+                name = "显示替换",
+                find = "原始",
+                replace = "渲染后",
+                targets = listOf(Target.User.code, Target.Reply.code),
+                markdownOnly = true
+            )
+        )
+        val user = ChatMessage(1, 0, fromUser = true, text = "原始用户输入")
+        val reply = ChatMessage(2, 1, fromUser = false, text = "原始回复内容")
+        chat.active.messages.addAll(listOf(user, reply))
+
+        var copied: String? = null
+        val clipboard = object : ClipboardManager {
+            override fun setText(annotatedString: AnnotatedString) {
+                copied = annotatedString.text
+            }
+            override fun getText(): AnnotatedString? = copied?.let(::AnnotatedString)
+        }
+        var regenerated: ChatMessage? = null
+
+        ImageComposeScene(360, 640) {
+            CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+                Transcript(chat, {}, { regenerated = it }, {}, {})
+            }
+        }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(24) {
+                scene.render(time).close()
+                time += 16_666_667L
+            }
+            fun allNodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+            fun nodeWithText(label: String) = allNodes().single {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { item -> item.text == label } == true
+            }
+            fun longClick(label: String) {
+                val target = generateSequence(nodeWithText(label)) { it.parent }
+                    .first { SemanticsActions.OnLongClick in it.config }
+                target.config[SemanticsActions.OnLongClick].action!!()
+            }
+            fun menuLabels() = allNodes().mapNotNull { node ->
+                if (node.config.getOrNull(SemanticsProperties.Role) != androidx.compose.ui.semantics.Role.Button) return@mapNotNull null
+                node.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text
+            }
+
+            settle()
+            longClick("渲染后回复内容")
+            settle()
+            assertEquals(listOf("复制", "编辑", "重新生成", "回到这里", "查看分支"), menuLabels())
+            nodeWithText("复制").config[SemanticsActions.OnClick].action!!()
+            settle()
+            assertEquals("渲染后回复内容", copied)
+
+            longClick("渲染后用户输入")
+            settle()
+            assertEquals(listOf("复制", "编辑", "重新生成", "回到这里", "回到这里编辑输入", "查看分支"), menuLabels())
+            nodeWithText("复制").config[SemanticsActions.OnClick].action!!()
+            settle()
+            assertEquals("渲染后用户输入", copied)
+
+            longClick("渲染后用户输入")
+            settle()
+            nodeWithText("重新生成").config[SemanticsActions.OnClick].action!!()
+            settle()
+            assertEquals(user.id, regenerated?.id)
+        }
+    }
+
+    @Test
+    fun rewindToEditFromMenuAppendsRawTextAndFocusesComposer() {
+        val state = AppState(false)
+        state.start(Role.Lan)
+        val chat = state.current
+        chat.library.globalScripts = listOf(
+            RegexScript(
+                name = "隐藏标记",
+                find = "原始",
+                replace = "显示",
+                targets = listOf(Target.User.code),
+                markdownOnly = true
+            )
+        )
+        val opening = chat.messages.single()
+        val user = ChatMessage(2, opening.id, fromUser = true, text = "原始输入")
+        val reply = ChatMessage(3, user.id, fromUser = false, text = "好的。")
+        chat.active.messages.addAll(listOf(user, reply))
+        chat.draft = "已有草稿"
+
+        ImageComposeScene(360, 640) {
+            ChatScreen(state, {}, {})
+        }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(24) {
+                scene.render(time).close()
+                time += 16_666_667L
+            }
+            fun allNodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+            fun nodeWithText(label: String) = allNodes().single {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { item -> item.text == label } == true
+            }
+            fun composer() = allNodes().single {
+                it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("消息输入框")
+            }.config
+
+            fun longClick(label: String) {
+                val target = generateSequence(nodeWithText(label)) { it.parent }
+                    .first { SemanticsActions.OnLongClick in it.config }
+                target.config[SemanticsActions.OnLongClick].action!!()
+            }
+
+            settle()
+            assertFalse(composer().getOrNull(SemanticsProperties.Focused) == true)
+            longClick("显示输入")
+            settle()
+            nodeWithText("回到这里编辑输入").config[SemanticsActions.OnClick].action!!()
+            settle()
+
+            assertTrue(chat.inHistory)
+            assertEquals(listOf(opening.id), chat.messages.map { it.id })
+            assertEquals("已有草稿\n原始输入", chat.draft)
+            val input = composer()
+            assertEquals(true, input.getOrNull(SemanticsProperties.Focused))
+            assertEquals("已有草稿\n原始输入", input.getOrNull(SemanticsProperties.EditableText)?.text)
+            assertEquals(TextRange(chat.draft.length), input.getOrNull(SemanticsProperties.TextSelectionRange))
+        }
+    }
+
+    @Test
+    fun rewindToEditOnFirstUserMessageWithoutOpeningShowsEmptyPlaceholderAndFocusesComposer() {
+        val state = sampleState()
+        val chat = state.chats.first { it.title == "周末计划" }
+        state.open(chat)
+
+        ImageComposeScene(360, 640) {
+            ChatScreen(state, {}, {})
+        }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(24) {
+                scene.render(time).close()
+                time += 16_666_667L
+            }
+            fun allNodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+            fun nodeWithText(label: String) = allNodes().single {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { item -> item.text == label } == true
+            }
+            fun composer() = allNodes().single {
+                it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("消息输入框")
+            }.config
+
+            fun longClick(label: String) {
+                val target = generateSequence(nodeWithText(label)) { it.parent }
+                    .first { SemanticsActions.OnLongClick in it.config }
+                target.config[SemanticsActions.OnLongClick].action!!()
+            }
+
+            settle()
+            longClick("周末去哪儿？")
+            settle()
+            nodeWithText("回到这里编辑输入").config[SemanticsActions.OnClick].action!!()
+            settle()
+
+            assertTrue(chat.inHistory)
+            assertEquals(HistoryStart, chat.historyPosition)
+            assertTrue(chat.messages.isEmpty())
+            assertEquals("周末去哪儿？", chat.draft)
+            assertNotNull(nodeWithText("今天想聊点什么？"))
+            assertNotNull(nodeWithText("发送将新建分支"))
+            val input = composer()
+            assertEquals(true, input.getOrNull(SemanticsProperties.Focused))
+            assertEquals("周末去哪儿？", input.getOrNull(SemanticsProperties.EditableText)?.text)
+            assertEquals(TextRange(chat.draft.length), input.getOrNull(SemanticsProperties.TextSelectionRange))
+        }
+    }
+
+
+    @Test
+    fun allStreamingAnimationStylesRenderAndFlushFullText() = runBlocking {
+        val service = ChatService("s", "测试", "https://example.invalid", "")
+        val model = ChatModel("m", "s", "model", 8192, 1024, Thinking(manual = listOf(Effort.Auto)))
+        for (style in StreamingAnimation.entries) {
+            val sent = CompletableDeferred<Unit>()
+            val emitReasoning = CompletableDeferred<Unit>()
+            val emitReply = CompletableDeferred<Unit>()
+            val finish = CompletableDeferred<Unit>()
+            val fullReply = "第一句。第二句。第三句。"
+            val client = object : ChatClient {
+                override suspend fun models(service: ChatService) = emptyList<ListedModel>()
+                override suspend fun stream(
+                    service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
+                    onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?, onReasoning: ((String) -> Unit)?
+                ): Int? {
+                    onSent()
+                    sent.complete(Unit)
+                    emitReasoning.await()
+                    onReasoning?.invoke("正在推理的步骤。")
+                    emitReply.await()
+                    onText(fullReply)
+                    finish.await()
+                    return null
+                }
+            }
+            val state = AppState(false, client = client)
+            state.configureModel(model.item(""), service, model)
+            state.changeStreamingAnimation(style)
+            val chat = state.current
+            ImageComposeScene(360, 640) {
+                CompositionLocalProvider(LocalStreamingAnimation provides state.streamingAnimation) {
+                    Transcript(chat, {}, {}, {}, {})
+                }
+            }.use { scene ->
+                var time = 0L
+                suspend fun settle(frames: Int = 8) {
+                    repeat(frames) {
+                        scene.render(time).close()
+                        time += 16_666_667L
+                        delay(2)
+                    }
+                }
+                fun allTexts(merging: Boolean = false) = scene.semanticsOwners
+                    .flatMap { it.getAllSemanticsNodes(mergingEnabled = merging) }
+                    .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+                    .map { it.text }
+
+                chat.draft = "测试 $style"
+                chat.send(this)
+                withTimeout(3000) { sent.await() }
+                settle()
+                assertTrue(chat.active.awaitingFirstChunk)
+                if (style == StreamingAnimation.None) {
+                    assertTrue(allTexts().any { it == "●" }, "expected static indicator for $style")
+                }
+
+                emitReasoning.complete(Unit)
+                withTimeout(3000) { while (chat.pendingReasoning.isEmpty()) delay(2) }
+                settle()
+                assertTrue(allTexts(merging = true).any { it == "正在思考…" }, "expected thinking header for $style")
+                assertTrue(allTexts().any { "正在推理的步骤。" in it }, "expected reasoning body for $style")
+
+                emitReply.complete(Unit)
+                withTimeout(3000) { while (chat.active.awaitingFirstChunk) delay(2) }
+                settle(24)
+                assertTrue(allTexts().any { "第一句" in it }, "expected streaming reply text for $style")
+
+                finish.complete(Unit)
+                withTimeout(3000) { while (chat.busy) delay(2) }
+                settle(8)
+                assertTrue(allTexts().any { it == fullReply }, "expected exact flushed reply for $style, got ${allTexts()}")
+            }
+        }
+    }
+
+    @Test
+    fun scrollAwayStopsAutoFollowShowsJumpButtonAndRestoresOnReturn() {
+        for (mode in StreamingFollow.entries) verifyFollow(mode)
+    }
+
+    private fun verifyFollow(mode: StreamingFollow) = runBlocking {
+        val service = ChatService("s", "测试", "https://example.invalid", "")
+        val model = ChatModel("m", "s", "model", 8192, 1024, Thinking(manual = listOf(Effort.Auto)))
+        val sent = CompletableDeferred<Unit>()
+        val firstChunk = CompletableDeferred<Unit>()
+        val moreChunk = CompletableDeferred<Unit>()
+        val tailChunk = CompletableDeferred<Unit>()
+        val append = CompletableDeferred<(String) -> Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val client = object : ChatClient {
+            override suspend fun models(service: ChatService) = emptyList<ListedModel>()
+            override suspend fun stream(
+                service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
+                onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?, onReasoning: ((String) -> Unit)?
+            ): Int? {
+                onSent()
+                sent.complete(Unit)
+                firstChunk.await()
+                onText("首段回复内容。\n")
+                moreChunk.await()
+                onText("中段新增内容。\n".repeat(8))
+                tailChunk.await()
+                onText("继续输出。\n尾段自动跟随标记。")
+                append.complete(onText)
+                finish.await()
+                return null
+            }
+        }
+        val state = AppState(false, client = client)
+        state.configureModel(model.item(""), service, model)
+        val chat = state.current
+        for (i in 1..24) {
+            chat.active.messages.add(ChatMessage(i, i - 1, i % 2 == 1, "历史消息 $i：沿岸路灯渐次亮起。"))
+        }
+        ImageComposeScene(360, 640) {
+            CompositionLocalProvider(LocalStreamingFollow provides state.streamingFollow) {
+                Transcript(chat, {}, {}, {}, {})
+            }
+        }.use { scene ->
+            var time = 0L
+            suspend fun settle(frames: Int = 8) {
+                repeat(frames) {
+                    scene.render(time).close()
+                    time += 16_666_667L
+                    delay(2)
+                }
+            }
+            fun mergedNodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+            fun jumpButton() = mergedNodes().firstOrNull {
+                it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("回到底部")
+            }
+            fun nodeContaining(text: String) = scene.semanticsOwners
+                .flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                .firstOrNull { it.config.getOrNull(SemanticsProperties.Text)?.any { s -> text in s.text } == true }
+            fun wheel(deltaY: Float) {
+                scene.sendPointerEvent(
+                    PointerEventType.Scroll,
+                    Offset(180f, 320f),
+                    scrollDelta = Offset(0f, deltaY)
+                )
+            }
+
+            settle()
+            chat.draft = "新问题"
+            chat.send(this)
+            withTimeout(3000) { sent.await() }
+            settle()
+            assertNull(jumpButton())
+
+            wheel(-6f)
+            settle()
+            val anchorText = "历史消息 20"
+            val anchorBefore = assertNotNull(nodeContaining(anchorText)).positionInRoot.y
+            assertNotNull(jumpButton(), "expected jump-to-bottom button after scrolling away")
+
+            state.changeStreamingFollow(mode)
+            firstChunk.complete(Unit)
+            withTimeout(3000) { while (chat.active.awaitingFirstChunk) delay(2) }
+            settle()
+            moreChunk.complete(Unit)
+            withTimeout(3000) { while ("中段新增内容" !in chat.messages.last().text) delay(2) }
+            settle()
+            assertNotNull(jumpButton(), "expected auto-follow to stay paused while scrolled away")
+            val anchorAfter = assertNotNull(nodeContaining(anchorText)).positionInRoot.y
+            assertTrue(kotlin.math.abs(anchorAfter - anchorBefore) <= 2f, "anchor drifted from $anchorBefore to $anchorAfter")
+
+            assertNotNull(jumpButton()).config[SemanticsActions.OnClick].action!!()
+            settle(40)
+            assertNull(jumpButton(), "expected jump-to-bottom button to hide after jumping back")
+            assertNotNull(nodeContaining("中段新增内容"))
+
+            wheel(-6f)
+            settle()
+            assertNotNull(jumpButton())
+            wheel(16f)
+            settle(16)
+            assertNull(jumpButton(), "expected scrolling back to bottom to restore auto-follow")
+
+            val bottom = assertNotNull(nodeContaining("中段新增内容")).boundsInRoot.bottom
+            tailChunk.complete(Unit)
+            withTimeout(3000) { while ("尾段自动跟随标记" !in chat.messages.last().text) delay(2) }
+            val positions = List(12) {
+                settle(1)
+                assertNotNull(nodeContaining("尾段自动跟随标记")).positionInRoot.y
+            }
+            assertTrue(positions.distinct().size > 2 && positions.zipWithNext().all { (a, b) -> a >= b }, "$positions")
+            assertEquals(bottom, assertNotNull(nodeContaining("尾段自动跟随标记")).boundsInRoot.bottom, 1f)
+            assertNull(jumpButton())
+
+            // 突发换行后遇到慢帧，随后继续追加，滚动应分帧追上最新底边。
+            val emit = append.await()
+            fun replyTop() = assertNotNull(nodeContaining("尾段自动跟随标记")).positionInRoot.y
+            val start = replyTop()
+            val steps = List(24) { frame ->
+                if (frame == 0 || frame == 5) emit("\n六行一批".repeat(6))
+                if (frame == 3) time += 120_000_000L
+                settle(1)
+                start - replyTop()
+            }
+            assertTrue(steps.last() > 0 && steps.zipWithNext().all { (a, b) -> b - a in 0f..steps.last() / 4 }, "$steps")
+            assertEquals(bottom, assertNotNull(nodeContaining("尾段自动跟随标记")).boundsInRoot.bottom, 1f)
+
+            finish.complete(Unit)
+            withTimeout(3000) { while (chat.busy) delay(2) }
+            settle()
+        }
+    }
+
+    @Test
+    fun longStreamingReplyKeepsReadingPositionWhenScrolledMidReply() = runBlocking {
+        val service = ChatService("s", "测试", "https://example.invalid", "")
+        val model = ChatModel("m", "s", "model", 8192, 1024, Thinking(manual = listOf(Effort.Auto)))
+        val moreChunk = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val initialLines = (1..55).joinToString("\n") { "第 $it 行：沿岸路灯渐次亮起。" }
+        val extraLines = "\n" + (56..72).joinToString("\n") { "第 $it 行：新追加的流式长句。" }
+        val client = object : ChatClient {
+            override suspend fun models(service: ChatService) = emptyList<ListedModel>()
+            override suspend fun stream(
+                service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
+                onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?, onReasoning: ((String) -> Unit)?
+            ): Int? {
+                onSent()
+                onText(initialLines)
+                moreChunk.await()
+                onText(extraLines)
+                finish.await()
+                return null
+            }
+        }
+        val state = AppState(false, client = client)
+        state.configureModel(model.item(""), service, model)
+        val chat = state.current
+        ImageComposeScene(360, 640) {
+            CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.Fade) {
+                Transcript(chat, {}, {}, {}, {})
+            }
+        }.use { scene ->
+            var time = 0L
+            suspend fun settle(frames: Int = 10) {
+                repeat(frames) {
+                    scene.render(time).close()
+                    time += 16_666_667L
+                    delay(2)
+                }
+            }
+            fun streamingNode() = scene.semanticsOwners
+                .flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                .first { it.config.getOrNull(SemanticsProperties.Text)?.any { s -> "第 1 行" in s.text } == true }
+
+            chat.draft = "长回复"
+            chat.send(this)
+            withTimeout(3000) { while (chat.active.awaitingFirstChunk) delay(2) }
+            settle()
+
+            fun touch(type: PointerEventType, y: Float) =
+                scene.sendPointerEvent(type, Offset(180f, y), timeMillis = time / 1_000_000, type = PointerType.Touch)
+            val atBottom = streamingNode().positionInRoot.y
+            touch(PointerEventType.Press, 120f)
+            settle(1)
+            touch(PointerEventType.Move, 340f)
+            settle(1)
+            touch(PointerEventType.Move, 440f)
+            settle()
+            val topBefore = streamingNode().positionInRoot.y
+            assertTrue(topBefore > atBottom)
+
+            moreChunk.complete(Unit)
+            withTimeout(3000) { while ("第 72 行" !in chat.messages.last().text) delay(2) }
+            repeat(10) { frame ->
+                settle(1)
+                assertEquals(topBefore, streamingNode().positionInRoot.y, 1f, "reply shifted on frame $frame")
+            }
+            val blocks = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+                .map { it.text }.filter { it.startsWith("第 ") }
+            assertTrue(blocks.size > 1)
+            assertEquals(initialLines + extraLines, blocks.joinToString("\n").removeSuffix("●"))
+            touch(PointerEventType.Release, 440f)
+            settle()
+
+            val jump = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+                .first { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("回到底部") }
+            val from = streamingNode().positionInRoot.y
+            jump.config[SemanticsActions.OnClick].action!!()
+            settle(5)
+            val during = streamingNode().positionInRoot.y
+            settle(24)
+            assertTrue(from > during && during > streamingNode().positionInRoot.y)
+
+            finish.complete(Unit)
+            withTimeout(3000) { while (chat.busy) delay(2) }
+            settle()
+        }
+    }
+
+    @Test
+    fun streamingReasoningToggleStickyHeaderAndAutoCollapseOnReply() = runBlocking {
+        val service = ChatService("s", "测试", "https://example.invalid", "")
+        val model = ChatModel("m", "s", "model", 8192, 1024, Thinking(manual = listOf(Effort.Auto)))
+        var turn = 0
+        val turn1Reasoning = CompletableDeferred<Unit>()
+        val moreReasoning = CompletableDeferred<Unit>()
+        val turn1Reply = CompletableDeferred<Unit>()
+        val turn1Finish = CompletableDeferred<Unit>()
+        val turn2Reasoning = CompletableDeferred<Unit>()
+        val turn2Reply = CompletableDeferred<Unit>()
+        val turn2Extra = CompletableDeferred<Unit>()
+        val turn2Finish = CompletableDeferred<Unit>()
+        val longThought = (1..45).joinToString("\n") { "深度推理第 $it 步，检查上下文细节。" }
+        val client = object : ChatClient {
+            override suspend fun models(service: ChatService) = emptyList<ListedModel>()
+            override suspend fun stream(
+                service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
+                onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?, onReasoning: ((String) -> Unit)?
+            ): Int? {
+                onSent()
+                if (++turn == 1) {
+                    turn1Reasoning.await()
+                    onReasoning?.invoke(longThought)
+                    moreReasoning.await()
+                    onReasoning?.invoke("\n再检查一行。\n下一步。")
+                    turn1Reply.await()
+                    onText("第一答。")
+                    turn1Finish.await()
+                } else {
+                    turn2Reasoning.await()
+                    onReasoning?.invoke("第二轮思考细节。")
+                    turn2Reply.await()
+                    onText("第二答。")
+                    turn2Extra.await()
+                    onText("补充内容。")
+                    turn2Finish.await()
+                }
+                return null
+            }
+        }
+        val state = AppState(false, client = client)
+        state.configureModel(model.item(""), service, model)
+        val chat = state.current
+        ImageComposeScene(360, 640) {
+            CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.Fade) {
+                Transcript(chat, {}, {}, {}, {})
+            }
+        }.use { scene ->
+            var time = 0L
+            suspend fun settle(frames: Int = 8) {
+                repeat(frames) {
+                    scene.render(time).close()
+                    time += 16_666_667L
+                    delay(2)
+                }
+            }
+            fun mergedNodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+            fun thinkingHeaders() = mergedNodes().filter {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { s -> s.text == "正在思考…" } == true &&
+                    SemanticsActions.OnClick in it.config
+            }
+            fun bodyVisible(text: String) = scene.semanticsOwners
+                .flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                .any { it.config.getOrNull(SemanticsProperties.Text)?.any { s -> text in s.text } == true }
+
+            // 第一轮：长思考吸顶折叠后，首段正文到达保持折叠不闪烁
+            chat.draft = "第一问"
+            chat.send(this)
+            withTimeout(3000) { while (!chat.active.awaitingFirstChunk) delay(2) }
+            turn1Reasoning.complete(Unit)
+            withTimeout(3000) { while (chat.pendingReasoning.isEmpty()) delay(2) }
+            settle()
+            assertTrue(bodyVisible("深度推理第 1 步"))
+
+            scene.sendPointerEvent(
+                PointerEventType.Scroll,
+                Offset(180f, 320f),
+                scrollDelta = Offset(0f, -6f)
+            )
+            settle()
+            // 只比较可见的思考正文，排除吸顶标题与回底按钮的动效。
+            fun readingFrame() = scene.render(time).use { image ->
+                time += 16_666_667L
+                Bitmap().use { region ->
+                    region.allocN32Pixels(320, 320)
+                    assertTrue(image.readPixels(region, 20, 120))
+                    assertNotNull(region.readPixels())
+                }
+            }
+            val before = readingFrame()
+            moreReasoning.complete(Unit)
+            withTimeout(3000) { while (!chat.pendingReasoning.endsWith("下一步。")) delay(2) }
+            repeat(6) { frame ->
+                assertContentEquals(before, readingFrame(), "reasoning shifted on frame $frame")
+                delay(2)
+            }
+            val sticky = thinkingHeaders().firstOrNull { it.positionInRoot.y <= 2f }
+            assertNotNull(sticky, "expected sticky thinking header when scrolled mid-reasoning")
+            sticky.config[SemanticsActions.OnClick].action!!()
+            settle(24)
+            assertFalse(bodyVisible("深度推理第 1 步"))
+            assertTrue(thinkingHeaders().none { it.positionInRoot.y <= 2f })
+
+            turn1Reply.complete(Unit)
+            withTimeout(3000) { while (chat.active.awaitingFirstChunk) delay(2) }
+            settle(2)
+            assertFalse(bodyVisible("深度推理第 1 步"), "manually collapsed reasoning should stay collapsed on first chunk")
+            settle(24)
+            assertFalse(bodyVisible("深度推理第 1 步"))
+            turn1Finish.complete(Unit)
+            withTimeout(3000) { while (chat.busy) delay(2) }
+            settle()
+
+            // 第二轮：新回合重置展开，首段正文自动收起，之后可手动再展开并保持
+            chat.draft = "第二问"
+            chat.send(this)
+            withTimeout(3000) { while (!chat.active.awaitingFirstChunk) delay(2) }
+            turn2Reasoning.complete(Unit)
+            withTimeout(3000) { while (chat.pendingReasoning.isEmpty()) delay(2) }
+            settle()
+            assertTrue(bodyVisible("第二轮思考细节。"))
+
+            turn2Reply.complete(Unit)
+            withTimeout(3000) { while (chat.active.awaitingFirstChunk) delay(2) }
+            settle(24)
+            assertFalse(bodyVisible("第二轮思考细节。"), "expanded reasoning should auto-collapse on first chunk")
+
+            mergedNodes().filter {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { s -> s.text.startsWith("已思考") } == true &&
+                    SemanticsActions.OnClick in it.config
+            }.maxBy { it.positionInRoot.y }.config[SemanticsActions.OnClick].action!!()
+            settle(24)
+            assertTrue(bodyVisible("第二轮思考细节。"))
+
+            turn2Extra.complete(Unit)
+            withTimeout(3000) { while ("补充内容" !in chat.messages.last().text) delay(2) }
+            settle()
+            assertTrue(bodyVisible("第二轮思考细节。"))
+
+            turn2Finish.complete(Unit)
+            withTimeout(3000) { while (chat.busy) delay(2) }
+            settle()
+        }
+    }
+
+    @Test
+    fun streamingPreviewPageSwitchesStyleAndReplaysPhases() = runBlocking {
+        val state = AppState(false)
+        ImageComposeScene(390, 760) {
+            StreamingPreviewPage(state) {}
+        }.use { scene ->
+            var time = 0L
+            suspend fun advance(frames: Int, stepMs: Long = 100L) {
+                repeat(frames) {
+                    scene.render(time).close()
+                    time += stepMs * 1_000_000L
+                    delay(10)
+                }
+            }
+            fun mergedNodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+            fun allTexts() = scene.semanticsOwners
+                .flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+                .map { it.text }
+
+            advance(2, 16L)
+            mergedNodes().first {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { s -> s.text == StreamingAnimation.Typewriter.label } == true &&
+                    SemanticsActions.OnClick in it.config
+            }.config[SemanticsActions.OnClick].action!!()
+            assertEquals(StreamingAnimation.Typewriter, state.streamingAnimation)
+            mergedNodes().first {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { s -> s.text == "平滑输出" } == true &&
+                    SemanticsActions.OnClick in it.config
+            }.config[SemanticsActions.OnClick].action!!()
+            assertTrue(state.smoothStreaming)
+
+            withTimeout(4000) {
+                while (allTexts().none { "正在思考…" in it }) advance(1, 120L)
+            }
+            withTimeout(5000) {
+                while (allTexts().none { "夜风穿过长廊" in it }) advance(1, 120L)
+            }
+        }
+    }
+
+    @Test
+    fun smoothStreamingPacesBurstTextAndFlushesOnFinish() = runBlocking {
+        val service = ChatService("s", "测试", "https://example.invalid", "")
+        val model = ChatModel("m", "s", "model", 8192, 1024, Thinking(manual = listOf(Effort.Auto)))
+        val finish = CompletableDeferred<Unit>()
+        val burst = "沿岸路灯渐次亮起，夜风拂过石桥，河面映出细碎微光，行人缓缓停步。"
+        val client = object : ChatClient {
+            override suspend fun models(service: ChatService) = emptyList<ListedModel>()
+            override suspend fun stream(
+                service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
+                onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?, onReasoning: ((String) -> Unit)?
+            ): Int? {
+                onSent()
+                onText(burst)
+                finish.await()
+                return null
+            }
+        }
+        val state = AppState(false, client = client)
+        state.configureModel(model.item(""), service, model)
+        state.changeStreamingAnimation(StreamingAnimation.Typewriter)
+        state.changeSmoothStreaming(true)
+        val chat = state.current
+        ImageComposeScene(360, 640) {
+            CompositionLocalProvider(
+                LocalStreamingAnimation provides state.streamingAnimation,
+                LocalSmoothStreaming provides state.smoothStreaming
+            ) {
+                Transcript(chat, {}, {}, {}, {})
+            }
+        }.use { scene ->
+            var time = 0L
+            suspend fun settle(frames: Int) {
+                repeat(frames) {
+                    scene.render(time).close()
+                    time += 16_666_667L
+                    delay(2)
+                }
+            }
+            fun allTexts() = scene.semanticsOwners
+                .flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+                .map { it.text }
+
+            chat.draft = "突发分片"
+            chat.send(this)
+            withTimeout(3000) { while (chat.active.awaitingFirstChunk) delay(2) }
+            settle(2)
+            assertTrue(allTexts().none { burst in it }, "expected smooth streaming to pace burst instead of dumping immediately")
+
+            settle(45)
+            assertTrue(allTexts().any { "沿岸路灯" in it }, "expected paced text to advance over frames")
+
+            finish.complete(Unit)
+            withTimeout(3000) { while (chat.busy) delay(2) }
+            settle(8)
+            assertTrue(allTexts().any { it == burst }, "expected full text after finish")
+        }
+    }
+}

@@ -1,0 +1,48 @@
+package io.github.kineks0_0.luminaweave
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.data.local.ChatStore
+import io.github.kineks0_0.luminaweave.ui.AppContent
+import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
+import io.github.kineks0_0.luminaweave.ui.chat.components.LocalSmoothStreaming
+import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingAnimation
+import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingFollow
+import io.github.kineks0_0.luminaweave.ui.theme.LocalCompactLayout
+import org.jetbrains.compose.reload.DevelopmentEntryPoint
+
+@Composable
+@DevelopmentEntryPoint
+fun App() = LuminaApp()
+
+@Composable
+fun LuminaApp(
+    showWelcome: Boolean = true, databasePath: String? = null,
+    onDarkThemeChanged: (Boolean) -> Unit = {}, onWelcomeClosed: () -> Unit = {}
+) {
+    val state = viewModel { AppState(showWelcome, databasePath?.let(::ChatStore)) }
+    LaunchedEffect(state) { state.restore() }
+    val dark = state.appearance.isDark(isSystemInDarkTheme())
+    LaunchedEffect(dark) { onDarkThemeChanged(dark) }
+    val system = LocalDensity.current
+    val density = Density(
+        density = system.density * (state.uiScalePercent / 100f),
+        fontScale = if (state.followSystemFontScale) system.fontScale else 1f
+    )
+    // 按缩放前的窗口宽度选布局，避免调整应用缩放时跨档。
+    BoxWithConstraints {
+        CompositionLocalProvider(LocalDensity provides density, LocalCompactLayout provides (maxWidth < 420.dp),
+            LocalLibraryImages provides state.images, LocalStreamingAnimation provides state.streamingAnimation,
+            LocalSmoothStreaming provides state.smoothStreaming, LocalStreamingFollow provides state.streamingFollow) {
+            AppContent(state, dark, onWelcomeClosed)
+        }
+    }
+}

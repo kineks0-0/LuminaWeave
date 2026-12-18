@@ -1,0 +1,159 @@
+package io.github.kineks0_0.luminaweave.app.plugins
+
+import androidx.compose.runtime.*
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.data.local.ChatStore
+import io.github.kineks0_0.luminaweave.domain.chat.Branch
+import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
+import kotlinx.serialization.json.*
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** 会话脚本的生命周期跟随角色和分支。翻页、滚动和 WebView 回收都不重新启动脚本。 */
+internal class TavernRuntime(private val state: AppState, private val store: ChatStore?) {
+    val frames = WebFrames(state, store)
+    val pageSizes = TavernPageSizes(state.events, frames)
+    val scopes = mutableStateMapOf<String, JsonObject>()
+
+    suspend fun save(changes: Map<String, JsonObject>): Boolean {
+        if (store?.saveTavernScopes(changes) == false) return false
+        scopes.putAll(changes)
+        return true
+    }
+
+    val session by derivedStateOf {
+        val chat = state.chats.firstOrNull() ?: return@derivedStateOf null
+        if (chat.tavernFrontend == null) return@derivedStateOf null
+        TavernSession(state)
+    }
+    private val lock = Mutex()
+    private var worker: TavernWorker? = null
+    private var owner: TavernSession? = null
+    private var previous: JsonObject? = null
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    private var observing: Job? = null
+
+    fun start(scope: CoroutineScope) {
+        if (observing == null) observing = scope.launch { listen() }
+    }
+
+    private suspend fun listen() {
+        try {
+            coroutineScope {
+                launch {
+                    snapshotFlow { session }.collectLatest { current ->
+                        if (current != null) current.branch.tavernEvents.collect { event -> dispatch(current, event) }
+                    }
+                }
+                snapshotFlow { session?.let { it to it.input } }.collect { refresh() }
+            }
+        } finally {
+            withContext(NonCancellable) { lock.withLock { dispose() } }
+        }
+    }
+
+    private suspend fun dispatch(current: TavernSession, event: JsonArray) {
+        if (current !== session || !current.needsWorker) return
+        val name = event.first().jsonPrimitive.content
+        if (name != "stream_token_received") refresh()
+        lock.withLock {
+            val js = worker?.takeIf { current === owner && current === session } ?: return
+            try {
+                val actions = withContext(Dispatchers.Default) {
+                    js.event(name, JsonArray(event.drop(1)))
+                    js.drain()
+                }
+                for (action in actions) current.write(null, action)
+            } catch (e: Exception) {
+                if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                PluginLog.write("酒馆脚本", "$name · 事件处理失败", "ERROR")
+            }
+        }
+    }
+
+    private suspend fun dispose() {
+        val old = worker
+        worker = null
+        owner = null
+        previous = null
+        error = null
+        if (old != null) withContext(Dispatchers.Default + NonCancellable) { old.close() }
+    }
+
+    suspend fun sync(chat: Conversation, branch: Branch) {
+        val current = session
+        if (current?.chat === chat && current.branch === branch) {
+            refresh()
+            // 消息事件可能同时写入脚本变量，预算和发送都需要看到此次写入。
+            if (current.input != previous && current.needsWorker && error == null) refresh()
+            return
+        }
+        // 生成途中已切换会话。只还原发起分支的变量，不重新启动其他会话的交互脚本。
+        val plugin = state.plugins.tavernEngine ?: return
+        val path = branch.messages.filterNot { it.interrupted }
+        val detached = TavernSession(state, chat, branch, path)
+        val data = detached.input ?: return
+        val scripts = detached.scripts.filter { !it.browser && ("registerMvuSchema" in it.code || "mvu_zod" in it.code) }
+        val frames = if (!detached.needsWorker) JsonObject(emptyMap()) else withContext(Dispatchers.Default) {
+            val engine = TavernWorker("酒馆变量 · 会话 ${chat.id}")
+            try {
+                engine.start(plugin, scripts, data.toString())
+                engine.frames()
+            } finally {
+                engine.close()
+            }
+        }
+        if (path == branch.messages && session?.branch !== branch) detached.publish(data, frames)
+    }
+
+    suspend fun validate(current: TavernSession, messages: JsonObject): Boolean {
+        refresh()
+        return lock.withLock {
+            if (current !== session || owner !== current) return@withLock false
+            withContext(Dispatchers.Default) { requireNotNull(worker).validate(messages) }
+        }
+    }
+
+    suspend fun refresh() = lock.withLock {
+        val current = session
+        if (owner !== current) dispose()
+        if (current == null) return@withLock
+        val data = current.input ?: return@withLock
+        if (data == previous) return@withLock
+        if (!current.needsWorker) {
+            if (worker != null) dispose()
+            current.publish(data, JsonObject(emptyMap()))
+            return@withLock
+        }
+        val scripts = current.scripts.filterNot(TavernScript::browser)
+        val source = "酒馆脚本 · 会话 ${current.chat.id}"
+        try {
+            val (frames, actions) = withContext(Dispatchers.Default) {
+                val snapshot = data.toString()
+                val js = worker
+                if (js == null) {
+                    val created = TavernWorker(source)
+                    worker = created
+                    created.start(requireNotNull(state.plugins.tavernEngine), scripts, snapshot)
+                } else js.update(snapshot)
+                val engine = requireNotNull(worker)
+                engine.frames() to engine.drain()
+            }
+            owner = current
+            previous = data
+            if (current !== session || current.input != data) return@withLock
+            current.publish(data, frames)
+            for (action in actions) current.write(null, action)
+        } catch (e: Exception) {
+            if (e is CancellationException && e !is TimeoutCancellationException) throw e
+            dispose()
+            error = e.message?.lineSequence()?.firstOrNull() ?: "脚本执行失败"
+            PluginLog.write(source, error!!, "ERROR")
+        }
+    }
+}

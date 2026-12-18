@@ -1,0 +1,10 @@
+package io.github.kineks0_0.luminaweave.app.navigation
+
+internal enum class Tab(val label: String) {
+    Chat("聊天"), Sessions("会话列表"), Library("资料库"), Settings("设置")
+}
+
+internal enum class Panel {
+    Welcome, Model, Services, Service, Options, Plugins, Overview, Preview, Role, Persona, Books, Regex, Opening, Preset,
+    SummaryModel, OrganizationModel, Memory, Usage, Display, DeveloperOptions, DesignSystem, PluginLog, StreamingPreview
+}

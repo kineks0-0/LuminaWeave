@@ -1,0 +1,647 @@
+package io.github.kineks0_0.luminaweave.ui.plugins
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.view.MotionEvent
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams
+import android.webkit.*
+import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
+import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
+import io.github.kineks0_0.luminaweave.app.plugins.lodashLibrary
+import io.github.kineks0_0.luminaweave.app.plugins.yamlLibrary
+import io.github.kineks0_0.luminaweave.app.plugins.patchLibrary
+import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
+import io.github.kineks0_0.luminaweave.domain.plugin.WebPerformance
+import io.github.kineks0_0.luminaweave.app.plugins.webLibrary
+import io.github.kineks0_0.luminaweave.app.plugins.zodWebLibrary
+import io.github.kineks0_0.luminaweave.domain.plugin.parseViewAction
+import io.github.kineks0_0.luminaweave.ui.theme.LocalDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
+
+internal actual val supportsWebPanels = true
+
+private class InlineWebView(context: Context, val minHeightPx: Int) : WebView(context) {
+    val stats = PageStats(this)
+    private var lastY = 0f
+
+    // WebView 的 WRAP_CONTENT 可能只把下限留给外层容器，网页自身也需要同样的视口。
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val start = if (WebStats.sampling) System.nanoTime() else 0L
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if (measuredHeight < minHeightPx) setMeasuredDimension(measuredWidth, minHeightPx)
+        if (start != 0L) {
+            stats.measures++
+            WebStats.measurements++
+            stats.measureNanos += System.nanoTime() - start
+        }
+    }
+
+    // 网页还能向滑动方向滚动时优先处理手势，到达边界后交还给聊天列表。
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val handled = super.onTouchEvent(event)
+        val scroll = when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> canScrollVertically(1) || canScrollVertically(-1)
+            MotionEvent.ACTION_MOVE -> canScrollVertically(if (event.y < lastY) 1 else -1)
+            else -> false
+        }
+        parent?.requestDisallowInterceptTouchEvent(scroll)
+        lastY = event.y
+        return handled
+    }
+}
+
+private class WebPage(val web: WebView, val html: String, val scripts: Boolean, val dark: Boolean, val script: String?) {
+    val stats = (web as? InlineWebView)?.stats ?: PageStats(web)
+    @Volatile var retired = false
+    var discard = false
+    var shown = false
+    var frame: Pair<PageKey, TavernSession>? = null
+    var action: ((String) -> Unit)? = null
+    var data: String? = null
+    val loaded = mutableStateOf(false)
+    val visualReady = mutableStateOf(false)
+    val failed = mutableStateOf(false)
+
+    fun visibility(visible: Boolean, running: Boolean) {
+        if (scripts && !failed.value) web.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('lumina:visibility',{detail:{visible:$visible,running:$running}}))", null)
+    }
+
+    fun release(done: () -> Unit = { web.disposePage() }) {
+        retired = true
+        stats.reload = null
+        stats.release = null
+        val target = frame
+        if (target == null || failed.value || !visualReady.value) return done()
+        stats.status = "回收中"
+        web.onPause()
+        captureFrame(web, target.first, html, target.second, stats, done)
+    }
+}
+
+private fun WebView.disposePage() {
+    WebStats.remove(this)
+    destroy()
+}
+
+private class WebPanelCache(val options: WebPerformance, private val latestLimit: Int?) {
+    private val warm = mutableListOf<InlineWebView>()
+    private var spare: InlineWebView? = null
+
+    private val idle = linkedMapOf<PageKey, WebPage>()
+    private var closed = false
+    private val revisions = mutableMapOf<Int, Int>()
+    private var latest: Int? = null
+    val loads = Semaphore(options.maxLoads.takeIf { it > 0 } ?: Int.MAX_VALUE)
+
+    private fun obsolete(id: PageKey) = id.revision < (revisions[id.reply.message] ?: 0)
+
+    fun invalidate(message: Int, revision: Int) {
+        revisions[message] = revision
+        for (id in idle.keys.filter(::obsolete)) {
+            idle.remove(id)!!.apply { frame = null; release() }
+        }
+        updateRunning()
+    }
+
+    private var lastCreationFrame = -1L
+
+    suspend fun awaitCreationFrame() {
+        if (!options.stagger) return
+        var frame = withFrameNanos { it }
+        while (frame == lastCreationFrame) frame = withFrameNanos { it }
+        lastCreationFrame = frame
+    }
+
+    suspend fun prewarm(context: Context, minimum: Int) {
+        repeat(options.warm) {
+            withFrameNanos { }
+            awaitCreationFrame()
+            val view = runCatching { InlineWebView(context, minimum) }.getOrNull() ?: return
+            warm.add(view)
+            view.stats.status = "预热"
+            view.stats.release = { if (warm.remove(view)) view.disposePage() }
+            WebStats.add(view.stats)
+        }
+    }
+
+    fun acquire(): InlineWebView? {
+        val view = spare?.takeIf { it.stats.status == "可复用" }
+        if (view != null) {
+            spare = null
+            view.onResume()
+            view.stats.reuses++
+            WebStats.reused++
+            return view
+        }
+        return warm.removeFirstOrNull()
+    }
+
+    // 只在当前会话池内复用。空白文档加载完成前，旧实例不能绑定到新消息。
+    private fun retire(page: WebPage) = page.release {
+        val view = page.web as InlineWebView
+        if (closed || !options.reuse || spare != null || page.failed.value) {
+            view.disposePage()
+            return@release
+        }
+        spare = view
+        view.stats.status = "重置中"
+        view.stats.source = ""
+        view.stats.release = {
+            if (spare === view) {
+                spare = null
+                view.disposePage()
+            }
+        }
+        view.stopLoading()
+        view.webChromeClient = null
+        view.clearFormData()
+        view.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(web: WebView, url: String) {
+                if (spare !== view || url != "https://reset.lumina.invalid/") return
+                web.clearHistory()
+                web.onPause()
+                view.stats.status = "可复用"
+            }
+            override fun onRenderProcessGone(web: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (spare === view) view.stats.release?.invoke()
+                return true
+            }
+        }
+        view.onResume()
+        view.evaluateJavascript("window.name=''; sessionStorage.clear()", null)
+        view.loadDataWithBaseURL("https://reset.lumina.invalid/", "<!doctype html><title></title>", "text/html", "UTF-8", null)
+    }
+
+    fun contains(id: PageKey) = id in idle
+
+    private fun updateRunning() {
+        idle.values.reversed().forEachIndexed { index, page ->
+            val running = index < options.running
+            val status = if (running) "离屏运行" else "离屏暂停"
+            if (page.stats.status != status) {
+                if (running) page.web.onResume()
+                page.visibility(false, running)
+                if (!running) page.web.onPause()
+                page.stats.status = status
+            }
+        }
+    }
+
+    fun take(id: PageKey, html: String, scripts: Boolean, dark: Boolean, script: String?): WebPage? {
+        val page = idle.remove(id) ?: return null
+        updateRunning()
+        if (!page.failed.value && page.html == html && page.script == script && page.scripts == scripts && (scripts || page.dark == dark)) {
+            return page
+        }
+        page.frame = null
+        page.release()
+        return null
+    }
+
+    fun keepLatest(message: Int?) {
+        if (latest == message) return
+        latest = message
+        trim()
+    }
+
+    private fun trim() {
+        if (idle.size > options.keep) {
+            val ordinary = idle.keys.filterNot { id ->
+                latestLimit != null && id.reply.message == latest && idle[id]?.shown == true &&
+                    (latestLimit == 0 || id.fromEnd <= latestLimit)
+            }
+            for (id in ordinary.dropLast(options.keep)) retire(idle.remove(id)!!)
+        }
+        updateRunning()
+    }
+
+    fun recycle(id: PageKey, page: WebPage) {
+        val web = page.web
+        (web.parent as? ViewGroup)?.removeView(web)
+        page.stats.reload = null
+        if (obsolete(id)) {
+            page.frame = null
+            page.release()
+            return
+        }
+        if (closed || page.discard || page.failed.value || !page.visualReady.value) {
+            page.release()
+            return
+        }
+        idle.remove(id)?.apply { frame = null; release() }
+        idle[id] = page
+        page.stats.release = {
+            if (idle.remove(id) != null) {
+                page.release()
+                updateRunning()
+            }
+        }
+        trim()
+    }
+
+    fun close() {
+        closed = true
+        idle.values.toList().asReversed().forEach { it.release() }
+        idle.clear()
+        warm.forEach { it.disposePage() }
+        warm.clear()
+        spare?.disposePage()
+        spare = null
+    }
+}
+
+private val LocalCache = staticCompositionLocalOf<WebPanelCache?> { null }
+
+@Composable
+internal actual fun WebPanelScope(settings: TavernWebSettings, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val minimum = with(LocalDensity.current) { (settings.height?.first ?: 0).dp.roundToPx() }
+    val cache = remember(context, settings, minimum) {
+        if (settings.height != null) WebPanelCache(settings.performance, settings.keepLatestLimit) else null
+    }
+    if (settings.keepLatestLimit != null && cache != null) LaunchedEffect(cache) {
+        snapshotFlow { settings.session?.chat?.messages?.lastOrNull()?.id }.collect { cache.keepLatest(it) }
+    }
+    LaunchedEffect(cache) { cache?.prewarm(context, minimum) }
+    DisposableEffect(cache) {
+        val unsubscribe = cache?.let { settings.session?.observeEdits(it::invalidate) }
+        onDispose {
+            unsubscribe?.invoke()
+            cache?.close()
+        }
+    }
+    CompositionLocalProvider(LocalTavernWeb provides remember(settings) { settings }, LocalCache provides cache, content = content)
+}
+
+private const val LibraryOrigin = "https://scripts.lumina.invalid/"
+
+// 每个库独立延迟读取。关闭的库既不写入文档，也不响应网页的资源请求。
+private val libraries = mapOf(
+    WebDependency.JQuery to lazy { webLibrary("jquery/3.7.1/jquery.min.js").encodeToByteArray() },
+    WebDependency.Lodash to lazy { lodashLibrary.encodeToByteArray() },
+    WebDependency.Yaml to lazy { yamlLibrary.encodeToByteArray() },
+    WebDependency.Patch to lazy { patchLibrary.encodeToByteArray() },
+    WebDependency.Zod to lazy { zodWebLibrary.encodeToByteArray() },
+    WebDependency.Tailwind to lazy {
+        requireNotNull(WebPanelCache::class.java.getResourceAsStream("/tavern/tailwindcss.min.js")).use { it.readBytes() }
+    }
+)
+private val WebDependency.url get() = "$LibraryOrigin$name.js"
+
+private fun scriptTag(url: String) = """<script src="$url"></script>"""
+
+private fun offlinePolicy(scripts: Boolean) = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${if (scripts) "'unsafe-inline' $LibraryOrigin" else "'none'"}; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'">"""
+
+private fun header(scripts: Boolean, dark: Boolean, allowNetwork: Boolean) = """<!doctype html><html><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+${if (allowNetwork) "" else offlinePolicy(scripts)}
+<link rel="icon" href="data:,">
+<style>html,body{margin:0;min-height:100%;font-family:sans-serif}
+html{color:var(--lw-text,${if (dark) "#ffffff" else "#101010"});color-scheme:var(--lw-scheme,${if (dark) "dark" else "light"})}</style>"""
+
+// 快照包含未经处理的消息正文，不能让其中的 </script> 提前结束引导脚本。
+private fun String.asScriptData() = "JSON.parse(" + JsonPrimitive(this).toString().replace("<", "\\u003c") + ")"
+
+// 只影响当前文档，不调用会暂停全部 WebView 的 pauseTimers。
+private const val OffscreenThrottle = """<script>
+(() => {
+    const interval = window.setInterval.bind(window);
+    let paused = false, animations = [];
+    window.setInterval = (fn, ms, ...args) => {
+        if (typeof fn !== 'function') return interval(fn, ms, ...args);
+        return interval(function(...values) {
+            if (!paused) fn.apply(this, values);
+        }, ms, ...args);
+    };
+    window.addEventListener('lumina:visibility', ({detail}) => {
+        if (paused === !detail.running) return;
+        paused = !detail.running;
+        if (paused) {
+            animations = document.getAnimations ? document.getAnimations().filter(a => a.playState === 'running') : [];
+            animations.forEach(a => a.pause());
+        } else {
+            animations.filter(a => a.playState === 'paused').forEach(a => a.play());
+            animations = [];
+        }
+    });
+})();
+</script>"""
+
+private fun document(
+    html: String, scripts: Boolean, dark: Boolean, allowNetwork: Boolean,
+    dependencies: Set<WebDependency>, bridge: WebBridge?, throttle: Boolean
+): String {
+    val script = bridge?.script.takeIf { scripts }
+    val body = if (html.startsWith("<!doctype", true) || html.startsWith("<html", true)) html
+        else "</head><body>$html</body></html>"
+    val init = if (bridge == null || script == null) "" else {
+        """<script>window.__lwUpdate = (${script.replace("</", "<\\/")})(
+            ${bridge.data.asScriptData()},
+            action => location.href = action.signal
+                ? "lumina://signal?event=" + encodeURIComponent(JSON.stringify(action.signal))
+                : "lumina://tavern?action=" + encodeURIComponent(JSON.stringify(action))
+        );</script>"""
+    }
+    val libs = buildString {
+        if (scripts && throttle) append(OffscreenThrottle)
+        for (lib in libraries.keys) if (lib in dependencies) append(scriptTag(lib.url))
+    }
+    return header(scripts, dark, allowNetwork) + libs + init + body
+}
+
+@Composable
+internal actual fun WebPanel(
+    html: String, scripts: Boolean, source: String, click: ((Int) -> Unit)?,
+    pageKey: PageKey?, tavern: TavernWebSettings?, bridge: WebBridge?,
+    scrolling: Boolean, preloading: Boolean, fallback: @Composable () -> Unit
+) {
+    val frame = pageKey?.frame
+    val session = tavern?.session
+    if (frame == null || session == null || preloading) {
+        LiveWebPanel(html, scripts, source, click, pageKey, tavern, bridge, scrolling, preloading, fallback)
+        return
+    }
+    val cache = LocalCache.current
+    val available = remember(pageKey, cache) { cache?.contains(pageKey) == true }
+    FrameHost(pageKey, frame, html, session, tavern.preview, available, scrolling) { ready, release ->
+        LiveWebPanel(html, scripts, source, click, pageKey, tavern, bridge, scrolling, false, fallback, ready, release)
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun LiveWebPanel(
+    html: String, scripts: Boolean, source: String, click: ((Int) -> Unit)?,
+    pageKey: PageKey?, tavern: TavernWebSettings?, bridge: WebBridge?,
+    scrolling: Boolean, preloading: Boolean, fallback: @Composable () -> Unit,
+    onReady: (() -> Unit)? = null, onReleaseFrame: (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val dark = LocalDarkTheme.current
+    val onClick by rememberUpdatedState(click)
+    val cache = LocalCache.current
+    val inlinePage = pageKey != null
+    val allowNetwork = tavern?.restrictNetwork == false
+    val minHeight = LocalTavernWeb.current.height?.first ?: 0
+    val minHeightPx = with(LocalDensity.current) { minHeight.dp.roundToPx() }
+    val log = "网页 · $source"
+    val currentScripts by rememberUpdatedState(scripts)
+    val script = bridge?.script.takeIf { scripts }
+    val dependencies = when {
+        !scripts || tavern == null -> emptySet()
+        bridge?.background == true -> tavern.dependencies - WebDependency.Tailwind
+        else -> tavern.dependencies
+    }
+    var revision by remember(pageKey, html) { mutableIntStateOf(0) }
+    var released by remember(pageKey, html) { mutableStateOf(false) }
+    if (released) {
+        val space = if (pageKey == null) Modifier.fillMaxSize() else Modifier.fillMaxWidth().pageSize(pageKey, ready = false)
+        Box(space, contentAlignment = androidx.compose.ui.Alignment.Center) {
+            TextButton({ released = false; revision++ }) { Text("重新加载网页") }
+        }
+        return
+    }
+    val page = key(context, cache, dependencies, revision, pageKey, html, scripts, script, allowNetwork, !scripts && dark, minHeightPx) {
+        if (preloading && pageKey != null && cache?.contains(pageKey) == true) return
+        val cached = remember {
+            if (pageKey == null || cache == null) null else cache.take(pageKey, html, scripts, dark, script)
+        }
+        val loading = if (cached == null && pageKey != null && cache != null) {
+            val complete = remember { CompletableDeferred<Unit>() }
+            var granted by remember { mutableStateOf(false) }
+            if (granted || !scrolling || !cache.options.defer) LaunchedEffect(Unit) {
+                cache.loads.withPermit {
+                    cache.awaitCreationFrame()
+                    granted = true
+                    complete.await()
+                }
+            }
+            if (!granted) {
+                Spacer(Modifier.fillMaxWidth().pageSize(pageKey, ready = false))
+                return
+            }
+            complete
+        } else null
+        val instance = cached ?: remember {
+            runCatching {
+                val start = System.nanoTime()
+                val web = if (inlinePage) cache?.acquire() ?: InlineWebView(context, minHeightPx) else WebView(context)
+                WebPage(web, html, scripts, dark, script).also {
+                    it.stats.begin(start, source, !inlinePage, revision)
+                }
+            }.getOrNull()
+        }
+        if (loading != null && (instance == null || instance.failed.value || instance.visualReady.value)) {
+            SideEffect { loading.complete(Unit) }
+        }
+        instance
+    }
+    if (page == null || page.failed.value) {
+        LaunchedEffect(Unit) {
+            PluginLog.write(log, "网页加载失败，已回退", "ERROR")
+            val address = pageKey?.frame
+            if (address != null && tavern?.session?.frames?.sizes?.containsKey(address) == true) {
+                onReleaseFrame?.invoke()
+            }
+        }
+        fallback()
+        return
+    }
+    if (preloading && page.visualReady.value) return
+    val web = page.web
+    val stats = page.stats
+    key(web) {
+        var loaded by page.loaded
+        var failed by page.failed
+        SideEffect {
+            if (!preloading) page.shown = true
+            page.action = if (preloading) null else bridge?.action
+            stats.release = {
+                page.discard = true
+                if (onReleaseFrame != null && page.visualReady.value) onReleaseFrame() else released = true
+            }
+            stats.reload = { page.discard = true; revision++ }
+        }
+        val session = tavern?.session
+        if (pageKey?.frame != null && session != null && !preloading && page.visualReady.value) {
+            SideEffect { page.frame = pageKey to session }
+            LaunchedEffect(page) { onReady?.invoke() }
+        }
+        LaunchedEffect(web) {
+            if (loaded) return@LaunchedEffect
+            val origin = if (session == null) "https://lumina.invalid/"
+                else "https://c${session.chat.id}-${session.branch.id}.lumina.invalid/"
+            val profile = WebStats.developer
+            val content = withContext(Dispatchers.Default) {
+                val start = System.nanoTime()
+                document(html, scripts, dark, allowNetwork, dependencies, bridge, inlinePage && cache?.options?.throttle == true).also {
+                    stats.buildNanos = System.nanoTime() - start
+                    if (profile) stats.documentBytes = it.encodeToByteArray().size
+                }
+            }
+            stats.helper = script != null
+            if (inlinePage && !preloading) WebStats.fresh++
+            page.data = bridge?.data
+            val start = System.nanoTime()
+            web.loadDataWithBaseURL(origin, content, "text/html", "UTF-8", null)
+            stats.submitNanos = System.nanoTime() - start
+        }
+        if (loaded && bridge != null && scripts && session != null) LaunchedEffect(page, session) {
+            session.branch.tavernEvents.collect { event ->
+                web.evaluateJavascript("window.__lwUpdate && window.__lwUpdate.emit && window.__lwUpdate.emit(...${event.toString().asScriptData()})", null)
+            }
+        }
+        if (loaded && bridge != null && scripts) LaunchedEffect(bridge.data) {
+            if (page.data != bridge.data) {
+                page.data = bridge.data
+                web.evaluateJavascript("window.__lwUpdate && window.__lwUpdate(${bridge.data.asScriptData()})", null)
+            }
+        }
+        // 只更新继承的默认颜色，保留插件自己的样式和页面状态。
+        if (loaded && scripts) LaunchedEffect(dark) {
+            val scheme = if (dark) "dark" else "light"
+            val text = if (dark) "#ffffff" else "#101010"
+            web.evaluateJavascript(
+                "document.documentElement.style.setProperty('--lw-scheme', '$scheme');" +
+                    "document.documentElement.style.setProperty('--lw-text', '$text');", null)
+        }
+        val size = if (pageKey != null) Modifier.fillMaxWidth().pageSize(pageKey, page.visualReady.value) else Modifier.fillMaxSize()
+        AndroidView(factory = {
+            stats.status = when {
+                preloading -> "预加载"
+                bridge?.background == true -> "角色脚本"
+                inlinePage -> "可见"
+                else -> "全屏"
+            }
+            WebStats.add(stats)
+            if (loaded) {
+                stats.restores++
+                WebStats.restores++
+                PluginLog.write(log, "恢复缓存页面")
+                web.onResume()
+                page.visibility(true, true)
+                web
+            } else web.apply {
+                layoutParams = LayoutParams(LayoutParams.MATCH_PARENT,
+                    if (inlinePage) LayoutParams.WRAP_CONTENT else LayoutParams.MATCH_PARENT)
+                setBackgroundColor(Color.TRANSPARENT)
+                settings.apply {
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    blockNetworkLoads = !allowNetwork
+                    javaScriptEnabled = scripts
+                    domStorageEnabled = scripts && session != null
+                    setSupportMultipleWindows(true)
+                }
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                        if (page.retired) return true
+                        val level = when (message.messageLevel()) {
+                            ConsoleMessage.MessageLevel.ERROR -> "ERROR"
+                            ConsoleMessage.MessageLevel.WARNING -> "WARN"
+                            ConsoleMessage.MessageLevel.DEBUG -> "DEBUG"
+                            else -> "INFO"
+                        }
+                        PluginLog.write(log, "行 ${message.lineNumber()}  ${message.message()}", level)
+                        return true
+                    }
+                }
+                // 消息页面只接受用户手势。后台脚本通过独立的会话处理器写入变量。
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) {
+                        if (page.retired || url == "https://reset.lumina.invalid/") return
+                        PluginLog.write(log, "加载完成")
+                        if (stats.reuses > 0) view.clearHistory()
+                        loaded = true
+                        // 主文档加载完成时，WebView 可能仍在显示空白帧。
+                        view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                            override fun onComplete(requestId: Long) {
+                                if (page.retired) return
+                                stats.visualNanos = System.nanoTime() - stats.start
+                                page.visualReady.value = true
+                            }
+                        })
+                    }
+
+                    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                        if (page.retired) return
+                        PluginLog.write(log, "资源加载失败 HTTP ${response.statusCode}", "WARN")
+                    }
+
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        if (page.retired || !request.isForMainFrame || !view.isAttachedToWindow || stats.status == "预加载") return true
+                        val uri = request.url
+                        if (uri.scheme == "lumina" && uri.host == "signal" && bridge != null) {
+                            uri.getQueryParameter("event")?.let { session?.relay(it) }
+                        } else if (request.hasGesture() || bridge?.background == true) {
+                            if (uri.scheme == "lumina" && uri.host == "tavern") {
+                                uri.getQueryParameter("action")?.let { payload ->
+                                    if (request.hasGesture()) page.action?.invoke(payload)
+                                    else {
+                                        val values = runCatching { Json.parseToJsonElement(payload).jsonObject }.getOrNull()
+                                        if (values != null) page.action?.invoke(JsonObject(values - "draft" - "opening").toString())
+                                    }
+                                }
+                            } else parseViewAction(uri.toString())?.let { onClick?.invoke(it) }
+                        }
+                        return true
+                    }
+
+                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                        // 主文档来自 loadDataWithBaseURL，页面发起的跳转已由 shouldOverrideUrlLoading 处理。
+                        if (page.retired || request.isForMainFrame) return null
+                        val url = request.url.toString()
+                        if (url.startsWith(LibraryOrigin)) {
+                            val lib = libraries.keys.firstOrNull { it in dependencies && url == it.url }
+                            if (lib != null) {
+                                val bytes = libraries.getValue(lib).value
+                                stats.resources[lib] = bytes.size
+                                return WebResourceResponse("application/javascript", "UTF-8", bytes.inputStream())
+                            }
+                            return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), "".byteInputStream())
+                        }
+                        if (allowNetwork && request.url.scheme == "https") return null
+                        // loadDataWithBaseURL 的主文档也可能以 data: 请求进入拦截器。
+                        if (request.url.scheme == "data") return null
+                        return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), "".byteInputStream())
+                    }
+
+                    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                        if (page.retired) return
+                        PluginLog.write(log, "资源加载失败 · ${error.errorCode}", "ERROR")
+                        if (request.isForMainFrame) failed = true
+                    }
+
+                    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                        if (page.retired) return true
+                        PluginLog.write(log, "网页渲染进程退出", "ERROR")
+                        failed = true
+                        return true
+                    }
+                }
+            }
+        }, modifier = size, onRelease = {
+            page.action = null
+            if (pageKey != null && cache != null && scripts == currentScripts) cache.recycle(pageKey, page)
+            else page.release()
+        })
+    }
+}

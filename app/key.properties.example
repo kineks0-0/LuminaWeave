@@ -1,0 +1,5 @@
+# Use an absolute path. On Windows, use forward slashes (C:/keys/release.jks).
+storeFile=/absolute/path/to/release.jks
+storePassword=
+keyAlias=release
+keyPassword=

@@ -1,0 +1,164 @@
+package io.github.kineks0_0.luminaweave.ui.settings
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.domain.library.Kind
+import io.github.kineks0_0.luminaweave.domain.library.LibraryData
+import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
+import io.github.kineks0_0.luminaweave.domain.library.demoModel
+import io.github.kineks0_0.luminaweave.domain.llm.ChatService
+import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
+import io.github.kineks0_0.luminaweave.ui.components.*
+import io.github.kineks0_0.luminaweave.ui.theme.*
+
+internal class ModelGroup(val service: ChatService?, val models: List<LibraryItem>) {
+    val id get() = service?.id ?: demoModel.id
+    val name get() = service?.name ?: "本地"
+    val icon get() = service?.icon ?: AppIcons.HardDrive
+}
+
+// 首页计数和管理页使用同一份分组。匹配服务名时展示全组，否则只展示匹配的模型。
+internal fun LibraryData.modelGroups(query: String = ""): List<ModelGroup> {
+    val term = query.trim()
+    return items.filter { it.kind == Kind.Model }.groupBy { configs[it.id]?.serviceId }.mapNotNull { (id, items) ->
+        val group = ModelGroup(services[id], items)
+        if (group.name.contains(term, ignoreCase = true)) group else {
+            val matches = items.filter {
+                it.title.contains(term, ignoreCase = true) ||
+                    configs[it.id]?.modelId.orEmpty().contains(term, ignoreCase = true)
+            }
+            if (matches.isEmpty()) null else ModelGroup(group.service, matches)
+        }
+    }
+}
+
+private class Editor(val mode: ServiceMode, val service: ChatService?, val item: LibraryItem? = null)
+
+@Composable
+internal fun ModelServicesPage(state: AppState) {
+    var query by remember { mutableStateOf("") }
+    val scroll = rememberScrollState()
+    var choosing by remember { mutableStateOf(state.initialServiceId == null) }
+    var editor by remember { mutableStateOf<Editor?>(null) }
+    var batchService by remember { mutableStateOf<ChatService?>(null) }
+    if (state.initialServiceId != null) {
+        DetailPage("模型服务", { state.panel = null }, {
+            IconButton({ choosing = true }) { Glyph(AppIcons.Plus, "添加模型服务") }
+        }) {
+            SearchRow("搜索服务或模型", query, { query = it })
+            val groups = state.library.modelGroups(query).sortedByDescending { it.id == state.initialServiceId }
+            Column(Modifier.verticalScroll(scroll)) {
+                if (groups.isEmpty()) Text(if (query.isBlank()) "尚未配置模型服务" else "没有找到服务或模型",
+                    style = SectionTextStyle)
+                groups.forEachIndexed { index, group ->
+                    if (index > 0) GroupDivider()
+                    key(group.id) { ServiceGroup(state, group) { editor = it } }
+                }
+            }
+        }
+    }
+    DetailOverlay(Unit.takeIf { choosing }) {
+        ProviderPicker(back = {
+            if (state.initialServiceId == null) state.panel = null
+            else choosing = false
+        }) { editor = Editor(ServiceMode.NewService, it) }
+    }
+    DetailOverlay(editor) { current ->
+        val item = current.item
+        val model = state.library.configs[item?.id]
+        if (item != null && model == null) {
+            // 删除确认框提交成功后返回原列表。
+            LaunchedEffect(item) { editor = null }
+            return@DetailOverlay
+        }
+        val title = when (current.mode) {
+            ServiceMode.Connection -> "编辑连接"
+            ServiceMode.NewService -> current.service?.name ?: "自定义服务"
+            else -> if (model == null) "添加模型" else "编辑模型"
+        }
+        DetailPage(title, { editor = null }, {
+            if (current.mode == ServiceMode.Model) {
+                IconButton({ batchService = current.service }) { Glyph(AppIcons.ListChecks, "批量添加模型") }
+            }
+        }) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = RowPadding)) {
+                ServiceForm(state, current.service, model, current.mode) {
+                    if (choosing) {
+                        query = ""
+                        choosing = false
+                        if (state.initialServiceId == null) state.panel = null
+                    }
+                    editor = null
+                }
+                if (item != null) TextButton({ state.deleting = item },
+                    Modifier.fillMaxWidth().padding(top = RowPadding).heightIn(min = TouchTarget),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text("删除模型")
+                }
+            }
+        }
+    }
+    DetailOverlay(batchService) { service ->
+        DetailPage("批量添加模型", { batchService = null }) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = RowPadding)) {
+                ServiceForm(state, service, null, ServiceMode.Batch) {
+                    batchService = null
+                    editor = null
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ServiceGroup(state: AppState, group: ModelGroup, edit: (Editor) -> Unit) {
+    val service = group.service
+    Row(Modifier.fillMaxWidth().heightIn(min = ItemHeight), verticalAlignment = Alignment.CenterVertically) {
+        Glyph(group.icon, tint = Color.Unspecified)
+        Spacer(Modifier.width(IconGap))
+        Text(group.name, Modifier.weight(1f), style = DetailTitleStyle)
+        if (service != null) MoreButton("编辑${service.name}连接") { edit(Editor(ServiceMode.Connection, service)) }
+    }
+    Column(Modifier.padding(start = NestedInset)) {
+        for (item in group.models) {
+            if (service == null) {
+                Row(Modifier.heightIn(min = ItemHeight), verticalAlignment = Alignment.CenterVertically) {
+                    Text(item.title, Modifier.weight(1f), style = RowTextStyle)
+                    ItemMenu(state, item)
+                }
+            } else SettingsLink(item.title, icon = state.library.modelIcon(item.id)) {
+                edit(Editor(ServiceMode.Model, service, item))
+            }
+        }
+        if (service != null) {
+            Row(Modifier.fillMaxWidth().clickable { edit(Editor(ServiceMode.Model, service)) }
+                .heightIn(min = ItemHeight), verticalAlignment = Alignment.CenterVertically) {
+                Glyph(AppIcons.Plus)
+                Spacer(Modifier.width(IconGap))
+                Text("添加模型", style = RowTextStyle)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProviderPicker(back: () -> Unit, choose: (ChatService?) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    DetailPage("添加模型服务", back) {
+        SearchRow("搜索服务商", query, { query = it })
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            val matches = ServicePreset.entries.filter { it.name.contains(query.trim(), ignoreCase = true) }
+            for (preset in matches) SettingsLink(preset.name, icon = serviceIcon(preset.name, preset.baseUrl)) {
+                choose(preset.newService())
+            }
+            if (matches.isNotEmpty()) GroupDivider()
+            SettingsLink("自定义服务", "OpenAI 兼容", icon = chatCompletionsIcon) { choose(null) }
+        }
+    }
+}

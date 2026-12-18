@@ -1,0 +1,671 @@
+package io.github.kineks0_0.luminaweave.data.remote
+
+import io.github.kineks0_0.luminaweave.app.Lan
+import io.github.kineks0_0.luminaweave.app.Nan
+import com.sun.net.httpserver.HttpServer
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.sampleState
+import io.github.kineks0_0.luminaweave.data.local.ChatStore
+import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
+import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.chat.generateTitle
+import io.github.kineks0_0.luminaweave.domain.chat.reasoning
+import io.github.kineks0_0.luminaweave.domain.llm.Thinking
+import io.github.kineks0_0.luminaweave.domain.library.Kind
+import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
+import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
+import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
+import io.github.kineks0_0.luminaweave.domain.llm.ChatService
+import io.github.kineks0_0.luminaweave.domain.llm.Effort
+import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
+import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
+import io.github.kineks0_0.luminaweave.domain.llm.TokenCount
+import io.github.kineks0_0.luminaweave.domain.llm.countInput
+import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.LocalPrompt
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
+import io.github.kineks0_0.luminaweave.domain.prompt.BlockType
+import io.github.kineks0_0.luminaweave.domain.prompt.CompressionPreset
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptBlock
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptRole
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptText
+import java.net.InetSocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.io.path.createTempDirectory
+import kotlin.test.*
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
+
+class ChatCompletionsTest {
+    @Test
+    fun urlsAndModelSpecificCounts() {
+        assertEquals("https://example.org/v1", serviceUrl("https://example.org"))
+        assertEquals("https://example.org/p/v1", serviceUrl("https://example.org/p/v1/chat/completions/"))
+        assertEquals("https://example.org/p/v1", serviceUrl("https://example.org/p/v1/responses/"))
+        assertNull(serviceUrl("https://user:secret@example.org/v1"))
+        assertNull(serviceUrl("https://example.org/v1?key=value"))
+        assertNull(serviceUrl("http://example.org/v1"))
+        val parts = listOf(PromptPart("system", "你是港城的信使阿岚。"), PromptPart("user", "你在哪里？"),
+            PromptPart("assistant", "我在码头。"), PromptPart("user", "去哪里？"))
+        assertEquals(TokenCount(41, "o200k_base"), countInput("gpt-4o", parts))
+        assertEquals(TokenCount(48, "cl100k_base"), countInput("gpt-4", parts))
+        assertNull(countInput("custom", parts).encoding)
+    }
+
+    private val calls = CopyOnWriteArrayList<JsonObject>()
+    private val titleCalls = CopyOnWriteArrayList<JsonObject>()
+    private val auth = CopyOnWriteArrayList<String>()
+
+    private fun localServer(
+        prefix: String = "/proxy/v1",
+        test: suspend CoroutineScope.(ChatService, ChatModel) -> Unit
+    ) = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("$prefix/models") { exchange ->
+            val body = """{"data":[{"id":"test","context_length":12345},{"id":"other","max_tokens":500},
+                {"id":"hosted","context_length":128000,"max_input_tokens":44000,
+                "top_provider":{"context_length":64000,"max_completion_tokens":8192},
+                "architecture":{"input_modalities":["text","image"]}},
+                {"id":"deepseek-flash","context_window":1048576,"max_output_tokens":393216,
+                "effort":{"supported_levels":["low","high","max"],"default_level":"high"}}]}"""
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(200, 0)
+            exchange.responseBody.use { it.write(body.toByteArray()) }
+        }
+        server.createContext("$prefix/chat/completions") { exchange ->
+            val body = Json.parseToJsonElement(exchange.requestBody.bufferedReader().readText()).jsonObject
+            val messages = body.getValue("messages").jsonArray
+            val isTitle = messages.first().jsonObject.getValue("content").jsonPrimitive.content.startsWith("为这段对话拟")
+            if (isTitle) titleCalls.add(body) else {
+                calls.add(body)
+                auth.add(exchange.requestHeaders.getFirst("Authorization").orEmpty())
+            }
+            val prompt = messages.last().jsonObject.getValue("content").jsonPrimitive.content
+            val status = when {
+                isTitle && "标题失败" in prompt -> 503
+                prompt == "retry" && calls.size == 1 -> 503
+                prompt == "auth" -> 401
+                prompt == "balance" -> 402
+                prompt == "overflow" -> 400
+                else -> 200
+            }
+            exchange.responseHeaders.add("Content-Type", if (status == 200) "text/event-stream" else "application/json")
+            exchange.sendResponseHeaders(status, 0)
+            exchange.responseBody.bufferedWriter().use { out ->
+                if (status != 200) {
+                    val code = if (status == 400) "context_length_exceeded" else "fixture-secret"
+                    out.write("""{"error":{"code":"$code"}}""")
+                } else {
+                    val modelId = body.getValue("model").jsonPrimitive.content
+                    fun frame(delta: String, reason: String = "null", usage: String = "") {
+                        val choice = """{"index":0,"delta":$delta,"finish_reason":$reason}"""
+                        out.write("""data: {"id":"1","created":1,"model":"$modelId","object":"chat.completion.chunk","choices":[$choice]$usage}""")
+                        out.write("\n\n")
+                        out.flush()
+                    }
+                    if (prompt == "deepseek") frame("""{"role":"assistant","reasoning_content":"思考"}""")
+                    if (prompt == "retry-thinking") {
+                        if (calls.size == 1) {
+                            frame("""{"reasoning_content":"待丢弃"}""")
+                            return@use
+                        }
+                        frame("""{"reasoning_content":"本次思考"}""")
+                    }
+                    if (prompt == "partial") frame("""{"reasoning_content":"中断前的思考"}""")
+                    frame("""{"content":"第一段"}""")
+                    if (prompt == "cancel") Thread.sleep(400)
+                    if (prompt != "partial") {
+                        if (prompt == "截断测试") frame("{}", "\"length\"")
+                        else if (prompt == "deepseek") {
+                            frame("""{"content":"第二段"}""")
+                            frame("{}", "\"stop\"", ""","usage":{"prompt_tokens":10,"completion_tokens":4,"total_tokens":14}""")
+                        } else frame("""{"content":"第二段"}""", "\"stop\"")
+                        out.write("data: [DONE]\n\n")
+                    }
+                }
+            }
+        }
+        server.createContext("$prefix/responses") { exchange ->
+            val body = Json.parseToJsonElement(exchange.requestBody.bufferedReader().readText()).jsonObject
+            calls.add(body)
+            auth.add(exchange.requestHeaders.getFirst("Authorization").orEmpty())
+            val input = body.getValue("input").jsonArray.last().toString()
+            exchange.responseHeaders.add("Content-Type", "text/event-stream")
+            exchange.sendResponseHeaders(200, 0)
+            exchange.responseBody.bufferedWriter().use { out ->
+                fun event(type: String, payload: String) {
+                    out.write("event: $type\ndata: {\"type\":\"$type\",$payload}\n\n")
+                    out.flush()
+                }
+                fun delta(n: Int, text: String) = event("response.output_text.delta",
+                    """"sequence_number":$n,"output_index":0,"content_index":0,"item_id":"msg_1","delta":"$text"""")
+                if ("流式摘要" in input) {
+                    event("response.reasoning_summary_text.delta",
+                        """"sequence_number":0,"item_id":"rs_1","output_index":0,"summary_index":0,"delta":"模型摘要"""")
+                    event("response.output_item.done",
+                        """"sequence_number":1,"output_index":0,"item":{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"模型摘要"}]}""")
+                }
+                delta(1, "第一段")
+                if ("尾部摘要" in input) {
+                    event("response.output_item.done",
+                        """"sequence_number":2,"output_index":1,"item":{"type":"reasoning","id":"rs_2","summary":[{"type":"summary_text","text":"补充摘要"}]}""")
+                }
+                if ("cancel" in input) Thread.sleep(400)
+                if ("截断测试" in input) {
+                    event("response.incomplete", """"sequence_number":2,"response":{"id":"resp_1","model":"test","created_at":1,"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[],"parallel_tool_calls":false,"text":{}}""")
+                } else if ("partial" !in input) {
+                    delta(2, "第二段")
+                    val echo = body["reasoning"]?.let { """"reasoning":$it,""" }.orEmpty()
+                    event("response.completed", """"sequence_number":3,"response":{$echo"id":"resp_1","model":"test","created_at":1,"status":"completed","output":[],"parallel_tool_calls":false,"text":{},"usage":{"input_tokens":19,"input_tokens_details":{"cached_tokens":0},"output_tokens":4,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":23}}""")
+                }
+            }
+        }
+        server.start()
+        try {
+            val service = ChatService("local", "本地", "http://127.0.0.1:${server.address.port}$prefix", "fixture-secret")
+            withTimeout(15000) { test(service, ChatModel("one", service.id, "test", 8000, 1024)) }
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    private suspend fun Conversation.submit(scope: CoroutineScope, input: String) {
+        draft = input
+        send(scope)
+        while (checkingBudget || generating) delay(10)
+    }
+
+    @Test
+    fun truncatedSummaryKeepsPreviousVersionAndPendingTurn() = localServer { local, config ->
+        for (protocol in ServiceProtocol.entries) {
+            val service = ChatService(local.id, local.name, local.url, local.key, protocol = protocol)
+            val state = AppState(false)
+            val chat = state.current
+            chat.rename("压缩测试")
+            state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service, config)
+            chat.submit(this, "第一轮")
+            chat.compress(this, 0)
+            chat.active.backgroundCheck?.join()
+            chat.active.compression?.result?.await()
+            val previous = assertNotNull(chat.summary)
+            chat.submit(this, "第二轮")
+            val snapshot = chat.lastRequest
+            val preset = chat.preset
+            val settings = preset.defaults.copy(historyLimit = 2, keepRecent = 0)
+            state.updatePreset(preset, settings.copy(compression = CompressionPreset(
+                blocks = listOf(PromptBlock(BlockType.Main, text = "截断测试")))))
+            val before = calls.size
+            chat.submit(this, "保留草稿")
+            assertEquals(before + 1, calls.size)
+            assertEquals("保留草稿", chat.draft)
+            assertEquals(snapshot, chat.lastRequest)
+            assertEquals(previous, chat.active.summaries.single())
+            assertEquals(2, chat.draftPlan.input.history.size)
+            val error = assertNotNull(chat.active.compression?.error)
+            assertContains(error, "最大输出")
+            state.updatePreset(preset, settings)
+            chat.memory.retry(this, chat.active, useChat = false)
+            chat.active.compression?.result?.await()
+            assertEquals(4, chat.summary?.covered)
+            assertEquals("保留草稿", chat.draft)
+            assertEquals(snapshot, chat.lastRequest)
+            chat.submit(this, "截断测试")
+            assertEquals("第一段", chat.messages.last().text)
+            assertTrue(chat.messages.last().interrupted)
+        }
+    }
+
+    @Test
+    fun responsesStreamsOnlyCurrentBranchAndCompresses() = localServer { local, config ->
+        val service = ChatService(local.id, local.name, local.url, local.key, protocol = ServiceProtocol.Responses)
+        val state = AppState(false)
+        val chat = state.current
+        chat.rename("分支")
+        state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service, config)
+        chat.submit(this, "码头")
+        assertEquals(listOf("码头", "第一段第二段"), chat.messages.map { it.text }, chat.active.error)
+        assertFalse(chat.messages.last().interrupted)
+        assertEquals("Bearer fixture-secret", auth.single())
+        val body = calls.single()
+        assertEquals(1024, body.getValue("max_output_tokens").jsonPrimitive.int)
+        assertEquals(false, body.getValue("store").jsonPrimitive.boolean)
+        assertTrue(body.getValue("stream").jsonPrimitive.boolean)
+        assertEquals(service.endpoint, chat.lastRequest?.scope?.endpoint)
+        chat.submit(this, "旧剧情")
+        chat.select(chat.active, chat.messages[1].id)
+        chat.submit(this, "新剧情")
+        val fork = calls.last().toString()
+        val snapshot = assertNotNull(chat.lastRequest)
+        val protocol = assertNotNull(ServiceProtocol.forEndpoint(snapshot.scope?.endpoint))
+        val input = calls.last().getValue("input").jsonArray.map { it.jsonObject }
+        assertEquals(listOf("developer", "user", "assistant", "user"), input.map { it.getValue("role").jsonPrimitive.content })
+        assertEquals(snapshot.parts.map { protocol.inputRole(it.role) }, input.map { it.getValue("role").jsonPrimitive.content })
+        assertEquals(snapshot.parts.map { it.text }, input.map {
+            it.getValue("content").jsonArray.single().jsonObject.getValue("text").jsonPrimitive.content
+        })
+        assertContains(fork, "新剧情")
+        assertFalse("旧剧情" in fork)
+        assertFalse("previous_response_id" in fork)
+        chat.compress(this, 0)
+        chat.active.backgroundCheck?.join()
+        chat.active.compression?.result?.await()
+        assertEquals("第一段第二段", chat.summary?.text, chat.active.compression?.error)
+        assertEquals(4, calls.size)
+        assertTrue(calls.all { "input" in it && "messages" !in it })
+    }
+
+    @Test
+    fun responsesKeepsStoppedAndInterruptedStreamsSeparate() = localServer { local, config ->
+        val service = ChatService(local.id, local.name, local.url, local.key, protocol = ServiceProtocol.Responses)
+        val state = AppState(false)
+        val chat = state.current
+        chat.rename("流式回复")
+        state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service, config)
+        chat.submit(this, "partial")
+        assertEquals("第一段", chat.messages.last().text)
+        assertTrue(chat.messages.last().interrupted)
+        assertEquals(1, calls.size)
+        chat.draft = "cancel"
+        chat.send(this)
+        while (chat.messages.size < 4) delay(10)
+        chat.stop()
+        delay(500)
+        assertEquals("第一段", chat.messages.last().text)
+        assertFalse(chat.messages.last().interrupted)
+        assertEquals(2, calls.size)
+    }
+
+    @Test
+    fun providerSpecificLimitsAndModalities() = localServer { service, _ ->
+        val model = ChatCompletions.models(service).single { it.id == "hosted" }
+        assertEquals(64000, model.capacity)
+        assertEquals(44000, model.maxInput)
+        assertEquals(8192, model.outputLimit)
+        assertTrue(model.images)
+    }
+
+    @Test
+    fun deepSeekUsesOfficialEndpointsAndRequiresKey() {
+        val preset = ServicePreset.DeepSeek
+        val base = "https://api.deepseek.com"
+        assertEquals(base, serviceUrl(base))
+        assertEquals(base, serviceUrl("$base/chat/completions/"))
+        assertEquals(preset, ChatService("ds", "DeepSeek", base, "").preset)
+        assertTrue(ChatService("ds", "DeepSeek", base, "").needsKey)
+        assertEquals(preset, ServicePreset.forUrl("$base/v1"))
+        assertNull(ServicePreset.forUrl("https://api.deepseek.com.example.org/v1"))
+        assertEquals(listOf("deepseek-flash", "deepseek-v4-pro"), preset.models.map { it.id })
+        assertNull(countInput(preset.models.first().id, listOf(PromptPart("user", "你好"))).encoding)
+    }
+
+    @Test
+    fun deepSeekSeparatesThinkingFromTextAndCustomServiceParameters() = localServer(prefix = "") { local, config ->
+        val preset = ServicePreset.DeepSeek
+        val service = ChatService(local.id, preset.name, local.url, local.key, preset = preset)
+        val flash = ChatCompletions.models(service).single { it.id == "deepseek-flash" }
+        assertEquals(1_048_576, flash.capacity)
+        assertEquals(393_216, flash.outputLimit)
+        assertEquals(listOf(Effort.None, Effort.Low, Effort.High, Effort.Max), flash.effort?.levels)
+        val state = AppState(false)
+        val model = config.copy(modelId = flash.id, maxOutput = 256)
+        val item = LibraryItem(model.id, Kind.Model, "日常对话")
+        state.configureModel(item, service, model)
+        assertEquals("日常对话 · ${service.name}", state.modelName)
+        state.current.submit(this, "deepseek")
+        val request = calls.single()
+        assertEquals("Bearer fixture-secret", auth.single())
+        assertEquals(flash.id, request.getValue("model").jsonPrimitive.content)
+        assertTrue(request.getValue("stream").jsonPrimitive.boolean)
+        assertEquals(256, request.getValue("max_tokens").jsonPrimitive.int)
+        assertFalse("max_completion_tokens" in request)
+        assertEquals("enabled", request.getValue("thinking").jsonObject.getValue("type").jsonPrimitive.content)
+        assertEquals("high", request.getValue("reasoning_effort").jsonPrimitive.content)
+        assertEquals("思考", state.current.messages.last().reasoning()?.text)
+        assertEquals("第一段第二段", state.current.messages.last().text)
+        assertFalse(state.current.messages.last().interrupted)
+        state.current.submit(this, "balance")
+        assertEquals(2, calls.size)
+        assertEquals("服务账户余额不足", state.current.active.error)
+        state.setChatEffort(model.id, Effort.None)
+        state.current.submit(this, "off")
+        assertEquals("disabled", calls.last().getValue("thinking").jsonObject.getValue("type").jsonPrimitive.content)
+        assertFalse("reasoning_effort" in calls.last())
+        state.configureModel(item, local, model)
+        state.current.submit(this, "continue")
+        assertEquals(256, calls.last().getValue("max_completion_tokens").jsonPrimitive.int)
+        assertFalse("thinking" in calls.last())
+        assertFalse("思考" in calls.last().toString())
+    }
+
+    @Test
+    fun retryAndInterruptionKeepOnlyTheCorrespondingThoughts() = localServer { service, config ->
+        val state = AppState(false)
+        val settings = Thinking(manual = listOf(Effort.None, Effort.Auto, Effort.High))
+        state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service, config.copy(thinking = settings))
+        val chat = state.current
+        chat.rename("思考示例")
+        state.retryCount(1)
+        chat.submit(this, "retry-thinking")
+        assertEquals(2, calls.size)
+        assertTrue(calls.all { it["reasoning_effort"]?.jsonPrimitive?.content == "auto" })
+        val original = chat.messages.last()
+        assertEquals("本次思考", original.reasoning()?.text)
+        chat.submit(this, "partial")
+        assertTrue(chat.messages.last().interrupted)
+        assertEquals("中断前的思考", chat.messages.last().reasoning()?.text)
+        state.setChatEffort(config.id, Effort.None)
+        chat.regenerate(this, original)
+        while (chat.busy) delay(5)
+        assertEquals("none", calls.last()["reasoning_effort"]?.jsonPrimitive?.content)
+        assertNull(chat.messages.last().reasoning())
+        assertEquals("本次思考", chat.branches.first().messages.first { it.id == original.id }.reasoning()?.text)
+    }
+
+    @Test
+    fun titleUsesIndependentEffortAndBudget() = localServer { service, config ->
+        val settings = Thinking(manual = listOf(Effort.High), chat = Effort.High)
+        assertEquals("首行", ChatCompletions.generateTitle(service, config.copy(thinking = settings), "首行\n原文", "回复"))
+        assertTrue(titleCalls.isEmpty())
+        val available = settings.copy(manual = listOf(Effort.None, Effort.High))
+        ChatCompletions.generateTitle(service, config.copy(thinking = available), "首行", "回复")
+        assertEquals("none", titleCalls.last()["reasoning_effort"]?.jsonPrimitive?.content)
+        assertEquals(64, titleCalls.last()["max_completion_tokens"]?.jsonPrimitive?.int)
+        ChatCompletions.generateTitle(service, config.copy(thinking = available.copy(title = Effort.High)), "首行", "回复")
+        assertEquals("high", titleCalls.last()["reasoning_effort"]?.jsonPrimitive?.content)
+        assertEquals(config.maxOutput, titleCalls.last()["max_completion_tokens"]?.jsonPrimitive?.int)
+    }
+
+    @Test
+    fun responsesKeepsReasoningSeparateAtExtendedEfforts() = localServer { local, config ->
+        val service = ChatService(local.id, local.name, local.url, local.key, protocol = ServiceProtocol.Responses)
+        val state = AppState(false)
+        val levels = listOf(Effort.Low, Effort.XHigh, Effort.Max)
+        state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service,
+            config.copy(thinking = Thinking(manual = levels)))
+        state.current.rename("测试")
+        for (level in levels) {
+            state.setChatEffort(config.id, level)
+            state.current.submit(this, "流式摘要")
+            val reasoning = calls.last().getValue("reasoning").jsonObject
+            assertEquals(level.value, reasoning.getValue("effort").jsonPrimitive.content)
+            assertEquals("auto", reasoning.getValue("summary").jsonPrimitive.content)
+            assertFalse("模型摘要" in calls.last().toString())
+            val message = state.current.messages.last()
+            assertEquals("第一段第二段", message.text, state.current.active.error)
+            assertEquals("模型摘要", message.reasoning()?.text)
+            assertFalse(message.interrupted, "effort=$level")
+        }
+        state.current.submit(this, "尾部摘要")
+        assertEquals("补充摘要", state.current.messages.last().reasoning()?.text)
+    }
+
+    @Test
+    fun importedCardPreviewMatchesRequestAndEditingKeepsSnapshot() = localServer { service, config ->
+        val state = sampleState()
+        val card = readCharacterCard("""{"spec":"chara_card_v3","data":{
+            "name":"灯塔守卫","first_mes":"码头见","alternate_greetings":["钟楼见"],
+            "personality":"冷漠","system_prompt":"隐藏指令",
+            "character_book":{"entries":[{"keys":["码头"],"content":"渡口在东岸"}]}
+        }}""".encodeToByteArray())
+        val role = card.role.copy(defaultOpening = 1)
+        assertTrue(state.saveCharacter(card.copy(role = role), startChat = true))
+        val chat = state.current
+        state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service, config)
+        val input = "我们去码头吧"
+        val preview = chat.buildPrompt(input = input)
+        chat.submit(this, input)
+        val sent = calls.single().getValue("messages").jsonArray.map { it.jsonObject }
+        val protocol = assertNotNull(ServiceProtocol.forEndpoint(chat.lastRequest?.scope?.endpoint))
+        assertEquals(preview.map { protocol.inputRole(it.role) }, sent.map { it.getValue("role").jsonPrimitive.content })
+        assertEquals(preview.map { it.text }, sent.map { it.getValue("content").jsonPrimitive.content })
+        assertEquals(listOf("渡口在东岸", "钟楼见", input), preview.drop(1).map { it.text })
+        assertContains(preview.first().text, "冷漠")
+        assertFalse("隐藏指令" in sent.toString())
+        state.editCharacter(role)
+        val edit = assertNotNull(state.characterDraft)
+        assertTrue(state.saveCharacter(edit.copy(role = role.copy(personality = "热情")), false))
+        assertContains(chat.buildPrompt().first().text, "热情")
+        val profile = state.library.profiles.getValue("rain")
+        assertTrue(state.savePersona(profile.copy(bio = "船长")))
+        state.selectPreset(PromptPreset.Light)
+        assertContains(chat.buildPrompt().first().text, "船长")
+        assertTrue(chat.buildPrompt().none { it.text == "渡口在东岸" })
+        chat.selectOpening(0)
+        assertEquals("码头见", chat.messages.single().text)
+        assertEquals(1, calls.size)
+        assertEquals(preview, chat.lastRequest?.parts)
+    }
+
+    @Test
+    fun bothProtocolsKeepTheTurnBeforeCustomUserAndAssistantPrompts() = localServer { local, config ->
+        for (protocol in ServiceProtocol.entries) {
+            val service = ChatService(local.id, local.name, local.url, local.key, protocol = protocol)
+            val state = AppState(false)
+            state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service, config)
+            val chat = state.current
+            chat.rename("自定义编排")
+            val settings = chat.preset.defaults.attach(PromptText("要求", "写一句"), false, PromptRole.User)
+                .attach(PromptText("示范", "雨停了"), false, PromptRole.Assistant)
+            state.updatePreset(chat.preset, settings.move(settings.blocks.lastIndex, settings.blocks.lastIndex - 2))
+            chat.draft = "到站了吗"
+            val preview = chat.preview.parts
+            chat.submit(this, chat.draft)
+            assertEquals(preview, chat.lastRequest?.parts)
+            val body = calls.last()
+            val sent = (body["messages"] ?: body.getValue("input")).jsonArray.map { it.jsonObject }
+            assertEquals(listOf("user", "user", "assistant"), sent.takeLast(3).map { it.getValue("role").jsonPrimitive.content })
+            assertEquals(preview.map { it.text }, sent.map {
+                val content = it.getValue("content")
+                if (content is JsonArray) content.single().jsonObject.getValue("text").jsonPrimitive.content
+                else content.jsonPrimitive.content
+            })
+        }
+    }
+
+    @Test
+    fun switchingExperienceRebuildsTheRequestWithoutDebugData() = localServer { service, config ->
+        val state = AppState(false)
+        state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service, config)
+        val chat = state.current
+        chat.rename("片段测试")
+        chat.localPrompt = LocalPrompt("剧场", "窗外在下雨", "只输出台词")
+        chat.draft = "出发"
+        val preview = chat.promptPlan().compose(debug = true)
+        assertTrue(calls.isEmpty())
+        chat.submit(this, "出发")
+        assertEquals(preview.parts, chat.lastRequest?.parts)
+        val sent = calls.single().getValue("messages").jsonArray
+        assertEquals(preview.parts.map { it.role }, sent.map { it.jsonObject.getValue("role").jsonPrimitive.content })
+        assertEquals(preview.parts.map { it.text }, sent.map { it.jsonObject.getValue("content").jsonPrimitive.content })
+        assertTrue(sent.all { it.jsonObject.keys == setOf("role", "content") })
+        assertFalse("剧场" in sent.toString())
+        chat.localPrompt = null
+        chat.submit(this, "再见")
+        val second = calls.last().getValue("messages").jsonArray
+        assertFalse("窗外在下雨" in second.toString())
+        assertFalse("只输出台词" in second.toString())
+        assertEquals(2, calls.size)
+    }
+
+    @Test
+    fun streamRetryAndOverflowPreserveHistory() = localServer { service, config ->
+        val list = ChatCompletions.models(service)
+        assertEquals(12345, list.first { it.id == "test" }.capacity)
+        assertNull(list.first { it.id == "other" }.capacity)
+        val state = AppState(false)
+        val chat = state.current
+        chat.draft = "draft"
+        val item = LibraryItem(config.id, Kind.Model, config.modelId)
+        state.configureModel(item, service, config)
+        assertTrue(calls.isEmpty())
+        assertEquals("draft", chat.draft)
+        chat.submit(this, "retry")
+        assertEquals(2, calls.size)
+        assertEquals(calls[0].getValue("messages"), calls[1].getValue("messages"))
+        assertEquals(1024, calls[0].getValue("max_completion_tokens").jsonPrimitive.int)
+        assertEquals(listOf("retry", "第一段第二段"), chat.messages.map { it.text })
+        chat.submit(this, "overflow")
+        assertEquals("overflow", chat.draft)
+        assertContains(chat.notice.orEmpty(), "超限")
+        assertEquals(2, chat.messages.size)
+        assertEquals(listOf("system", "user", "assistant", "user"),
+            calls.last().getValue("messages").jsonArray.map { it.jsonObject.getValue("role").jsonPrimitive.content })
+        val snapshot = chat.lastRequest
+        state.configureModel(item, service, config.copy(capacity = 1025))
+        chat.submit(this, "too long")
+        assertEquals("too long", chat.draft)
+        assertSame(snapshot, chat.lastRequest)
+        assertEquals(3, calls.size)
+        state.configureModel(item, service, config)
+        chat.submit(this, "partial")
+        assertEquals(4, calls.size)
+        assertTrue(chat.messages.last().interrupted)
+        assertEquals("第一段", chat.messages.last().text)
+        chat.submit(this, "auth")
+        assertEquals(5, calls.size)
+        assertTrue(chat.active.awaitingFirstChunk)
+        assertContains(chat.active.error.orEmpty(), "鉴权")
+        assertTrue(auth.all { it == "Bearer fixture-secret" })
+        assertFalse("fixture-secret" in chat.lastRequest.toString())
+    }
+
+    @Test
+    fun stopAndConnectionFailureKeepLastSentSnapshot() = localServer { service, config ->
+        val state = AppState(false)
+        val chat = state.current
+        val item = LibraryItem(config.id, Kind.Model, config.modelId)
+        state.configureModel(item, service, config)
+        chat.draft = "cancel"
+        chat.send(this)
+        while (chat.messages.size < 2) delay(10)
+        chat.draft = "下一条"
+        chat.stop()
+        delay(500)
+        assertEquals("第一段", chat.messages.last().text)
+        assertFalse(chat.messages.last().interrupted)
+        assertEquals("下一条", chat.draft)
+        val sent = assertNotNull(chat.lastRequest)
+        val closedPort = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        state.configureModel(item, ChatService(service.id, "离线", "http://127.0.0.1:$closedPort/v1", ""), config)
+        state.retryCount(0)
+        chat.submit(this, "未连接")
+        assertTrue(chat.active.awaitingFirstChunk)
+        assertSame(sent, chat.lastRequest)
+        assertEquals(1, calls.size)
+    }
+
+    @Test
+    fun titleUsesOneSeparateRequestAndFallsBackOnFailure() = localServer { service, config ->
+        val state = AppState(false)
+        state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service, config)
+        val chat = state.current
+        assertEquals(Role.Assistant.title, chat.title)
+        chat.submit(this, "第一句话")
+        withTimeout(3000) { while (chat.title != "第一段第二段") delay(10) }
+        assertEquals("第一句话", chat.lastRequest?.parts?.last()?.text)
+        chat.submit(this, "第二句")
+        assertEquals(1, titleCalls.size)
+        assertEquals(2, calls.size)
+        state.start(Role.Assistant)
+        state.current.submit(this, "标题失败，使用第一行\n下一段")
+        withTimeout(3000) { while (titleCalls.size < 2) delay(10) }
+        assertEquals("标题失败，使用第一行", state.current.title)
+        assertEquals(2, titleCalls.size)
+        state.start(Role.Lan)
+        state.current.rename("保留这个名字")
+        state.current.submit(this, "收到")
+        assertEquals("保留这个名字", state.current.title)
+        assertEquals(2, titleCalls.size)
+    }
+
+    @Test
+    fun manualRenameWinsEvenIfTitleArrivesLater() = runBlocking {
+        val titleStarted = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val client = object : ChatClient by ChatCompletions {
+            override suspend fun stream(
+                service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
+                onSent: () -> Unit, onText: (String) -> Unit,
+                effort: Effort?, onReasoning: ((String) -> Unit)?
+            ): Int? {
+                onSent()
+                if (parts.first().source.isNotEmpty()) onText("我们码头见。")
+                else {
+                    titleStarted.complete(Unit)
+                    withContext(NonCancellable) { release.await() }
+                    onText("自动标题")
+                }
+                return null
+            }
+        }
+        val state = AppState(false, client = client)
+        val service = ChatService("demo", "本地", "http://localhost", "")
+        val model = ChatModel("one", service.id, "test", 8192, 1024)
+        state.configureModel(LibraryItem("one", Kind.Model, "test"), service, model)
+        coroutineScope {
+            state.current.submit(this, "去哪里？")
+            titleStarted.await()
+            state.current.rename("手动标题")
+            release.complete(Unit)
+        }
+        assertEquals("手动标题", state.current.title)
+        assertEquals("去哪里？", state.current.lastRequest?.parts?.last()?.text)
+    }
+
+    @Test
+    fun sameModelUnderDifferentServicesSurvivesRestart() = localServer { service, config ->
+        val dir = createTempDirectory().toFile()
+        val path = dir.resolve("test.db").path
+        suspend fun open(check: suspend (AppState) -> Unit) {
+            val store = ChatStore(path)
+            try {
+                val state = AppState(false, store)
+                state.restore()
+                check(state)
+            } finally {
+                store.close().join()
+            }
+            assertFalse(store.failed)
+        }
+        try {
+            val first = LibraryItem(config.id, Kind.Model, config.modelId)
+            val second = first.copy(id = "two")
+            open { state ->
+                state.configureModel(first, service, config)
+                state.current.submit(this, "snapshot")
+                assertTrue(state.saveCharacter(CharacterDraft(Role.Nan), true))
+                val other = ChatService("other", "另一服务", service.url, "")
+                state.configureModel(second, other, config.copy(id = second.id, serviceId = other.id))
+                state.retryCount(0)
+            }
+            assertTrue(service.key in dir.resolve("test.db").readBytes().decodeToString())
+            open { state ->
+                assertEquals(0, state.library.retries)
+                assertEquals(second.id, state.library.models[state.current.id])
+                assertEquals(first.id, state.library.defaultModel)
+                assertFalse(state.library.services.getValue(service.id).needsKey)
+                val original = state.chats.first { it.role == Role.Assistant && it.messages.isNotEmpty() }
+                assertEquals("snapshot", original.lastRequest?.parts?.last()?.text)
+                state.current.submit(this, "无密钥的服务")
+                original.submit(this, "重启后继续")
+                assertEquals(listOf("Bearer ${service.key}", "", "Bearer ${service.key}"), auth.toList())
+                val snapshot = assertNotNull(original.lastRequest)
+                assertFalse(service.key in snapshot.toString())
+                assertTrue(state.delete(first))
+                assertEquals(second.id, state.library.models[state.current.id])
+                assertNull(state.library.defaultModel)
+                assertSame(snapshot, original.lastRequest)
+            }
+            open { state ->
+                assertFalse(service.id in state.library.services)
+                assertTrue(state.library.services.getValue("other").key.isEmpty())
+                assertEquals("重启后继续", state.chats.first { it.role == Role.Assistant && it.messages.isNotEmpty() }.lastRequest?.parts?.last()?.text)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+}

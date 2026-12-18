@@ -1,0 +1,213 @@
+package io.github.kineks0_0.luminaweave.domain.prompt
+
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.llm.countInput
+import io.github.kineks0_0.luminaweave.domain.regex.Target
+import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
+import io.github.kineks0_0.luminaweave.domain.regex.applyScripts
+import io.github.kineks0_0.luminaweave.domain.worldbook.*
+import kotlin.random.Random
+import kotlinx.serialization.json.*
+
+internal const val BookEvents = "host:worldBook"
+
+internal data class ScanOptions(
+    val path: List<ChatMessage> = emptyList(), val chat: Int = 0,
+    val recursion: Int = 0, val budget: Int = 0, val model: String = "", val afterRegex: Boolean = false
+) {
+    // 只记录真正收到回复的轮次。分叉沿用共同前缀，预览和重新生成不推进计数。
+    val turns by lazy { path.count { !it.fromUser && it.parentId != 0 } }
+    val lastHits by lazy {
+        buildMap {
+            var age = 0
+            for (message in path.asReversed()) {
+                if (message.fromUser || message.parentId == 0) continue
+                age++
+                val payload = message.extension(BookEvents) ?: continue
+                for (key in Json.parseToJsonElement(payload).jsonArray) putIfAbsent(key.jsonPrimitive.content, age)
+            }
+        }
+    }
+}
+
+internal data class BookInjection(val depth: Int? = null, val outlet: String? = null, val activation: String? = null)
+private val WorldEntry.groupPosition get() = when (position) {
+    BookPosition.AtDepth, BookPosition.Outlet -> BookPosition.Default
+    else -> position
+}
+
+private data class ScanMessage(val location: String, val text: String)
+private class Candidate(val entry: WorldEntry, val label: String, val key: String, input: PromptInput) {
+    private val matcher by lazy { entry.matcher(input::expand) }
+    var reason = ""
+    var evidence = ""
+    var sticky = false
+    var part: PromptPart? = null
+
+    fun matches(recent: List<ScanMessage>, debug: Boolean): Boolean {
+        if (sticky || entry.constant) {
+            reason = if (sticky) "持续生效" else "常驻"
+            return true
+        }
+        val primary = recent.firstNotNullOfOrNull { message ->
+            entry.keys.firstOrNull { matcher.containsKey(message.text, it) }?.let { it to message }
+        }
+        if (primary == null) {
+            reason = if (recent.isEmpty()) "扫描范围为空" else "主关键词未命中 · 最近 ${recent.size} 条消息"
+            evidence = entry.trigger
+            return false
+        }
+        val (key, message) = primary
+        reason = "${message.location} 命中「$key」"
+        evidence = message.text
+        if (entry.secondaryKeys.isEmpty()) return true
+        val matches = entry.secondaryKeys.mapNotNull { word ->
+            recent.firstOrNull { matcher.containsKey(it.text, word) }?.let { word to it }
+        }
+        if (debug) {
+            val found = matches.joinToString("、") { it.first }
+            reason += " · 附加词${entry.condition.label}，" + if (found.isEmpty()) "均未命中" else "命中「$found」"
+            evidence = (listOf(message) + matches.map { it.second }).distinct().joinToString("\n") {
+                "${it.location} · ${it.text}"
+            }
+        }
+        if (entry.condition.accepts(matches.size, entry.secondaryKeys.size)) return true
+        reason = "附加条件未满足 · $reason"
+        return false
+    }
+}
+
+private fun List<Candidate>.winner(random: Random): Candidate {
+    firstOrNull { it.sticky }?.let { return it }
+    firstOrNull { it.entry.rules.priority }?.let { return it }
+    val total = sumOf { it.entry.rules.weight.toLong() }
+    if (total == 0L) return first()
+    var draw = random.nextLong(total)
+    return first { draw -= it.entry.rules.weight; draw < 0 }
+}
+
+/** 插件传入的局部书目不继承用户的扫描配置。 */
+internal fun worldBookComponent(
+    books: List<WorldBook>? = null, scanDepth: Int? = null, source: String = "世界书",
+    localScripts: List<RegexScript> = emptyList()
+) = PromptComponent { input ->
+    if (books == null && !input.settings.worldBooks) {
+        skip(source, "预设已关闭")
+        return@PromptComponent
+    }
+    val scripts = if (books == null) input.scripts else localScripts
+    val scan = if (books == null) input.scan else ScanOptions()
+    val defaultDepth = scanDepth ?: if (books == null) input.scanDepth else DefaultScanDepth
+    val messages = buildList {
+        if (input.turn.isNotBlank()) add(ScanMessage("本轮输入", if (scan.afterRegex) input.promptTurn else input.turn))
+        for (index in input.history.indices.reversed()) {
+            val message = input.history[index]
+            add(ScanMessage("消息 ${message.id}", if (scan.afterRegex) input.promptHistory[index] else message.text))
+        }
+    }
+    val disabledGroups = if (books != null) emptySet() else input.settings.blocks.filter { it.bookGroup && !it.enabled }
+        .mapTo(mutableSetOf()) { (it.step() as BookGroup).position }
+    val all = mutableListOf<Candidate>()
+    for (book in books ?: input.books) for ((index, entry) in book.orderedEntries.withIndex()) {
+        val scope = if (books == null) input.bookSources[book.id] else null
+        val location = if (entry.position == BookPosition.Default) "" else " · ${entry.position.label}"
+        val label = (scope?.let { "$source（$it）" } ?: source) + "$location · ${book.title} · ${entry.title}"
+        if (input.story != null && entry.title.contains("[initvar]", ignoreCase = true)) {
+            skip(label, "已用作变量初始值")
+            continue
+        }
+        if (entry.groupPosition in disabledGroups) {
+            skip(label, "预设已关闭此分组")
+            continue
+        }
+        if (!entry.enabled || entry.unsupported != null || entry.invalidKey != null) {
+            skip(label, entry.unsupported ?: entry.invalidKey?.let { "正则无效：$it" } ?: "条目已停用")
+            continue
+        }
+        val rules = entry.rules
+        val item = Candidate(entry, label, "${book.id}:${rules.originalIndex ?: index}:${entry.title}", input)
+        if (rules.delay > 0 && scan.turns < rules.delay) {
+            skip(label, "延迟触发")
+            continue
+        }
+        if (rules.sticky > 0 || rules.cooldown > 0) {
+            val age = scan.lastHits[item.key]
+            if (age != null && age <= rules.sticky) item.sticky = true
+            else if (age != null && age - rules.sticky <= rules.cooldown) {
+                skip(label, "冷却中")
+                continue
+            }
+        }
+        all.add(item)
+    }
+    val pending = all.toMutableList()
+    val extra = mutableListOf<ScanMessage>()
+    val groups = mutableSetOf<String>()
+    val random = Random((scan.chat.toLong() shl 32) + (input.sent?.parentId ?: scan.path.lastOrNull()?.id ?: 0))
+    var remaining = scan.budget
+    for (step in 0..scan.recursion) {
+        val hits = pending.filter { item ->
+            val entry = item.entry
+            val rules = entry.rules
+            val depth = entry.scanDepth ?: defaultDepth
+            val recent = messages.subList(0, minOf(depth, messages.size))
+            when {
+                !item.sticky && rules.recursionOnly && step == 0 -> { item.reason = "仅递归触发"; false }
+                rules.excludeRecursion && step > 0 -> false
+                else -> item.matches(if (extra.isEmpty()) recent else recent + extra, debug)
+            }
+        }
+        if (hits.isEmpty()) break
+        pending.removeAll(hits.toSet())
+        val eligible = hits.filter {
+            val chance = it.entry.rules.probability
+            val pass = it.sticky || chance >= 100 || random.nextDouble(100.0) < chance
+            if (!pass) it.reason = "概率未命中"
+            pass
+        }
+        val winners = eligible.filter { it.entry.rules.group.isNotBlank() }.groupBy { it.entry.rules.group }
+            .mapValues { it.value.winner(random) }
+        val before = extra.size
+        for (item in eligible) {
+            val entry = item.entry
+            val rules = entry.rules
+            if (rules.group.isNotBlank() && (rules.group in groups || winners[rules.group] !== item)) {
+                item.reason = "互斥组未选中 · ${rules.group}"
+                continue
+            }
+            val depth = rules.depth.takeIf { entry.position == BookPosition.AtDepth }
+            val outlet = rules.outlet.takeIf { entry.position == BookPosition.Outlet }
+            val start = item.key.takeIf { !item.sticky && (rules.sticky > 0 || rules.cooldown > 0) }
+            val raw = input.expand(entry.text)
+            val body = scripts.applyScripts(raw, Target.Book, depth, expand = input::expand)
+            if (body.isBlank()) {
+                item.reason = "正则移除"
+                continue
+            }
+            if (body != raw && debug) {
+                item.reason += " · 正则替换"
+                item.evidence += "\n替换前：$raw"
+            }
+            val part = PromptPart(if (depth == null) "system" else rules.role.wire, body, item.label,
+                purpose = PromptPurpose.WorldBook, injection = if (depth != null || outlet != null || start != null)
+                    BookInjection(depth, outlet, start) else null)
+            if (scan.budget > 0) {
+                val cost = countInput(scan.model, listOf(part)).total - 3
+                if (cost > remaining) {
+                    item.reason = "超出世界书预算"
+                    continue
+                }
+                remaining -= cost
+            }
+            item.part = part
+            groups.add(rules.group)
+            if (step < scan.recursion && !rules.preventRecursion) extra.add(ScanMessage(entry.title, raw))
+        }
+        if (extra.size == before) break
+    }
+    for (item in all) {
+        val part = item.part
+        if (part == null) skip(item.label, item.reason, item.evidence)
+        else add(part, item.reason, item.evidence, item.entry.groupPosition)
+    }
+}

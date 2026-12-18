@@ -1,0 +1,200 @@
+package io.github.kineks0_0.luminaweave.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.navigation.Panel
+import io.github.kineks0_0.luminaweave.app.navigation.Tab
+import io.github.kineks0_0.luminaweave.ui.chat.BranchOverview
+import io.github.kineks0_0.luminaweave.ui.chat.ChatScreen
+import io.github.kineks0_0.luminaweave.ui.plugins.PluginHome
+import io.github.kineks0_0.luminaweave.ui.plugins.TavernScripts
+import io.github.kineks0_0.luminaweave.ui.plugins.WebMonitor
+import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPanel
+import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
+import io.github.kineks0_0.luminaweave.ui.components.FadeThrough
+import io.github.kineks0_0.luminaweave.ui.components.Glyph
+import io.github.kineks0_0.luminaweave.ui.components.selectionPill
+import io.github.kineks0_0.luminaweave.ui.library.CharacterEditor
+import io.github.kineks0_0.luminaweave.ui.library.RolePanel
+import io.github.kineks0_0.luminaweave.ui.library.ScriptPage
+import io.github.kineks0_0.luminaweave.ui.library.DeleteDialog
+import io.github.kineks0_0.luminaweave.ui.library.Library
+import io.github.kineks0_0.luminaweave.ui.sessions.SessionList
+import io.github.kineks0_0.luminaweave.ui.sessions.SessionDialogs
+import io.github.kineks0_0.luminaweave.ui.sessions.Sidebar
+import io.github.kineks0_0.luminaweave.ui.settings.Settings
+import io.github.kineks0_0.luminaweave.ui.settings.PluginLogPage
+import io.github.kineks0_0.luminaweave.ui.settings.DesignSystemPage
+import io.github.kineks0_0.luminaweave.ui.settings.DeveloperOptionsPage
+import io.github.kineks0_0.luminaweave.ui.settings.DisplayPage
+import io.github.kineks0_0.luminaweave.ui.settings.StreamingPreviewPage
+import io.github.kineks0_0.luminaweave.ui.settings.ModelServicesPage
+import io.github.kineks0_0.luminaweave.ui.settings.PresetPage
+import io.github.kineks0_0.luminaweave.ui.settings.WorldBookSettings
+import io.github.kineks0_0.luminaweave.ui.library.BookPage
+import io.github.kineks0_0.luminaweave.ui.theme.*
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun AppContent(state: AppState, dark: Boolean, onWelcomeClosed: () -> Unit) {
+    LuminaTheme(dark) {
+        val colors = MaterialTheme.colorScheme
+        if (state.chats.isEmpty()) {
+            Box(Modifier.fillMaxSize().background(PageSurface), contentAlignment = Alignment.Center) {
+                if (state.storageFailed) Text("无法读取本地会话，请检查存储空间后重启。")
+            }
+            return@LuminaTheme
+        }
+        val home = state.plugins.selected()
+        val sessionScroll = rememberLazyListState()
+        val drawer = rememberDrawerState(DrawerValue.Closed)
+        val scope = rememberCoroutineScope()
+        val focus = LocalFocusManager.current
+        val editing = state.characterDraft != null || state.bookId != null || state.scriptOwner != null
+        LaunchedEffect(state.panel, editing, state.bookId) {
+            if (state.panel == Panel.Role || editing) focus.clearFocus()
+        }
+        val closeDrawer: () -> Unit = { scope.launch { drawer.close() } }
+        NavigationBackHandler(
+            rememberNavigationEventState(NavigationEventInfo.None),
+            isBackEnabled = (state.tab != Tab.Chat || (home != null && state.showingConversation)) &&
+                state.panel == null && !editing
+        ) {
+            if (state.tab == Tab.Chat) state.showingConversation = false
+            else state.tab = Tab.Chat
+        }
+        ModalNavigationDrawer(
+            drawerState = drawer,
+            gesturesEnabled = state.tab == Tab.Chat,
+            scrimColor = OverlayScrim,
+            drawerContent = {
+                ModalDrawerSheet(
+                    drawer, Modifier.fillMaxWidth(.89f).widthIn(max = 370.dp),
+                    drawerShape = RectangleShape, drawerContainerColor = PanelSurface
+                ) {
+                    Sidebar(state, drawer, closeDrawer)
+                }
+            }
+        ) {
+            Box(Modifier.fillMaxSize().background(PageSurface).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                Column(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) {
+                    if (state.storageFailed) {
+                        Text("本地保存失败，请先保留未保存的内容。", Modifier.padding(12.dp), color = colors.error)
+                    }
+                    FadeThrough(state.tab, Modifier.weight(1f).fillMaxWidth()) { tab ->
+                        when (tab) {
+                            Tab.Chat -> {
+                                val openDrawer: () -> Unit = {
+                                    focus.clearFocus()
+                                    scope.launch { drawer.open() }
+                                }
+                                if (home != null && !state.showingConversation) PluginHome(state, home, openDrawer)
+                                else ChatScreen(state, overview = { state.panel = Panel.Overview }, openDrawer = openDrawer)
+                            }
+                            Tab.Sessions -> SessionList(state, sessionScroll)
+                            Tab.Library -> Library(state)
+                            Tab.Settings -> Settings(state)
+                        }
+                    }
+                    AnimatedVisibility(state.showNav) {
+                        Navigation(state.tab) {
+                            focus.clearFocus()
+                            if (it == Tab.Chat) state.showingConversation = false
+                            state.tab = it
+                        }
+                    }
+                }
+            }
+        }
+        val panel = state.panel
+        val detail = when (panel) {
+            Panel.Role, Panel.Services, Panel.Overview, Panel.StreamingPreview,
+            Panel.Display, Panel.DeveloperOptions, Panel.DesignSystem, Panel.PluginLog -> panel
+            Panel.Preset, Panel.Books -> panel.takeIf { state.tab == Tab.Settings }
+            else -> null
+        }
+        DetailOverlay(detail) { page ->
+            when (page) {
+                Panel.Role -> RolePanel(state, closeDrawer)
+                Panel.Services -> ModelServicesPage(state)
+                Panel.Display -> DisplayPage(state)
+                Panel.DeveloperOptions -> DeveloperOptionsPage(state)
+                Panel.PluginLog -> if (state.developerMode) PluginLogPage(state.tavern.session) { state.panel = Panel.DeveloperOptions }
+                Panel.DesignSystem -> DesignSystemPage { state.panel = Panel.DeveloperOptions }
+                Panel.Preset -> PresetPage(state)
+                Panel.Books -> WorldBookSettings(state)
+                Panel.Overview -> BranchOverview(state.current) { state.panel = null }
+                Panel.StreamingPreview -> StreamingPreviewPage(state) { state.panel = null }
+                else -> Unit
+            }
+        }
+        if (panel != null && detail == null) {
+            ChatPanel(state, panel) { next ->
+                if (panel == Panel.Welcome) onWelcomeClosed()
+                state.panel = next
+            }
+        }
+        DetailOverlay(state.characterDraft) { CharacterEditor(state, it) }
+        DetailOverlay(state.bookId) { BookPage(state, it) }
+        DetailOverlay(state.scriptOwner) { ScriptPage(state, it) }
+        TavernScripts(state)
+        WebMonitor(state.webPreferences, state.developerMode)
+        SessionDialogs(state)
+        state.deleting?.let { item -> DeleteDialog(state, item) }
+    }
+}
+
+@Composable
+private fun Navigation(current: Tab, select: (Tab) -> Unit) {
+    // 点击区上下各比胶囊多 4 dp，胶囊下沿距安全区底部 12 dp。
+    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.Xxl.size)
+        .padding(top = Spacing.Xxs.size, bottom = Spacing.Sm.size)
+        .selectionPill(current.ordinal, Tab.entries.size.toFloat(), Soft, maxSize = NavigationPillSize)) {
+        for (tab in Tab.entries) {
+            val selected = current == tab
+            val interactions = remember { MutableInteractionSource() }
+            val focused by interactions.collectIsFocusedAsState()
+            val hovered by interactions.collectIsHoveredAsState()
+            val pressed by interactions.collectIsPressedAsState()
+            // 只在获得焦点时判断来源，避免按住拖出后补画焦点框。
+            val keyboardFocus = remember(focused) { focused && !pressed }
+            val icon = when (tab) {
+                Tab.Chat -> AppIcons.Chat
+                Tab.Sessions -> AppIcons.List
+                Tab.Library -> AppIcons.Book
+                Tab.Settings -> AppIcons.Settings
+            }
+            Box(
+                Modifier.weight(1f).height(TouchTarget)
+                    .selectable(selected, interactionSource = interactions, indication = null,
+                        role = androidx.compose.ui.semantics.Role.Tab) { select(tab) }
+                    .wrapContentSize().size(NavigationPillSize)
+                    .then(when {
+                        keyboardFocus && !hovered -> Modifier.border(StrokeWidth.Thin, Muted, CircleShape)
+                        hovered && !selected -> Modifier.background(Quiet, CircleShape)
+                        else -> Modifier
+                    }),
+                contentAlignment = Alignment.Center
+            ) { Glyph(icon, tab.label, tint = if (selected) Ink else Muted) }
+        }
+    }
+}

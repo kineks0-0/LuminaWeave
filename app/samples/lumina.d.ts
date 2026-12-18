@@ -1,0 +1,100 @@
+/** LuminaWeave SDK 1。用于编辑器提示，运行时由 QuickJS 提供 host。 */
+declare namespace Lumina {
+  type Permission = "message.edited" | "message.read" | "extension.write" | "role.list"
+    | "draft.fill" | "prompt.compose" | "model.request"
+  type Slot = "home" | "reply" | "chat"
+  type Reason = "activate" | "open" | "manual"
+  type Awaitable<T> = T | Promise<T>
+
+  interface Manifest {
+    id: string
+    name: string
+    version: string
+    sdk: 1
+    modules?: string[]
+    entry: string
+    scope?: "application" | "session" | "both"
+    declarations?: { name: Permission; purpose: string }[]
+    sessionEvents?: Reason[]
+    views?: Partial<Record<Slot, string>>
+    prompt?: {
+      /** 会话启用且声明 prompt.compose 后，世界书按提示词正则处理后的消息匹配，无需选择界面。 */
+      scanAfterRegex?: boolean
+      scene?: string
+      format?: string
+      extension?: boolean
+    }
+    requests?: Record<string, string>
+  }
+
+  interface Edit {
+    messageId: number
+    contentRevision: number
+    extensionInvalidated: boolean
+  }
+  interface Session {
+    chatId: number
+    isAssistant: boolean
+    reason: Reason
+    pendingEdits(): Edit[]
+    requestUpdate(messageId: number): void
+  }
+  interface EditedMessage extends Edit {
+    chatId: number
+    isAssistant: boolean
+    reason: "edit" | "refresh"
+    readText(): Promise<string>
+    saveExtension(entry: { title: string }): Promise<void>
+  }
+
+  type RenderInput =
+    | { slot: "home"; roles: { id: string; name: string }[] }
+    | { slot: "reply" | "chat"; role: "current"; text: string; revision: number; extension?: string }
+  type Action = { type: "openRole"; role: string } | { type: "fillDraft"; text: string }
+  type View = { action?: number } & (
+    | { type: "row" | "column" | "stack" | "grid"; children: View[] }
+    | { type: "title" | "text"; text: string }
+    | { type: "portrait"; role: string }
+    | { type: "button"; text: string; action: number }
+  )
+  interface Layout {
+    body: View
+    actions?: Action[]
+    /** 仅用于 home 和 chat，Android 离线显示。 */
+    html?: string
+  }
+
+  type Component =
+    | { type: "text"; title: string; text: string }
+    | { type: "worldBook"; title: string; depth?: number;
+        entries: { title: string; keys: string[]; text: string; use_regex?: boolean; matchWholeWords?: boolean }[] }
+  interface RegexScript {
+    scriptName: string
+    findRegex: string
+    replaceString: string
+    placement: (1 | 2 | 5 | 6)[]
+    disabled?: boolean
+    promptOnly?: boolean
+    markdownOnly?: boolean
+    minDepth?: number
+    maxDepth?: number
+    trimStrings?: string[]
+    substituteRegex?: 0 | 1 | 2
+  }
+  type Plan =
+    | { base: "empty"; regex_scripts?: RegexScript[]; components: Component[] }
+    | { base: "chat"; recent?: number; regex_scripts?: RegexScript[]; components: (Component | { type: "base" })[] }
+
+  interface Host {
+    hasPermission(name: Permission): boolean
+    onActivate(fn: () => Awaitable<void>): void
+    onSession(fn: (session: Session) => Awaitable<void>): void
+    onMessageEdited(fn: (event: EditedMessage) => Awaitable<void | boolean>): void
+    onTavernPages(fn: (text: string) => Awaitable<{start: number; end: number; html: string; helper?: string}[]>): void
+    onRender(fn: (input: RenderInput) => Awaitable<Layout | null>): void
+    onCompose(fn: (input: { id: string; query: string }) => Awaitable<Plan>): void
+    onResult(fn: (input: { id: string; text: string }) => Awaitable<string>): void
+  }
+}
+
+declare const host: Lumina.Host

@@ -1,0 +1,732 @@
+package io.github.kineks0_0.luminaweave.app
+
+import androidx.compose.runtime.*
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.kineks0_0.luminaweave.app.navigation.Panel
+import io.github.kineks0_0.luminaweave.app.navigation.Tab
+import io.github.kineks0_0.luminaweave.app.plugins.DeveloperPlugins
+import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
+import io.github.kineks0_0.luminaweave.app.plugins.TavernRuntime
+import io.github.kineks0_0.luminaweave.app.plugins.PluginPreview
+import io.github.kineks0_0.luminaweave.app.plugins.executeRequest
+import io.github.kineks0_0.luminaweave.data.local.CardReadException
+import io.github.kineks0_0.luminaweave.data.local.ChatStore
+import io.github.kineks0_0.luminaweave.data.local.LibraryImages
+import io.github.kineks0_0.luminaweave.data.local.readBuiltInPlugins
+import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
+import io.github.kineks0_0.luminaweave.data.remote.ModelCatalog
+import io.github.kineks0_0.luminaweave.data.remote.bundledCatalog
+import io.github.kineks0_0.luminaweave.data.remote.downloadCatalog
+import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
+import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
+import io.github.kineks0_0.luminaweave.domain.regex.ScriptOwner
+import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
+import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.chat.Branch
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.chat.MessageEvents
+import io.github.kineks0_0.luminaweave.domain.plugin.WebPreferences
+import io.github.kineks0_0.luminaweave.domain.plugin.DefaultPageHeight
+import io.github.kineks0_0.luminaweave.domain.library.ChatBooks
+import io.github.kineks0_0.luminaweave.domain.library.Kind
+import io.github.kineks0_0.luminaweave.domain.library.LibraryData
+import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
+import io.github.kineks0_0.luminaweave.domain.library.SummaryModel
+import io.github.kineks0_0.luminaweave.domain.library.OrganizationModel
+import io.github.kineks0_0.luminaweave.domain.library.demoModel
+import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
+import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
+import io.github.kineks0_0.luminaweave.domain.llm.ChatService
+import io.github.kineks0_0.luminaweave.domain.llm.Effort
+import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
+import io.github.kineks0_0.luminaweave.domain.persona.Persona
+import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptSettings
+import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.time.Clock
+
+internal val UiScaleSteps = 80..125 step 5
+
+internal enum class Appearance(val label: String) {
+    System("跟随系统"), Light("浅色"), Dark("深色");
+
+    fun isDark(systemDark: Boolean) = when (this) {
+        System -> systemDark
+        Light -> false
+        Dark -> true
+    }
+}
+
+internal enum class StreamingAnimation(val label: String) {
+    Fade("柔和渐现"), Typewriter("打字光标"), Pulse("呼吸圆点"), None("无动效")
+}
+
+internal enum class StreamingFollow(val label: String) {
+    Linear("A · 逐帧跟随"), Height("B · 消息高度动画"), Spring("C · 无回弹弹簧")
+}
+
+/** 管理导航、会话列表和共享资料。各会话的分支和生成任务由 [Conversation] 独立维护。 */
+internal class AppState(
+    showWelcome: Boolean,
+    private val store: ChatStore? = null,
+    private val client: ChatClient = ChatCompletions
+) : ViewModel() {
+    // 打开会话会将它移到首位，与数据库按最近访问时间恢复的顺序一致。
+    val chats = mutableStateListOf<Conversation>()
+    val events = MessageEvents()
+    val plugins = DeveloperPlugins(store, events, chats, viewModelScope)
+    val tavern = TavernRuntime(this, store)
+    private var nextChatId = 1
+    var renamingChat by mutableStateOf<Conversation?>(null)
+    var deletingChat by mutableStateOf<Conversation?>(null)
+    val current get() = chats.first()
+    val storageFailed get() = store?.failed == true
+    val savingPreset get() = store?.savingPreset == true
+    var tab by mutableStateOf(Tab.Chat)
+    var showingConversation by mutableStateOf(false)
+    var panel by mutableStateOf(if (showWelcome) Panel.Welcome else null)
+    var previewSource: Int? = null
+    var library by mutableStateOf(LibraryData())
+        private set
+    val images = LibraryImages()
+    val modelReady get() = current.id in library.models
+    val modelName get() = library.modelLabel(library.models[current.id]) ?: "配置模型"
+    var editingService by mutableStateOf<ChatService?>(null)
+    var editingModel by mutableStateOf<ChatModel?>(null)
+    var initialServiceId: String? = null
+        private set
+    var deleting by mutableStateOf<LibraryItem?>(null)
+    var saving by mutableStateOf(false)
+        private set
+    private var navigation by mutableStateOf(true)
+    var developerMode by mutableStateOf(false)
+        private set
+    fun changeDeveloperMode(enabled: Boolean) {
+        developerMode = enabled
+        PluginLog.enable(enabled)
+        store?.preference("developerMode", enabled)
+    }
+    var webPreferences by mutableStateOf(WebPreferences())
+        private set
+
+    fun changeWebPreferences(value: WebPreferences) {
+        val old = webPreferences.values()
+        if (webPreferences.preview.enabled && !value.preview.enabled) tavern.frames.forget()
+        if (value.preview.capacity < webPreferences.preview.capacity) {
+            tavern.frames.trim(value.preview.capacity)
+            store?.trimWebFrames(value.preview.capacity)
+        }
+        webPreferences = value
+        value.values().forEach { (key, setting) ->
+            if (old[key] != setting) store?.preference(key, setting)
+        }
+    }
+
+    var inlinePages by mutableStateOf(false)
+        private set
+    fun changeInlinePages(enabled: Boolean) {
+        inlinePages = enabled
+        store?.preference("inlinePages", enabled)
+    }
+    var restrictTavernNetwork by mutableStateOf(false)
+        private set
+    fun changeTavernNetworkRestriction(restricted: Boolean) {
+        restrictTavernNetwork = restricted
+        store?.preference("restrictTavernNetwork", restricted)
+    }
+    var pageHeight by mutableStateOf(DefaultPageHeight)
+        private set
+    fun changePageHeight(value: IntRange) {
+        if (value.first < 1 || value.isEmpty()) return
+        pageHeight = value
+        store?.pageHeight(value)
+    }
+    var appearance by mutableStateOf(Appearance.System)
+        private set
+    fun changeAppearance(value: Appearance) {
+        appearance = value
+        store?.preference("appearance", value.ordinal)
+    }
+    var streamingAnimation by mutableStateOf(StreamingAnimation.Fade)
+        private set
+    fun changeStreamingAnimation(value: StreamingAnimation) {
+        streamingAnimation = value
+        store?.preference("streamingAnimation", value.ordinal)
+    }
+    var smoothStreaming by mutableStateOf(false)
+        private set
+    fun changeSmoothStreaming(enabled: Boolean) {
+        smoothStreaming = enabled
+        store?.preference("smoothStreaming", enabled)
+    }
+    var streamingFollow by mutableStateOf(StreamingFollow.Spring)
+        private set
+    fun changeStreamingFollow(value: StreamingFollow) {
+        streamingFollow = value
+        store?.preference("streamingFollow", value.ordinal)
+    }
+    var uiScalePercent by mutableIntStateOf(100)
+        private set
+    fun changeUiScale(percent: Int) {
+        if (percent !in UiScaleSteps) return
+        uiScalePercent = percent
+        store?.preference("uiScalePercent", percent)
+    }
+    var followSystemFontScale by mutableStateOf(true)
+        private set
+    fun changeFollowSystemFontScale(enabled: Boolean) {
+        followSystemFontScale = enabled
+        store?.preference("followSystemFontScale", enabled)
+    }
+    var showNav: Boolean
+        get() = navigation
+        set(value) {
+            navigation = value
+            store?.preference("navigation", value)
+        }
+    var characterDraft by mutableStateOf<CharacterDraft?>(null)
+    var bookId by mutableStateOf<String?>(null)
+    var scriptOwner by mutableStateOf<ScriptOwner?>(null)
+    var roleSearch by mutableStateOf("")
+    var roleGrid by mutableStateOf(false)
+    val matchingRoles by derivedStateOf {
+        val query = roleSearch.trim()
+        if (query.isEmpty()) library.roles.toList()
+        else library.roles.filter { it.title.contains(query, ignoreCase = true) }
+    }
+    var bookSearch by mutableStateOf("")
+    private val bookRows by derivedStateOf { library.bookRows() }
+    val matchingBooks by derivedStateOf {
+        val query = bookSearch.trim()
+        if (query.isEmpty()) bookRows else bookRows.filter { it.item.title.contains(query, ignoreCase = true) }
+    }
+    val defaultProfile by derivedStateOf { library.defaultPersona?.let { library.profiles[it] } }
+    val otherProfiles by derivedStateOf {
+        val main = defaultProfile?.id
+        library.items.mapNotNull { if (it.kind == Kind.Persona && it.id != main) library.profiles[it.id] else null }
+    }
+    var roleDetail by mutableStateOf(Role.Assistant)
+    var search by mutableStateOf("")
+    var filter by mutableStateOf<Role?>(null)
+
+    init {
+        if (store == null) {
+            library.seed()
+            chats.add(newChat(library.roles.first()))
+        }
+    }
+
+    suspend fun restore() {
+        plugins.loadFrontend()
+        tavern.start(viewModelScope)
+        if (store == null) {
+            if (plugins.installed.isEmpty()) plugins.installed.addAll(readBuiltInPlugins())
+            return
+        }
+        if (chats.isNotEmpty()) return
+        val saved = store.loaded.await() ?: return
+        library = saved.library
+        tavern.scopes.putAll(saved.tavernScopes)
+        developerMode = saved.developerMode
+        PluginLog.enable(developerMode)
+        webPreferences = saved.webPreferences
+        tavern.frames.restore(saved.webFrames)
+        inlinePages = saved.inlinePages
+        restrictTavernNetwork = saved.restrictTavernNetwork
+        pageHeight = saved.pageHeight
+        appearance = Appearance.entries.getOrNull(saved.appearance) ?: Appearance.System
+        streamingAnimation = StreamingAnimation.entries.getOrNull(saved.streamingAnimation) ?: StreamingAnimation.Fade
+        smoothStreaming = saved.smoothStreaming
+        streamingFollow = StreamingFollow.entries.getOrNull(saved.streamingFollow) ?: StreamingFollow.Spring
+        uiScalePercent = saved.uiScalePercent.takeIf { it in UiScaleSteps } ?: 100
+        followSystemFontScale = saved.followSystemFontScale
+        if (saved.chats.isEmpty()) {
+            chats.add(newChat(library.roles.first()))
+            store.insert(chats)
+        } else {
+            nextChatId = saved.chats.maxOf { it.id } + 1
+            chats.addAll(saved.chats.map { chat ->
+                Conversation(
+                    id = chat.id,
+                    initialRole = chat.role,
+                    title = chat.title,
+                    time = chat.time,
+                    paths = chat.paths,
+                    selectedBranchId = chat.selectedBranchId,
+                    store = store,
+                    client = client,
+                    library = library,
+                    events = events,
+                    node = chat.node,
+                    lastRequest = chat.lastRequest,
+                    experience = plugins::prompt,
+                    syncTavern = tavern::sync,
+                    features = plugins::features
+                )
+            })
+            navigation = saved.showNav
+            panel = null
+        }
+        plugins.restore(saved)
+    }
+
+    override fun onCleared() {
+        PluginLog.enable(false)
+        store?.close()
+    }
+
+    private fun newChat(role: Role, openingIndex: Int = role.defaultOpening): Conversation {
+        val opening = role.greeting(openingIndex, library.name(library.defaultPersona))
+        val path = if (opening.isBlank()) emptyList() else listOf(ChatMessage(1, 0, false, opening))
+        val chosen = if (path.isEmpty()) -1 else role.openingIds[openingIndex]
+        return createChat(role, "", "刚刚", listOf(Branch(1, path, opening = chosen)))
+    }
+
+    internal fun createChat(role: Role, title: String, time: String, paths: List<Branch>): Conversation {
+        val id = nextChatId++
+        library.presetIds[id] = library.preset(0).id
+        library.defaultPersona?.let { library.personas[PersonaUse(id)] = it }
+        library.defaultModel?.let { library.models[id] = it }
+        return Conversation(id, role, title, time, paths, 1, store, client, library, events,
+            experience = plugins::prompt, syncTavern = tavern::sync, features = plugins::features)
+    }
+
+    fun open(chat: Conversation) {
+        showingConversation = true
+        chat.time = Clock.System.now().toEpochMilliseconds().toString()
+        chats.remove(chat)
+        chats.add(0, chat)
+        store?.open(chat.id, chat.time)
+        plugins.open(chat)
+        tab = Tab.Chat
+        panel = null
+    }
+
+    val frequentRoles get() = (library.pinned + chats.map { it.role }).distinctBy { it.id }.take(4)
+
+    fun togglePin(role: Role) {
+        val pinned = role !in library.pinned
+        if (pinned) library.pinned.add(role) else library.pinned.remove(role)
+        store?.pin(role, pinned)
+    }
+
+    suspend fun deleteChat(chat: Conversation): Boolean {
+        if (saving || chat.savingMessage || chat !in chats) return false
+        saving = true
+        try {
+            chat.cancelTasks()
+            val replacement = if (chats.size == 1) {
+                val role = library.roles.firstOrNull { it.id == Role.Assistant.id } ?: library.roles.first()
+                newChat(role)
+            } else null
+            if (store?.deleteChat(chat.id, replacement) == false) {
+                if (replacement != null) forgetReferences(replacement.id)
+                return false
+            }
+            if (replacement != null) chats.add(replacement)
+            chats.remove(chat)
+            forgetReferences(chat.id)
+            deletingChat = null
+            return true
+        } finally {
+            saving = false
+        }
+    }
+
+    private fun forgetReferences(chatId: Int) {
+        plugins.forget(chatId)
+        tavern.pageSizes.forget(chatId)
+        tavern.frames.forget(chatId)
+        library.chatBooks.remove(chatId)
+        library.presetIds.remove(chatId)
+        library.models.remove(chatId)
+        library.personas.keys.removeAll { it.chat == chatId }
+    }
+
+    fun confirmDeleteChat() {
+        val chat = deletingChat ?: return
+        viewModelScope.launch { deleteChat(chat) }
+    }
+
+    fun show(role: Role) {
+        roleDetail = role
+        panel = Panel.Role
+    }
+
+    var importError by mutableStateOf<CardReadException?>(null)
+
+    fun importCharacter(bytes: ByteArray?) {
+        if (bytes == null) {
+            importError = CardReadException("无法读取所选文件")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                characterDraft = withContext(Dispatchers.Default) { readCharacterCard(bytes) }
+            } catch (e: CardReadException) {
+                importError = e
+            }
+        }
+    }
+
+    fun editCharacter(role: Role) {
+        val links = library.books.filter { it.first.id == role.id }.map { it.second }
+        characterDraft = CharacterDraft(role, links)
+    }
+
+    suspend fun saveCharacter(draft: CharacterDraft, startChat: Boolean): Boolean {
+        val previous = library.roles.firstOrNull { it.id == draft.role.id }
+        val related = chats.filter { it.role.id == draft.role.id }
+        val role = draft.versioned(previous, related.flatMap { it.branches }.map { it.opening }.toSet())
+        if (saving || role.title.isBlank()) return false
+        if (library.suggestName(Kind.Character, role.title, role.id) != role.title) return false
+        draft.book?.let { if (it.title.isBlank() || library.suggestName(Kind.Book, it.title) != it.title) return false }
+        saving = true
+        try {
+            if (store?.saveCharacter(draft.copy(role = role)) == false) return false
+            library.saveRole(role, draft.bookIds, draft.book)
+            syncRole(role)
+            characterDraft = null
+            if (startChat) start(role)
+            return true
+        } finally {
+            saving = false
+        }
+    }
+
+    private fun syncRole(role: Role) {
+        for (chat in chats) if (chat.role.id == role.id) chat.role = role
+        if (filter?.id == role.id) filter = role
+        if (roleDetail.id == role.id) roleDetail = role
+    }
+
+    fun start(role: Role, openingIndex: Int = role.defaultOpening) {
+        val chat = newChat(role, openingIndex)
+        store?.insert(listOf(chat))
+        open(chat)
+    }
+
+    suspend fun listModels(service: ChatService) = client.models(service)
+
+    fun changeTokenUnit(unit: TokenUnit) {
+        library.tokenUnit = unit
+        store?.preference("tokenUnit", unit.ordinal)
+    }
+
+    var catalog by mutableStateOf<ModelCatalog?>(null)
+        private set
+    var catalogStatus by mutableStateOf("")
+        private set
+    var updatingCatalog by mutableStateOf(false)
+        private set
+
+    suspend fun loadCatalog() {
+        if (catalog != null) return
+        val cached = store?.loaded?.await()?.catalog
+        val loaded = if (cached == null) bundledCatalog() else withContext(Dispatchers.Default) { ModelCatalog(cached) }
+        if (catalog == null) catalog = loaded
+    }
+
+    fun refreshCatalog() {
+        if (updatingCatalog) return
+        updatingCatalog = true
+        viewModelScope.launch {
+            try {
+                val (models, data) = downloadCatalog()
+                if (store?.saveCatalog(data) == false) {
+                    catalogStatus = "保存失败"
+                    return@launch
+                }
+                catalog = models
+                catalogStatus = "已更新"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                catalogStatus = "更新失败，沿用本地数据"
+            } finally {
+                updatingCatalog = false
+            }
+        }
+    }
+
+    suspend fun runPluginRequest(preview: PluginPreview): String {
+        check(current === preview.chat) { "会话已切换，请重新预览。" }
+        return plugins.executeRequest(preview, client)
+    }
+
+    fun openServices(id: String? = null) {
+        initialServiceId = id
+        panel = Panel.Services
+    }
+
+    fun updateService(service: ChatService) {
+        library.services[service.id] = service
+        store?.updateService(service)
+    }
+
+    fun editService(service: ChatService? = null, model: ChatModel? = null) {
+        editingService = service
+        editingModel = model
+        panel = Panel.Service
+    }
+
+    fun setChatEffort(id: String, level: Effort?) {
+        val model = library.configs.getValue(id)
+        if (model.thinking.chat == level) return
+        val settings = model.thinking.copy(chat = level)
+        library.configs[id] = model.copy(thinking = settings)
+        store?.updateThinking(id, settings)
+    }
+
+    fun configureModel(item: LibraryItem = demoModel, service: ChatService? = null, config: ChatModel? = null) {
+        configureModels(service, listOf(item to config), item.id)
+    }
+
+    val setsDefaultModel get() = library.defaultModel == null ||
+        panel == Panel.Model || (tab == Tab.Settings && panel == Panel.Service)
+
+    fun configureModels(service: ChatService?, entries: List<Pair<LibraryItem, ChatModel?>>, selectedId: String) {
+        val chatId = if (tab == Tab.Settings) null else current.id
+        val setDefault = setsDefaultModel
+        if (service != null) library.services[service.id] = service
+        val saved = entries.map { (item, config) ->
+            val preset = service?.preset?.models?.find { it.id == config?.modelId }?.effort
+            val model = if (config != null && config.thinking.levels.isEmpty() && preset != null)
+                config.copy(thinking = config.thinking.withLevels(preset)) else config
+            if (model != null) library.configs[model.id] = model
+            val index = library.items.indexOfFirst { it.id == item.id }
+            if (index < 0) library.items.add(item) else library.items[index] = item
+            item to model
+        }
+        if (setDefault) library.models[0] = selectedId
+        if (chatId != null) {
+            library.models[chatId] = selectedId
+            current.notice = null
+        }
+        store?.configureModels(chatId, selectedId, setDefault, service, saved)
+        editingService = null
+        editingModel = null
+    }
+
+    fun retryCount(value: Int) {
+        library.retries = value
+        store?.retries(value)
+    }
+
+    suspend fun savePersona(
+        profile: Persona, asDefault: Boolean = false,
+        bookIds: List<String> = library.personaBooks[profile.id].orEmpty()
+    ): Boolean {
+        return saveItem(profile.item, { it.savePersona(profile, asDefault, bookIds) }) {
+            library.profiles[profile.id] = profile
+            library.personaBooks[profile.id] = bookIds
+            if (asDefault) library.personas[PersonaUse(0)] = profile.id
+        }
+    }
+
+    suspend fun saveBook(
+        book: WorldBook, owners: Set<String> = library.owners(book.id),
+        global: Boolean = book.id in library.globalBooks
+    ): Boolean {
+        val item = LibraryItem(book.id, Kind.Book, book.title)
+        val previous = library.owners(book.id)
+        val added = owners - previous
+        val removed = previous - owners
+        return saveItem(item, { it.saveBook(book, added, removed, global) }) {
+            library.worldBooks[book.id] = book
+            if (!global) library.globalBooks.remove(book.id)
+            else if (book.id !in library.globalBooks) library.globalBooks.add(book.id)
+            library.books.removeAll { it.second == book.id && it.first.id in removed }
+            for (id in added) library.books.add(library.role(id) to book.id)
+        }
+    }
+
+    fun updateChatBooks(selection: ChatBooks) {
+        val id = current.id
+        library.chatBooks[id] = selection
+        store?.assignChatBooks(id, selection)
+    }
+
+    private suspend fun saveItem(
+        item: LibraryItem, write: suspend (ChatStore) -> Boolean, update: () -> Unit
+    ): Boolean {
+        if (saving || item.title.isBlank() || library.suggestName(item.kind, item.title, item.id) != item.title) return false
+        saving = true
+        try {
+            if (store != null && !write(store)) return false
+            val index = library.items.indexOfFirst { it.id == item.id }
+            if (index < 0) library.items.add(item) else library.items[index] = item
+            update()
+            return true
+        } finally {
+            saving = false
+        }
+    }
+
+    fun selectPreset(preset: PromptPreset, asDefault: Boolean = false) {
+        val chat = if (asDefault) 0 else current.id
+        library.presetIds[chat] = preset.id
+        store?.assignPreset(chat, preset)
+    }
+
+    fun updatePreset(preset: PromptPreset, settings: PromptSettings) {
+        library.settings[preset.id] = settings
+        store?.savePreset(preset, settings)
+    }
+
+    fun copyPreset(source: PromptPreset, title: String) = addPreset(title, library.settingsFor(source))
+
+    fun addPreset(title: String, settings: PromptSettings): PromptPreset {
+        val preset = PromptPreset(kotlin.uuid.Uuid.random().toString(), title)
+        library.presets.add(preset)
+        updatePreset(preset, settings)
+        return preset
+    }
+
+    fun renamePreset(preset: PromptPreset, title: String) {
+        val renamed = preset.copy(title = title)
+        library.presets[library.presets.indexOf(preset)] = renamed
+        updatePreset(renamed, library.settingsFor(preset))
+    }
+
+    suspend fun deletePreset(preset: PromptPreset): Boolean {
+        if (preset in PromptPreset.builtIns || saving) return false
+        saving = true
+        try {
+            if (store?.deletePreset(preset) == false) return false
+            library.presetIds.filterValues { it == preset.id }.keys.forEach { library.presetIds[it] = PromptPreset.Standard.id }
+            library.settings.remove(preset.id)
+            library.presets.remove(preset)
+            return true
+        } finally {
+            saving = false
+        }
+    }
+
+    fun updateScripts(value: List<RegexScript>, owner: ScriptOwner = ScriptOwner.Global) {
+        when (owner.source) {
+            ScriptSource.Global -> library.globalScripts = value
+            ScriptSource.Character -> {
+                val role = library.role(owner.id).copy(scripts = value)
+                library.saveRole(role)
+                syncRole(role)
+            }
+            ScriptSource.Preset -> {
+                val preset = library.presets.first { it.id == owner.id }
+                updatePreset(preset, library.settingsFor(preset).copy(scriptOverrides = value))
+                return
+            }
+        }
+        store?.saveScripts(owner.id, value)
+    }
+
+    fun setScriptEnabled(group: Conversation.ScriptGroup, script: RegexScript, enabled: Boolean, local: Boolean = false) {
+        val key = group.key(script)
+        if (local) {
+            if (enabled == script.enabled) current.scriptOverrides.remove(key)
+            else current.scriptOverrides[key] = enabled
+            return
+        }
+        current.scriptOverrides.remove(key)
+        val rules = group.rules.map { if (it.id == script.id) it.copy(enabled = enabled) else it }
+        updateScripts(rules, group.owner)
+    }
+
+    fun updateRecursion(value: Int) {
+        library.recursionSteps = value
+        store?.preference("recursionSteps", value)
+    }
+
+    fun updateBookBudget(value: Int) {
+        library.bookBudget = value
+        store?.preference("bookBudget", value)
+    }
+
+    fun updateScanDepth(depth: Int) {
+        library.scanDepth = depth
+        store?.saveScanDepth(depth)
+    }
+
+    fun selectSummaryModel(id: String?) = selectMemoryModel(SummaryModel, id)
+
+    fun selectOrganizationModel(id: String?) = selectMemoryModel(OrganizationModel, id)
+
+    private fun selectMemoryModel(slot: Int, id: String?) {
+        if (id == null) library.models.remove(slot) else library.models[slot] = id
+        store?.assignMemoryModel(slot, id)
+    }
+
+    fun retryCompression(useChat: Boolean = false) {
+        current.memory.retry(viewModelScope, current.active, useChat)
+    }
+
+    fun compress(keep: Int) = current.compress(viewModelScope, keep)
+
+    fun regenerateSummary() {
+        val chat = current
+        val currentSummary = chat.summary ?: return
+        val base = chat.active.summaries.firstOrNull { it.version == currentSummary.baseVersion }
+        chat.memory.compress(viewModelScope, chat.active, chat.messages.size, currentSummary.covered, base,
+            chat.memory.model ?: return)
+    }
+
+    fun selectPersona(item: LibraryItem, asDefault: Boolean = false) {
+        val use = if (asDefault) PersonaUse(0)
+            else current.pendingPersona ?: PersonaUse(current.id, current.active.id, current.messages.lastOrNull()?.id ?: 0)
+        library.personas[use] = item.id
+        store?.assignPersona(use, item.id)
+    }
+
+    suspend fun delete(item: LibraryItem, replacement: LibraryItem? = null): Boolean {
+        if (saving || item !in library.items) return false
+        if (replacement == null) {
+            if (item.requiresReplacementWhenUsed && library.impact(item, chats).isNotEmpty()) return false
+        } else if (replacement == item || replacement.kind != item.kind || replacement !in library.items) {
+            return false
+        }
+        saving = true
+        try {
+            if (store?.delete(item, replacement) == false) return false
+            library.remove(item, replacement, chats)
+            if (bookId == item.id) bookId = null
+            if (item.kind == Kind.Character) {
+                if (filter?.id == item.id) filter = null
+                if (roleDetail.id == item.id) roleDetail = current.role
+            }
+            deleting = null
+            return true
+        } finally {
+            saving = false
+        }
+    }
+
+    fun confirmDelete(replacement: LibraryItem?) {
+        val item = deleting ?: return
+        viewModelScope.launch { delete(item, replacement) }
+    }
+
+    fun retry() {
+        if (modelReady) current.retry(viewModelScope) else panel = Panel.Model
+    }
+
+    fun regenerate(message: ChatMessage) {
+        if (modelReady) current.regenerate(viewModelScope, message) else panel = Panel.Model
+    }
+
+    fun submit() {
+        when {
+            current.generating -> current.stop()
+            current.draft.isBlank() -> return
+            !modelReady -> panel = Panel.Model
+            else -> current.send(viewModelScope)
+        }
+    }
+}

@@ -1,0 +1,24 @@
+{
+  "id": "luminaweave.tavern",
+  "name": "酒馆兼容",
+  "version": "1.8.0",
+  "sdk": 1,
+  "scope": "session",
+  "modules": ["pages.js", "runtime.js", "helper.js", "mvu.js"],
+  "entry": "main.js",
+  "tavernPages": true,
+  "declarations": [
+    {
+      "name": "message.read",
+      "purpose": "角色脚本和网页可读取当前分支、开场白及已关联的世界书。联网时可将内容发往外部。"
+    },
+    {
+      "name": "extension.write",
+      "purpose": "会话脚本和网页可更新楼层、聊天、角色、预设、脚本及全局变量。"
+    },
+    {
+      "name": "draft.fill",
+      "purpose": "点击网页选项填入草稿，由你确认发送。"
+    }
+  ]
+}

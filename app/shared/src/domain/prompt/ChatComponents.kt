@@ -1,0 +1,69 @@
+package io.github.kineks0_0.luminaweave.domain.prompt
+
+import io.github.kineks0_0.luminaweave.domain.character.Role
+
+internal object ChatComponents {
+    val character = PromptComponent(Derivation.Reuse) { input ->
+        val role = input.role ?: return@PromptComponent
+        if (!input.settings.character) return@PromptComponent
+        val text = buildString {
+            val assistant = Role.Assistant
+            if (role.id == assistant.id && role.title == assistant.title && role.bio == assistant.bio) {
+                append("你是一个乐于助人的 AI 助手。")
+            } else {
+                append("请以${role.title}的身份与用户对话。${input.expand(role.bio)}")
+            }
+            if (role.personality.isNotBlank()) append("\n性格：${input.expand(role.personality)}")
+            if (role.scenario.isNotBlank()) append("\n场景：${input.expand(role.scenario)}")
+        }
+        add(PromptPart("system", text, "角色设定"))
+    }
+
+    val identity = PromptComponent(Derivation.Reuse) { input ->
+        val user = input.user ?: return@PromptComponent
+        add(PromptPart("system", "用户身份：${user.name}。${input.expand(user.bio)}", "用户设定"))
+    }
+
+    val examples = PromptComponent(Derivation.Reuse) { input ->
+        val text = input.role?.examples ?: return@PromptComponent
+        if (input.settings.examples && text.isNotBlank()) {
+            add(PromptPart("system", "示例对话：${input.expand(text)}", "示例对话", purpose = PromptPurpose.Example))
+        }
+    }
+
+    val scene = PromptComponent(Derivation.Reuse) { input ->
+        val local = input.local ?: return@PromptComponent
+        if (local.scene.isNotBlank()) add(PromptPart("system", local.scene, "${local.name} · 场景"))
+    }
+
+    val worldBooks = worldBookComponent()
+
+    val format = PromptComponent(Derivation.Reuse) { input ->
+        val local = input.local ?: return@PromptComponent
+        if (local.format.isNotBlank()) {
+            add(PromptPart("system", local.format, "${local.name} · 回复格式"), "局部输出")
+        }
+    }
+
+    val history = PromptComponent { input ->
+        input.summary?.let { add(it, "累计摘要") }
+        for ((index, message) in input.history.withIndex()) {
+            val author = if (message.fromUser) "user" else "assistant"
+            val body = input.promptHistory[index]
+            val source = "消息 ${message.id}"
+            if (body.isBlank()) skip(source, "正则移除", message.text)
+            else add(PromptPart(author, body, source, input.speaker(message), purpose = PromptPurpose.History),
+                if (body == message.text) "聊天历史" else "聊天历史 · 正则替换", message.text)
+        }
+    }
+
+    val turn = PromptComponent { input ->
+        if (input.turn.isBlank()) return@PromptComponent
+        val source = input.sent?.let { "消息 ${it.id}" } ?: "本轮输入"
+        val speaker = input.sent?.let(input::speaker) ?: input.persona?.name.orEmpty()
+        val body = input.promptTurn
+        if (body.isBlank()) skip(source, "正则移除", input.turn)
+        else add(PromptPart("user", body, source, speaker, purpose = PromptPurpose.Turn),
+            if (body == input.turn) "本轮输入" else "本轮输入 · 正则替换", input.turn)
+    }
+}

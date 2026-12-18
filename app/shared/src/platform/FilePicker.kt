@@ -1,0 +1,29 @@
+package io.github.kineks0_0.luminaweave.platform
+
+import androidx.compose.runtime.Composable
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+
+internal enum class FileKind { Avatar, Character, Plugin, Json }
+
+@Composable
+internal expect fun rememberJsonSaver(onError: () -> Unit): (String, String) -> Unit
+
+/** 取消选择时保持当前草稿，读取失败时回调 null。 */
+@Composable
+internal expect fun rememberFilePicker(kind: FileKind, onFile: (ByteArray?) -> Unit): () -> Unit
+
+internal fun InputStream.readSelection(kind: FileKind): ByteArray =
+    if (kind == FileKind.Plugin) readLimited(3 * 1024 * 1024) else readBytes()
+
+internal fun InputStream.readLimited(limit: Int): ByteArray {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) break
+        require(output.size() + count <= limit) { "插件文件过大。" }
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
+}

@@ -1,0 +1,124 @@
+package io.github.kineks0_0.luminaweave.app
+
+import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
+import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
+import io.github.kineks0_0.luminaweave.domain.regex.ScriptOwner
+import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
+import kotlin.test.*
+
+class ScriptManagementTest {
+    private val rule = RegexScript(id = "dock", name = "码头", find = "渡口", replace = "码头")
+    @Test
+    fun variableLengthLookbehindSkipsCodeAndKeepsCaptures() {
+        val script = RegexScript(find = """/^(?<!<code>\n(?:(?!</code>)[^\n]*\n)*)\[(?<tag>[A-Z]+)\]$/gm""",
+            replace = "$<tag>-$1")
+        assertNull(script.error)
+        val body = "<code>\nline\n[CODE]\n</code>\n[OK]"
+        assertEquals(body.replace("[OK]", "OK-OK"), script.transform(body))
+    }
+
+    private val lan = ScriptOwner(ScriptSource.Character, Role.Lan.id)
+
+    @Test
+    fun firstRoleRuleKeepsLinksAndUpdatesOpenChats() = withDatabase { path ->
+        reopen(path) { state ->
+            val chat = state.current
+            val links = state.library.books.map { it.first.id to it.second }
+            state.show(Role.Lan)
+            state.updateScripts(listOf(rule), lan)
+            val role = state.library.role(lan.id)
+            assertEquals(listOf(rule), role.scripts)
+            assertEquals(role, state.roleDetail)
+            assertEquals(role, state.library.pinned.single())
+            assertEquals(links, state.library.books.map { it.first.id to it.second })
+            assertEquals(listOf("port", "guild"), state.library.books.filter { it.first == role }.map { it.second })
+            assertSame(chat, state.current)
+            assertTrue(chat.scripts.isEmpty())
+            val related = state.chats.filter { it.role.id == lan.id }
+            assertEquals(2, related.size)
+            for (other in related) assertEquals(listOf(rule), other.scripts)
+        }
+        reopen(path) { state ->
+            val role = state.library.role(lan.id)
+            assertEquals(listOf(rule), role.scripts)
+            state.editCharacter(role)
+            assertEquals(listOf("port", "guild"), state.characterDraft?.bookIds)
+        }
+    }
+
+    @Test
+    fun removingTheLastImportedRuleDoesNotRestoreItFromTheCard() = withDatabase { path ->
+        val card = readCharacterCard("""{"name":"潮汐","description":"信使","extensions":{"regex_scripts":[
+            {"id":"dock","scriptName":"码头","findRegex":"渡口","placement":[2]}
+        ]}}""".encodeToByteArray())
+        val owner = ScriptOwner(ScriptSource.Character, card.role.id)
+        reopen(path) { state ->
+            assertTrue(state.saveCharacter(card, true))
+            assertEquals("码头", state.current.scripts.single().name)
+            state.updateScripts(emptyList(), owner)
+            assertTrue(state.current.scripts.isEmpty())
+        }
+        reopen(path) { state ->
+            assertTrue(state.current.role.scripts.isEmpty())
+            assertEquals(card.role.originalJson, state.current.role.originalJson)
+        }
+    }
+
+    @Test
+    fun editingAnInactivePresetKeepsItsSettingsAndCurrentSelection() = withDatabase { path ->
+        val preset = PromptPreset.Light
+        val owner = ScriptOwner(ScriptSource.Preset, preset.id)
+        reopen(path) { state ->
+            state.updatePreset(preset, preset.defaults.copy(historyLimit = 17))
+            state.updateScripts(listOf(rule), owner)
+            assertEquals(PromptPreset.Standard, state.current.preset)
+            assertEquals(PromptPreset.Standard, state.library.preset(0))
+            assertTrue(state.current.scripts.isEmpty())
+            state.selectPreset(preset)
+            assertEquals(listOf(rule), state.current.scripts)
+            state.updateScripts(emptyList(), owner)
+        }
+        reopen(path) { state ->
+            assertEquals(17, state.library.settingsFor(preset).historyLimit)
+            assertEquals(emptyList(), state.library.settingsFor(preset).scriptOverrides)
+        }
+    }
+
+    @Test
+    fun chatSwitchesSaveToTheirSourceUnlessLocal() = withDatabase { path ->
+        val preset = ScriptOwner(ScriptSource.Preset, PromptPreset.Standard.id)
+        reopen(path) { state ->
+            state.updateScripts(listOf(rule.copy(name = "全局")))
+            state.updateScripts(listOf(rule.copy(name = "预设")), preset)
+            state.updateScripts(listOf(rule), lan)
+            val chats = state.chats.filter { it.role.id == lan.id }
+            state.open(chats.first())
+            fun toggle(owner: ScriptOwner, local: Boolean = false) {
+                val group = state.current.scriptGroups.single { it.owner == owner }
+                state.setScriptEnabled(group, group.rules.single(), false, local)
+            }
+            toggle(lan, local = true)
+            val edited = rule.copy(replace = "港口")
+            state.updateScripts(listOf(edited), lan)
+            assertEquals(listOf("全局", "预设"), state.current.scripts.map { it.name })
+            assertEquals(edited, chats.last().scripts.last())
+            state.open(chats.last())
+            toggle(preset)
+            assertEquals(listOf("全局"), chats.first().scripts.map { it.name })
+            assertEquals(listOf("全局", "码头"), state.current.scripts.map { it.name })
+            toggle(ScriptOwner.Global)
+            assertEquals(listOf(edited), state.current.scripts)
+            toggle(lan)
+            assertTrue(state.current.scripts.isEmpty())
+        }
+        reopen(path) { state ->
+            assertTrue(state.current.scripts.isEmpty())
+            assertFalse(state.library.globalScripts.single().enabled)
+            assertFalse(state.library.settingsFor(PromptPreset.Standard).scripts.single().enabled)
+            assertFalse(state.library.role(lan.id).scripts.single().enabled)
+            assertTrue(state.chats.all { it.scriptOverrides.isEmpty() })
+        }
+    }
+}

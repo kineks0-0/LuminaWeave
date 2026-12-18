@@ -1,0 +1,16 @@
+product: android/app
+
+dependencies:
+  - //shared
+  - $libs.androidx.activity.compose
+  - $compose.preview
+  - $compose.uiTooling
+
+settings:
+  compose: enabled
+  android:
+    namespace: io.github.kineks0_0.luminaweave
+    applicationId: io.github.kineks0_0.luminaweave
+    signing:
+      enabled: true
+      propertiesFile: ../key.properties

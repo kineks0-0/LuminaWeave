@@ -1,0 +1,120 @@
+package io.github.kineks0_0.luminaweave.ui.sessions
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.navigation.Tab
+import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.ui.components.Heading
+import io.github.kineks0_0.luminaweave.ui.components.MenuArrow
+import io.github.kineks0_0.luminaweave.ui.components.MoreButton
+import io.github.kineks0_0.luminaweave.ui.components.PopupMenu
+import io.github.kineks0_0.luminaweave.ui.components.Portrait
+import io.github.kineks0_0.luminaweave.ui.components.SearchRow
+import io.github.kineks0_0.luminaweave.ui.theme.*
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+@Composable
+internal fun SessionList(state: AppState, scroll: LazyListState) {
+    Column {
+        Column(Modifier.padding(horizontal = PageInset)) { Heading(state, Tab.Sessions) }
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = PageInset)) {
+            val stacked = maxWidth < with(LocalDensity.current) { 300.sp.toDp() }
+            Column(horizontalAlignment = Alignment.End) {
+                SearchRow("搜索会话", state.search, { state.search = it }) {
+                    if (!stacked) RoleFilter(state, Modifier.widthIn(max = 140.dp))
+                }
+                if (stacked) RoleFilter(state)
+            }
+        }
+        val matches = state.chats.filter {
+            (state.filter == null || state.filter == it.role) &&
+                (it.title.contains(state.search, true) || it.role.title.contains(state.search, true))
+        }
+        // 选中底色向两侧延伸，行内头像仍与标题和搜索框对齐。
+        LazyColumn(state = scroll, contentPadding = ListContentPadding) {
+            if (matches.isEmpty()) item { Text("没有找到会话", Modifier.padding(IconGap), color = Muted) }
+            items(matches, key = { it.id }) { chat ->
+                ChatRow(state, chat, showTime = true) { state.open(chat) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoleFilter(state: AppState, modifier: Modifier = Modifier) {
+    var selecting by remember { mutableStateOf(false) }
+    Box(modifier) {
+        TextButton({ selecting = true },
+            contentPadding = PaddingValues(start = IconGap)) {
+            Text(state.filter?.title ?: "全部角色", Modifier.weight(1f, fill = false),
+                fontSize = ValueTextSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            MenuArrow(selecting, size = IconSizes.Compact)
+        }
+        PopupMenu(selecting, { selecting = false }) {
+            for (role in listOf(null) + state.library.roles) {
+                Option(role?.title ?: "全部角色", role == state.filter) { state.filter = role }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ChatRow(state: AppState, chat: Conversation, showPortrait: Boolean = true,
+                    showTime: Boolean = false, open: () -> Unit) {
+    var expanded by remember(chat.id) { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(SessionRadius))
+            .background(if (chat == state.current) Soft else Color.Transparent)
+            .combinedClickable(onClick = open, onLongClick = { expanded = true })
+            .padding(horizontal = IconGap, vertical = RowPadding),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (showPortrait) Portrait(chat.role, Modifier.padding(end = IconGap).size(ListPortraitSize).clip(CircleShape))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(chat.title, Modifier.weight(1f), fontWeight = Title, style = RowTextStyle,
+                    overflow = TextOverflow.Ellipsis, maxLines = 1)
+                if (showTime) Text(recentTime(chat.time), Modifier.padding(start = IconGap), style = NoteTextStyle)
+            }
+            Text(chat.messages.lastOrNull()?.text ?: "暂无消息", Modifier.padding(top = 4.dp),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, color = SecondaryInk, fontSize = ValueTextSize)
+        }
+        Box {
+            if (!showTime) MoreButton("管理${chat.title}") { expanded = true }
+            PopupMenu(expanded, { expanded = false }, overIcon = !showTime) {
+                ActionItem("重命名", AppIcons.Edit) { state.renamingChat = chat }
+                Divider()
+                ActionItem("删除会话", AppIcons.Delete, destructive = true) { state.deletingChat = chat }
+            }
+        }
+    }
+}
+
+// 旧版示例会话的时间为显示文本，新打开的会话按本地时区展示。
+private fun recentTime(value: String): String {
+    val millis = value.toLongOrNull() ?: return value
+    val day = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+    val now = Calendar.getInstance()
+    val date = day.format(millis)
+    if (date == day.format(now.time)) return SimpleDateFormat("HH:mm", Locale.getDefault()).format(millis)
+    now.add(Calendar.DAY_OF_YEAR, -1)
+    return if (date == day.format(now.time)) "昨天" else date.takeLast(5).replace('-', '/')
+}

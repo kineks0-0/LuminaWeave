@@ -1,0 +1,175 @@
+package io.github.kineks0_0.luminaweave.ui.chat.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.unit.dp
+import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
+import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
+import io.github.kineks0_0.luminaweave.ui.components.Expandable
+import io.github.kineks0_0.luminaweave.ui.components.PopupMenu
+import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernWeb
+import io.github.kineks0_0.luminaweave.ui.plugins.PageKey
+import io.github.kineks0_0.luminaweave.ui.plugins.pageSize
+import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
+import io.github.kineks0_0.luminaweave.ui.theme.*
+import kotlinx.coroutines.CancellationException
+
+@Composable
+internal fun ReasoningHeader(
+    label: String,
+    expanded: Boolean,
+    streaming: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .heightIn(min = TouchTarget),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ThinkingTitle(label, streaming)
+        Spacer(Modifier.width(Spacing.Xs.size))
+        DisclosureArrow(expanded)
+    }
+}
+
+@Composable
+internal fun ReasoningSection(
+    text: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    seconds: Long? = null,
+    onPositioned: ((LayoutCoordinates) -> Unit)? = null
+) {
+    val label = when (seconds) {
+        null -> "正在思考…"
+        0L -> "已思考不到 1 秒"
+        else -> "已思考 $seconds 秒"
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .let { if (onPositioned != null) it.onGloballyPositioned(onPositioned) else it }
+    ) {
+        ReasoningHeader(label, expanded, streaming = seconds == null, onToggle = onToggle)
+        Expandable(expanded) {
+            val body = if (seconds == null) Modifier.streamingHeight() else Modifier
+            Text(text, body.padding(bottom = RowPadding), style = SummaryTextStyle, color = Muted)
+        }
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+internal fun ColumnScope.MessageItem(
+    chat: Conversation, message: ChatMessage, depth: Int, streaming: Boolean, scroll: LazyListState,
+    edit: (ChatMessage, Int?) -> Unit, regenerate: (ChatMessage) -> Unit,
+    editInComposer: (ChatMessage) -> Unit, branches: () -> Unit,
+    replyContent: (@Composable () -> Unit)?, display: MessageDisplay, measurer: TextMeasurer, progress: MutableIntState
+) {
+    var menu by remember { mutableStateOf(false) }
+    var shortHeight by remember(replyContent != null) { mutableStateOf<Int?>(null) }
+    val clipboard = LocalClipboardManager.current
+    val actions = Modifier.align(if (message.fromUser) Alignment.End else Alignment.Start)
+        .pointerInput(message.id) { detectTapGestures(onLongPress = { menu = true }) }
+        .semantics { onLongClick("消息操作") { menu = true; true } }
+    Box(actions) {
+        val bubble = if (message.fromUser) {
+            Modifier.widthIn(max = 480.dp).fillMaxWidth(.83f).wrapContentWidth(Alignment.End)
+                .background(Soft, RoundedCornerShape(MessageBubbleRadius)).padding(horizontal = BubbleHorizontalPadding, vertical = BubbleVerticalPadding)
+        } else Modifier.padding(horizontal = 4.dp)
+        if (replyContent != null) replyContent() else {
+            val entry = display.entry(message, depth)
+            val text = entry.text.value
+            val frontend = if (supportsWebPanels && !message.fromUser && !streaming && !message.interrupted &&
+                '<' in text) chat.tavernFrontend else null
+            val source = "酒馆 · 会话 ${chat.id} · 消息 ${message.id}"
+            val pages = if (frontend == null) emptyList() else {
+                var result by remember(entry, frontend, text) { mutableStateOf(entry.cached(frontend, text)) }
+                if (result == null) DisposableEffect(display, message.id) {
+                    display.pending.add(message.id)
+                    onDispose { display.pending.remove(message.id) }
+                }
+                LaunchedEffect(entry, frontend, text) {
+                    if (result != null) return@LaunchedEffect
+                    result = try {
+                        entry.pages(frontend, text, source)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        PluginLog.write(source, "网页识别失败：${e.message}", "ERROR")
+                        emptyList()
+                    }
+                }
+                result
+            }
+            if (pages == null || pages.isNotEmpty()) {
+                val web = LocalTavernWeb.current
+                val id = if (web.height != null && web.session != null && frontend != null) {
+                    val density = LocalDensity.current
+                    val layout = TavernPageSizes.Layout(frontend, web.height, density.density, density.fontScale, web.dependencies, web.restrictNetwork, web.session.active())
+                    PageKey(web.session.pageSizes.reply(chat.id, message.id, text, layout, recognized = pages != null, frame = web.frame(message)))
+                } else null
+                val modifier = if (id == null) bubble else bubble.fillMaxWidth().pageSize(id, ready = pages != null)
+                if (pages == null) Spacer(modifier.height(32.dp))
+                else key(message.id, message.contentRevision, text) {
+                    TavernMessage(text, message, pages, source, id, modifier, scrolling = id != null && scroll.isScrollInProgress)
+                }
+            } else {
+                if (streaming) {
+                    StreamingReplyText(
+                        text = text,
+                        messageId = message.id,
+                        progress = progress,
+                        modifier = bubble,
+                        onTextLayout = { shortHeight = if (it.lineCount <= 3) it.size.height else null }
+                    )
+                } else if (text.length > MessageBlockSize) {
+                    LongMessage(entry, text, bubble, measurer, if (message.fromUser) UserMessageStyle else ReplyMessageStyle)
+                } else {
+                    Text(
+                        text, bubble,
+                        style = LocalTextStyle.current.merge(if (message.fromUser) UserMessageStyle else ReplyMessageStyle),
+                        onTextLayout = { shortHeight = if (it.lineCount <= 3) it.size.height else null }
+                    )
+                }
+            }
+        }
+        PopupMenu(menu, { menu = false }) {
+            ActionItem("复制", AppIcons.Copy) {
+                clipboard.setText(AnnotatedString(display.entry(message, depth).text.value))
+            }
+            ActionItem("编辑", AppIcons.Edit, enabled = !chat.busy) { edit(message, shortHeight) }
+            ActionItem("重新生成", AppIcons.Retry, enabled = !chat.busy) { regenerate(message) }
+            ActionItem("回到这里", AppIcons.Rewind) { chat.select(chat.active, message.id) }
+            if (message.fromUser) {
+                ActionItem("回到这里编辑输入", AppIcons.Rewind) { editInComposer(message) }
+            }
+            ActionItem("查看分支", AppIcons.Branch, click = branches)
+        }
+    }
+}

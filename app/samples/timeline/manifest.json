@@ -1,0 +1,12 @@
+{
+  "id": "example.timeline",
+  "name": "剧情时间线",
+  "version": "1.0.0",
+  "sdk": 1,
+  "entry": "main.js",
+  "declarations": [
+    { "name": "message.edited", "purpose": "得知哪条剧情发生了变化。" },
+    { "name": "message.read", "purpose": "读取编辑后的消息正文。" },
+    { "name": "extension.write", "purpose": "将标题保存在这条消息的时间线扩展中。" }
+  ]
+}
