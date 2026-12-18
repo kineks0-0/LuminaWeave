@@ -1,0 +1,23 @@
+name: 功能建议
+description: 提议新功能或改进现有体验
+title: "[建议] "
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景
+      description: 你想完成什么？现在遇到了什么不便？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的改进
+      description: 希望怎样操作，得到什么结果？
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: 补充说明
+      description: 可附参考截图、示例或其他方案。请隐去个人信息。

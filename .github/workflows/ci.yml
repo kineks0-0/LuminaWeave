@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Android, Desktop & JVM tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache Kotlin toolchain and dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/JetBrains/Kotlin/cli
+            ~/.cache/JetBrains/Kotlin/.m2.cache
+            ~/.cache/JetBrains/Kotlin/download.cache
+            ~/.gradle/caches/modules-2
+          key: ${{ runner.os }}-${{ runner.arch }}-kotlin-${{ hashFiles('app/kotlin', 'app/**/*.yaml', 'app/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-kotlin-
+
+      - name: Install Chinese fonts for UI tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+
+      - name: Build Android Debug
+        run: ./kotlin build -m androidApp -p android
+
+      - name: Build Desktop
+        run: ./kotlin build -m desktopApp -p jvm
+
+      - name: Run shared JVM tests
+        run: xvfb-run -a ./kotlin test -m shared -p jvm
