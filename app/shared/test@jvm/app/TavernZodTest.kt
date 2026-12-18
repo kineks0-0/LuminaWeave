@@ -6,7 +6,9 @@ import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import kotlinx.serialization.json.*
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlin.test.*
 
 class TavernZodTest {
@@ -29,6 +31,11 @@ class TavernZodTest {
 
     @Test
     fun schemaValidatesInitializationWholeUpdatesAndPageWrites() = withDatabase { path ->
+        // 与会话的快照监听在同一线程编辑消息和刷新变量。
+        withContext(Dispatchers.Main.immediate) { verifySchema(path) }
+    }
+
+    private suspend fun verifySchema(path: String) {
         val script = """import { registerMvuSchema as register } from 'https://cdn.jsdelivr.net/gh/StageDog/tavern_resource/dist/util/mvu_zod.js'
             export const Schema = z.object({
                 hp: z.coerce.number().transform(n => _.clamp(n, 0, 10)).prefault('8'),
