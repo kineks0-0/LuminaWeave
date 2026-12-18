@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -17,6 +18,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(bars, bars)
         val preferences = getSharedPreferences("onboarding", MODE_PRIVATE)
         super.onCreate(savedInstanceState)
+        // 列表回收聚焦的 WebView 时，由容器接收回退焦点，避免在测量中再次搜索列表。
+        findViewById<ViewGroup>(android.R.id.content).apply {
+            descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            isFocusableInTouchMode = true
+        }
         setContent {
             LuminaApp(
                 showWelcome = !preferences.getBoolean("seen", false),

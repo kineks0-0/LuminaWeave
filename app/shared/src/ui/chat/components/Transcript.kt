@@ -135,11 +135,7 @@ internal fun Transcript(
             Modifier.fillMaxSize(), state = scroll,
             contentPadding = PaddingValues(horizontal = TranscriptInset, vertical = 22.dp)
         ) {
-            itemsIndexed(
-                messages,
-                // 等待、流式输出和历史回复沿用同一标识，发送下一条时保留已挂载的网页。
-                key = { _, message -> if (message.fromUser) message.id else "reply-${message.parentId}" }
-            ) { index, message ->
+            itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
                 val depth = messages.lastIndex - index
                 val streaming = depth == 0 && receiving && !message.fromUser
                 val options = tree.siblings(message)
@@ -197,7 +193,7 @@ internal fun Transcript(
                     if (compression?.at == at) CompressionStatus(chat, compression, retryCompression)
                 }
             }
-            if (awaiting) item(key = "reply-${tailMessage?.id ?: 0}") {
+            if (awaiting) item(key = "pending_reply") {
                 if (receiving) {
                     val thought = chat.displayReasoning(chat.pendingReasoning, 0)
                     if (thought.isNotBlank()) {

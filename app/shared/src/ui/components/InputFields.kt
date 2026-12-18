@@ -23,7 +23,7 @@ internal fun AppTextField(
     trailingIcon: (@Composable () -> Unit)? = null, suffix: (@Composable () -> Unit)? = null,
     isError: Boolean = false, visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default, keyboardActions: KeyboardActions = KeyboardActions.Default,
-    singleLine: Boolean = false, minLines: Int = 1, maxLines: Int = Int.MAX_VALUE
+    singleLine: Boolean = false, minLines: Int = 1, maxLines: Int = 12
 ) {
     TextField(
         value, onValueChange, modifier, enabled = enabled, label = label, placeholder = placeholder,

@@ -121,17 +121,18 @@ private fun InlinePage(id: PageKey, pages: List<TavernPage>, message: ChatMessag
 @Composable
 internal fun Modifier.pageTransition(id: PageKey, enabled: Boolean): Modifier {
     val duration = TransitionMillis * LocalMotionScale.current
-    if (!enabled || duration == 0) return this
+    val animate = enabled && duration > 0
     val index = requireNotNull(id.index)
     DisposableEffect(id) { onDispose { id.reply.transition(index, 0) } }
     var target by remember(id) { mutableStateOf(IntSize.Zero) }
     val width = target.width
-    val height = key(id, width) {
+    val height = if (animate) key(id, width) {
         animateIntAsState(target.height, tween(duration, easing = LinearOutSlowInEasing))
-    }
+    } else null
+    // 滚动时只暂停动画，保持布局节点挂载。
     return clipToBounds().layout { measurable, constraints ->
         val page = measurable.measure(constraints)
-        val shown = if (page.width == width) {
+        val shown = if (height != null && page.width == width) {
             constraints.constrainHeight(height.value)
         } else page.height
         id.reply.transition(index, page.height - shown)
