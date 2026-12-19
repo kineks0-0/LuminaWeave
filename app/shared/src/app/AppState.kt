@@ -246,9 +246,7 @@ internal class AppState(
                     store?.startup?.mark("tavern-frontend")
                 }
                 store?.display?.await()?.let { display ->
-                    appearance = Appearance.entries.getOrNull(display.appearance) ?: Appearance.System
-                    uiScalePercent = display.uiScalePercent.takeIf { it in UiScaleSteps } ?: 100
-                    followSystemFontScale = display.followSystemFontScale
+                    applyDisplay(display)
                     store.startup.mark("display-applied")
                 }
             }
@@ -274,6 +272,34 @@ internal class AppState(
         } catch (e: Exception) {
             e.printStackTrace()
             startup = StartupState.Failed("应用初始化失败，请重启应用。")
+        }
+    }
+
+    private fun applyDisplay(display: ChatStore.Display) {
+        appearance = Appearance.entries.getOrNull(display.appearance) ?: Appearance.System
+        uiScalePercent = display.uiScalePercent.takeIf { it in UiScaleSteps } ?: 100
+        followSystemFontScale = display.followSystemFontScale
+    }
+
+    var pendingBackup by mutableStateOf<DataBackup?>(null)
+
+    suspend fun exportData(groups: BackupSelection, output: java.io.OutputStream) =
+        store?.exportBackup(groups, output) == true
+
+    suspend fun importData(backup: DataBackup, groups: BackupSelection): Boolean {
+        if (store == null || saving || chats.any { it.busy }) return false
+        saving = true
+        try {
+            val (display, saved) = backup.restore(store, groups) ?: return false
+            opening?.cancel()
+            chats.forEach { it.cancelTasks() }
+            chats.clear()
+            filter = null
+            applyDisplay(display)
+            applySaved(saved, store)
+            return true
+        } finally {
+            saving = false
         }
     }
 
@@ -317,7 +343,7 @@ internal class AppState(
                 )
             })
             navigation = saved.showNav
-            panel = null
+            if (panel != Panel.DataTransfer) panel = null
         }
         plugins.restore(saved)
     }

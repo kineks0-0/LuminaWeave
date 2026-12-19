@@ -1,0 +1,254 @@
+package io.github.kineks0_0.luminaweave.data.local
+
+import androidx.room.Transactor
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
+import androidx.sqlite.SQLiteStatement
+import io.github.kineks0_0.luminaweave.StartupTimer
+import io.github.kineks0_0.luminaweave.domain.library.Kind
+import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
+import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
+import java.io.*
+import java.util.zip.*
+import kotlin.io.encoding.Base64
+import kotlinx.serialization.json.*
+
+internal enum class BackupGroup(val label: String, vararg val tables: String) {
+    Preferences("应用设置", "preference", "update_settings"),
+    Chats("聊天记录与分支", "chat", "branch", "message", "message_extension", "chat_summary",
+        "request_scope", "request_part", "chat_book", "persona_use", "model_use", "preset_use", "chat_plugin", "plugin_view"),
+    Characters("角色卡与头像", "library", "character_card", "regex_script", "pinned_role"),
+    Personas("用户身份", "library", "persona", "persona_use"),
+    Books("世界书与关联", "library", "world_book", "book_edit", "book_entry", "book_rules", "global_book", "role_book", "persona_book"),
+    Presets("提示词预设", "prompt_setting", "preset_use"),
+    Models("模型服务与模型（不含密钥）", "library", "model_config", "service", "model_limits", "model_thinking", "model_use"),
+    Scripts("全局正则与酒馆变量", "regex_script", "tavern_scope"),
+    Plugins("插件", "developer_plugin", "plugin_setting", "plugin_view");
+
+    val kind get() = when (this) {
+        Characters -> Kind.Character
+        Personas -> Kind.Persona
+        Books -> Kind.Book
+        Models -> Kind.Model
+        else -> null
+    }
+}
+
+private const val Header = "LuminaWeave-v1"
+private val bindings = setOf("persona_use", "model_use", "preset_use", "plugin_view")
+private val blobs = setOf("avatar", "cover", "credential")
+
+internal class DataBackup(private val open: () -> InputStream) {
+    val options = ZipInputStream(open()).use { it.header() }
+    val groups get() = options.keys
+
+    suspend fun restore(store: ChatStore, selected: BackupSelection): Pair<ChatStore.Display, ChatStore.Saved>? {
+        require(selected.isNotEmpty() && selected.all { (group, items) ->
+            items.isNotEmpty() && options.getValue(group).keys.containsAll(items.keys)
+        })
+        return store.writer.awaitResult {
+            useWriterConnection { db ->
+                db.immediateTransaction {
+                    val merge = BackupMerge(db, selected, library().libraryItems(), models().services())
+                    ZipInputStream(open().buffered()).use { zip ->
+                        require(zip.header() == options)
+                        for ((group, table) in groups.sections()) {
+                            require(zip.nextEntry?.name == "${group.name}/$table")
+                            if (group in selected || group == BackupGroup.Characters && BackupGroup.Chats in selected) {
+                                merge.read(group, table, zip.bufferedReader())
+                            }
+                        }
+                    }
+                    merge.finish()
+                    val prefs = settings().preferences().associate { it.name to it.enabled }
+                    val saved = restore(readBuiltInPlugins(), prefs, StartupTimer())
+                    require(saved.chats.all { chat -> chat.paths.any { it.id == chat.selectedBranchId } })
+                    ChatStore.Display(prefs) to saved
+                }
+            }
+        }
+    }
+}
+
+private fun ZipInputStream.header(): BackupSelection {
+    require(nextEntry?.name == Header)
+    return Json.parseToJsonElement(bufferedReader().readLine()).jsonObject.entries.associate { (name, items) ->
+        BackupGroup.valueOf(name) to items.jsonObject.mapValues { it.value.jsonPrimitive.content }
+    }.also { require(it.isNotEmpty() && it.values.none { items -> items.isEmpty() }) }
+}
+
+// 仅备份会话时也带上会话引用的角色，恢复时只补缺失的角色。
+private fun Set<BackupGroup>.sections() = sequence {
+    for (group in BackupGroup.entries) {
+        if (group in this@sections || group == BackupGroup.Characters && BackupGroup.Chats in this@sections) {
+            for (table in group.tables) yield(group to table)
+        }
+    }
+}
+
+internal suspend fun ChatStore.exportBackup(selection: BackupSelection, output: OutputStream): Boolean {
+    val groups = selection.keys
+    val filterRows = BackupFilter(selection)
+    require(groups.isNotEmpty())
+    return writer.awaitResult {
+        useWriterConnection { db ->
+            ZipOutputStream(output.buffered()).use { zip ->
+                zip.putNextEntry(ZipEntry(Header))
+                val header = buildJsonObject {
+                    for ((group, items) in selection) putJsonObject(group.name) {
+                        items.forEach { (id, title) -> put(id, title) }
+                    }
+                }
+                zip.write(header.toString().encodeToByteArray())
+                val writer = zip.bufferedWriter()
+                for ((group, table) in groups.sections()) {
+                    zip.putNextEntry(ZipEntry("${group.name}/$table"))
+                    val filter = when {
+                        table == "library" -> "kind='${group.kind!!.name}'"
+                        table == "regex_script" -> if (group == BackupGroup.Scripts) "owner=''" else "owner<>''"
+                        table in bindings -> if (group == BackupGroup.Chats) "chat>0" else "chat<=0"
+                        table == "preference" -> "name<>'legacyVersion'"
+                        else -> "1"
+                    }
+                    db.usePrepared("SELECT * FROM $table WHERE $filter ORDER BY rowid") { rows ->
+                        val columns = rows.columns()
+                        while (rows.step()) {
+                            if (!filterRows.includes(group, table) { rows.getText(columns.indexOf(it)) }) continue
+                            val row = buildJsonObject {
+                                for ((i, key) in columns.withIndex()) {
+                                    if (key == "credential") continue
+                                    put(key, when {
+                                        rows.isNull(i) -> JsonNull
+                                        key in blobs -> JsonPrimitive(Base64.encode(rows.getBlob(i)))
+                                        else -> JsonPrimitive(rows.getText(i))
+                                    })
+                                }
+                            }
+                            writer.write(row.toString())
+                            writer.newLine()
+                        }
+                    }
+                    writer.flush()
+                }
+            }
+        }
+        true
+    } == true
+}
+
+private fun SQLiteStatement.columns() = List(getColumnCount()) { getColumnName(it) }
+private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
+
+private class BackupMerge(
+    val db: Transactor, val selected: BackupSelection, items: List<LibraryRow>, services: List<ServiceRow>
+) {
+    val filter = BackupFilter(selected)
+    val kinds = items.associate { it.id to it.kind }.toMutableMap()
+    val keys = services.associateBy { it.id }
+    val missing = mutableSetOf<String>()
+    val books = mutableSetOf<String>()
+    val chats = mutableMapOf<Int, Int>()
+    var lastId = 0
+    var previousMax = 0
+
+    suspend fun read(group: BackupGroup, table: String, input: BufferedReader) {
+        if (table == "chat") {
+            previousMax = db.usePrepared("SELECT coalesce(max(id),0) FROM chat") { it.step(); it.getInt(0) }
+            lastId = previousMax
+        }
+        // 未写入过的偏好代表默认值，恢复时也要生效。
+        if (table == "preference") {
+            val names = db.usePrepared("SELECT name FROM preference") { rows ->
+                buildList { while (rows.step()) add(rows.getText(0)) }
+            }
+            db.usePrepared("DELETE FROM preference WHERE name=?") { stmt ->
+                for (name in names) if (preferenceModule(name) in selected.getValue(group)) {
+                    stmt.bindText(1, name)
+                    stmt.step()
+                    stmt.reset()
+                }
+            }
+        }
+        if (table == "update_settings" && "updates" in selected.getValue(group)) {
+            db.usePrepared("DELETE FROM update_settings") { it.step() }
+        }
+        if (table == "book_entry") db.usePrepared("DELETE FROM book_entry WHERE book=?") {
+            for (id in books) {
+                it.bindText(1, id)
+                it.step()
+                it.reset()
+            }
+        }
+        val columns = db.usePrepared("SELECT * FROM $table LIMIT 0") { it.columns() }
+        val mode = if (group == BackupGroup.Chats) "INSERT" else "INSERT OR REPLACE"
+        db.usePrepared("$mode INTO $table VALUES (${columns.joinToString { "?" }})") { stmt ->
+            for (line in input.lineSequence()) {
+                val row = Json.parseToJsonElement(line).jsonObject
+                if (!filter.includes(group, table, missing, row::text)) continue
+                when (table) {
+                    "library" -> {
+                        val id = row.text("id")
+                        val kind = requireNotNull(group.kind).name
+                        require(row.text("kind") == kind && (kinds[id] ?: kind) == kind)
+                        kinds[id] = kind
+                        if (group == BackupGroup.Books) books.add(id)
+                    }
+                    "chat" -> {
+                        val role = row.text("role")
+                        if (role !in kinds) missing.add(role)
+                        val id = row.text("id").toInt()
+                        require(id > 0 && chats.put(id, ++lastId) == null)
+                    }
+                    "preference" -> {
+                        require(row.text("name") != "legacyVersion")
+                        val value = row.text("enabled").toInt()
+                        if (row.text("name") == "tokenUnit") require(value in TokenUnit.entries.indices)
+                    }
+                    "role_book" -> if (kinds[row.text("role")] != Kind.Character.name) continue
+                    "persona_book" -> if (kinds[row.text("persona")] != Kind.Persona.name) continue
+                    "service" -> require(serviceUrl(row.text("url")) != null)
+                    "regex_script" -> require((row.text("owner") == "") == (group == BackupGroup.Scripts))
+                    "message" -> require(row.text("parent").toInt() in 0 until row.text("id").toInt())
+                }
+                for ((i, key) in columns.withIndex()) {
+                    val index = i + 1
+                    when {
+                        key == "credential" -> {
+                            val service = keys[row.text("id")]?.takeIf { it.url == row.text("url") }
+                            stmt.bindBlob(index, service?.credential ?: byteArrayOf())
+                        }
+                        group == BackupGroup.Chats && (key == "chat" || table == "chat" && key == "id") ->
+                            stmt.bindInt(index, chats.getValue(row.text(key).toInt()))
+                        key == "chat" && table in bindings -> {
+                            val slot = row.text(key).toInt()
+                            require(slot == 0 || table == "model_use" && slot in -2..-1)
+                            stmt.bindInt(index, slot)
+                        }
+                        row.getValue(key) == JsonNull -> stmt.bindNull(index)
+                        key in blobs -> stmt.bindBlob(index, Base64.decode(row.text(key)))
+                        else -> stmt.bindText(index, row.text(key))
+                    }
+                }
+                stmt.step()
+                stmt.reset()
+            }
+        }
+    }
+
+    suspend fun finish() {
+        require(missing.all { kinds[it] == Kind.Character.name })
+        if (chats.isEmpty()) return
+        // 聊天可单独导入，未随备份恢复的模型、身份和世界书不能留下失效绑定。
+        for ((table, key, kind) in listOf(
+            Triple("model_use", "model", Kind.Model),
+            Triple("persona_use", "persona", Kind.Persona),
+            Triple("chat_book", "book", Kind.Book)
+        )) {
+            db.usePrepared("DELETE FROM $table WHERE chat>? AND $key NOT IN (SELECT id FROM library WHERE kind=?)") {
+                it.bindInt(1, previousMax)
+                it.bindText(2, kind.name)
+                it.step()
+            }
+        }
+    }
+}

@@ -6,5 +6,5 @@ internal enum class Tab(val label: String) {
 
 internal enum class Panel {
     Welcome, Model, Services, Service, Options, Plugins, Overview, Preview, Role, Persona, Books, Regex, Opening, Preset,
-    SummaryModel, OrganizationModel, Memory, Usage, Display, DeveloperOptions, About, DesignSystem, PluginLog, StreamingPreview
+    SummaryModel, OrganizationModel, Memory, Usage, Display, DataTransfer, DeveloperOptions, About, DesignSystem, PluginLog, StreamingPreview
 }

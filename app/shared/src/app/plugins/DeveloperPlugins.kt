@@ -97,6 +97,9 @@ internal class DeveloperPlugins(
         tavernEnabled = saved.tavernEnabled
         tavernHelper = saved.tavernHelper
         update = saved.plugins.firstOrNull { it.tavernPages }
+        overrides.clear()
+        choices.clear()
+        installed.clear()
         installed.addAll(saved.plugins.filterNot { it.tavernPages })
         overrides.putAll(saved.pluginOverrides)
         choices.putAll(saved.views)

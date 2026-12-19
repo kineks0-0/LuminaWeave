@@ -30,3 +30,9 @@ internal fun InputStream.readLimited(limit: Int): ByteArray {
     }
     return output.toByteArray()
 }
+
+@Composable
+internal expect fun rememberBackupPicker(read: (() -> InputStream) -> Unit): () -> Unit
+
+@Composable
+internal expect fun rememberBackupSaver(write: (() -> java.io.OutputStream) -> Unit): () -> Unit

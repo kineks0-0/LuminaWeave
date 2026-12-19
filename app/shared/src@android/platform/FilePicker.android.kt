@@ -51,3 +51,23 @@ internal actual fun rememberFileSaver(extension: String, onError: () -> Unit): (
         launcher.launch("$name.$extension")
     }
 }
+
+@Composable
+internal actual fun rememberBackupPicker(read: (() -> java.io.InputStream) -> Unit): () -> Unit {
+    val resolver = LocalContext.current.contentResolver
+    val callback by rememberUpdatedState(read)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) callback { checkNotNull(resolver.openInputStream(uri)) }
+    }
+    return { picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
+}
+
+@Composable
+internal actual fun rememberBackupSaver(write: (() -> java.io.OutputStream) -> Unit): () -> Unit {
+    val resolver = LocalContext.current.contentResolver
+    val callback by rememberUpdatedState(write)
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) callback { checkNotNull(resolver.openOutputStream(uri, "wt")) }
+    }
+    return { saver.launch("LuminaWeave.zip") }
+}

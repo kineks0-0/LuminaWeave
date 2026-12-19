@@ -44,3 +44,21 @@ internal actual fun rememberFileSaver(extension: String, onError: () -> Unit): (
         }
     }
 }
+
+@Composable
+internal actual fun rememberBackupPicker(read: (() -> java.io.InputStream) -> Unit): () -> Unit = {
+    val dialog = FileDialog(null as Frame?, "导入数据", FileDialog.LOAD)
+    dialog.setFilenameFilter { _, name -> name.endsWith(".zip", ignoreCase = true) }
+    dialog.isVisible = true
+    dialog.files.firstOrNull()?.let { read(it::inputStream) }
+    dialog.dispose()
+}
+
+@Composable
+internal actual fun rememberBackupSaver(write: (() -> java.io.OutputStream) -> Unit): () -> Unit = {
+    val dialog = FileDialog(null as Frame?, "导出数据", FileDialog.SAVE)
+    dialog.file = "LuminaWeave.zip"
+    dialog.isVisible = true
+    dialog.files.firstOrNull()?.let { write(it::outputStream) }
+    dialog.dispose()
+}
