@@ -46,7 +46,13 @@ import androidx.room.*
 )
 @ConstructedBy(ChatDatabaseConstructor::class)
 internal abstract class ChatDatabase : RoomDatabase() {
-    abstract fun store(): ChatDao
+    abstract fun conversations(): ConversationDao
+    abstract fun library(): LibraryDao
+    abstract fun presets(): PresetDao
+    abstract fun models(): ModelDao
+    abstract fun plugins(): PluginDao
+    abstract fun frames(): WebFrameDao
+    abstract fun settings(): SettingsDao
 }
 
 @Suppress("KotlinNoActualForExpect")

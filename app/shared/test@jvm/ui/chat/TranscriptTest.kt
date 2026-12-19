@@ -252,7 +252,7 @@ class TranscriptTest {
     fun rewindToEditOnFirstUserMessageWithoutOpeningShowsEmptyPlaceholderAndFocusesComposer() {
         val state = sampleState()
         val chat = state.chats.first { it.title == "周末计划" }
-        state.open(chat)
+        runBlocking { state.open(chat) }
 
         ImageComposeScene(360, 640) {
             ChatScreen(state, {}, {})

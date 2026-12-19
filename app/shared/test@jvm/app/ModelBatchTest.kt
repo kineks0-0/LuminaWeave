@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.app
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.data.local.ChatStore
+import io.github.kineks0_0.luminaweave.data.local.saveCatalog
 import io.github.kineks0_0.luminaweave.data.remote.ModelCatalog
 import io.github.kineks0_0.luminaweave.data.remote.bundledCatalog
 import io.github.kineks0_0.luminaweave.data.remote.compactCatalog

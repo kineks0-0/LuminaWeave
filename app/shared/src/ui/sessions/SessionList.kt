@@ -52,7 +52,7 @@ internal fun SessionList(state: AppState, scroll: LazyListState) {
         LazyColumn(state = scroll, contentPadding = ListContentPadding) {
             if (matches.isEmpty()) item { Text("没有找到会话", Modifier.padding(IconGap), color = Muted) }
             items(matches, key = { it.id }) { chat ->
-                ChatRow(state, chat, showTime = true) { state.open(chat) }
+                ChatRow(state, chat, showTime = true) { state.requestOpen(chat) }
             }
         }
     }
@@ -94,7 +94,7 @@ internal fun ChatRow(state: AppState, chat: Conversation, showPortrait: Boolean 
                     overflow = TextOverflow.Ellipsis, maxLines = 1)
                 if (showTime) Text(recentTime(chat.time), Modifier.padding(start = IconGap), style = NoteTextStyle)
             }
-            Text(chat.messages.lastOrNull()?.text ?: "暂无消息", Modifier.padding(top = 4.dp),
+            Text(chat.sessionPreview ?: "暂无消息", Modifier.padding(top = 4.dp),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, color = SecondaryInk, fontSize = ValueTextSize)
         }
         Box {

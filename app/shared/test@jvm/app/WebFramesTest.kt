@@ -78,6 +78,7 @@ class WebFramesTest {
             assertNull(frames.read(frame.copy(index = 1), html))
             assertNull(frames.read(frame, "已变更"))
             val chat = state.chats.single { it.id == 3 }
+            state.open(chat)
             assertTrue(chat.editMessage(chat.messages.last(), "修改正文"))
             assertFalse(frame in frames.sizes)
             assertNull(frames.read(frame, html))
@@ -88,6 +89,7 @@ class WebFramesTest {
     fun editingCancelsQueuedCaptureAndInvalidatesOnlyTheEditedChat() = withDatabase { path ->
         reopen(path) { state ->
             val chat = state.chats.single { it.id == frame.chat }
+            state.open(chat)
             val frames = state.tavern.frames
             val edits = mutableListOf<Pair<Int, Int>>()
             val stop = TavernSession(state, chat).observeEdits { id, revision -> edits += id to revision }

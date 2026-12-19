@@ -1,0 +1,135 @@
+package io.github.kineks0_0.luminaweave.data.local
+
+import androidx.room.*
+
+@Dao
+internal interface ConversationDao {
+    @Query("SELECT * FROM request_part WHERE chat=:chat ORDER BY position")
+    suspend fun requestParts(chat: Int): List<RequestPartRow>
+
+    @Query("SELECT * FROM request_scope WHERE chat=:chat")
+    suspend fun requestScope(chat: Int): RequestScopeRow?
+
+    @Query("""SELECT c.*, substr(m.body, 1, 120) AS preview
+        FROM chat c LEFT JOIN branch b ON b.chat=c.id AND b.id=c.active
+        LEFT JOIN message m ON m.chat=c.id AND m.id=CASE WHEN c.node=0 THEN b.tip ELSE c.node END
+        ORDER BY c.recent DESC""")
+    suspend fun chats(): List<ChatPreview>
+
+    @Query("SELECT * FROM message_extension WHERE chat=:chat")
+    suspend fun extensions(chat: Int): List<MessageExtensionRow>
+
+    @Query("SELECT * FROM message WHERE chat=:chat")
+    suspend fun messages(chat: Int): List<MessageRow>
+
+    @Query("SELECT * FROM branch ORDER BY chat, id")
+    suspend fun allBranches(): List<BranchRow>
+
+    @Query("SELECT * FROM branch WHERE chat=:chat ORDER BY id")
+    suspend fun branches(chat: Int): List<BranchRow>
+
+    @Query("SELECT * FROM chat_summary WHERE chat=:chat ORDER BY branch,version")
+    suspend fun summaries(chat: Int): List<ChatSummaryRow>
+
+    @Query("UPDATE message SET sender=:sender WHERE chat=:chat AND id=:id")
+    suspend fun updateMessageSender(sender: String?, chat: Int, id: Int)
+
+    @Query("UPDATE branch SET opening=:opening WHERE chat=:chat AND id=:id")
+    suspend fun updateBranchOpening(opening: Int, chat: Int, id: Int)
+
+    @Query("DELETE FROM request_part WHERE chat=:chat")
+    suspend fun deleteRequestPartByChat(chat: Int)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putRequestScope(row: RequestScopeRow)
+
+    @Insert
+    suspend fun insertRequestPart(row: RequestPartRow)
+
+    @Query("UPDATE branch SET opening=-1 WHERE chat IN (SELECT id FROM chat WHERE role=:role)")
+    suspend fun clearRoleOpenings(role: String)
+
+    @Query("UPDATE chat SET role=:role WHERE role=:oldRole")
+    suspend fun updateChatRole(role: String, oldRole: String)
+
+    @Query("UPDATE message SET sender='' WHERE sender=:sender")
+    suspend fun clearSender(sender: String?)
+
+    @Query("UPDATE chat SET title=:title WHERE id=:id")
+    suspend fun updateChatTitle(title: String, id: Int)
+
+    @Query("UPDATE message SET body=:body, revision=:revision WHERE chat=:chat AND id=:id")
+    suspend fun updateMessageBody(body: String, revision: Int, chat: Int, id: Int)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putMessageExtension(row: MessageExtensionRow)
+
+    @Query("""INSERT OR REPLACE INTO message_extension SELECT chat,id,:owner,revision,:payload FROM message WHERE
+        chat=:chat AND id=:message AND revision=:revision""")
+    suspend fun insertMessageExtension(owner: String, payload: String, chat: Int, message: Int, revision: Int)
+
+    @Query("DELETE FROM message_extension WHERE chat=:chat")
+    suspend fun deleteMessageExtensionByChat(chat: Int)
+
+    @Query("DELETE FROM message WHERE chat=:chat")
+    suspend fun deleteMessageByChat(chat: Int)
+
+    @Query("DELETE FROM branch WHERE chat=:chat")
+    suspend fun deleteBranchByChat(chat: Int)
+
+    @Query("DELETE FROM request_scope WHERE chat=:chat")
+    suspend fun deleteRequestScopeByChat(chat: Int)
+
+    @Query("DELETE FROM chat_summary WHERE chat=:chat")
+    suspend fun deleteChatSummaryByChat(chat: Int)
+
+    @Query("DELETE FROM chat WHERE id=:id")
+    suspend fun deleteChatById(id: Int)
+
+    @Query("INSERT INTO chat VALUES(:id,:role,:title,:time,(SELECT coalesce(max(recent),0)+1 FROM chat),:active,0)")
+    suspend fun insertChat(id: Int, role: String, title: String, time: String, active: Int)
+
+    @Insert
+    suspend fun insertBranch(row: BranchRow)
+
+    @Query("UPDATE chat SET recent=(SELECT max(recent)+1 FROM chat), time=:time WHERE id=:id")
+    suspend fun updateChatRecent(time: String, id: Int)
+
+    @Query("UPDATE chat SET active=:active, node=:node WHERE id=:id")
+    suspend fun updateChatActive(active: Int, node: Int, id: Int)
+
+    @Query("UPDATE branch SET visited=:visited,position=:position WHERE chat=:chat AND id=:id")
+    suspend fun updateBranchVisited(visited: Long, position: Int, chat: Int, id: Int)
+
+    @Query("UPDATE branch SET draft=:draft WHERE chat=:chat AND id=:id")
+    suspend fun updateBranchDraft(draft: String, chat: Int, id: Int)
+
+    @Query("UPDATE message SET body=:body, interrupted=:interrupted WHERE chat=:chat AND id=:id")
+    suspend fun updateReply(body: String, interrupted: Boolean, chat: Int, id: Int)
+
+    @Query("DELETE FROM message WHERE chat=:chat AND id=:id")
+    suspend fun deleteMessageByChatAndId(chat: Int, id: Int)
+
+    @Query("UPDATE branch SET tip=:tip,draft=:draft,waiting=0 WHERE chat=:chat AND id=:id")
+    suspend fun updateBranchTip(tip: Int, draft: String, chat: Int, id: Int)
+
+    @Insert
+    suspend fun insertChatSummary(row: ChatSummaryRow)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putBranch(row: BranchRow)
+
+    @Query("UPDATE chat SET active=:active, node=0 WHERE id=:id")
+    suspend fun activateBranch(active: Int, id: Int)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addMissingMessageExtension(row: MessageExtensionRow)
+
+    @Query("UPDATE branch SET draft='' WHERE chat=:chat AND id=:id")
+    suspend fun clearDraft(chat: Int, id: Int)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addMissingMessage(row: MessageRow)
+}
+
+internal class ChatPreview(@Embedded val chat: ChatRow, val preview: String?)

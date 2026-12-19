@@ -68,7 +68,7 @@ class AppStateTest {
     }
 
     @Test
-    fun startingAnotherChatDoesNotOverwriteHistory() {
+    fun startingAnotherChatDoesNotOverwriteHistory() = runBlocking {
         val state = sampleState()
         val previous = state.chats.first { it.role == Role.Lan }
         val size = state.chats.size
@@ -238,7 +238,8 @@ class AppStateTest {
         reopen(path) { state ->
             assertFalse(Role.Lan in state.library.roles)
             assertEquals(3, state.chats.count { it.role == Role.Yuan })
-            assertEquals("船缓缓离了岸。", state.chats.first { it.title == "末班渡船" }.messages.last().text)
+            state.open(state.chats.first { it.title == "末班渡船" })
+            assertEquals("船缓缓离了岸。", state.current.messages.last().text)
             assertEquals(2, state.chats.first { it.title == "东岸来信" }.branches.size)
             assertTrue(state.library.items.any { it.id == "guild" })
             assertEquals(listOf(Role.Nan to "port"), state.library.books.toList())
@@ -566,6 +567,7 @@ class AppStateTest {
         val store = ChatStore(path)
         val state = AppState(false, store)
         state.restore()
+        state.open(state.chats.first { it.title == "东岸来信" })
         store.close().join()
         var events = 0
         state.events.subscribe("timeline") { events++ }

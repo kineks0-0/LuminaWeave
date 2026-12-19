@@ -59,7 +59,8 @@ internal class Conversation(
     lastRequest: RequestSnapshot? = null,
     private val experience: (Conversation) -> LocalPrompt? = { null },
     private val syncTavern: suspend (Conversation, Branch) -> Unit = { _, _ -> },
-    features: (Conversation) -> ChatFeatures = { ChatFeatures() }
+    features: (Conversation) -> ChatFeatures = { ChatFeatures() },
+    pendingPreview: String? = null
 ) {
     var role by mutableStateOf(initialRole)
     var storedTitle by mutableStateOf(title)
@@ -115,6 +116,21 @@ internal class Conversation(
 
     var lastRequest by mutableStateOf(lastRequest)
         private set
+    private var pendingPreview by mutableStateOf(pendingPreview)
+    val historyLoaded get() = pendingPreview == null
+    val sessionPreview get() = pendingPreview?.ifEmpty { null } ?: messages.lastOrNull()?.text
+
+    fun restoreHistory(paths: List<Branch>, request: RequestSnapshot?) {
+        if (historyLoaded) return
+        val selected = active.id
+        branches.clear()
+        branches.addAll(paths)
+        active = paths.first { it.id == selected }
+        nextMessageId = paths.maxOf { it.messages.lastOrNull()?.id ?: 0 } + 1
+        lastRequest = request
+        pendingPreview = null
+    }
+
     var checkingBudget by mutableStateOf(false)
         private set
     var notice by mutableStateOf<String?>(null)

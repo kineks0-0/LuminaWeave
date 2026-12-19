@@ -95,7 +95,7 @@ internal fun PresetPage(state: AppState) {
             }
             SegmentTab("Agent", selected = false, enabled = false, weight = agentWeight) {}
         }
-        if (state.storageFailed) {
+        if (state.storageFailed || state.presetSaveFailed) {
             Text("保存失败，请检查本地存储", Modifier.padding(horizontal = PageInset),
                 color = MaterialTheme.colorScheme.error)
         }

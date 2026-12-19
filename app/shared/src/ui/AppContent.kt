@@ -101,6 +101,11 @@ internal fun AppContent(state: AppState, dark: Boolean, onWelcomeClosed: () -> U
                 Column(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) {
                     if (state.storageFailed) {
                         Text("本地保存失败，请先保留未保存的内容。", Modifier.padding(12.dp), color = colors.error)
+                    } else if (state.operationFailed) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("本地存储操作失败，请重试。", Modifier.weight(1f).padding(12.dp), color = colors.error)
+                            TextButton(state::dismissStorageError) { Text("关闭") }
+                        }
                     }
                     FadeThrough(state.tab, Modifier.weight(1f).fillMaxWidth()) { tab ->
                         when (tab) {

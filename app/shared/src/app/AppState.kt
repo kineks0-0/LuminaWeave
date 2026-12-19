@@ -10,11 +10,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.TavernRuntime
 import io.github.kineks0_0.luminaweave.app.plugins.PluginPreview
 import io.github.kineks0_0.luminaweave.app.plugins.executeRequest
-import io.github.kineks0_0.luminaweave.data.local.CardReadException
-import io.github.kineks0_0.luminaweave.data.local.ChatStore
-import io.github.kineks0_0.luminaweave.data.local.LibraryImages
-import io.github.kineks0_0.luminaweave.data.local.readBuiltInPlugins
-import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
 import io.github.kineks0_0.luminaweave.data.remote.ModelCatalog
 import io.github.kineks0_0.luminaweave.data.remote.bundledCatalog
@@ -48,6 +44,7 @@ import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptSettings
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,6 +86,9 @@ internal class AppState(
     var renamingChat by mutableStateOf<Conversation?>(null)
     var deletingChat by mutableStateOf<Conversation?>(null)
     val current get() = chats.first()
+    val operationFailed get() = store?.operationFailed == true
+    fun dismissStorageError() { store?.dismissError() }
+    val presetSaveFailed get() = store?.presetSaveFailed == true
     val storageFailed get() = store?.failed == true
     val savingPreset get() = store?.savingPreset == true
     var tab by mutableStateOf(Tab.Chat)
@@ -269,6 +269,7 @@ internal class AppState(
                     events = events,
                     node = chat.node,
                     lastRequest = chat.lastRequest,
+                    pendingPreview = chat.pendingPreview,
                     experience = plugins::prompt,
                     syncTavern = tavern::sync,
                     features = plugins::features
@@ -301,7 +302,25 @@ internal class AppState(
             experience = plugins::prompt, syncTavern = tavern::sync, features = plugins::features)
     }
 
-    fun open(chat: Conversation) {
+    private var opening: Job? = null
+
+    fun requestOpen(chat: Conversation) {
+        opening?.cancel()
+        opening = viewModelScope.launch { open(chat) }
+    }
+
+    suspend fun loadHistory(chat: Conversation): Boolean {
+        if (chat.historyLoaded) return true
+        val history = store?.history(chat.id, chat.role) ?: return false
+        chat.restoreHistory(history.paths, history.lastRequest)
+        return true
+    }
+
+    suspend fun open(chat: Conversation) {
+        if (loadHistory(chat) && chat in chats) selectChat(chat)
+    }
+
+    private fun selectChat(chat: Conversation) {
         showingConversation = true
         chat.time = Clock.System.now().toEpochMilliseconds().toString()
         chats.remove(chat)
@@ -324,6 +343,7 @@ internal class AppState(
         if (saving || chat.savingMessage || chat !in chats) return false
         saving = true
         try {
+            if (chat === current && chats.size > 1 && !loadHistory(chats[1])) return false
             chat.cancelTasks()
             val replacement = if (chats.size == 1) {
                 val role = library.roles.firstOrNull { it.id == Role.Assistant.id } ?: library.roles.first()
@@ -413,7 +433,8 @@ internal class AppState(
     fun start(role: Role, openingIndex: Int = role.defaultOpening) {
         val chat = newChat(role, openingIndex)
         store?.insert(listOf(chat))
-        open(chat)
+        opening?.cancel()
+        selectChat(chat)
     }
 
     suspend fun listModels(service: ChatService) = client.models(service)

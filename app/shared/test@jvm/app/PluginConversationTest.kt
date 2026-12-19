@@ -26,6 +26,7 @@ class PluginConversationTest {
             val chat = state.chats.first { it.title == "东岸来信" }
             state.open(chat)
             val other = state.chats.first { it.title == "花店的雨天" }
+            assertTrue(state.loadHistory(other))
             val runtime = TimelinePlugin(plugin)
             val listener = launch(start = CoroutineStart.UNDISPATCHED) {
                 runtime.listen(state.events) { id -> chat.takeIf { id == it.id } }
@@ -82,6 +83,7 @@ class PluginConversationTest {
     fun oldListenerCannotUnsubscribeItsReplacement() = withDatabase { path ->
         reopen(path) { state ->
             val chat = state.chats.first { it.title == "东岸来信" }
+            assertTrue(state.loadHistory(chat))
             val old = TimelinePlugin(plugin)
             val current = TimelinePlugin(plugin)
             val first = launch(start = CoroutineStart.UNDISPATCHED) { old.listen(state.events) { chat } }
@@ -102,6 +104,7 @@ class PluginConversationTest {
     fun simultaneousExtensionsDoNotBlockEachOtherOrOverwriteNewText() = withDatabase { path ->
         reopen(path) { state ->
             val chat = state.chats.first { it.title == "东岸来信" }
+            assertTrue(state.loadHistory(chat))
             val node = chat.messages.first()
             val first = async(start = CoroutineStart.UNDISPATCHED) {
                 chat.saveExtension(node.id, "one", MessageExtension(0, "甲"))
@@ -126,6 +129,7 @@ class PluginConversationTest {
         }
         reopen(path) { state ->
             val chat = state.chats.first { it.title == "东岸来信" }
+            assertTrue(state.loadHistory(chat))
             val node = chat.messages.first()
             assertEquals("新的正文", node.text)
             assertEquals("甲", node.extensions["one"]?.payload)

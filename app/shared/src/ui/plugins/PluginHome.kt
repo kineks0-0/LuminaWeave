@@ -34,7 +34,7 @@ internal fun PluginHome(state: AppState, view: SelectedView, drawer: () -> Unit)
                 val matches = state.chats.filter { it.role.id == role.id }
                 when (matches.size) {
                     0 -> state.show(role)
-                    1 -> state.open(matches.single())
+                    1 -> state.requestOpen(matches.single())
                     else -> choosing = action.id
                 }
             }
@@ -50,7 +50,7 @@ internal fun PluginHome(state: AppState, view: SelectedView, drawer: () -> Unit)
                 for (chat in state.chats.filter { it.role.id == role.id }) {
                     Text(chat.title, Modifier.fillMaxWidth().clickable {
                         choosing = null
-                        state.open(chat)
+                        state.requestOpen(chat)
                     }.padding(vertical = RowPadding), style = RowTextStyle)
                 }
             }

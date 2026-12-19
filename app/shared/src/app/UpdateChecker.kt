@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.app
 
 import androidx.compose.runtime.*
 import io.github.kineks0_0.luminaweave.data.local.ChatStore
+import io.github.kineks0_0.luminaweave.data.local.saveUpdates
 import io.github.kineks0_0.luminaweave.data.remote.fetchRelease
 import io.github.kineks0_0.luminaweave.domain.update.*
 import kotlinx.coroutines.*

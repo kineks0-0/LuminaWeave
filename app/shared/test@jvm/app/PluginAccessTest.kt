@@ -101,7 +101,9 @@ class PluginAccessTest {
             val p = plugins.installAndEnable(timeline)
             val runtime = assertNotNull(plugins.runtime(p))
             val chat = state.chats.first { it.title == "东岸来信" }
+            assertTrue(state.loadHistory(chat))
             val other = state.chats.first { it.title == "花店的雨天" }
+            assertTrue(state.loadHistory(other))
             val shared = chat.messages.first()
             assertTrue(chat.editMessage(shared, "旧剧情"))
             plugins.setOverride(p, chat, true)
@@ -140,6 +142,7 @@ class PluginAccessTest {
             """.trimIndent())
             val p = plugins.installAndEnable(delayed)
             val chat = state.chats.first { it.title == "东岸来信" }
+            assertTrue(state.loadHistory(chat))
             plugins.setOverride(p, chat, true)
             val runtime = assertNotNull(plugins.runtime(p))
             assertTrue(chat.editMessage(chat.messages.first(), "等待"))
