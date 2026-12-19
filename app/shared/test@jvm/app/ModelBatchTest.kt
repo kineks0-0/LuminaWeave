@@ -7,9 +7,12 @@ import io.github.kineks0_0.luminaweave.data.local.saveCatalog
 import io.github.kineks0_0.luminaweave.data.remote.ModelCatalog
 import io.github.kineks0_0.luminaweave.data.remote.bundledCatalog
 import io.github.kineks0_0.luminaweave.data.remote.compactCatalog
-import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
+import io.github.kineks0_0.luminaweave.ui.settings.ModelSources
+import io.github.kineks0_0.luminaweave.ui.settings.save
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import kotlin.test.*
 
 class ModelBatchTest {
@@ -17,8 +20,37 @@ class ModelBatchTest {
     private val listed = listOf(ListedModel("A", 128000, outputLimit = 16384),
         ListedModel("B", 256000, EffortSupport.DeepSeek, 180000, 64000)).associateBy { it.id }
     private val options = ModelOptions(null, emptyMap(), listed)
-    private fun ModelBatch.save(state: AppState) = state.configureModels(service,
-        rows.map { it.model.item(it.displayName) to it.model }, checkNotNull(selected))
+
+    @Test
+    fun modelListsReuseRequestsAndScrollOnlyWithinTheSameServicePage() = runBlocking {
+        var calls = 0
+        val state = AppState(false, client = object : ChatClient by ChatCompletions {
+            override suspend fun models(service: ChatService) = listOf(ListedModel("model-${++calls}"))
+        })
+        val catalog = ModelCatalog("example\tA\t128000\t\t\t")
+        val page = ModelSources(state, this)
+        val source = page.get(service, catalog)
+        source.load()
+        source.load()
+        yield()
+        source.batchList.query = "model"
+        source.batchList.scroll.requestScrollToItem(5, 12)
+        val reopened = page.get(ChatService(service.id, service.name, service.url, ""), catalog)
+        reopened.load()
+        yield()
+        assertEquals(1, calls)
+        assertEquals(listOf("model-1"), reopened.options.available.toList())
+        assertEquals("model", reopened.batchList.query)
+        assertEquals(5, reopened.batchList.scroll.firstVisibleItemIndex)
+        assertEquals(12, reopened.batchList.scroll.firstVisibleItemScrollOffset)
+        assertEquals(0, reopened.singleList.scroll.firstVisibleItemIndex)
+        reopened.load(refresh = true)
+        yield()
+        assertEquals(listOf("model-2"), source.options.available.toList())
+        assertNotSame(source, page.get(ChatService("other", service.name, service.url, ""), catalog))
+        assertNotSame(source, page.get(ChatService(service.id, service.name, service.url, "new"), catalog))
+        assertNotSame(source, ModelSources(state, this).get(service, catalog))
+    }
 
     @Test
     fun mergeAndEditPreservesOrderSelectionAndExplicitOutput() {
@@ -47,7 +79,7 @@ class ModelBatchTest {
         batch.select(b)
         reopen(path) { state ->
             state.current.draft = "草稿"
-            batch.save(state)
+            batch.save(state, service)
             assertEquals("草稿", state.current.draft)
             assertNull(state.current.lastRequest)
             state.changeTokenUnit(TokenUnit.M)
@@ -60,19 +92,19 @@ class ModelBatchTest {
             assertEquals(TokenUnit.M, state.library.tokenUnit)
             assertTrue(state.library.configs.getValue(c.model.id).estimated)
             batch.select(a)
-            batch.save(state)
+            batch.save(state, service)
             assertEquals(b.model.id, state.library.defaultModel)
             state.tab = Tab.Settings
             state.openServices(service.id)
             batch.select(c)
-            batch.save(state)
+            batch.save(state, service)
         }
         reopen(path) { state ->
             assertEquals(a.model, state.current.memory.chatModel)
             assertEquals(b.model.id, state.library.defaultModel)
             state.tab = Tab.Settings
             state.panel = Panel.Service
-            batch.save(state)
+            batch.save(state, service)
             assertEquals(c.model.id, state.library.defaultModel)
             assertEquals(a.model, state.current.memory.chatModel)
         }
@@ -99,7 +131,7 @@ class ModelBatchTest {
         }}}""".byteInputStream())
         val batch = ModelBatch(service.id)
         batch.applySelection(listOf("A"), emptySet(), options)
-        reopen(path) { batch.save(it) }
+        reopen(path) { batch.save(it, service) }
         val store = ChatStore(path)
         try {
             assertTrue(store.saveCatalog(data))

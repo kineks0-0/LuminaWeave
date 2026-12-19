@@ -8,6 +8,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.ModelBatch
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
@@ -44,9 +45,14 @@ private class Editor(val mode: ServiceMode, val service: ChatService?, val item:
 internal fun ModelServicesPage(state: AppState) {
     var query by remember { mutableStateOf("") }
     val scroll = rememberScrollState()
+    val sources = rememberModelSources(state)
     var choosing by remember { mutableStateOf(state.initialServiceId == null) }
     var editor by remember { mutableStateOf<Editor?>(null) }
     var batchService by remember { mutableStateOf<ChatService?>(null) }
+    fun addModels(service: ChatService) {
+        if (service.needsKey) editor = Editor(ServiceMode.Connection, service)
+        else batchService = service
+    }
     if (state.initialServiceId != null) {
         DetailPage("模型服务", { state.panel = null }, {
             IconButton({ choosing = true }) { Glyph(AppIcons.Plus, "添加模型服务") }
@@ -58,7 +64,7 @@ internal fun ModelServicesPage(state: AppState) {
                     style = SectionTextStyle)
                 groups.forEachIndexed { index, group ->
                     if (index > 0) GroupDivider()
-                    key(group.id) { ServiceGroup(state, group) { editor = it } }
+                    key(group.id) { ServiceGroup(state, group, ::addModels) { editor = it } }
                 }
             }
         }
@@ -80,15 +86,15 @@ internal fun ModelServicesPage(state: AppState) {
         val title = when (current.mode) {
             ServiceMode.Connection -> "编辑连接"
             ServiceMode.NewService -> current.service?.name ?: "自定义服务"
-            else -> if (model == null) "添加模型" else "编辑模型"
+            else -> "编辑模型"
         }
         DetailPage(title, { editor = null }, {
-            if (current.mode == ServiceMode.Model) {
-                IconButton({ batchService = current.service }) { Glyph(AppIcons.ListChecks, "批量添加模型") }
+            if (current.mode == ServiceMode.Model && current.service != null && !current.service.needsKey) {
+                IconButton({ addModels(current.service) }) { Glyph(AppIcons.ListChecks, "批量添加模型") }
             }
         }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = RowPadding)) {
-                ServiceForm(state, current.service, model, current.mode) {
+                ServiceForm(state, current.service, model, current.mode, sources) {
                     if (choosing) {
                         query = ""
                         choosing = false
@@ -104,20 +110,24 @@ internal fun ModelServicesPage(state: AppState) {
             }
         }
     }
-    DetailOverlay(batchService) { service ->
-        DetailPage("批量添加模型", { batchService = null }) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = RowPadding)) {
-                ServiceForm(state, service, null, ServiceMode.Batch) {
-                    batchService = null
-                    editor = null
-                }
-            }
+    batchService?.let { service ->
+        LaunchedEffect(state) { state.loadCatalog() }
+        val catalog = state.catalog ?: return@let
+        val source = sources.get(service, catalog)
+        val existing = state.library.configs.values.filter { it.serviceId == service.id }.mapTo(mutableSetOf()) { it.modelId }
+        ChooseModels(source, existing, emptyList(), false, state.library.tokenUnit,
+            { batchService = null }, source.pending, direct = true) { ids ->
+            val batch = ModelBatch(service.id)
+            batch.applySelection(ids, existing, source.options)
+            batch.save(state, service)
+            source.pending.value = emptySet()
+            batchService = null
         }
     }
 }
 
 @Composable
-private fun ServiceGroup(state: AppState, group: ModelGroup, edit: (Editor) -> Unit) {
+private fun ServiceGroup(state: AppState, group: ModelGroup, add: (ChatService) -> Unit, edit: (Editor) -> Unit) {
     val service = group.service
     Row(Modifier.fillMaxWidth().heightIn(min = ItemHeight), verticalAlignment = Alignment.CenterVertically) {
         Glyph(group.icon, tint = Color.Unspecified)
@@ -137,7 +147,7 @@ private fun ServiceGroup(state: AppState, group: ModelGroup, edit: (Editor) -> U
             }
         }
         if (service != null) {
-            Row(Modifier.fillMaxWidth().clickable { edit(Editor(ServiceMode.Model, service)) }
+            Row(Modifier.fillMaxWidth().clickable { add(service) }
                 .heightIn(min = ItemHeight), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(AppIcons.Plus)
                 Spacer(Modifier.width(IconGap))

@@ -23,6 +23,7 @@ import io.github.kineks0_0.luminaweave.app.ModelBatch
 import io.github.kineks0_0.luminaweave.app.ModelDraft
 import io.github.kineks0_0.luminaweave.app.ModelOptions
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
+import io.github.kineks0_0.luminaweave.data.remote.ModelCatalog
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.platform.encryptsServiceKeys
@@ -30,9 +31,10 @@ import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import io.ktor.http.Url
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-internal enum class ServiceMode { Picker, NewService, Connection, Model, Batch }
+internal enum class ServiceMode { Picker, NewService, Connection, Model }
 
 @Composable
 internal fun ServiceForm(
@@ -40,9 +42,10 @@ internal fun ServiceForm(
     service: ChatService? = state.editingService,
     model: ChatModel? = state.editingModel,
     mode: ServiceMode = ServiceMode.Picker,
+    sources: ModelSources = rememberModelSources(state),
     done: () -> Unit
 ) {
-    val showConnection = (mode != ServiceMode.Model && mode != ServiceMode.Batch) || service?.needsKey == true
+    val showConnection = mode != ServiceMode.Model || service?.needsKey == true
     var name by remember { mutableStateOf(service?.name.orEmpty()) }
     var protocol by remember { mutableStateOf(service?.protocol ?: ServiceProtocol.ChatCompletions) }
     var address by remember { mutableStateOf(service?.url.orEmpty()) }
@@ -104,18 +107,14 @@ internal fun ServiceForm(
         }
         val existing = state.library.configs.values.filter { it.serviceId == serviceId && it.id != model?.id }
             .mapTo(mutableSetOf()) { it.modelId }
-        val source = remember(url, key, protocol, catalog) {
-            ModelSource(state, target, url?.let { catalog.models(it) }.orEmpty())
-        }
-        if (model == null && mode != ServiceMode.Model) {
+        val source = remember(url, key, protocol, catalog) { sources.get(target, catalog) }
+        if (model == null) {
             val batch = remember(url) { ModelBatch(serviceId) }
             if (!showConnection && target != null) Text(target.name, style = SectionTextStyle)
-            ModelBatchFields(state, target, source, batch, existing, mode == ServiceMode.Batch, done)
+            ModelBatchFields(state, target, source, batch, existing, done)
         } else {
-            val initial = model?.let {
-                val title = state.library.name(it.id).takeUnless { name -> name == it.modelId }
-                ModelDraft(it, title.orEmpty(), edited = true)
-            }
+            val title = state.library.name(model.id).takeUnless { it == model.modelId }
+            val initial = ModelDraft(model, title.orEmpty(), edited = true)
             ModelEditor(initial, source, existing, state.library.tokenUnit,
                 if (state.tab == Tab.Settings) "保存" else "保存并选用") { draft ->
                 state.configureModel(draft.model.item(draft.displayName), target, draft.model)
@@ -125,28 +124,59 @@ internal fun ServiceForm(
     }
 }
 
+@Composable
+internal fun rememberModelSources(state: AppState): ModelSources {
+    val scope = rememberCoroutineScope()
+    return remember(state) { ModelSources(state, scope) }
+}
+
+internal class ModelSources(private val state: AppState, private val scope: CoroutineScope) {
+    private val sources = mutableMapOf<String, ModelSource>()
+
+    fun get(service: ChatService?, catalog: ModelCatalog): ModelSource {
+        if (service != null) {
+            val cached = sources[service.id]
+            val previous = cached?.service
+            if (previous != null && previous.endpoint == service.endpoint && previous.key == service.key &&
+                previous.needsKey == service.needsKey && cached.catalog === catalog) return cached
+        }
+        return ModelSource(state, scope, service, catalog).also {
+            if (service != null) sources[service.id] = it
+        }
+    }
+}
+
 internal class ModelSource(
-    private val state: AppState, val service: ChatService?, private val catalog: Map<String, ListedModel>
+    private val state: AppState, private val scope: CoroutineScope, val service: ChatService?, val catalog: ModelCatalog
 ) {
+    val pending = mutableStateOf(emptySet<String>())
+    val singleList by lazy { ModelListState() }
+    val batchList by lazy { ModelListState() }
+    private val details = service?.let { catalog.models(it.url) }.orEmpty()
     val enabled get() = service != null && !service.needsKey
-    var options by mutableStateOf(ModelOptions(service?.preset, catalog, emptyMap()))
+    var options by mutableStateOf(ModelOptions(service?.preset, details, emptyMap()))
         private set
     var loading by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
         private set
-    var fetched = false
+    var fetched by mutableStateOf(false)
         private set
 
-    suspend fun refresh() {
+    fun load(refresh: Boolean = false) {
         val target = service ?: return
+        if (loading || (fetched && !refresh)) return
         loading = true
         error = null
+        scope.launch { fetch(target) }
+    }
+
+    private suspend fun fetch(target: ChatService) {
         try {
             val models = state.listModels(target)
             if (models.isEmpty()) error = "没有可用模型，可手动填写 ID"
             else {
-                options = ModelOptions(target.preset, catalog, models.associateBy { it.id })
+                options = ModelOptions(target.preset, details, models.associateBy { it.id })
                 fetched = true
             }
         } catch (e: ChatFailure) {
@@ -161,20 +191,26 @@ internal class ModelSource(
 internal fun ChooseModels(
     source: ModelSource, existing: Set<String>, initial: List<String>, single: Boolean, unit: TokenUnit,
     close: () -> Unit, selection: MutableState<Set<String>> = remember { mutableStateOf(initial.toSet()) },
-    apply: (Set<String>) -> Unit
+    direct: Boolean = false, apply: (Set<String>) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(source) { if (!source.fetched) source.refresh() }
-    ModelSelectionSheet(source.options, source.service?.icon ?: chatCompletionsIcon, unit, existing, initial,
-        single, source.loading, source.error, { scope.launch { source.refresh() } }, close, selection, apply)
+    LaunchedEffect(source) {
+        if (!single && selection.value.isEmpty()) source.batchList.onlySelected = false
+        source.load()
+    }
+    ModelSelectionSheet(source, unit, existing, initial, single, close, selection, direct, apply)
+}
+
+internal fun ModelBatch.save(state: AppState, service: ChatService) {
+    val id = selected ?: return
+    state.configureModels(service, rows.map { it.model.item(it.displayName) to it.model }, id)
 }
 
 @Composable
 private fun ModelBatchFields(
     state: AppState, target: ChatService?, source: ModelSource, batch: ModelBatch, existing: Set<String>,
-    openPicker: Boolean, done: () -> Unit
+    done: () -> Unit
 ) {
-    var choosing by remember { mutableStateOf(openPicker && source.enabled) }
+    var choosing by remember { mutableStateOf(false) }
     var manual by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ModelDraft?>(null) }
     val rows = batch.rows
@@ -215,7 +251,7 @@ private fun ModelBatchFields(
     }
     PrimaryButton({
         if (target == null || selected == null) return@PrimaryButton
-        state.configureModels(target, rows.map { it.model.item(it.displayName) to it.model }, selected.model.id)
+        batch.save(state, target)
         done()
     }, Modifier.fillMaxWidth().heightIn(min = ItemHeight), enabled = source.enabled && selected != null) {
         Text(if (select) "保存并选用" else "保存", fontSize = RowTextStyle.fontSize, fontWeight = Title)
