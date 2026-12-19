@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.domain.character.Role as CharacterRole
+import io.github.kineks0_0.luminaweave.ui.AppContent
 import io.github.kineks0_0.luminaweave.ui.chat.ChatScreen
 import io.github.kineks0_0.luminaweave.ui.sessions.SessionList
 import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
@@ -42,6 +43,21 @@ class ImpeccablePolishTest {
         sendPointerEvent(PointerEventType.Release, point, timeMillis = time / 1_000_000,
             type = PointerType.Mouse, buttons = PointerButtons(), button = PointerButton.Primary)
         frame()
+    }
+
+    @Test
+    fun sidebarLoadsOnFirstOpen() {
+        val state = AppState(false)
+        ImageComposeScene(360, 780) { AppContent(state, false) {} }.use { scene ->
+            repeat(4) { scene.frame() }
+            assertTrue(scene.nodes().none {
+                it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == "常用角色"
+            })
+            scene.click(scene.button("打开会话侧边栏"))
+            repeat(30) { scene.frame() }
+            assertTrue(scene.label("常用角色").boundsInRoot.width > 0)
+            assertTrue(scene.label("最近会话").boundsInRoot.width > 0)
+        }
     }
 
     @Test

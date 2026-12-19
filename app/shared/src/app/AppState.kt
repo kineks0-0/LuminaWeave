@@ -253,8 +253,8 @@ internal class AppState(
                     store.startup.mark("display-applied")
                 }
             }
-            tavern.start(viewModelScope)
             if (store == null) {
+                tavern.start(viewModelScope)
                 if (plugins.installed.isEmpty()) plugins.installed.addAll(readBuiltInPlugins())
                 return
             }
@@ -264,6 +264,10 @@ internal class AppState(
                 return
             }
             applySaved(saved, store)
+            // 正则校验可能启动 QuickJS，先在后台准备当前会话，再让酒馆和首屏读取。
+            withContext(Dispatchers.Default) { current.scripts }
+            store.startup.mark("scripts-ready")
+            tavern.start(viewModelScope)
             startup = StartupState.Ready
             store.startup.mark("state-ready")
         } catch (e: CancellationException) {

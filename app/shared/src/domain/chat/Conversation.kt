@@ -417,7 +417,7 @@ internal class Conversation(
     }
     val scripts by derivedStateOf {
         scriptGroups.flatMap { group ->
-            group.rules.filter { it.error == null && (scriptOverrides[group.key(it)] ?: it.enabled) }
+            group.rules.filter { (scriptOverrides[group.key(it)] ?: it.enabled) && it.error == null }
                 .map { if (it.enabled) it else it.copy(enabled = true) }
         }
     }
