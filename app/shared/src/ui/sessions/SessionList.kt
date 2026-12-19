@@ -34,7 +34,7 @@ import java.util.Locale
 @Composable
 internal fun SessionList(state: AppState, scroll: LazyListState) {
     Column {
-        Column(Modifier.padding(horizontal = PageInset)) { Heading(state, Tab.Sessions) }
+        Column(Modifier.padding(horizontal = PageInset)) { Heading(state, Tab.Sessions) { ImportChatButton(state) } }
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = PageInset)) {
             val stacked = maxWidth < with(LocalDensity.current) { 300.sp.toDp() }
             Column(horizontalAlignment = Alignment.End) {
@@ -98,9 +98,10 @@ internal fun ChatRow(state: AppState, chat: Conversation, showPortrait: Boolean 
                 maxLines = 1, overflow = TextOverflow.Ellipsis, color = SecondaryInk, fontSize = ValueTextSize)
         }
         Box {
-            if (!showTime) MoreButton("管理${chat.title}") { expanded = true }
-            PopupMenu(expanded, { expanded = false }, overIcon = !showTime) {
+            MoreButton("管理${chat.title}") { expanded = true }
+            PopupMenu(expanded, { expanded = false }, overIcon = true) {
                 ActionItem("重命名", AppIcons.Edit) { state.renamingChat = chat }
+                ActionItem("导出聊天记录", AppIcons.Document, enabled = !chat.busy) { state.exportingChat = chat }
                 Divider()
                 ActionItem("删除会话", AppIcons.Delete, destructive = true) { state.deletingChat = chat }
             }

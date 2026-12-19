@@ -15,6 +15,7 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptOwner
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
+import io.github.kineks0_0.luminaweave.ui.sessions.ImportChatButton
 import io.github.kineks0_0.luminaweave.ui.components.DetailPage
 import io.github.kineks0_0.luminaweave.ui.components.Action
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
@@ -33,7 +34,10 @@ internal fun RolePanel(state: AppState, closeDrawer: () -> Unit) {
     var expanded by remember(role.id) { mutableStateOf(false) }
     val persona = state.library.name(state.library.defaultPersona)
     DetailPage("角色详情", { state.panel = null }, {
-        IconButton({ state.editCharacter(role) }) { Glyph(AppIcons.Edit, "编辑角色") }
+        Row {
+            ImportChatButton(state, role, closeDrawer)
+            IconButton({ state.editCharacter(role) }) { Glyph(AppIcons.Edit, "编辑角色") }
+        }
     }) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Portrait(role, Modifier.fillMaxWidth().aspectRatio(1.9f).clip(RoundedCornerShape(RoleCoverRadius)))

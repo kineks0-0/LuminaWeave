@@ -89,6 +89,7 @@ internal class AppState(
     val tavern = TavernRuntime(this, store)
     val updates = UpdateChecker(store)
     private var nextChatId = 1
+    var exportingChat by mutableStateOf<Conversation?>(null)
     var renamingChat by mutableStateOf<Conversation?>(null)
     var deletingChat by mutableStateOf<Conversation?>(null)
     val current get() = chats.first()
@@ -330,12 +331,12 @@ internal class AppState(
         return createChat(role, "", "刚刚", listOf(Branch(1, path, opening = chosen)))
     }
 
-    internal fun createChat(role: Role, title: String, time: String, paths: List<Branch>): Conversation {
+    internal fun createChat(role: Role, title: String, time: String, paths: List<Branch>, active: Int = 1): Conversation {
         val id = nextChatId++
         library.presetIds[id] = library.preset(0).id
         library.defaultPersona?.let { library.personas[PersonaUse(id)] = it }
         library.defaultModel?.let { library.models[id] = it }
-        return Conversation(id, role, title, time, paths, 1, store, client, library, events,
+        return Conversation(id, role, title, time, paths, active, store, client, library, events,
             experience = plugins::prompt, syncTavern = tavern::sync, requestLog = { requestLog }, features = plugins::features)
     }
 
@@ -469,7 +470,14 @@ internal class AppState(
     }
 
     fun start(role: Role, openingIndex: Int = role.defaultOpening) {
-        val chat = newChat(role, openingIndex)
+        start(newChat(role, openingIndex))
+    }
+
+    fun importChat(role: Role, archive: ChatArchive, user: String? = null) {
+        start(createChat(role, archive.title, "刚刚", archive.importBranches(user), archive.active))
+    }
+
+    private fun start(chat: Conversation) {
         store?.insert(listOf(chat))
         opening?.cancel()
         selectChat(chat)

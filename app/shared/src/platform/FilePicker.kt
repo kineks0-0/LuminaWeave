@@ -4,10 +4,13 @@ import androidx.compose.runtime.Composable
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
-internal enum class FileKind { Avatar, Character, Plugin, Json }
+internal enum class FileKind { Avatar, Character, Plugin, Json, ChatJson, ChatText }
 
 @Composable
-internal expect fun rememberJsonSaver(onError: () -> Unit): (String, String) -> Unit
+internal fun rememberJsonSaver(onError: () -> Unit) = rememberFileSaver("json", onError)
+
+@Composable
+internal expect fun rememberFileSaver(extension: String, onError: () -> Unit): (String, String) -> Unit
 
 /** 取消选择时保持当前草稿，读取失败时回调 null。 */
 @Composable

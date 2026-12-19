@@ -8,6 +8,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable
 internal fun SessionDialogs(state: AppState) {
+    ExportChatDialog(state)
     state.renamingChat?.let { chat ->
         var title by remember(chat.id) { mutableStateOf(chat.title) }
         val close = { state.renamingChat = null }

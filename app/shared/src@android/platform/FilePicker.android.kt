@@ -23,6 +23,8 @@ internal actual fun rememberFilePicker(kind: FileKind, onFile: (ByteArray?) -> U
         launcher.launch(when (kind) {
             FileKind.Avatar -> arrayOf("image/*")
             FileKind.Character -> arrayOf("image/png", "application/json", "text/plain", "application/octet-stream")
+            FileKind.ChatJson -> arrayOf("application/json", "application/octet-stream")
+            FileKind.ChatText -> arrayOf("text/plain", "application/octet-stream")
             FileKind.Json -> arrayOf("application/json", "text/plain", "application/octet-stream")
             FileKind.Plugin -> arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
         })
@@ -30,11 +32,11 @@ internal actual fun rememberFilePicker(kind: FileKind, onFile: (ByteArray?) -> U
 }
 
 @Composable
-internal actual fun rememberJsonSaver(onError: () -> Unit): (String, String) -> Unit {
+internal actual fun rememberFileSaver(extension: String, onError: () -> Unit): (String, String) -> Unit {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf("") }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(if (extension == "txt") "text/plain" else "application/json")) { uri ->
         val content = pending
         pending = ""
         if (uri != null) scope.launch {
@@ -46,6 +48,6 @@ internal actual fun rememberJsonSaver(onError: () -> Unit): (String, String) -> 
     }
     return { name, content ->
         pending = content
-        launcher.launch("$name.json")
+        launcher.launch("$name.$extension")
     }
 }

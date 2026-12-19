@@ -12,6 +12,8 @@ internal actual fun rememberFilePicker(kind: FileKind, onFile: (ByteArray?) -> U
         val (title, types) = when (kind) {
             FileKind.Avatar -> "选择头像" to setOf("png", "jpg", "jpeg", "webp")
             FileKind.Character -> "导入角色卡" to setOf("json", "png")
+            FileKind.ChatJson -> "导入 LuminaWeave 聊天记录" to setOf("json")
+            FileKind.ChatText -> "导入 FurryBar 聊天记录" to setOf("txt")
             FileKind.Json -> "导入 JSON" to setOf("json")
             FileKind.Plugin -> "安装插件" to setOf("zip")
         }
@@ -29,11 +31,11 @@ internal actual fun rememberFilePicker(kind: FileKind, onFile: (ByteArray?) -> U
 }
 
 @Composable
-internal actual fun rememberJsonSaver(onError: () -> Unit): (String, String) -> Unit {
+internal actual fun rememberFileSaver(extension: String, onError: () -> Unit): (String, String) -> Unit {
     val scope = rememberCoroutineScope()
     return { name, content ->
-        val dialog = FileDialog(null as Frame?, "导出 JSON", FileDialog.SAVE)
-        dialog.file = "$name.json"
+        val dialog = FileDialog(null as Frame?, "导出 ${extension.uppercase()}", FileDialog.SAVE)
+        dialog.file = "$name.$extension"
         dialog.isVisible = true
         val file = dialog.files.firstOrNull()
         dialog.dispose()
