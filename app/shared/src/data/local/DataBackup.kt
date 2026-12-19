@@ -8,6 +8,8 @@ import io.github.kineks0_0.luminaweave.StartupTimer
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
 import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
+import io.github.kineks0_0.luminaweave.platform.decodeServiceKey
+import io.github.kineks0_0.luminaweave.platform.encodeServiceKey
 import java.io.*
 import java.util.zip.*
 import kotlin.io.encoding.Base64
@@ -21,7 +23,7 @@ internal enum class BackupGroup(val label: String, vararg val tables: String) {
     Personas("用户身份", "library", "persona", "persona_use"),
     Books("世界书与关联", "library", "world_book", "book_edit", "book_entry", "book_rules", "global_book", "role_book", "persona_book"),
     Presets("提示词预设", "prompt_setting", "preset_use"),
-    Models("模型服务与模型（不含密钥）", "library", "model_config", "service", "model_limits", "model_thinking", "model_use"),
+    Models("模型服务与模型", "library", "model_config", "service", "model_limits", "model_thinking", "model_use"),
     Scripts("全局正则与酒馆变量", "regex_script", "tavern_scope"),
     Plugins("插件", "developer_plugin", "plugin_setting", "plugin_view");
 
@@ -36,7 +38,7 @@ internal enum class BackupGroup(val label: String, vararg val tables: String) {
 
 private const val Header = "LuminaWeave-v1"
 private val bindings = setOf("persona_use", "model_use", "preset_use", "plugin_view")
-private val blobs = setOf("avatar", "cover", "credential")
+private val blobs = setOf("avatar", "cover")
 
 internal class DataBackup(private val open: () -> InputStream) {
     val options = ZipInputStream(open()).use { it.header() }
@@ -86,7 +88,7 @@ private fun Set<BackupGroup>.sections() = sequence {
     }
 }
 
-internal suspend fun ChatStore.exportBackup(selection: BackupSelection, output: OutputStream): Boolean {
+internal suspend fun ChatStore.exportBackup(selection: BackupSelection, output: OutputStream, includeKeys: Boolean): Boolean {
     val groups = selection.keys
     val filterRows = BackupFilter(selection)
     require(groups.isNotEmpty())
@@ -116,7 +118,14 @@ internal suspend fun ChatStore.exportBackup(selection: BackupSelection, output: 
                             if (!filterRows.includes(group, table) { rows.getText(columns.indexOf(it)) }) continue
                             val row = buildJsonObject {
                                 for ((i, key) in columns.withIndex()) {
-                                    if (key == "credential") continue
+                                    if (key == "credential") {
+                                        if (includeKeys) {
+                                            val url = rows.getText(columns.indexOf("url"))
+                                            val value = decodeServiceKey(url, rows.getBlob(i))
+                                            if (value.isNotBlank()) put("apiKey", value)
+                                        }
+                                        continue
+                                    }
                                     put(key, when {
                                         rows.isNull(i) -> JsonNull
                                         key in blobs -> JsonPrimitive(Base64.encode(rows.getBlob(i)))
@@ -215,7 +224,11 @@ private class BackupMerge(
                     when {
                         key == "credential" -> {
                             val service = keys[row.text("id")]?.takeIf { it.url == row.text("url") }
-                            stmt.bindBlob(index, service?.credential ?: byteArrayOf())
+                            val local = service?.credential
+                            val credential = if (local != null && local.isNotEmpty()) local else {
+                                encodeServiceKey(row.text("url"), row["apiKey"]?.jsonPrimitive?.contentOrNull.orEmpty())
+                            }
+                            stmt.bindBlob(index, credential)
                         }
                         group == BackupGroup.Chats && (key == "chat" || table == "chat" && key == "id") ->
                             stmt.bindInt(index, chats.getValue(row.text(key).toInt()))

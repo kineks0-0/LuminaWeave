@@ -57,6 +57,9 @@ internal fun DataTransferPage(state: AppState) {
     val source = remember { state.pendingBackup }
     val options = remember { source?.options ?: state.backupOptions() }
     var selected by remember { mutableStateOf(options) }
+    val models = selected[BackupGroup.Models]
+    var includeKeys by remember(models) { mutableStateOf(false) }
+    var warnKeys by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(emptySet<BackupGroup>()) }
     var progress by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -84,7 +87,7 @@ internal fun DataTransferPage(state: AppState) {
         }
     }
     val save = rememberBackupSaver { open ->
-        transfer { withContext(Dispatchers.IO) { open().use { state.exportData(selected, it) } } }
+        transfer { withContext(Dispatchers.IO) { open().use { state.exportData(selected, it, includeKeys) } } }
     }
     DetailPage("${action}数据", ::close, actions = {
         val all = selected == options
@@ -115,8 +118,12 @@ internal fun DataTransferPage(state: AppState) {
                 }
             }
         }
+        if (source == null && models != null) {
+            CheckRow("包含 API 密钥", includeKeys) { includeKeys = it }
+        }
         PrimaryButton({
-            if (source == null) save()
+            if (source == null && includeKeys) warnKeys = true
+            else if (source == null) save()
             else if (state.chats.any { it.busy }) message = "请等待对话生成结束后再导入"
             else transfer { state.importData(source, selected) }
         }, Modifier.padding(vertical = RowPadding).fillMaxWidth().height(ActionHeight),
@@ -124,6 +131,15 @@ internal fun DataTransferPage(state: AppState) {
             Text(if (source == null) "导出" else "确认导入")
         }
     }
+    if (warnKeys) AlertDialog(
+        onDismissRequest = { warnKeys = false },
+        title = { Text("确认导出 API 密钥？") },
+        text = { Text("所选模型的服务密钥将以明文写入 ZIP。任何拿到文件的人都可以使用这些密钥，可能产生费用。请妥善保管，勿分享备份。") },
+        dismissButton = { TextButton({ warnKeys = false }) { Text("取消") } },
+        confirmButton = { TextButton({ warnKeys = false; save() }) {
+            Text("仍然导出", color = MaterialTheme.colorScheme.error)
+        } }
+    )
     if (progress) AlertDialog(onDismissRequest = {}, text = { Text("正在${action}…") }, confirmButton = {})
     message?.let { result ->
         fun dismiss() {

@@ -283,8 +283,8 @@ internal class AppState(
 
     var pendingBackup by mutableStateOf<DataBackup?>(null)
 
-    suspend fun exportData(groups: BackupSelection, output: java.io.OutputStream) =
-        store?.exportBackup(groups, output) == true
+    suspend fun exportData(groups: BackupSelection, output: java.io.OutputStream, includeKeys: Boolean = false) =
+        store?.exportBackup(groups, output, includeKeys) == true
 
     suspend fun importData(backup: DataBackup, groups: BackupSelection): Boolean {
         if (store == null || saving || chats.any { it.busy }) return false

@@ -64,7 +64,7 @@ class DataBackupTest {
         ZipInputStream(bytes.inputStream()).use { zip ->
             while (zip.nextEntry != null) {
                 val text = zip.readBytes().decodeToString()
-                assertFalse(text.contains("private-key") || text.contains("credential"))
+                assertFalse(text.contains("private-key") || text.contains("credential") || text.contains("apiKey"))
             }
         }
         val backup = DataBackup { bytes.inputStream() }
@@ -164,6 +164,29 @@ class DataBackupTest {
             assertNull(state.library.name("Nan"))
             assertEquals(setOf("Lan"), state.library.owners("port"))
             assertEquals(2, state.chats.size)
+        }
+    }
+
+    @Test
+    fun exportKeysOnlyForSelectedServicesAndKeepExistingKeys() = withEmptyDatabase { path ->
+        val out = ByteArrayOutputStream()
+        reopen(path) { state ->
+            for (id in listOf("first", "second")) {
+                val service = ChatService(id, id, "https://$id.example.com/v1", "$id-secret")
+                val model = ChatModel("model-$id", id, "chat", 8192, 1024)
+                state.configureModel(model.item(id), service, model)
+            }
+            val models = state.backupOptions().getValue(BackupGroup.Models).filterKeys { it == "model-first" }
+            assertTrue(state.exportData(mapOf(BackupGroup.Models to models), out, includeKeys = true))
+        }
+        val backup = DataBackup { out.toByteArray().inputStream() }
+        reopen("$path.new") { state ->
+            assertTrue(state.importData(backup, backup.options))
+            val service = state.library.services.values.single()
+            assertEquals("first-secret", service.key)
+            state.updateService(ChatService(service.id, service.name, service.url, "local-secret"))
+            assertTrue(state.importData(backup, backup.options))
+            assertEquals("local-secret", state.library.services.values.single().key)
         }
     }
 }
