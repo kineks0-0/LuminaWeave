@@ -7,6 +7,7 @@ dependencies:
   - $compose.foundation
   - $compose.material3
   - $compose.ui
+  - io.coil-kt.coil3:coil-compose-core:3.6.3
   - $compose.components.resources
   - $compose.preview
   - $compose.hotReload.runtimeApi

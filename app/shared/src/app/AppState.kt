@@ -104,7 +104,6 @@ internal class AppState(
     var previewSource: Int? = null
     var library by mutableStateOf(LibraryData())
         private set
-    val images = LibraryImages()
     val modelReady get() = current.id in library.models
     val modelName get() = library.modelLabel(library.models[current.id]) ?: "配置模型"
     var editingService by mutableStateOf<ChatService?>(null)

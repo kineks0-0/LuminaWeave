@@ -4,6 +4,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalDensity
@@ -19,6 +21,8 @@ import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.ui.settings.appVersionName
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.StartupState
+import coil3.compose.LocalPlatformContext
+import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
 import io.github.kineks0_0.luminaweave.data.local.chatStoreFactory
 import io.github.kineks0_0.luminaweave.ui.AppContent
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
@@ -38,6 +42,9 @@ fun LuminaApp(
     onReady: () -> Unit = {},
     onDarkThemeChanged: (Boolean) -> Unit = {}, onWelcomeClosed: () -> Unit = {}
 ) {
+    val context = LocalPlatformContext.current
+    val images = remember(context) { libraryImageLoader(context) }
+    DisposableEffect(images) { onDispose { images.shutdown() } }
     val createStore = chatStoreFactory()
     val state = viewModel {
         AppState(showWelcome, databasePath?.let(createStore)).also { app ->
@@ -71,7 +78,7 @@ fun LuminaApp(
     // 按缩放前的窗口宽度选布局，避免调整应用缩放时跨档。
     BoxWithConstraints {
         CompositionLocalProvider(LocalDensity provides density, LocalCompactLayout provides (maxWidth < 420.dp),
-            LocalLibraryImages provides state.images, LocalStreamingAnimation provides state.streamingAnimation,
+            LocalLibraryImages provides images, LocalStreamingAnimation provides state.streamingAnimation,
             LocalSmoothStreaming provides state.smoothStreaming, LocalStreamingFollow provides state.streamingFollow) {
             AppContent(state, dark, onWelcomeClosed)
         }

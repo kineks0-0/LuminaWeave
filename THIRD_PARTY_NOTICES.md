@@ -28,6 +28,6 @@ Lodash、js-yaml、fast-json-patch、Zod 及 js-yaml 依赖的 argparse 随 WebJ
 
 ## 客户端与模型接入
 
-- [Kotlin](https://github.com/JetBrains/kotlin)、[kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)、[Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform)、[AndroidX](https://github.com/androidx/androidx)、[Koog](https://github.com/JetBrains/koog) 和 [Ktor](https://github.com/ktorio/ktor) 使用 [Apache-2.0](app/shared/composeResources/files/Apache-2.0-LICENSE.txt)。
+- [Kotlin](https://github.com/JetBrains/kotlin)、[kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)、[Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform)、[AndroidX](https://github.com/androidx/androidx)、[Coil 3.6.3](https://github.com/coil-kt/coil)、[Koog](https://github.com/JetBrains/koog) 和 [Ktor](https://github.com/ktorio/ktor) 使用 [Apache-2.0](app/shared/composeResources/files/Apache-2.0-LICENSE.txt)。
 - [JTokkit 1.1.0](https://github.com/knuddelsgmbh/jtokkit/tree/1.1.0) 用于估算词元数量，采用 [MIT](app/shared/composeResources/files/JTokkit-LICENSE.txt)。相关分词实现见 [tiktoken](https://github.com/openai/tiktoken) 及其 [MIT 许可](app/shared/composeResources/files/tiktoken-LICENSE.txt)。
 - 桌面端使用 [Logback 1.6.8](https://github.com/qos-ch/logback/tree/v_1.6.8)，可按 [EPL-2.0 或 LGPL-2.1](https://logback.qos.ch/license.html) 使用。
