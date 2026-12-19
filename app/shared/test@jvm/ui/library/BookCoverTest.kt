@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.sampleState
 import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -21,12 +22,12 @@ class BookCoverTest {
         val state = sampleState()
         state.bookSearch = "港城"
         val book = state.library.book(state.matchingBooks.single().item)
-        val avatar = ByteArrayOutputStream().apply {
+        val avatar = LibraryImage.Bytes(ByteArrayOutputStream().apply {
             ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), "png", this)
-        }.toByteArray()
+        }.toByteArray())
         assertNotNull(state.images.load(avatar))
 
-        fun render(vararg roles: Role, cover: ByteArray? = null, expectInitial: Boolean = false): ByteArray {
+        fun render(vararg roles: Role, cover: LibraryImage? = null, expectInitial: Boolean = false): ByteArray {
             state.library.books.clear()
             for (role in roles) state.library.books.add(role to book.id)
             state.library.worldBooks[book.id] = book.copy(cover = cover)

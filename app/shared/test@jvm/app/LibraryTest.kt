@@ -3,10 +3,12 @@ package io.github.kineks0_0.luminaweave.app
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import io.github.kineks0_0.luminaweave.data.local.StoredEntries
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptSettings
@@ -18,6 +20,68 @@ import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
 import kotlin.test.*
 
 class LibraryTest {
+    @Test
+    fun imageReferencesSurviveTextEditsAndCanBeReplacedOrRemoved() = withEmptyDatabase { path ->
+        val avatar = LibraryImage.Bytes(byteArrayOf(1, 2))
+        val cover = LibraryImage.Bytes(byteArrayOf(3))
+        reopen(path) { state ->
+            assertTrue(state.saveCharacter(CharacterDraft(role.copy(avatar = avatar)), false))
+            assertTrue(state.savePersona(profile))
+            assertTrue(state.saveBook(WorldBook("port", "港口", cover = cover)))
+        }
+        reopen(path) { state ->
+            val saved = state.library.role(role.id)
+            val persona = state.library.profiles.getValue(profile.id)
+            val book = state.library.worldBooks.getValue("port")
+            assertIs<LibraryImage.Stored>(saved.avatar)
+            assertIs<LibraryImage.Stored>(persona.avatar)
+            assertIs<LibraryImage.Stored>(book.cover)
+            assertTrue(state.saveCharacter(CharacterDraft(saved.copy(title = "新信使")), false))
+            assertTrue(state.savePersona(persona.copy(bio = "新的简介")))
+            assertTrue(state.saveBook(book.copy(title = "新港口")))
+        }
+        reopen(path) { state ->
+            val saved = state.library.role(role.id)
+            val persona = state.library.profiles.getValue(profile.id)
+            val book = state.library.worldBooks.getValue("port")
+            assertContentEquals(avatar.data, saved.avatar?.read())
+            assertContentEquals(profile.avatar?.read(), persona.avatar?.read())
+            assertContentEquals(cover.data, book.cover?.read())
+            assertTrue(state.saveCharacter(CharacterDraft(saved.copy(avatar = cover)), false))
+            assertTrue(state.savePersona(persona.copy(avatar = null)))
+            assertTrue(state.saveBook(book.copy(cover = null)))
+        }
+        reopen(path) { state ->
+            assertContentEquals(cover.data, state.library.role(role.id).avatar?.read())
+            assertNull(state.library.profiles.getValue(profile.id).avatar)
+            assertNull(state.library.worldBooks.getValue("port").cover)
+        }
+    }
+
+    @Test
+    fun booksParseOnFirstUseAndKeepEditedEntries() = withEmptyDatabase { path ->
+        val draft = readCharacterCard("""{"name":"船长","first_mes":"出发","character_book":{
+            "name":"航线","entries":[{"content":"码头","keys":["船"]}]}}""".encodeToByteArray())
+        val id = checkNotNull(draft.book).id
+        reopen(path) { assertTrue(it.saveCharacter(draft, false)) }
+        reopen(path) { state ->
+            val book = state.library.worldBooks.getValue(id)
+            val entries = assertIs<StoredEntries>(book.entries)
+            assertEquals(id, state.matchingBooks.single().item.id)
+            assertFalse(entries.parsed)
+            val entry = entries.single()
+            assertEquals("码头", entry.text)
+            assertSame(entry, entries.single())
+            assertTrue(state.saveBook(book.copy(entries = listOf(entry.copy(text = "港口")))))
+        }
+        reopen(path) { state ->
+            val entries = assertIs<StoredEntries>(state.library.worldBooks.getValue(id).entries)
+            assertEquals(1, entries.size)
+            assertFalse(entries.parsed)
+            assertEquals("港口", entries.single().text)
+        }
+    }
+
     @Test
     fun shelfRowsTrackEditsSearchAndDefaultProfile() {
         val state = sampleState()
@@ -43,7 +107,7 @@ class LibraryTest {
 
     private val role = Role("messenger", "信使", openings = listOf("{{user}}，码头见", "{{user}}，钟楼见"),
         examples = "今晚停航")
-    private val profile = Persona(name = "小川", bio = "船长", avatar = byteArrayOf(1, 2))
+    private val profile = Persona(name = "小川", bio = "船长", avatar = LibraryImage.Bytes(byteArrayOf(1, 2)))
 
     @Test
     fun differentOpeningsKeepDraftPositionAndPersonaAcrossRestart() = withDatabase { path ->
@@ -75,7 +139,7 @@ class LibraryTest {
             val chat = state.current
             assertEquals(1, chat.active.opening)
             assertEquals("钟楼的草稿", chat.draft)
-            assertContentEquals(profile.avatar, state.library.profiles[profile.id]?.avatar)
+            assertContentEquals(profile.avatar?.read(), state.library.profiles[profile.id]?.avatar?.read())
             chat.selectOpening(0)
             assertTrue(chat.inHistory)
             assertEquals("小雨，码头见", chat.messages.single().text)
@@ -308,7 +372,7 @@ class LibraryTest {
             assertTrue(state.saveCharacter(draft, true))
             assertTrue(state.current.buildPrompt(input = "码头密令").none { it.text == "旧仓库" })
             val entry = book.entries.single().copy(keys = listOf("密令"), rules = book.entries.single().rules.copy(delay = 0))
-            val edited = book.copy(entries = listOf(entry), cover = byteArrayOf(14))
+            val edited = book.copy(entries = listOf(entry), cover = LibraryImage.Bytes(byteArrayOf(14)))
             assertTrue(state.saveBook(edited, setOf(draft.role.id, Role.Nan.id)))
             assertTrue(state.current.buildPrompt().none { it.text == "旧仓库" })
             assertEquals(1, state.current.buildPrompt(input = "密令密令").count { it.text == "旧仓库" })
@@ -316,7 +380,7 @@ class LibraryTest {
         reopen(path) { state ->
             val edited = state.library.worldBooks.getValue(book.id)
             assertEquals(book.originalJson, edited.originalJson)
-            assertContentEquals(byteArrayOf(14), edited.cover)
+            assertContentEquals(byteArrayOf(14), edited.cover?.read())
             assertEquals(book.entries.single().originalRule, edited.entries.single().originalRule)
             assertNull(edited.entries.single().unsupported)
             assertTrue(state.saveBook(edited, setOf(Role.Nan.id)))

@@ -4,6 +4,15 @@ import androidx.room.*
 
 @Dao
 internal interface LibraryDao {
+    @Query("SELECT avatar FROM character_card WHERE id=:id")
+    suspend fun characterAvatar(id: String): ByteArray?
+
+    @Query("SELECT avatar FROM persona WHERE id=:id")
+    suspend fun personaAvatar(id: String): ByteArray?
+
+    @Query("SELECT cover FROM book_edit WHERE id=:id")
+    suspend fun bookCover(id: String): ByteArray?
+
     @Query("SELECT * FROM library ORDER BY rowid")
     suspend fun libraryItems(): List<LibraryRow>
 
@@ -29,15 +38,21 @@ internal interface LibraryDao {
     suspend fun scripts(owner: String): String?
 
     @Query("""SELECT
-        l.id,l.title,c.bio,c.personality,c.scenario,c.examples,c.openings,c.chosen,c.avatar,c.original,c.openingIds
-        FROM library l LEFT JOIN character_card c ON c.id=l.id WHERE l.kind='Character' ORDER BY l.rowid""")
+        l.id,l.title,c.bio,c.personality,c.scenario,c.examples,c.openings,c.chosen,
+        length(c.avatar)>0 AS hasAvatar,c.original,c.openingIds,r.scripts
+        FROM library l LEFT JOIN character_card c ON c.id=l.id
+        LEFT JOIN regex_script r ON r.owner=l.id WHERE l.kind='Character' ORDER BY l.rowid""")
     suspend fun cards(): List<CardView>
 
-    @Query("SELECT w.id,l.title,w.original FROM world_book w JOIN library l ON l.id=w.id")
+    @Query("""SELECT l.id,l.title,w.original,b.id IS NOT NULL AS edited,
+        coalesce(length(b.cover),0)>0 AS hasCover,r.rules
+        FROM library l LEFT JOIN world_book w ON w.id=l.id
+        LEFT JOIN book_edit b ON b.id=l.id LEFT JOIN book_rules r ON r.book=l.id
+        WHERE w.id IS NOT NULL OR b.id IS NOT NULL""")
     suspend fun worldBooks(): List<WorldBookView>
 
-    @Query("SELECT b.id,l.title,b.cover FROM book_edit b JOIN library l ON l.id=b.id")
-    suspend fun editedBooks(): List<EditedBookView>
+    @Query("SELECT * FROM book_entry ORDER BY book, position")
+    suspend fun allEntries(): List<BookEntryRow>
 
     @Query("SELECT rules FROM book_rules WHERE book=:book")
     suspend fun rules(book: String): String?
@@ -45,7 +60,7 @@ internal interface LibraryDao {
     @Query("SELECT * FROM book_entry WHERE book=:book ORDER BY position")
     suspend fun entries(book: String): List<BookEntryRow>
 
-    @Query("SELECT l.id,l.title,p.bio,p.avatar FROM library l LEFT JOIN persona p ON p.id=l.id WHERE l.kind='Persona'")
+    @Query("SELECT l.id,l.title,p.bio,length(p.avatar)>0 AS hasAvatar FROM library l LEFT JOIN persona p ON p.id=l.id WHERE l.kind='Persona'")
     suspend fun profiles(): List<ProfileView>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -55,7 +70,8 @@ internal interface LibraryDao {
     suspend fun upsertLibrary(row: LibraryRow)
 
     @Query("""INSERT INTO character_card
-        VALUES(:id,:bio,:personality,:scenario,:examples,:openings,:chosen,:avatar,:original,:openingIds) ON
+        VALUES(:id,:bio,:personality,:scenario,:examples,:openings,:chosen,
+            coalesce(:avatar, (SELECT avatar FROM character_card WHERE id=:id)),:original,:openingIds) ON
         CONFLICT(id) DO UPDATE SET
         bio=excluded.bio,personality=excluded.personality,scenario=excluded.scenario,examples=excluded.examples,
         openings=excluded.openings,chosen=excluded.chosen,avatar=excluded.avatar,openingIds=excluded.openingIds""")
@@ -67,7 +83,7 @@ internal interface LibraryDao {
         examples: String,
         openings: String,
         chosen: Int,
-        avatar: ByteArray,
+        avatar: ByteArray?,
         original: String,
         openingIds: String
     )
@@ -113,6 +129,9 @@ internal interface LibraryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putPersona(row: PersonaRow)
+
+    @Query("UPDATE persona SET bio=:bio WHERE id=:id")
+    suspend fun updatePersonaBio(id: String, bio: String)
 
     @Query("DELETE FROM persona_book WHERE persona=:persona")
     suspend fun deletePersonaBookByPersona(persona: String)
@@ -193,26 +212,24 @@ internal class CardView(
     val examples: String?,
     val openings: String?,
     val chosen: Int?,
-    val avatar: ByteArray?,
+    val hasAvatar: Boolean?,
     val original: String?,
     val openingIds: String?,
+    val scripts: String?,
 )
 
 internal class WorldBookView(
     val id: String,
     val title: String,
-    val original: String,
-)
-
-internal class EditedBookView(
-    val id: String,
-    val title: String,
-    val cover: ByteArray,
+    val original: String?,
+    val edited: Boolean,
+    val hasCover: Boolean,
+    val rules: String?,
 )
 
 internal class ProfileView(
     val id: String,
     val title: String,
     val bio: String?,
-    val avatar: ByteArray?,
+    val hasAvatar: Boolean?,
 )

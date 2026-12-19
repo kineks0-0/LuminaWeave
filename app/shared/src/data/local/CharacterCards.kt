@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.data.local
 
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.worldbook.BookPosition
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
@@ -42,7 +43,7 @@ internal fun readCharacterCard(bytes: ByteArray): CharacterDraft {
             scenario = data.text("scenario"),
             examples = data.text("mes_example"),
             openings = listOf(data.text("first_mes")) + data.strings("alternate_greetings"),
-            avatar = png,
+            avatar = png?.let(LibraryImage::Bytes),
             originalJson = raw, scripts = data.scriptList()
         )
         val embedded = data["character_book"]

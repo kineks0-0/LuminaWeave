@@ -23,7 +23,9 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 import io.github.kineks0_0.luminaweave.platform.rememberJsonSaver
 import io.github.kineks0_0.luminaweave.data.local.exportJson
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun BookShelf(
@@ -37,11 +39,14 @@ internal fun BookShelf(
             val item = row.item
             Row(Modifier.fillMaxWidth().clickable { open(item.id) }.padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                LibraryCover(item.title, row.cover, Modifier.size(74.dp).clip(RoundedCornerShape(CompactCardRadius)), row.firstOwner)
+                LibraryCover(item.title, row.book?.cover, Modifier.size(74.dp).clip(RoundedCornerShape(CompactCardRadius)), row.firstOwner)
                 Column(Modifier.weight(1f).padding(start = IconGap)) {
                     Text(item.title, style = RowTextStyle, fontWeight = Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val scope = if (row.global) " · 全局" else ""
-                    Text("${row.entries} 个条目 · ${row.owners} 个角色$scope",
+                    val count by produceState<Int?>(null, row) {
+                        value = withContext(Dispatchers.Default) { row.book?.entries?.size ?: 0 }
+                    }
+                    Text("${count ?: "…"} 个条目 · ${row.owners} 个角色$scope",
                         Modifier.padding(top = 6.dp), color = Muted, fontSize = SectionTextStyle.fontSize)
                 }
                 menu(item)

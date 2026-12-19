@@ -17,6 +17,7 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.library.Kind
+import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.data.local.importBook
 import kotlinx.coroutines.*
@@ -107,7 +108,7 @@ internal fun Library(state: AppState) {
                 error.plainPng?.let { image ->
                     TextButton({
                         val draft = CharacterDraft()
-                        state.characterDraft = draft.copy(role = draft.role.copy(avatar = image))
+                        state.characterDraft = draft.copy(role = draft.role.copy(avatar = LibraryImage.Bytes(image)))
                         close()
                     }) { Text("用作头像") }
                 } ?: TextButton(close) { Text("知道了") }

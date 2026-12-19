@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.data.local
 
+import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
@@ -14,15 +15,21 @@ class CoverImagesTest {
             ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB), "png", this)
         }.toByteArray()
         val images = LibraryImages(maxBytes = bytes.size + 8 * 8 * 4)
-        val first = async { images.load(bytes) }
-        val second = async { images.load(bytes) }
+        var reads = 0
+        val source = LibraryImage.Stored("role") {
+            reads++
+            bytes
+        }
+        val first = async { images.load(source) }
+        val second = async { images.load(source) }
         val cover = assertNotNull(first.await())
         assertSame(cover, second.await())
-        assertSame(cover, images.cached(bytes))
-        assertNull(images.load(byteArrayOf(1, 2, 3)))
-        val replacement = bytes.copyOf()
+        assertEquals(1, reads)
+        assertSame(cover, images.cached(source))
+        assertNull(images.load(LibraryImage.Bytes(byteArrayOf(1, 2, 3))))
+        val replacement = LibraryImage.Bytes(bytes.copyOf())
         assertNull(images.cached(replacement))
         assertNotNull(images.load(replacement))
-        assertNull(images.cached(bytes))
+        assertNull(images.cached(source))
     }
 }

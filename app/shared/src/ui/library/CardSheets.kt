@@ -14,6 +14,7 @@ import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
+import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.ui.components.AppTextField
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.LibraryCover
@@ -42,7 +43,7 @@ internal fun CardSheet(
 
 @Composable
 internal fun ProfileFields(
-    label: String, name: String, image: ByteArray?, rename: (String) -> Unit, pick: (ByteArray) -> Unit,
+    label: String, name: String, image: LibraryImage?, rename: (String) -> Unit, pick: (LibraryImage) -> Unit,
     fallbackRole: Role? = null
 ) {
     var failed by remember { mutableStateOf(false) }

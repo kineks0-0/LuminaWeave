@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import io.github.kineks0_0.luminaweave.data.local.LibraryImages
 import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.platform.FileKind
 import io.github.kineks0_0.luminaweave.platform.rememberFilePicker
 import kotlinx.coroutines.launch
@@ -18,27 +19,27 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 internal val LocalLibraryImages = staticCompositionLocalOf { LibraryImages() }
 
 @Composable
-private fun rememberLibraryImage(bytes: ByteArray) = key(bytes) {
+private fun rememberLibraryImage(image: LibraryImage) = key(image) {
     val images = LocalLibraryImages.current
-    val bitmap by produceState(images.cached(bytes), images) {
-        if (value == null) value = images.load(bytes)
+    val bitmap by produceState(images.cached(image), images) {
+        if (value == null) value = images.load(image)
     }
     bitmap
 }
 
 @Composable
-internal fun rememberCoverPicker(onImage: (ByteArray?) -> Unit): () -> Unit {
+internal fun rememberCoverPicker(onImage: (LibraryImage?) -> Unit): () -> Unit {
     val images = LocalLibraryImages.current
     val scope = rememberCoroutineScope()
     val callback by rememberUpdatedState(onImage)
     return rememberFilePicker(FileKind.Avatar) { bytes ->
-        scope.launch { callback(bytes?.takeIf { images.load(it) != null }) }
+        scope.launch { callback(bytes?.let(LibraryImage::Bytes)?.takeIf { images.load(it) != null }) }
     }
 }
 
 @Composable
-internal fun LibraryCover(title: String, bytes: ByteArray?, modifier: Modifier, role: Role? = null) {
-    val image = bytes ?: role?.avatar
+internal fun LibraryCover(title: String, source: LibraryImage?, modifier: Modifier, role: Role? = null) {
+    val image = source ?: role?.avatar
     val cover = if (image != null) rememberLibraryImage(image) else null
     if (cover == null) {
         Box(modifier.background(CoverBackground), contentAlignment = Alignment.Center) {

@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.character
 
+import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.plugin.readTavernHelper
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import kotlinx.coroutines.delay
@@ -22,7 +23,7 @@ internal data class Role(
     val personality: String = "",
     val scenario: String = "",
     val examples: String = "",
-    val avatar: ByteArray? = null,
+    val avatar: LibraryImage? = null,
     val originalJson: String? = null,
     val openingIds: List<Int> = openings.indices.toList(),
     val scripts: List<RegexScript> = emptyList()

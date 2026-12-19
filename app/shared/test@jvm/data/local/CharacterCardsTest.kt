@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.data.local
 
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPlan
 import io.github.kineks0_0.luminaweave.domain.worldbook.BookPosition
 import io.github.kineks0_0.luminaweave.domain.worldbook.KeyCondition
@@ -34,7 +35,7 @@ class CharacterCardsTest {
         val role = readCharacterCard(png).role
         assertEquals("南星", role.title)
         assertEquals(v3, role.originalJson)
-        assertContentEquals(png, role.avatar)
+        assertContentEquals(png, assertIs<LibraryImage.Bytes>(role.avatar).data)
         assertEquals("知夏", readCharacterCard(pngWithText("chara" to v2)).role.title)
     }
 

@@ -5,6 +5,7 @@ import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.library.ChatBooks
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
+import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
 import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
@@ -25,20 +26,20 @@ internal suspend fun LibraryDao.readLibrary(): LibraryData {
     } else {
         readCards(data)
         readProfiles(data)
-        readBookEdits(data)
+        readBooks(data)
         readBookLinks(data)
         for (row in roleBooks()) data.books.add(data.role(row.role) to row.book)
         for (row in pinnedRoles()) data.pinned.add(data.role(row.role))
     }
     for (row in personas()) data.personas[PersonaUse(row.chat, row.branch, row.node)] = row.persona
-    data.globalScripts = readScripts("") ?: emptyList()
+    data.globalScripts = scripts("")?.let { Json.parseToJsonElement(it).scripts() }.orEmpty()
     return data
 }
 
 internal suspend fun LibraryDao.migrateBooks(version: Int) {
     for (book in legacyBooks()) {
         val original = readWorldBook(book.id, "", book.original)
-        writeEntries(book.id, original.upgradeEntries(readEntries(book.id), version))
+        writeEntries(book.id, original.upgradeEntries(decodeEntries(entries(book.id), rules(book.id)), version))
     }
 }
 
@@ -59,21 +60,19 @@ private suspend fun LibraryDao.readBookLinks(data: LibraryData) {
     }
 }
 
-private suspend fun LibraryDao.readScripts(owner: String) =
-    scripts(owner)?.let { Json.parseToJsonElement(it).scripts() }
-
 private suspend fun LibraryDao.readCards(data: LibraryData) {
     for (row in cards()) {
         val id = row.id
+        val savedScripts = row.scripts?.let { Json.parseToJsonElement(it).scripts() }
         if (id == Role.Assistant.id && row.bio == null) {
             val role = Role.Assistant
-            data.roles.add(readScripts(id)?.let { role.copy(scripts = it) } ?: role)
+            data.roles.add(savedScripts?.let { role.copy(scripts = it) } ?: role)
             continue
         }
         val openings = Json.parseToJsonElement(row.openings.orEmpty()).jsonArray.map { it.jsonPrimitive.content }
         val ids = Json.parseToJsonElement(row.openingIds.orEmpty()).jsonArray.map { it.jsonPrimitive.int }
         val original = row.original.orEmpty().ifEmpty { null }
-        val scripts = readScripts(id) ?: original?.let {
+        val scripts = savedScripts ?: original?.let {
             val root = Json.parseToJsonElement(it.removePrefix("\uFEFF")).jsonObject
             ((root["data"] as? JsonObject) ?: root).scriptList()
         }.orEmpty()
@@ -82,31 +81,44 @@ private suspend fun LibraryDao.readCards(data: LibraryData) {
             scenario = row.scenario.orEmpty(), examples = row.examples.orEmpty(),
             openings = openings, openingIds = ids.ifEmpty { openings.indices.toList() },
             defaultOpening = row.chosen ?: 0,
-            avatar = row.avatar?.takeIf { it.isNotEmpty() }, originalJson = original, scripts = scripts
+            avatar = if (row.hasAvatar == true) LibraryImage.Stored(id, ::characterAvatar) else null,
+            originalJson = original, scripts = scripts
         ))
-    }
-    for (row in worldBooks()) {
-        val id = row.id
-        data.worldBooks[id] = readWorldBook(id, row.title, row.original)
     }
 }
 
 private suspend fun LibraryDao.addItem(item: LibraryItem) =
     addMissingLibrary(LibraryRow(item.id, item.kind.name, item.title))
 
-private suspend fun LibraryDao.readBookEdits(data: LibraryData) {
-    for (row in editedBooks()) {
+// 保留原始数据，首次读取条目时才解析规则并排序。编辑版可直接从行数得到条目数。
+internal class StoredEntries(private val count: Int? = null, load: () -> List<WorldEntry>) : AbstractList<WorldEntry>() {
+    private val content = lazy(load)
+    val parsed get() = content.isInitialized()
+    override val size get() = count ?: content.value.size
+    override fun get(index: Int) = content.value[index]
+}
+
+private suspend fun LibraryDao.readBooks(data: LibraryData) {
+    val entries = allEntries().groupBy { it.book }
+    for (row in worldBooks()) {
         val id = row.id
-        val original = data.worldBooks[id]
-        val saved = readEntries(id)
-        data.worldBooks[id] = WorldBook(id, row.title, original?.restoreMacroKeys(saved) ?: saved,
-            original?.originalJson.orEmpty(), row.cover.takeIf { it.isNotEmpty() })
+        val raw = row.original.orEmpty()
+        val imported = StoredEntries { readWorldBook(id, row.title, raw).entries }
+        val original = WorldBook(id, row.title, imported, raw)
+        data.worldBooks[id] = if (!row.edited) original else {
+            val rows = entries[id].orEmpty()
+            val edited = StoredEntries(rows.size) {
+                val saved = decodeEntries(rows, row.rules)
+                if (row.original == null) saved else original.restoreMacroKeys(saved)
+            }
+            original.copy(entries = edited, cover = if (row.hasCover) LibraryImage.Stored(id, ::bookCover) else null)
+        }
     }
 }
 
-private suspend fun LibraryDao.readEntries(id: String): List<WorldEntry> = buildList {
-    val rules = rules(id)?.let { Json.parseToJsonElement(it).jsonArray.map { row -> row.jsonObject.entryRules() } }.orEmpty()
-    for (entry in entries(id)) add(WorldEntry(
+private fun decodeEntries(rows: List<BookEntryRow>, rawRules: String?): List<WorldEntry> = buildList {
+    val rules = rawRules?.let { Json.parseToJsonElement(it).jsonArray.map { row -> row.jsonObject.entryRules() } }.orEmpty()
+    for (entry in rows) add(WorldEntry(
         entry.title, entry.body,
         Json.parseToJsonElement(entry.keywords).jsonArray.map { it.jsonPrimitive.content },
         entry.constant, entry.enabled, entry.caseSensitive,
@@ -134,12 +146,19 @@ private suspend fun LibraryDao.readProfiles(data: LibraryData) {
     for (row in profiles()) {
         val id = row.id
         data.profiles[id] = if (row.bio == null) Persona(id, row.title)
-            else Persona(id, row.title, row.bio, row.avatar?.takeIf { it.isNotEmpty() })
+            else Persona(id, row.title, row.bio, if (row.hasAvatar == true) LibraryImage.Stored(id, ::personaAvatar) else null)
     }
 }
 
 internal fun ChatStore.saveScripts(owner: String, scripts: List<RegexScript>) =
     writer.enqueue { library().putRegexScript(RegexScriptRow(owner, scripts.scriptsJson().toString())) }
+
+// null 表示沿用同一条记录的图片，空数组表示无图。
+private suspend fun LibraryImage?.replacement(id: String): ByteArray? = when {
+    this == null -> byteArrayOf()
+    this is LibraryImage.Stored && this.id == id -> null
+    else -> read()
+}
 
 internal suspend fun ChatStore.saveCharacter(draft: CharacterDraft) = writer.commit {
     val dao = library()
@@ -147,7 +166,7 @@ internal suspend fun ChatStore.saveCharacter(draft: CharacterDraft) = writer.com
     dao.upsertLibrary(LibraryRow(role.id, "Character", role.title))
     // 编辑只修改可用字段。原始 JSON 始终保留导入时的内容。
     dao.saveCard(role.id, role.bio, role.personality, role.scenario, role.examples, JsonArray(role.openings.map(::JsonPrimitive)).toString(),
-        role.defaultOpening, role.avatar ?: byteArrayOf(), role.originalJson.orEmpty(),
+        role.defaultOpening, role.avatar.replacement(role.id), role.originalJson.orEmpty(),
         JsonArray(role.openingIds.map(::JsonPrimitive)).toString())
     dao.putRegexScript(RegexScriptRow(role.id, role.scripts.scriptsJson().toString()))
     draft.book?.let { book ->
@@ -163,7 +182,7 @@ internal suspend fun ChatStore.saveBook(book: WorldBook, added: Set<String>, rem
     val dao = library()
     dao.upsertLibrary(LibraryRow(book.id, "Book", book.title))
     if (book.originalJson.isNotEmpty()) dao.addMissingWorldBook(WorldBookRow(book.id, book.originalJson))
-    dao.putBookEdit(BookEditRow(book.id, book.cover ?: byteArrayOf()))
+    book.cover.replacement(book.id)?.let { dao.putBookEdit(BookEditRow(book.id, it)) }
     dao.writeEntries(book.id, book.entries)
     if (global) dao.addMissingGlobalBook(GlobalBookRow(book.id))
     else dao.deleteGlobalBookByBook(book.id)
@@ -174,7 +193,9 @@ internal suspend fun ChatStore.saveBook(book: WorldBook, added: Set<String>, rem
 internal suspend fun ChatStore.savePersona(profile: Persona, asDefault: Boolean, bookIds: List<String>) = writer.commit {
     val dao = library()
     dao.upsertLibrary(LibraryRow(profile.id, "Persona", profile.name))
-    dao.putPersona(PersonaRow(profile.id, profile.bio, profile.avatar ?: byteArrayOf()))
+    val avatar = profile.avatar.replacement(profile.id)
+    if (avatar == null) dao.updatePersonaBio(profile.id, profile.bio)
+    else dao.putPersona(PersonaRow(profile.id, profile.bio, avatar))
     dao.deletePersonaBookByPersona(profile.id)
     for (book in bookIds) dao.insertPersonaBook(PersonaBookRow(profile.id, book))
     if (asDefault) dao.putPersonaUse(PersonaUseRow(0, 0, 0, profile.id))

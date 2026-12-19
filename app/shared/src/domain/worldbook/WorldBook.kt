@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.worldbook
 
+import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptRole
 import io.github.kineks0_0.luminaweave.domain.regex.Expression
 import io.github.kineks0_0.luminaweave.domain.regex.isPattern
@@ -29,7 +30,7 @@ internal data class WorldBook(
     val title: String,
     val entries: List<WorldEntry> = emptyList(),
     val originalJson: String = "",
-    val cover: ByteArray? = null
+    val cover: LibraryImage? = null
 ) {
     // 每本书独立排序，同序保留原先的条目顺序，未指定的排在最后。
     val orderedEntries by lazy { entries.sortedBy { it.insertionOrder ?: Double.POSITIVE_INFINITY } }
