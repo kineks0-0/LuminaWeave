@@ -41,9 +41,8 @@ internal fun ModelEditor(
     var capacity by remember(id) { mutableStateOf(initial?.capacity?.toString()) }
     var output by remember(id) { mutableStateOf(initial?.takeIf { draft.edited }?.maxOutput?.toString()) }
     var useLatest by remember(id) { mutableStateOf(false) }
-    var thinking by remember(id) { mutableStateOf(initial?.thinking ?: Thinking()) }
-    val support = info.effort ?: thinking.support
-    val settings = if (thinking.support == support) thinking else thinking.withLevels(support)
+    var thinking by remember(id) { mutableStateOf(initial?.thinking) }
+    val settings = thinking ?: info.initialThinking()
     val automatic = info.capacity ?: EstimatedCapacity
     val capacityText = capacity ?: automatic.toString()
     val total = capacityText.toIntOrNull() ?: 0

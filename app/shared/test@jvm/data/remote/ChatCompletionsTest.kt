@@ -10,6 +10,7 @@ import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.chat.DiagnosticsOwner
 import io.github.kineks0_0.luminaweave.domain.chat.generateTitle
 import io.github.kineks0_0.luminaweave.domain.chat.reasoning
 import io.github.kineks0_0.luminaweave.domain.llm.Thinking
@@ -107,6 +108,13 @@ class ChatCompletionsTest {
                         out.flush()
                     }
                     if (prompt == "deepseek") frame("""{"role":"assistant","reasoning_content":"思考"}""")
+                    if (prompt == "reported") frame("{}", usage = ""","reasoning_effort":"low","usage":{"prompt_tokens":21,"prompt_tokens_details":{"cached_tokens":9},"completion_tokens":12,"completion_tokens_details":{"reasoning_tokens":6}}""")
+                    if (prompt == "relay") {
+                        frame("""{"reasoning_content":null,"reasoning":"第一步","reasoning_details":[{"text":"第一步"}]}""")
+                        frame("""{"reasoning_details":[{"type":"reasoning.text","text":"第二步"},{"type":"reasoning.encrypted","data":"密文"}]}""")
+                        frame("""{"reasoning_details":[{"type":"reasoning.summary","summary":"摘要"}]}""")
+                        frame("""{"reasoning_content":"结束","reasoning":"结束"}""")
+                    }
                     if (prompt == "retry-thinking") {
                         if (calls.size == 1) {
                             frame("""{"reasoning_content":"待丢弃"}""")
@@ -310,7 +318,7 @@ class ChatCompletionsTest {
         assertEquals(393_216, flash.outputLimit)
         assertEquals(listOf(Effort.None, Effort.Low, Effort.High, Effort.Max), flash.effort?.levels)
         val state = AppState(false)
-        val model = config.copy(modelId = flash.id, maxOutput = 256)
+        val model = config.copy(modelId = flash.id, maxOutput = 256, thinking = flash.initialThinking())
         val item = LibraryItem(model.id, Kind.Model, "日常对话")
         state.configureModel(item, service, model)
         assertEquals("日常对话 · ${service.name}", state.modelName)
@@ -379,9 +387,84 @@ class ChatCompletionsTest {
     }
 
     @Test
+    fun relayReasoningIsShownOnceAndKeptOutOfHistory() = localServer { service, config ->
+        val state = AppState(false)
+        state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service,
+            config.copy(thinking = Thinking(enabled = true)))
+        state.current.rename("测试")
+        state.changeDeveloperMode(true)
+        state.current.submit(this, "relay")
+        val reply = state.current.messages.last()
+        val details = Json.parseToJsonElement(assertNotNull(reply.extension(DiagnosticsOwner))).jsonObject
+        val trace = assertNotNull(state.current.requestLog()!![state.current.id, reply.id])
+        assertEquals(calls.last(), Json.parseToJsonElement(trace.request))
+        assertTrue("data: " in trace.response && "reasoning_details" in trace.response)
+        assertFalse(service.key in trace.request || service.key in trace.response)
+        assertTrue(details.getValue("thinkingMs").jsonPrimitive.long >= 0)
+        assertTrue(details.getValue("firstTextMs").jsonPrimitive.long <= details.getValue("totalMs").jsonPrimitive.long)
+        assertFalse("effort" in details)
+        assertFalse("requestEffort" in details)
+        assertEquals("reasoning, reasoning_details, reasoning_content", details["fields"]?.jsonPrimitive?.content)
+        assertFalse("密文" in details.toString() || "第一步" in details.toString() || service.key in details.toString())
+        assertEquals("第一步第二步摘要结束", reply.reasoning()?.text)
+        assertEquals("第一段第二段", reply.text)
+        state.changeDeveloperMode(false)
+        state.current.submit(this, "继续")
+        assertNull(state.current.messages.last().extension(DiagnosticsOwner))
+        state.changeDeveloperMode(true)
+        assertNull(state.current.requestLog()!![state.current.id, reply.id])
+        assertFalse("第一步" in calls.last().toString() || "requestModel" in calls.last().toString())
+    }
+
+    @Test
+    fun reportedEffortIsIndependentOfRequestedEffort() = localServer { service, config ->
+        val state = AppState(false)
+        state.changeDeveloperMode(true)
+        state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service,
+            config.copy(thinking = Thinking(manual = listOf(Effort.High), chat = Effort.High)))
+        state.current.rename("测试")
+        state.current.submit(this, "reported")
+        val payload = assertNotNull(state.current.messages.last().extension(DiagnosticsOwner))
+        val data = Json.parseToJsonElement(payload).jsonObject
+        assertEquals("high", data["requestEffort"]?.jsonPrimitive?.content)
+        assertEquals("low", data["effort"]?.jsonPrimitive?.content)
+        assertEquals("6", data["reasoningTokens"]?.jsonPrimitive?.content)
+        assertEquals("9", data["cached"]?.jsonPrimitive?.content)
+        assertEquals("200", data["status"]?.jsonPrimitive?.content)
+        assertFalse("thinkingMs" in data)
+        assertEquals("stop", data["finish"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun failedReplyRetainsRedactedResponseInMemory() = localServer { service, config ->
+        val state = AppState(false)
+        state.changeDeveloperMode(true)
+        state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service, config)
+        val chat = state.current
+        chat.submit(this, "auth")
+        val trace = assertNotNull(chat.requestLog()!![chat.id, -chat.active.id])
+        assertTrue("401" in trace.overview)
+        assertTrue("[已隐藏]" in trace.response)
+        assertFalse(service.key in trace.response)
+    }
+
+    @Test
+    fun disabledModelOmitsReasoningParametersOnBothProtocols() = localServer { local, config ->
+        val settings = Thinking(manual = listOf(Effort.High), enabled = false)
+        for (protocol in ServiceProtocol.entries) {
+            val service = ChatService(local.id, local.name, local.url, local.key, protocol = protocol)
+            ChatCompletions.stream(service, config.copy(thinking = settings), listOf(PromptPart("user", "测试")),
+                0, {}, {}, Effort.High)
+            val body = calls.last()
+            assertFalse("reasoning_effort" in body || "reasoning" in body || "thinking" in body)
+        }
+    }
+
+    @Test
     fun responsesKeepsReasoningSeparateAtExtendedEfforts() = localServer { local, config ->
         val service = ChatService(local.id, local.name, local.url, local.key, protocol = ServiceProtocol.Responses)
         val state = AppState(false)
+        state.changeDeveloperMode(true)
         val levels = listOf(Effort.Low, Effort.XHigh, Effort.Max)
         state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service,
             config.copy(thinking = Thinking(manual = levels)))
@@ -395,6 +478,12 @@ class ChatCompletionsTest {
             assertFalse("模型摘要" in calls.last().toString())
             val message = state.current.messages.last()
             assertEquals("第一段第二段", message.text, state.current.active.error)
+            val data = Json.parseToJsonElement(assertNotNull(message.extension(DiagnosticsOwner))).jsonObject
+            assertEquals(level.value, data["effort"]?.jsonPrimitive?.content)
+            assertEquals("19", data["input"]?.jsonPrimitive?.content)
+            val trace = assertNotNull(state.current.requestLog()!![state.current.id, message.id])
+            assertEquals(calls.last(), Json.parseToJsonElement(trace.request))
+            assertTrue("event: response.reasoning_summary_text.delta" in trace.response)
             assertEquals("模型摘要", message.reasoning()?.text)
             assertFalse(message.interrupted, "effort=$level")
         }
@@ -634,8 +723,10 @@ class ChatCompletionsTest {
             val first = LibraryItem(config.id, Kind.Model, config.modelId)
             val second = first.copy(id = "two")
             open { state ->
+                state.changeDeveloperMode(true)
                 state.configureModel(first, service, config)
                 state.current.submit(this, "snapshot")
+                assertNotNull(state.current.requestLog()!![state.current.id, state.current.messages.last().id])
                 assertTrue(state.saveCharacter(CharacterDraft(Role.Nan), true))
                 val other = ChatService("other", "另一服务", service.url, "")
                 state.configureModel(second, other, config.copy(id = second.id, serviceId = other.id))
@@ -647,8 +738,12 @@ class ChatCompletionsTest {
                 assertEquals(second.id, state.library.models[state.current.id])
                 assertEquals(first.id, state.library.defaultModel)
                 assertFalse(state.library.services.getValue(service.id).needsKey)
-                val original = state.chats.first { it.role == Role.Assistant && it.messages.isNotEmpty() }
+                val original = state.chats.single { it.role == Role.Assistant }
+                assertTrue(state.loadHistory(original))
                 assertEquals("snapshot", original.lastRequest?.parts?.last()?.text)
+                val reply = original.messages.last()
+                assertNotNull(reply.extension(DiagnosticsOwner))
+                assertNull(original.requestLog()!![original.id, reply.id])
                 state.current.submit(this, "无密钥的服务")
                 original.submit(this, "重启后继续")
                 assertEquals(listOf("Bearer ${service.key}", "", "Bearer ${service.key}"), auth.toList())
@@ -662,7 +757,9 @@ class ChatCompletionsTest {
             open { state ->
                 assertFalse(service.id in state.library.services)
                 assertTrue(state.library.services.getValue("other").key.isEmpty())
-                assertEquals("重启后继续", state.chats.first { it.role == Role.Assistant && it.messages.isNotEmpty() }.lastRequest?.parts?.last()?.text)
+                val original = state.chats.single { it.role == Role.Assistant }
+                assertTrue(state.loadHistory(original))
+                assertEquals("重启后继续", original.lastRequest?.parts?.last()?.text)
             }
         } finally {
             dir.deleteRecursively()

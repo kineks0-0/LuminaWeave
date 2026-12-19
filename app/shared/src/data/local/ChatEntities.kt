@@ -258,6 +258,7 @@ internal class ModelThinkingRow(
     val compression: String?,
     val organization: String?,
     val title: String,
+    val enabled: Boolean?,
 )
 
 @Entity(tableName = "request_part", primaryKeys = ["chat", "position"])

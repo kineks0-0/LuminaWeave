@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
+import io.github.kineks0_0.luminaweave.domain.chat.DiagnosticsOwner
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.reasoning
@@ -57,6 +58,7 @@ internal fun Transcript(
     var expanded by remember { mutableStateOf<Int?>(null) }
     val display = remember(chat, chat.active) { MessageDisplay(chat) }
     val measurer = rememberTextMeasurer(cacheSize = 48)
+    val requestLog = chat.requestLog()
     val tree = chat.tree
     val inHistory = chat.inHistory
     // 重组前可能先测量列表，消息快照要与等待占位保持一致。
@@ -170,6 +172,11 @@ internal fun Transcript(
                         val content = if (message.fromUser || streaming) null else replyContent(message)
                         MessageItem(chat, message, depth, streaming, scroll, edit, regenerate, editInComposer,
                             expand, content, display, measurer, progress)
+                        if (!message.fromUser && !streaming && requestLog != null) {
+                            val trace = requestLog[chat.id, message.id]
+                            val overview = message.extension(DiagnosticsOwner) ?: trace?.overview?.takeIf { message.contentRevision == 0 }
+                            if (overview != null) RequestDetails(overview, trace, chat.library.requestTimeInMs)
+                        }
                     }
                     if (message.interrupted && !streaming) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -205,6 +212,7 @@ internal fun Transcript(
                             expanded = pendingReasoningExpanded,
                             onToggle = togglePendingReasoning,
                             seconds = null,
+                            started = chat.reasoningStart,
                             onPositioned = { coords ->
                                 if (coords.isAttached) {
                                     val top = coords.positionInRoot().y
@@ -221,6 +229,7 @@ internal fun Transcript(
                     Text(chat.active.error ?: "未收到回复", color = Muted, modifier = Modifier.weight(1f, fill = false))
                     TextButton(retry, enabled = !chat.generating) { Text("重试") }
                 }
+                if (!receiving) requestLog?.get(chat.id, -chat.active.id)?.let { RequestDetails(it.overview, it, chat.library.requestTimeInMs) }
             }
             // 独立的末尾定位点，长于一屏的消息也能直接滚到最后一行。
             item(key = "transcript_end") { Spacer(Modifier) }
@@ -239,6 +248,7 @@ internal fun Transcript(
         }
         if (showStickyHeader) {
             StickyReasoningHeader(
+                chat,
                 onCollapse = togglePendingReasoning,
                 modifier = Modifier.align(Alignment.TopCenter)
             )
@@ -267,10 +277,11 @@ internal fun Transcript(
 }
 
 @Composable
-private fun StickyReasoningHeader(onCollapse: () -> Unit, modifier: Modifier = Modifier) {
+private fun StickyReasoningHeader(chat: Conversation, onCollapse: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().background(PageSurface)) {
         ReasoningHeader(
             label = "正在思考…",
+            started = chat.reasoningStart,
             expanded = true,
             streaming = true,
             onToggle = onCollapse,

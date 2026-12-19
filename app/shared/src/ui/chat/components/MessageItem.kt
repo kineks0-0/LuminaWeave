@@ -34,12 +34,15 @@ import io.github.kineks0_0.luminaweave.ui.plugins.pageSize
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlin.time.TimeMark
 
 @Composable
 internal fun ReasoningHeader(
     label: String,
     expanded: Boolean,
     streaming: Boolean,
+    started: TimeMark? = null,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -53,6 +56,15 @@ internal fun ReasoningHeader(
         ThinkingTitle(label, streaming)
         Spacer(Modifier.width(Spacing.Xs.size))
         DisclosureArrow(expanded)
+        if (started != null) {
+            val elapsed by produceState(0L, started) {
+                while (true) {
+                    value = started.elapsedNow().inWholeSeconds
+                    delay(1000)
+                }
+            }
+            Text("$elapsed 秒", Modifier.padding(start = IconGap), style = NoteTextStyle, color = Muted)
+        }
     }
 }
 
@@ -62,6 +74,7 @@ internal fun ReasoningSection(
     expanded: Boolean,
     onToggle: () -> Unit,
     seconds: Long? = null,
+    started: TimeMark? = null,
     onPositioned: ((LayoutCoordinates) -> Unit)? = null
 ) {
     val label = when (seconds) {
@@ -75,7 +88,7 @@ internal fun ReasoningSection(
             .padding(horizontal = 4.dp)
             .let { if (onPositioned != null) it.onGloballyPositioned(onPositioned) else it }
     ) {
-        ReasoningHeader(label, expanded, streaming = seconds == null, onToggle = onToggle)
+        ReasoningHeader(label, expanded, streaming = seconds == null, started = started, onToggle = onToggle)
         Expandable(expanded) {
             val body = if (seconds == null) Modifier.streamingHeight() else Modifier
             Text(text, body.padding(bottom = RowPadding), style = SummaryTextStyle, color = Muted)

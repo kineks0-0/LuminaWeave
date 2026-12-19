@@ -14,7 +14,7 @@ internal interface ModelDao {
     suspend fun services(): List<ServiceRow>
 
     @Query("""SELECT m.id,m.service,m.model,m.capacity,m.maxOutput,t.levels,t.detected,t.defaultLevel,
-        t.chat,t.compression,t.organization,t.title,l.maxInput,l.outputLimit,l.estimated FROM model_config m LEFT
+        t.chat,t.compression,t.organization,t.title,t.enabled,l.maxInput,l.outputLimit,l.estimated FROM model_config m LEFT
         JOIN model_thinking t ON m.id=t.model LEFT JOIN model_limits l ON m.id=l.model""")
     suspend fun modelSettings(): List<ModelSettingView>
 
@@ -71,6 +71,7 @@ internal class ModelSettingView(
     val compression: String?,
     val organization: String?,
     val title: String?,
+    val enabled: Boolean?,
     val maxInput: Int?,
     val outputLimit: Int?,
     val estimated: Boolean?,

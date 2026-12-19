@@ -27,7 +27,8 @@ internal suspend fun ModelDao.readModels(data: LibraryData) {
             val levels = row.levels.split(',').mapNotNull(Effort::from)
             val detected = row.detected == true
             Thinking(if (detected) EffortSupport(levels, effort(row.defaultLevel)) else null,
-                if (detected) emptyList() else levels, effort(row.chat), effort(row.compression), effort(row.organization), effort(row.title) ?: Effort.None)
+                if (detected) emptyList() else levels, effort(row.chat), effort(row.compression), effort(row.organization), effort(row.title) ?: Effort.None,
+                enabled = row.enabled ?: levels.isNotEmpty())
         }
         data.configs[row.id] = ChatModel(row.id, service, model, row.capacity, row.maxOutput, thinking,
             row.maxInput, row.outputLimit, row.estimated == true)
@@ -41,8 +42,8 @@ private suspend fun ModelDao.saveService(service: ChatService) {
 
 private suspend fun ModelDao.saveThinking(id: String, settings: Thinking) {
     putModelThinking(ModelThinkingRow(id,
-        settings.levels.joinToString(",") { it.value }, settings.support != null, settings.support?.default?.value,
-        settings.chat?.value, settings.compression?.value, settings.organization?.value, settings.title.value))
+        settings.configuredLevels.joinToString(",") { it.value }, settings.support != null, settings.support?.default?.value,
+        settings.chat?.value, settings.compression?.value, settings.organization?.value, settings.title.value, settings.enabled))
 }
 
 internal fun ChatStore.assignMemoryModel(slot: Int, id: String?) {

@@ -21,6 +21,8 @@ import io.github.kineks0_0.luminaweave.app.StreamingAnimation
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.DiagnosticsOwner
+import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryStart
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
@@ -41,6 +43,73 @@ import org.jetbrains.skia.Bitmap
 import kotlin.test.*
 
 class TranscriptTest {
+    @Suppress("DEPRECATION")
+    @Test
+    fun requestDetailsOnlyExpandInDeveloperMode() {
+        val state = AppState(false)
+        val details = MessageExtension(0, """{"requestEffort":"high","effort":"low","thinkingMs":1250,"firstTextMs":1501,"totalMs":2000}""")
+        state.current.active.messages.add(ChatMessage(1, 0, false, "回复", extensions = mapOf(DiagnosticsOwner to details)))
+        state.changeDeveloperMode(true)
+        val raw = """{"model":"test"}"""
+        state.current.requestLog()!![state.current.id, 1] = RequestTrace(details.payload, raw, "data: first\ndata: second")
+        var copied: String? = null
+        val clipboard = object : ClipboardManager {
+            override fun setText(annotatedString: AnnotatedString) { copied = annotatedString.text }
+            override fun getText() = copied?.let(::AnnotatedString)
+        }
+        ImageComposeScene(360, 640) {
+            CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+                Transcript(state.current, {}, {}, {}, {})
+            }
+        }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(4) {
+                Snapshot.sendApplyNotifications()
+                scene.render(time++ * 16_666_667L).close()
+            }
+            fun find(text: String) = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+                .firstOrNull { it.config.getOrNull(SemanticsProperties.Text)?.any { s -> s.text == text } == true }
+            settle()
+
+            fun click(label: String) {
+                assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!.invoke()
+                settle()
+            }
+            click("请求详情")
+            assertNotNull(find("high"))
+            assertNotNull(find("low"))
+            assertNotNull(find("1.25 s"))
+            assertNotNull(find("1.501 s"))
+            assertNotNull(find("2 s"))
+            state.changeRequestTimeInMs(true)
+            settle()
+            assertNotNull(find("1250 ms"))
+            assertNotNull(find("1501 ms"))
+            assertNotNull(find("2000 ms"))
+            click("请求")
+            click("复制")
+            assertEquals(raw, copied)
+            click("响应")
+            val search = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+                .single { SemanticsActions.SetText in it.config }
+            search.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("second"))
+            settle()
+            assertNull(find("data: first"))
+            click("复制匹配行")
+            assertEquals("data: second", copied)
+            state.changeDeveloperMode(false)
+            settle()
+            assertNull(find("请求详情"))
+            assertNull(find("收起请求详情"))
+            assertNull(find("data: second"))
+            state.changeDeveloperMode(true)
+            settle()
+            click("请求详情")
+            click("响应")
+            assertNotNull(find("原始数据已清除"))
+        }
+    }
+
     @Test
     fun sendingNextMessageKeepsVisibleReplyMounted() {
         val chat = AppState(false).current

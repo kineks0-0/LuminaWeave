@@ -1,5 +1,7 @@
 package io.github.kineks0_0.luminaweave.app
 
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.reasoning
 import io.github.kineks0_0.luminaweave.domain.library.item
@@ -13,6 +15,70 @@ class ThinkingTest {
     private val levels = listOf(Effort.None, Effort.Auto, Effort.Low, Effort.High)
     private val a = ChatModel("a", service.id, "a", 8192, 512, Thinking(manual = levels))
     private val b = a.copy(id = "b", modelId = "b", thinking = Thinking(EffortSupport.DeepSeek, chat = Effort.Low))
+
+    @Test
+    fun requestTimeUnitSurvivesRestart() = withDatabase { path ->
+        reopen(path) { state ->
+            assertFalse(state.library.requestTimeInMs)
+            state.changeRequestTimeInMs(true)
+        }
+        reopen(path) { state -> assertTrue(state.library.requestTimeInMs) }
+    }
+
+    @Test
+    fun rawRequestsExpireAcrossChats() {
+        val log = RequestLog()
+        val trace = RequestTrace("{}", "request", "response")
+        for (chat in 1..9) log[chat, 1] = trace
+        assertNull(log[1, 1])
+        assertEquals(trace, log[2, 1])
+        log.removeChat(2)
+        assertNull(log[2, 1])
+        assertEquals(trace, log[9, 1])
+    }
+
+    @Test
+    fun modelSwitchSurvivesRestartAndPreservesEfforts() = withDatabase { path ->
+        val preset = ServicePreset.DeepSeek
+        val known = preset.models.first()
+        val off = known.initialThinking().copy(enabled = false, compression = Effort.Low, organization = Effort.High)
+        val custom = ListedModel("relay", reasoning = true).initialThinking()
+        assertTrue(custom.enabled)
+        assertNull(custom.chatEffort)
+        assertFalse(ListedModel("unknown").initialThinking().enabled)
+        reopen(path) { state ->
+            val official = preset.newService()
+            val model = b.copy(serviceId = official.id, modelId = known.id, thinking = off)
+            state.configureModel(model.item(""), official, model)
+            state.configureModel(a.item(""), service, a.copy(thinking = custom))
+        }
+        reopen(path) { state ->
+            val saved = state.library.configs.getValue(b.id).thinking
+            assertEquals(off, saved)
+            assertTrue(saved.levels.isEmpty())
+            assertNull(saved.chatEffort)
+            assertNull(saved.compressionEffort)
+            assertNull(saved.organizationEffort)
+            assertEquals(Effort.High, saved.copy(enabled = true).chatEffort)
+            assertEquals(custom, state.library.configs.getValue(a.id).thinking)
+        }
+    }
+
+    @Test
+    fun existingEffortsEnableReasoningOnUpgrade() = withDatabase { path ->
+        reopen(path) { state ->
+            state.configureModel(a.item(""), service, a)
+            state.configureModel(b.item(""), service, b.copy(thinking = Thinking()))
+        }
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("ALTER TABLE model_thinking DROP COLUMN enabled")
+            db.execSQL("PRAGMA user_version = 15")
+        }
+        reopen(path) { state ->
+            assertEquals(a.thinking, state.library.configs.getValue(a.id).thinking)
+            assertFalse(state.library.configs.getValue(b.id).thinking.enabled)
+        }
+    }
 
     @Test
     fun eachPurposeFollowsItsOwnModelAndKeepsOverrides() = withDatabase { path ->

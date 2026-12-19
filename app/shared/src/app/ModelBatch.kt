@@ -39,7 +39,7 @@ internal class ModelBatch(private val serviceId: String) {
             val info = options.details(id)
             val capacity = info.capacity ?: EstimatedCapacity
             ModelDraft(ChatModel(draft?.model?.id ?: Uuid.random().toString(), serviceId, id, capacity,
-                recommendedOutput(capacity, info.outputLimit), Thinking(info.effort), info.maxInput,
+                recommendedOutput(capacity, info.outputLimit), info.initialThinking(), info.maxInput,
                 info.outputLimit, estimated = info.capacity == null))
         }
         if (rows.none { it.model.id == selected }) selected = rows.firstOrNull()?.model?.id

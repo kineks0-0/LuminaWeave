@@ -8,11 +8,15 @@ import ai.koog.prompt.executor.clients.openai.OpenAIChatParams
 import ai.koog.prompt.executor.clients.openai.OpenAIResponsesParams
 import ai.koog.prompt.executor.clients.openai.OpenAIClientSettings
 import ai.koog.prompt.executor.clients.openai.OpenAILLMClient
+import ai.koog.prompt.executor.clients.openai.base.models.ReasoningEffort
+import ai.koog.prompt.executor.clients.openai.models.ReasoningConfig
+import ai.koog.prompt.executor.clients.openai.models.ReasoningSummary
 import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.streaming.IncompleteStreamException
 import ai.koog.prompt.streaming.StreamFrame
+import io.github.kineks0_0.luminaweave.domain.llm.RequestTrace
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
 import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
@@ -33,15 +37,42 @@ import okhttp3.Call
 import okhttp3.EventListener
 import kotlin.reflect.KClass
 
-// Koog 1.4 的枚举读不了 xhigh、max 等回显值。只去掉 Responses 回显的请求配置，保留输出和用量。
-private class ResponsesClient(private val client: KoogHttpClient) : KoogHttpClient by client {
+private class StreamingClient(
+    private val client: KoogHttpClient, private val responses: Boolean, private val diagnostics: ReplyDiagnostics?
+) : KoogHttpClient by client {
     override fun <T : Any, R : Any, O : Any> sse(
         path: String, requestBody: T, requestBodyType: KClass<T>, dataFilter: (String?) -> Boolean,
         decodeStreamingResponse: (String) -> R, processStreamingChunk: (R) -> O?,
         parameters: Map<String, String>, headers: Map<String, String>
     ): Flow<O> = client.sse(path, requestBody, requestBodyType, dataFilter,
-        { data -> decodeStreamingResponse(withoutEcho(data)) }, processStreamingChunk, parameters, headers)
+        { data ->
+            diagnostics?.record(data)
+            decodeStreamingResponse(if (responses) withoutEcho(data) else normalizeReasoning(data))
+        }, processStreamingChunk, parameters, headers)
 
+    // 中转服务可能同时返回多种思考字段，优先保留 Koog 原生读取的 reasoning_content。
+    private fun normalizeReasoning(data: String): String {
+        if ("\"reasoning\"" !in data && "\"reasoning_details\"" !in data) return data
+        val event = Json.parseToJsonElement(data).jsonObject
+        val choices = event["choices"] as? JsonArray ?: return data
+        val normalized = choices.map { choice ->
+            val delta = choice.jsonObject["delta"] as? JsonObject ?: return@map choice
+            if (delta.text("reasoning_content") != null) return@map choice
+            val text = delta.text("reasoning") ?: (delta["reasoning_details"] as? JsonArray)
+                ?.mapNotNull { detail ->
+                    val item = detail as? JsonObject ?: return@mapNotNull null
+                    item.text("text") ?: item.text("summary")
+                }?.joinToString("")?.takeIf { it.isNotEmpty() } ?: return@map choice
+            val updated = JsonObject(delta + ("reasoning_content" to JsonPrimitive(text)))
+            JsonObject(choice.jsonObject + ("delta" to updated))
+        }
+        return JsonObject(event + ("choices" to JsonArray(normalized))).toString()
+    }
+
+    private fun JsonObject.text(key: String) =
+        (this[key] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotEmpty() }?.content
+
+    // Koog 1.4 的枚举读不了 xhigh、max 等回显值，只去掉 Responses 回显的请求配置。
     private fun withoutEcho(data: String): String {
         if ("\"response\"" !in data || "\"reasoning\"" !in data) return data
         val event = Json.parseToJsonElement(data).jsonObject
@@ -79,12 +110,17 @@ private fun Exception.toChatFailure(preset: ServicePreset?): ChatFailure {
     }
 }
 
-internal object ChatCompletions : ChatClient {
-    private fun transport(onSent: () -> Unit = {}) = HttpClient(OkHttp) {
+internal object ChatCompletions : ChatClient by OpenAIChatClient()
+
+private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = null) : ChatClient {
+    override fun withDiagnostics(report: (RequestTrace) -> Unit): ChatClient = OpenAIChatClient(report)
+
+    private fun transport(onSent: () -> Unit = {}, diagnostics: ReplyDiagnostics? = null) = HttpClient(OkHttp) {
         followRedirects = false
         engine {
             config {
                 retryOnConnectionFailure(false)
+                if (diagnostics != null) addInterceptor(diagnostics)
                 eventListener(object : EventListener() {
                     // 请求体写完后才记入“上次请求”，连接失败时保留之前的快照。
                     override fun requestBodyEnd(call: Call, byteCount: Long) = onSent()
@@ -148,26 +184,40 @@ internal object ChatCompletions : ChatClient {
     ): Int? {
         val responses = service.protocol == ServiceProtocol.Responses
         val endpoint = if (responses) LLMCapability.OpenAIEndpoint.Responses else LLMCapability.OpenAIEndpoint.Completions
-        val llm = LLModel(LLMProvider.OpenAI, model.modelId, listOf(LLMCapability.Completion, endpoint),
-            model.capacity.toLong(), model.maxOutput.toLong())
-        val params = when {
-            // 每次发送当前分支的完整上下文，不在服务端串联历史响应。
-            responses -> OpenAIResponsesParams(maxTokens = model.maxOutput, store = false,
-                additionalProperties = effort?.let { level ->
+        val capabilities = buildList {
+            add(LLMCapability.Completion)
+            add(endpoint)
+            if (model.thinking.enabled) add(LLMCapability.Thinking)
+        }
+        val llm = LLModel(LLMProvider.OpenAI, model.modelId, capabilities, model.capacity.toLong(), model.maxOutput.toLong())
+        val level = effort.takeIf { model.thinking.enabled }
+        val native = level?.let { ReasoningEffort.entries.find { value -> value.name == it.value.uppercase() } }
+        val extension = level.takeIf { native == null }
+        val params = if (responses) {
+            val summary = if (level != null && level != Effort.None && onReasoning != null && service.preset == null)
+                ReasoningSummary.AUTO else null
+            OpenAIResponsesParams(maxTokens = model.maxOutput, store = false,
+                reasoning = native?.let { ReasoningConfig(it, summary) },
+                additionalProperties = extension?.let {
                     mapOf("reasoning" to buildJsonObject {
-                        put("effort", level.value)
-                        if (level != Effort.None && onReasoning != null && service.preset == null) put("summary", "auto")
+                        put("effort", it.value)
+                        if (summary != null) put("summary", "auto")
                     })
                 })
-            service.preset == ServicePreset.DeepSeek -> OpenAIChatParams(additionalProperties = buildJsonObject {
-                put("max_tokens", model.maxOutput)
-                if (effort != null) {
-                    putJsonObject("thinking") { put("type", if (effort == Effort.None) "disabled" else "enabled") }
-                    if (effort != Effort.None) put("reasoning_effort", effort.value)
+        } else {
+            val deepSeek = service.preset == ServicePreset.DeepSeek
+            val extra = buildJsonObject {
+                if (deepSeek) {
+                    put("max_tokens", model.maxOutput)
+                    if (level != null) putJsonObject("thinking") {
+                        put("type", if (level == Effort.None) "disabled" else "enabled")
+                    }
                 }
-            })
-            else -> OpenAIChatParams(maxTokens = model.maxOutput,
-                additionalProperties = effort?.let { mapOf("reasoning_effort" to JsonPrimitive(it.value)) })
+                if (extension != null) put("reasoning_effort", extension.value)
+            }
+            OpenAIChatParams(maxTokens = model.maxOutput.takeUnless { deepSeek },
+                reasoningEffort = native.takeUnless { deepSeek && level == Effort.None },
+                additionalProperties = extra.takeIf { it.isNotEmpty() })
         }
         val request = prompt("chat", params) {
             for (part in parts) when (part.role) {
@@ -185,23 +235,28 @@ internal object ChatCompletions : ChatClient {
         }
 
         var retryCount = 0
-        transport(onSent).use { http ->
-            while (true) {
-                try {
+        while (true) {
+            val diagnostics = if (report != null) ReplyDiagnostics(service.protocol, model.modelId, level) else null
+            try {
+                transport(onSent, diagnostics).use { http ->
                     val transport = http.koogClient(service)
-                    val client = OpenAILLMClient(settings, if (responses) ResponsesClient(transport) else transport)
+                    val client = OpenAILLMClient(settings, StreamingClient(transport, responses, diagnostics))
                     val inputTokens = client.use { it.executeStreaming(request, llm).collectReply(responses, ::deliver, onReasoning) }
                     if (!receivedText) throw ChatFailure("模型未返回正文")
+                    if (diagnostics != null) report?.invoke(diagnostics.result(service.key))
                     return inputTokens
-                } catch (e: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    val failure = e.toChatFailure(service.preset)
-                    // 收到正文后重试会把两次生成的文本拼到一起，只允许在首段之前自动重试。
-                    if (receivedText || !failure.transient || retryCount >= retries) throw failure
-                    onReasoning?.invoke("")
-                    retryCount++
-                    delay(500L * retryCount)
                 }
+            } catch (e: Exception) {
+                val failure = e.toChatFailure(service.preset)
+                if (!currentCoroutineContext().isActive || receivedText || !failure.transient || retryCount >= retries) {
+                    if (diagnostics != null) report?.invoke(diagnostics.result(service.key,
+                        if (currentCoroutineContext().isActive) failure.hint else "已停止"))
+                    currentCoroutineContext().ensureActive()
+                    throw failure
+                }
+                onReasoning?.invoke("")
+                retryCount++
+                delay(500L * retryCount)
             }
         }
     }

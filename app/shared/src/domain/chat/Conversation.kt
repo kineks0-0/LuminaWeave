@@ -5,6 +5,8 @@ import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.character.streamSimulatedReply
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.bookUses
+import io.github.kineks0_0.luminaweave.domain.llm.RequestLog
+import io.github.kineks0_0.luminaweave.domain.llm.RequestTrace
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
 import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
@@ -60,6 +62,7 @@ internal class Conversation(
     private val experience: (Conversation) -> LocalPrompt? = { null },
     private val syncTavern: suspend (Conversation, Branch) -> Unit = { _, _ -> },
     features: (Conversation) -> ChatFeatures = { ChatFeatures() },
+    val requestLog: () -> RequestLog? = { null },
     pendingPreview: String? = null
 ) {
     var role by mutableStateOf(initialRole)
@@ -147,7 +150,8 @@ internal class Conversation(
     val generating get() = generatingBranch != null
     var pendingReasoning by mutableStateOf("")
         private set
-    private var reasoningStart = TimeSource.Monotonic.markNow()
+    var reasoningStart = TimeSource.Monotonic.markNow()
+        private set
     private var replyJob: Job? = null
     private var replyScope: CoroutineScope? = null
     private var budgetJob: Job? = null
@@ -610,18 +614,23 @@ internal class Conversation(
         replyJob = scope.launch {
             val activations = request?.activations ?: promptPlan(branch.messages, "", branch).compose().activations
             if (variables) branch.tavernEvent("generation_started", JsonPrimitive(if (newBranch && userMessage == null) "regenerate" else "normal"))
+            var replyId = -branch.id
             val onText = { chunk: String ->
                 appendReply(branch, parentId, chunk, activations)
+                replyId = branch.messages.last().id
                 if (variables) branch.tavernEvent("stream_token_received", JsonPrimitive(chunk))
             }
             val structured = request?.structured
             val decoder = if (structured != null) StructuredReply(onText) else null
+            val log = requestLog()
+            var trace: RequestTrace? = null
             try {
                 if (request == null) {
                     role.streamSimulatedReply(userMessage?.text.orEmpty(), onText)
                 } else {
                     val effort = request.config.thinking.chatEffort
-                    client.stream(
+                    val chatClient = if (log == null) client else client.withDiagnostics { trace = it }
+                    chatClient.stream(
                         request.service, request.config, request.parts, library.retries,
                         onSent = { recordRequest(branch, parentId, request) },
                         onText = if (decoder == null) onText else decoder::append,
@@ -633,6 +642,11 @@ internal class Conversation(
                 if (branch.awaitingFirstChunk) throw ChatFailure("未收到回复正文")
                 // 插件停用或切换时只保留正文。
                 val owner = structured?.takeIf { experience(this@Conversation) === it }?.extensionOwner
+                trace?.overview?.takeIf { requestLog() === log }?.let {
+                    val last = branch.messages.last()
+                    branch.messages[branch.messages.lastIndex] = last.copy(
+                        extensions = last.extensions + (DiagnosticsOwner to MessageExtension(last.contentRevision, it)))
+                }
                 finishReply(branch, owner, payload, variables)
                 if (variables) branch.tavernEvent("generation_ended", JsonPrimitive(branch.messages.lastIndex))
                 if (storedTitle.isEmpty() && userMessage?.fromUser == true) {
@@ -655,6 +669,9 @@ internal class Conversation(
                 replyJob = null
                 replyScope = null
                 if (branch.messages.lastOrNull()?.interrupted == true) checkAfterReply(scope, branch)
+            } finally {
+                // 正文出现前的错误按分支记录，成功或中断的回复按消息记录。
+                if (log != null && requestLog() === log) trace?.let { log[id, replyId] = it }
             }
         }
     }

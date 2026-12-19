@@ -117,6 +117,11 @@ internal fun DeveloperOptionsPage(state: AppState) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = GroupSpacing)) {
             SwitchRow("开发者模式", state.developerMode, state::changeDeveloperMode)
             Expandable(state.developerMode) {
+                val inMs = state.library.requestTimeInMs
+                MenuSetting("请求详情时间单位", if (inMs) "ms" else "s") {
+                    Option("秒（s）", !inMs) { state.changeRequestTimeInMs(false) }
+                    Option("毫秒（ms）", inMs) { state.changeRequestTimeInMs(true) }
+                }
                 if (supportsWebPanels) {
                     val web = state.webPreferences
                     SwitchRow("显示网页性能信息", web.monitor) { state.changeWebPreferences(web.copy(monitor = it)) }

@@ -8,6 +8,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.Effort
 import io.github.kineks0_0.luminaweave.domain.llm.Thinking
 import io.github.kineks0_0.luminaweave.ui.components.MenuSetting
 import io.github.kineks0_0.luminaweave.ui.components.StepSlider
+import io.github.kineks0_0.luminaweave.ui.components.SwitchRow
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 internal val Thinking.chatLabel get() = if (levels.isEmpty()) "" else chatEffort?.label ?: "默认"
@@ -15,14 +16,14 @@ private val Thinking.defaultLabel get() = if (support?.default == null && Effort
 
 @Composable
 internal fun ThinkingSettings(settings: Thinking, change: (Thinking) -> Unit) {
+    SwitchRow("推理模型", settings.enabled) { change(settings.copy(enabled = it)) }
+    if (!settings.enabled) return
     val levels = settings.levels
-    if (settings.support == null) {
-        MenuSetting("可用思考强度", if (levels.isEmpty()) "未设置" else "已选择 ${levels.size} 项") {
-            for (level in Effort.entries) {
-                Toggle(level.label, level in levels) { checked ->
-                    val selected = if (checked) (levels + level).sorted() else levels - level
-                    change(settings.withLevels(null, selected))
-                }
+    MenuSetting("可用思考强度", if (levels.isEmpty()) "服务默认" else "已选择 ${levels.size} 项") {
+        for (level in Effort.entries) {
+            Toggle(level.label, level in levels) { checked ->
+                val selected = if (checked) (levels + level).sorted() else levels - level
+                change(settings.withLevels(null, selected))
             }
         }
     }

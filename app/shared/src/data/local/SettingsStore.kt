@@ -8,6 +8,7 @@ internal suspend fun ChatDatabase.applySettings(library: LibraryData, previousVe
     library.bookBudget = prefs["bookBudget"] ?: 0
     library.recursionSteps = prefs["recursionSteps"] ?: 0
     library.retries = prefs["retries"] ?: 1
+    library.requestTimeInMs = prefs["requestTimeInMs"] == 1
     library.tokenUnit = TokenUnit.entries[prefs["tokenUnit"] ?: 0]
     library.scanDepth = prefs["scanDepth"] ?: if (previousVersion in 1..5) migrateScanDepth(library) else library.scanDepth
 }

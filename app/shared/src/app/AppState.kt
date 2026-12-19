@@ -33,6 +33,7 @@ import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
 import io.github.kineks0_0.luminaweave.domain.library.SummaryModel
 import io.github.kineks0_0.luminaweave.domain.library.OrganizationModel
 import io.github.kineks0_0.luminaweave.domain.library.demoModel
+import io.github.kineks0_0.luminaweave.domain.llm.RequestLog
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
@@ -112,10 +113,16 @@ internal class AppState(
     var saving by mutableStateOf(false)
         private set
     private var navigation by mutableStateOf(true)
-    var developerMode by mutableStateOf(false)
-        private set
+    private var requestLog by mutableStateOf<RequestLog?>(null)
+    val developerMode get() = requestLog != null
+    fun changeRequestTimeInMs(enabled: Boolean) {
+        library.requestTimeInMs = enabled
+        store?.preference("requestTimeInMs", enabled)
+    }
+
     fun changeDeveloperMode(enabled: Boolean) {
-        developerMode = enabled
+        if (developerMode == enabled) return
+        requestLog = if (enabled) RequestLog() else null
         PluginLog.enable(enabled)
         store?.preference("developerMode", enabled)
     }
@@ -269,7 +276,7 @@ internal class AppState(
         library = saved.library
         updates.restore(saved.updates)
         tavern.scopes.putAll(saved.tavernScopes)
-        developerMode = saved.developerMode
+        requestLog = if (saved.developerMode) RequestLog() else null
         PluginLog.enable(developerMode)
         webPreferences = saved.webPreferences
         tavern.frames.restore(saved.webFrames)
@@ -301,7 +308,7 @@ internal class AppState(
                     pendingPreview = chat.pendingPreview,
                     experience = plugins::prompt,
                     syncTavern = tavern::sync,
-                    features = plugins::features
+                    requestLog = { requestLog }, features = plugins::features
                 )
             })
             navigation = saved.showNav
@@ -328,7 +335,7 @@ internal class AppState(
         library.defaultPersona?.let { library.personas[PersonaUse(id)] = it }
         library.defaultModel?.let { library.models[id] = it }
         return Conversation(id, role, title, time, paths, 1, store, client, library, events,
-            experience = plugins::prompt, syncTavern = tavern::sync, features = plugins::features)
+            experience = plugins::prompt, syncTavern = tavern::sync, requestLog = { requestLog }, features = plugins::features)
     }
 
     private var opening: Job? = null
@@ -384,6 +391,7 @@ internal class AppState(
             }
             if (replacement != null) chats.add(replacement)
             chats.remove(chat)
+            requestLog?.removeChat(chat.id)
             forgetReferences(chat.id)
             deletingChat = null
             return true
@@ -549,21 +557,17 @@ internal class AppState(
         val chatId = if (tab == Tab.Settings) null else current.id
         val setDefault = setsDefaultModel
         if (service != null) library.services[service.id] = service
-        val saved = entries.map { (item, config) ->
-            val preset = service?.preset?.models?.find { it.id == config?.modelId }?.effort
-            val model = if (config != null && config.thinking.levels.isEmpty() && preset != null)
-                config.copy(thinking = config.thinking.withLevels(preset)) else config
+        for ((item, model) in entries) {
             if (model != null) library.configs[model.id] = model
             val index = library.items.indexOfFirst { it.id == item.id }
             if (index < 0) library.items.add(item) else library.items[index] = item
-            item to model
         }
         if (setDefault) library.models[0] = selectedId
         if (chatId != null) {
             library.models[chatId] = selectedId
             current.notice = null
         }
-        store?.configureModels(chatId, selectedId, setDefault, service, saved)
+        store?.configureModels(chatId, selectedId, setDefault, service, entries)
         editingService = null
         editingModel = null
     }

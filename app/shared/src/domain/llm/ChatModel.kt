@@ -9,6 +9,8 @@ internal data class ListedModel(
     val reasoning: Boolean = false,
     val images: Boolean = false
 ) {
+    fun initialThinking() = Thinking(effort, enabled = reasoning || effort != null)
+
     fun withDefaults(other: ListedModel?) = if (other == null) this else copy(
         capacity = capacity ?: other.capacity,
         effort = effort ?: other.effort,

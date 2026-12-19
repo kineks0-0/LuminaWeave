@@ -46,6 +46,7 @@ internal class LibraryData {
     val services = mutableStateMapOf<String, ChatService>()
     val configs = mutableStateMapOf<String, ChatModel>()
     var tokenUnit by mutableStateOf(TokenUnit.K)
+    var requestTimeInMs by mutableStateOf(false)
     var retries by mutableIntStateOf(1)
     val defaultPersona get() = personas[PersonaUse(0)]
     val defaultModel get() = models[0]

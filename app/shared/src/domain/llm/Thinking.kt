@@ -22,13 +22,15 @@ internal data class Thinking(
     val chat: Effort? = null,
     val compression: Effort? = null,
     val organization: Effort? = null,
-    val title: Effort = Effort.None
+    val title: Effort = Effort.None,
+    val enabled: Boolean = support != null || manual.isNotEmpty()
 ) {
-    val levels get() = support?.levels ?: manual
-    val chatEffort get() = chat ?: Effort.Auto.takeIf { it in levels } ?: support?.default
+    val configuredLevels get() = support?.levels ?: manual
+    val levels get() = if (enabled) configuredLevels else emptyList()
+    val chatEffort get() = if (!enabled) null else chat ?: Effort.Auto.takeIf { it in levels } ?: support?.default
     // 跟随执行任务的模型，不跨模型复制当前会话的档位。
-    val compressionEffort get() = compression ?: chatEffort
-    val organizationEffort get() = organization ?: chatEffort
+    val compressionEffort get() = if (!enabled) null else compression ?: chatEffort
+    val organizationEffort get() = if (!enabled) null else organization ?: chatEffort
 
     fun withLevels(detected: EffortSupport?, selected: List<Effort> = manual): Thinking {
         val available = detected?.levels ?: selected
