@@ -182,7 +182,7 @@ internal fun ChatStore.open(id: Int, time: String) = writer.enqueue { conversati
 
 private suspend fun ChatDatabase.saveMessage(chat: Int, message: ChatMessage) {
     conversations().addMissingMessage(MessageRow(chat, message.id, message.parentId, message.fromUser, message.text, message.interrupted, message.contentRevision,
-        message.senderId.orEmpty()))
+        message.senderId.orEmpty(), message.sentAt))
     for ((owner, value) in message.extensions) {
         conversations().addMissingMessageExtension(MessageExtensionRow(chat, message.id, owner, value.basedOnRevision, value.payload))
     }

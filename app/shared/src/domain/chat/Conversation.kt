@@ -229,7 +229,7 @@ internal class Conversation(
             moveTo(existing, existing.position)
             return
         }
-        val greeting = if (openingId < 0) null else ChatMessage(nextMessageId++, 0, false, openingText(openingId))
+        val greeting = if (openingId < 0) null else ChatMessage(nextMessageId++, 0, false, openingText(openingId), sentAt = messageTime())
         val branch = Branch(branches.last().id + 1, listOfNotNull(greeting), visited = ++lastVisit, opening = openingId)
         branches.add(branch)
         active = branch
@@ -351,7 +351,7 @@ internal class Conversation(
             val target = if (position == 0) origin else fork(path, origin, position, sender)
             val parentId = path.lastOrNull()?.id ?: 0
             val userMessage = ChatMessage(nextMessageId++, parentId, fromUser = true, text = prompt,
-                senderId = sender)
+                senderId = sender, sentAt = messageTime())
             target.messages.add(userMessage)
             generate(
                 scope, target, userMessage, request,
@@ -709,7 +709,7 @@ internal class Conversation(
             }
             pendingReasoning = ""
             val first = ChatMessage(nextMessageId++, userMessageId, fromUser = false, text = chunk,
-                interrupted = true, extensions = events)
+                interrupted = true, extensions = events, sentAt = messageTime())
             branch.awaitingFirstChunk = false
             branch.messages.add(first)
             store?.saveBranch(id, branch, first)

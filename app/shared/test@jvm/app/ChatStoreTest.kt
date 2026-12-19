@@ -13,8 +13,33 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.assertNull
+import kotlinx.coroutines.coroutineScope
 
 class ChatStoreTest {
+    @Test
+    fun upgradeKeepsOldMessagesAndStoresNewTimestamps() = withDatabase { path ->
+        reopen(path) { it.start(Role.Lan) }
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("ALTER TABLE message DROP COLUMN sentAt")
+            db.execSQL("PRAGMA user_version = 16")
+        }
+        reopen(path) { state ->
+            assertEquals(Role.Lan.opening, state.current.messages.single().text)
+            assertNull(state.current.messages.single().sentAt)
+            state.configureModel()
+            state.start(Role.Lan)
+            val chat = state.current
+            chat.draft = "你好"
+            coroutineScope { chat.send(this) }
+        }
+        reopen(path) { state ->
+            val messages = state.current.messages
+            assertEquals(3, messages.size)
+            assertTrue(messages.all { it.sentAt != null })
+        }
+    }
+
     @Test
     fun failedChatDeletionRollsBackMessagesAndPluginSettings() = withDatabase { path ->
         BundledSQLiteDriver().open(path).use { db ->

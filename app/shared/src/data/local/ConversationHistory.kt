@@ -76,7 +76,8 @@ private suspend fun ConversationDao.readMessages(chatId: Int): MutableMap<Int, C
             interrupted = row.interrupted,
             contentRevision = row.revision,
             extensions = extensions[row.id].orEmpty(),
-            senderId = row.sender
+            senderId = row.sender,
+            sentAt = row.sentAt
         )
         messages[message.id] = message
     }

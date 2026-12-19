@@ -24,6 +24,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.MessageEvents
+import io.github.kineks0_0.luminaweave.domain.chat.messageTime
 import io.github.kineks0_0.luminaweave.domain.plugin.WebPreferences
 import io.github.kineks0_0.luminaweave.domain.plugin.DefaultPageHeight
 import io.github.kineks0_0.luminaweave.domain.library.ChatBooks
@@ -324,7 +325,7 @@ internal class AppState(
 
     private fun newChat(role: Role, openingIndex: Int = role.defaultOpening): Conversation {
         val opening = role.greeting(openingIndex, library.name(library.defaultPersona))
-        val path = if (opening.isBlank()) emptyList() else listOf(ChatMessage(1, 0, false, opening))
+        val path = if (opening.isBlank()) emptyList() else listOf(ChatMessage(1, 0, false, opening, sentAt = messageTime()))
         val chosen = if (path.isEmpty()) -1 else role.openingIds[openingIndex]
         return createChat(role, "", "刚刚", listOf(Branch(1, path, opening = chosen)))
     }

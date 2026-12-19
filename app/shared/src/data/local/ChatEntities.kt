@@ -71,6 +71,7 @@ internal class MessageRow(
     val interrupted: Boolean,
     @ColumnInfo(defaultValue = "0") val revision: Int,
     val sender: String?,
+    val sentAt: String?,
 )
 
 @Entity(tableName = "web_frame", primaryKeys = ["chat", "branch", "message", "page"])

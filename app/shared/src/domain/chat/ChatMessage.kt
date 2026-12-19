@@ -1,5 +1,12 @@
 package io.github.kineks0_0.luminaweave.domain.chat
 
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+// FurryBar 不含时区，保留消息产生时的本地时间。
+internal fun messageTime() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date())
+
 /** 消息 ID 在会话内唯一。多个分支共享同一段历史时，沿用相同的消息 ID。 */
 internal data class ChatMessage(
     val id: Int,
@@ -9,7 +16,8 @@ internal data class ChatMessage(
     val interrupted: Boolean = false,
     val contentRevision: Int = 0,
     val extensions: Map<String, MessageExtension> = emptyMap(),
-    val senderId: String? = null
+    val senderId: String? = null,
+    val sentAt: String? = null
 ) {
     fun extension(owner: String): String? =
         extensions[owner]?.takeIf { it.basedOnRevision == contentRevision }?.payload
