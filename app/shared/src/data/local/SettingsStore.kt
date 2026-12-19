@@ -4,14 +4,12 @@ import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
 import io.github.kineks0_0.luminaweave.domain.update.UpdatePreferences
 
-internal suspend fun ChatDatabase.readSettings(library: LibraryData, previousVersion: Int): Map<String, Int> {
-    val prefs = settings().preferences().associate { it.name to it.enabled }
+internal suspend fun ChatDatabase.applySettings(library: LibraryData, previousVersion: Int, prefs: Map<String, Int>) {
     library.bookBudget = prefs["bookBudget"] ?: 0
     library.recursionSteps = prefs["recursionSteps"] ?: 0
     library.retries = prefs["retries"] ?: 1
     library.tokenUnit = TokenUnit.entries[prefs["tokenUnit"] ?: 0]
     library.scanDepth = prefs["scanDepth"] ?: if (previousVersion in 1..5) migrateScanDepth(library) else library.scanDepth
-    return prefs
 }
 
 internal fun ChatStore.saveUpdates(settings: UpdatePreferences) {

@@ -21,6 +21,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.StartupState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.ui.chat.BranchOverview
@@ -60,11 +61,15 @@ import kotlinx.coroutines.launch
 internal fun AppContent(state: AppState, dark: Boolean, onWelcomeClosed: () -> Unit) {
     LuminaTheme(dark) {
         val colors = MaterialTheme.colorScheme
-        if (state.chats.isEmpty()) {
-            Box(Modifier.fillMaxSize().background(PageSurface), contentAlignment = Alignment.Center) {
-                if (state.storageFailed) Text("无法读取本地会话，请检查存储空间后重启。")
+        when (val startup = state.startup) {
+            StartupState.Ready -> Unit
+            else -> {
+                Box(Modifier.fillMaxSize().background(PageSurface), contentAlignment = Alignment.Center) {
+                    if (startup is StartupState.Failed) Text(startup.message, color = Ink)
+                    else CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+                }
+                return@LuminaTheme
             }
-            return@LuminaTheme
         }
         val home = state.plugins.selected()
         val sessionScroll = rememberLazyListState()

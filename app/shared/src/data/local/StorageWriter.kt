@@ -4,11 +4,14 @@ import androidx.compose.runtime.*
 import androidx.room.RoomDatabase
 import androidx.room.immediateTransaction
 import androidx.room.useWriterConnection
+import io.github.kineks0_0.luminaweave.StartupTimer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 
 internal class StorageWriter(builder: RoomDatabase.Builder<ChatDatabase>) {
     private val writes = Channel<suspend ChatDatabase.() -> Unit>(Channel.UNLIMITED)
+    val startup = StartupTimer()
+    val display = CompletableDeferred<ChatStore.Display?>()
     val loaded = CompletableDeferred<ChatStore.Saved?>()
     var failed by mutableStateOf(false)
         private set
@@ -23,18 +26,25 @@ internal class StorageWriter(builder: RoomDatabase.Builder<ChatDatabase>) {
     // 草稿、发送和流式正文按操作顺序落盘，避免旧内容覆盖后续操作。
     private val writer = CoroutineScope(Dispatchers.IO).launch {
         try {
-            val builtIns = readBuiltInPlugins()
             val db = builder.setDriver(ChatDriver())
                 .addMigrations(*legacyMigrations())
                 .build()
             try {
-                loaded.complete(db.transaction { restore(builtIns) })
+                val prefs = db.settings().preferences().associate { it.name to it.enabled }
+                display.complete(ChatStore.Display(prefs))
+                startup.mark("room-preferences")
+                val builtIns = readBuiltInPlugins()
+                startup.mark("built-in-plugins")
+                val saved = db.transaction { restore(builtIns, prefs, startup) }
+                startup.mark("storage-ready")
+                loaded.complete(saved)
                 for (write in writes) db.write()
             } finally {
                 db.close()
             }
         } catch (e: Exception) {
             failed = true
+            display.complete(null)
             loaded.complete(null)
             writes.cancel()
             e.printStackTrace()

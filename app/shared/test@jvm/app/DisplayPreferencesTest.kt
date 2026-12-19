@@ -1,8 +1,40 @@
 package io.github.kineks0_0.luminaweave.app
 
+import androidx.lifecycle.viewModelScope
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import io.github.kineks0_0.luminaweave.data.local.ChatStore
 import kotlin.test.*
+import kotlinx.coroutines.cancel
 
 class DisplayPreferencesTest {
+    @Test
+    fun displaySettingsApplyEvenWhenConversationRestoreFails() = withEmptyDatabase { path ->
+        reopen(path) { state ->
+            assertEquals(StartupState.Ready, state.startup)
+            state.changeAppearance(Appearance.Dark)
+            state.changeUiScale(95)
+            state.changeFollowSystemFontScale(false)
+        }
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("UPDATE branch SET tip=999")
+        }
+        val store = ChatStore(path)
+        val state = AppState(false, store)
+        try {
+            assertEquals(StartupState.Loading, state.startup)
+            state.restore()
+            assertIs<StartupState.Failed>(state.startup)
+            assertTrue(state.chats.isEmpty())
+            assertEquals(Appearance.Dark, state.appearance)
+            assertEquals(95, state.uiScalePercent)
+            assertFalse(state.followSystemFontScale)
+        } finally {
+            state.viewModelScope.cancel()
+            store.close().join()
+        }
+    }
+
     @Test
     fun appearanceFollowsSystemUnlessOverridden() = withDatabase { path ->
         reopen(path) { state ->

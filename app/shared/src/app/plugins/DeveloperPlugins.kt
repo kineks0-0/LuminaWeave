@@ -20,7 +20,7 @@ internal class DeveloperPlugins(
     val frontendUpdated get() = update != null
 
     suspend fun loadFrontend() {
-        if (bundled == null) bundled = readTavernFrontend()
+        if (bundled == null) bundled = withContext(Dispatchers.IO) { readTavernFrontend() }
     }
 
     val installed = mutableStateListOf<PluginPackage>()

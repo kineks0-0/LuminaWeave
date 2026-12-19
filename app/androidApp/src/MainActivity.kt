@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
             LuminaApp(
                 showWelcome = !preferences.getBoolean("seen", false),
                 databasePath = noBackupFilesDir.resolve("chats.db").path,
+                onReady = { reportFullyDrawn() },
                 onDarkThemeChanged = { dark ->
                     darkBars = dark
                     enableEdgeToEdge(bars, bars)

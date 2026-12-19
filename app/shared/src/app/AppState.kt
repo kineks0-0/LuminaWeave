@@ -47,6 +47,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 
@@ -76,6 +78,8 @@ internal class AppState(
     private val store: ChatStore? = null,
     private val client: ChatClient = ChatCompletions
 ) : ViewModel() {
+    var startup by mutableStateOf<StartupState>(if (store == null) StartupState.Ready else StartupState.Loading)
+        private set
     // 打开会话会将它移到首位，与数据库按最近访问时间恢复的顺序一致。
     val chats = mutableStateListOf<Conversation>()
     val events = MessageEvents()
@@ -226,14 +230,42 @@ internal class AppState(
     }
 
     suspend fun restore() {
-        plugins.loadFrontend()
-        tavern.start(viewModelScope)
-        if (store == null) {
-            if (plugins.installed.isEmpty()) plugins.installed.addAll(readBuiltInPlugins())
-            return
+        if (store != null && startup != StartupState.Loading) return
+        try {
+            coroutineScope {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    plugins.loadFrontend()
+                    store?.startup?.mark("tavern-frontend")
+                }
+                store?.display?.await()?.let { display ->
+                    appearance = Appearance.entries.getOrNull(display.appearance) ?: Appearance.System
+                    uiScalePercent = display.uiScalePercent.takeIf { it in UiScaleSteps } ?: 100
+                    followSystemFontScale = display.followSystemFontScale
+                    store.startup.mark("display-applied")
+                }
+            }
+            tavern.start(viewModelScope)
+            if (store == null) {
+                if (plugins.installed.isEmpty()) plugins.installed.addAll(readBuiltInPlugins())
+                return
+            }
+            val saved = store.loaded.await()
+            if (saved == null) {
+                startup = StartupState.Failed("无法读取本地数据，请重启应用。")
+                return
+            }
+            applySaved(saved, store)
+            startup = StartupState.Ready
+            store.startup.mark("state-ready")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.printStackTrace()
+            startup = StartupState.Failed("应用初始化失败，请重启应用。")
         }
-        if (chats.isNotEmpty()) return
-        val saved = store.loaded.await() ?: return
+    }
+
+    private fun applySaved(saved: ChatStore.Saved, store: ChatStore) {
         library = saved.library
         updates.restore(saved.updates)
         tavern.scopes.putAll(saved.tavernScopes)
@@ -244,12 +276,9 @@ internal class AppState(
         inlinePages = saved.inlinePages
         restrictTavernNetwork = saved.restrictTavernNetwork
         pageHeight = saved.pageHeight
-        appearance = Appearance.entries.getOrNull(saved.appearance) ?: Appearance.System
         streamingAnimation = StreamingAnimation.entries.getOrNull(saved.streamingAnimation) ?: StreamingAnimation.Fade
         smoothStreaming = saved.smoothStreaming
         streamingFollow = StreamingFollow.entries.getOrNull(saved.streamingFollow) ?: StreamingFollow.Spring
-        uiScalePercent = saved.uiScalePercent.takeIf { it in UiScaleSteps } ?: 100
-        followSystemFontScale = saved.followSystemFontScale
         if (saved.chats.isEmpty()) {
             chats.add(newChat(library.roles.first()))
             store.insert(chats)

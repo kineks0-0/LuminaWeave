@@ -5,16 +5,20 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.ui.settings.appVersionName
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.StartupState
 import io.github.kineks0_0.luminaweave.data.local.chatStoreFactory
 import io.github.kineks0_0.luminaweave.ui.AppContent
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
@@ -31,15 +35,25 @@ fun App() = LuminaApp()
 @Composable
 fun LuminaApp(
     showWelcome: Boolean = true, databasePath: String? = null,
+    onReady: () -> Unit = {},
     onDarkThemeChanged: (Boolean) -> Unit = {}, onWelcomeClosed: () -> Unit = {}
 ) {
     val createStore = chatStoreFactory()
-    val state = viewModel { AppState(showWelcome, databasePath?.let(createStore)) }
-    LaunchedEffect(state) { state.restore() }
+    val state = viewModel {
+        AppState(showWelcome, databasePath?.let(createStore)).also { app ->
+            app.viewModelScope.launch { app.restore() }
+        }
+    }
+    if (state.startup == StartupState.Ready && databasePath != null) {
+        LaunchedEffect(state) {
+            withFrameNanos { }
+            onReady()
+        }
+    }
     val updates = state.updates
     val version = appVersionName()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    if (databasePath != null && version != null && state.chats.isNotEmpty() &&
+    if (databasePath != null && version != null && state.startup == StartupState.Ready &&
         state.panel != Panel.Welcome && updates.preferences.automatic) {
         LaunchedEffect(lifecycle, updates, updates.preferences.prereleases) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {

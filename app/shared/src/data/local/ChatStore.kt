@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.data.local
 
 import androidx.room.RoomDatabase
+import io.github.kineks0_0.luminaweave.StartupTimer
 import io.github.kineks0_0.luminaweave.domain.chat.ConversationStore
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.plugin.DefaultPageHeight
@@ -18,6 +19,8 @@ internal class ChatStore private constructor(internal val writer: StorageWriter)
     ConversationStore by RoomConversationStore(writer) {
     constructor(builder: RoomDatabase.Builder<ChatDatabase>) : this(StorageWriter(builder))
 
+    val startup get() = writer.startup
+    val display get() = writer.display
     val loaded get() = writer.loaded
     val failed get() = writer.failed
     val operationFailed get() = writer.operationFailed
@@ -29,10 +32,16 @@ internal class ChatStore private constructor(internal val writer: StorageWriter)
     val presetSaveFailed get() = presets.presetSaveFailed
     fun savePreset(preset: PromptPreset, settings: PromptSettings) = presets.savePreset(preset, settings)
 
+    class Display(prefs: Map<String, Int>) {
+        val appearance = prefs["appearance"] ?: 0
+        val uiScalePercent = prefs["uiScalePercent"] ?: 100
+        val followSystemFontScale = prefs["followSystemFontScale"] != 0
+    }
+
     data class Saved(
         val chats: List<SavedChat>, val library: LibraryData, val showNav: Boolean, val developerMode: Boolean,
-        val appearance: Int, val streamingAnimation: Int, val smoothStreaming: Boolean, val streamingFollow: Int,
-        val uiScalePercent: Int, val followSystemFontScale: Boolean, val inlinePages: Boolean,
+        val streamingAnimation: Int, val smoothStreaming: Boolean, val streamingFollow: Int,
+        val inlinePages: Boolean,
         val tavernEnabled: Boolean, val tavernHelper: Boolean, val restrictTavernNetwork: Boolean,
         val pageHeight: IntRange, val webPreferences: WebPreferences, val webFrames: Map<WebFrameKey, WebFrameSize>,
         val plugins: List<PluginPackage>,
@@ -42,15 +51,20 @@ internal class ChatStore private constructor(internal val writer: StorageWriter)
     )
 }
 
-internal suspend fun ChatDatabase.restore(builtIns: List<PluginPackage>): ChatStore.Saved {
+internal suspend fun ChatDatabase.restore(
+    builtIns: List<PluginPackage>, prefs: Map<String, Int>, startup: StartupTimer
+): ChatStore.Saved {
     val version = settings().legacyVersion()
     if (version != null && version < 13) library().migrateBooks(version)
     val previousVersion = version ?: 15
     val library = library().readLibrary()
+    startup.mark("library")
     presets().readPresets(library)
     models().readModels(library)
+    startup.mark("presets-models")
     val chats = conversations().readChats(library, previousVersion)
-    val prefs = readSettings(library, previousVersion)
+    startup.mark("conversations")
+    applySettings(library, previousVersion, prefs)
     val updates = settings().updates()?.let {
         UpdatePreferences(it.automatic, it.prereleases, it.checkedAt, it.ignored)
     } ?: UpdatePreferences()
@@ -64,12 +78,9 @@ internal suspend fun ChatDatabase.restore(builtIns: List<PluginPackage>): ChatSt
         library = library,
         showNav = prefs["navigation"] != 0,
         developerMode = prefs["developerMode"] == 1,
-        appearance = prefs["appearance"] ?: 0,
         streamingAnimation = prefs["streamingAnimation"] ?: 0,
         smoothStreaming = prefs["smoothStreaming"] == 1,
         streamingFollow = prefs["streamingFollow"] ?: -1,
-        uiScalePercent = prefs["uiScalePercent"] ?: 100,
-        followSystemFontScale = prefs["followSystemFontScale"] != 0,
         inlinePages = prefs["inlinePages"] == 1,
         tavernEnabled = prefs["tavernEnabled"] == 1,
         tavernHelper = prefs["tavernHelper"] != 0,
