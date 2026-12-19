@@ -7,6 +7,12 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams
 import android.webkit.*
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewOutcomeReceiver
+import androidx.webkit.WebViewStartUpConfig
+import androidx.webkit.WebViewStartUpResult
+import androidx.webkit.WebViewStartupException
+import kotlinx.coroutines.asExecutor
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
 import io.github.kineks0_0.luminaweave.app.plugins.lodashLibrary
@@ -35,6 +41,25 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
 internal actual val supportsWebPanels = true
+
+// 预热、角色脚本和消息网页共用一次初始化。失败时沿用创建网页时的回退逻辑。
+private var webStartup: CompletableDeferred<Unit>? = null
+
+private suspend fun awaitWebStartup(context: Context) {
+    val startup = webStartup ?: CompletableDeferred<Unit>().also { done ->
+        webStartup = done
+        val executor = Dispatchers.IO.asExecutor()
+        val config = WebViewStartUpConfig.Builder { task ->
+            executor.execute { runCatching { task.run() }.onFailure { done.complete(Unit) } }
+        }.build()
+        WebViewCompat.startUpWebView(context.applicationContext, config,
+            object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
+                override fun onResult(result: WebViewStartUpResult) { done.complete(Unit) }
+                override fun onError(error: WebViewStartupException) { done.complete(Unit) }
+            })
+    }
+    startup.await()
+}
 
 private class InlineWebView(context: Context, val minHeightPx: Int) : WebView(context) {
     val stats = PageStats(this)
@@ -131,6 +156,7 @@ private class WebPanelCache(val options: WebPerformance, private val latestLimit
     }
 
     suspend fun prewarm(context: Context, minimum: Int) {
+        if (options.warm > 0) awaitWebStartup(context)
         repeat(options.warm) {
             withFrameNanos { }
             awaitCreationFrame()
@@ -429,6 +455,7 @@ private fun LiveWebPanel(
             var granted by remember { mutableStateOf(false) }
             if (granted || !scrolling || !cache.options.defer) LaunchedEffect(Unit) {
                 cache.loads.withPermit {
+                    awaitWebStartup(context)
                     cache.awaitCreationFrame()
                     granted = true
                     complete.await()
@@ -440,6 +467,16 @@ private fun LiveWebPanel(
             }
             complete
         } else null
+        if (loading == null && cached == null) {
+            var ready by remember { mutableStateOf(webStartup?.isCompleted == true) }
+            if (!ready) {
+                LaunchedEffect(Unit) {
+                    awaitWebStartup(context)
+                    ready = true
+                }
+                return
+            }
+        }
         val instance = cached ?: remember {
             runCatching {
                 val start = System.nanoTime()

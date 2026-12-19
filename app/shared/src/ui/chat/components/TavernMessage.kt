@@ -79,9 +79,9 @@ internal fun TavernMessage(
 internal fun TavernPage.bridge(message: ChatMessage, filled: () -> Unit = {}): WebBridge? {
     if (WebDependency.Helper !in LocalTavernWeb.current.dependencies) return null
     val session = LocalTavernWeb.current.session ?: return null
+    val script = helper ?: return null
     val data = session.snapshot ?: return null
     val scope = rememberCoroutineScope()
-    val script = helper ?: return null
     return WebBridge("(data, post) => ($script)(data, ${message.id}, post)", data) { action ->
         scope.launch {
             try {
