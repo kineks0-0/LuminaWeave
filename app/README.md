@@ -20,7 +20,7 @@ Both launchers call [LuminaApp](./shared/src/App.kt). The code under `shared/src
 | [app](./shared/src/app) | App state, navigation, and restoring conversations with their storage and model clients |
 | [ui](./shared/src/ui) | Chat, sessions, library, and settings screens. Shared controls live in `components` and styles in `theme`. |
 | [domain](./shared/src/domain) | Conversation branches, characters, personas, library references, prompt composition, and model budgets |
-| [data](./shared/src/data) | SQLite persistence in `local` and the Chat Completions client in `remote` |
+| [data](./shared/src/data) | Room persistence in `local` and the Chat Completions client in `remote` |
 | [platform](./shared/src/platform) | Platform capabilities and service keys, with matching implementations in `src@android/platform` and `src@jvm/platform` |
 
 Keep business models with their feature in `domain`. [Conversation](./shared/src/domain/chat/Conversation.kt)

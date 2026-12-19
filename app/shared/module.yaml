@@ -13,6 +13,7 @@ dependencies:
   - $libs.androidx.lifecycle.viewmodel.compose
   - $libs.androidx.lifecycle.runtime.compose
   - androidx.navigationevent:navigationevent-compose:1.1.1
+  - $libs.androidx.room.runtime
   - androidx.sqlite:sqlite-bundled:2.6.2
   - ai.koog:prompt-executor-openai-client:1.4.0
   - ai.koog:http-client-ktor:1.4.0
@@ -35,9 +36,27 @@ test-dependencies@jvm:
   - $libs.kotlinx.coroutines.swing
 
 settings:
+  kotlin:
+    freeCompilerArgs:
+      - -Xexpect-actual-classes
+    ksp:
+      processors:
+        - $libs.androidx.room.compiler
   compose:
     enabled: true
     resources:
       packageName: io.github.kineks0_0.luminaweave.resources
       # Generate public accessors so other modules (and previews) can use Res.*
       exposedAccessors: true
+
+settings@android:
+  kotlin:
+    ksp:
+      processorOptions:
+        room.schemaLocation: ./schemas@android
+
+settings@jvm:
+  kotlin:
+    ksp:
+      processorOptions:
+        room.schemaLocation: ./schemas@jvm

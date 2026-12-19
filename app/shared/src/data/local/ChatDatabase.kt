@@ -1,0 +1,58 @@
+package io.github.kineks0_0.luminaweave.data.local
+
+import androidx.room.*
+
+@Database(
+    entities = [
+        TavernScopeRow::class,
+        PluginViewRow::class,
+        DeveloperPluginRow::class,
+        PluginSettingRow::class,
+        ChatPluginRow::class,
+        ChatRow::class,
+        BranchRow::class,
+        MessageRow::class,
+        WebFrameRow::class,
+        PreferenceRow::class,
+        LibraryRow::class,
+        CharacterCardRow::class,
+        RegexScriptRow::class,
+        BookRulesRow::class,
+        WorldBookRow::class,
+        BookEditRow::class,
+        BookEntryRow::class,
+        PersonaRow::class,
+        PresetUseRow::class,
+        PromptSettingRow::class,
+        RoleBookRow::class,
+        PersonaUseRow::class,
+        ModelUseRow::class,
+        ServiceRow::class,
+        ModelConfigRow::class,
+        ModelLimitsRow::class,
+        UpdateSettingsRow::class,
+        ModelCatalogRow::class,
+        ModelThinkingRow::class,
+        RequestPartRow::class,
+        PinnedRoleRow::class,
+        MessageExtensionRow::class,
+        GlobalBookRow::class,
+        PersonaBookRow::class,
+        ChatBookRow::class,
+        ChatSummaryRow::class,
+        RequestScopeRow::class,
+    ],
+    version = 15
+)
+@ConstructedBy(ChatDatabaseConstructor::class)
+internal abstract class ChatDatabase : RoomDatabase() {
+    abstract fun store(): ChatDao
+}
+
+@Suppress("KotlinNoActualForExpect")
+internal expect object ChatDatabaseConstructor : RoomDatabaseConstructor<ChatDatabase> {
+    override fun initialize(): ChatDatabase
+}
+
+@androidx.compose.runtime.Composable
+internal expect fun chatStoreFactory(): (String) -> ChatStore

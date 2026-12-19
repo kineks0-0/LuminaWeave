@@ -15,7 +15,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.ui.settings.appVersionName
 import io.github.kineks0_0.luminaweave.app.AppState
-import io.github.kineks0_0.luminaweave.data.local.ChatStore
+import io.github.kineks0_0.luminaweave.data.local.chatStoreFactory
 import io.github.kineks0_0.luminaweave.ui.AppContent
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalSmoothStreaming
@@ -33,7 +33,8 @@ fun LuminaApp(
     showWelcome: Boolean = true, databasePath: String? = null,
     onDarkThemeChanged: (Boolean) -> Unit = {}, onWelcomeClosed: () -> Unit = {}
 ) {
-    val state = viewModel { AppState(showWelcome, databasePath?.let(::ChatStore)) }
+    val createStore = chatStoreFactory()
+    val state = viewModel { AppState(showWelcome, databasePath?.let(createStore)) }
     LaunchedEffect(state) { state.restore() }
     val updates = state.updates
     val version = appVersionName()
