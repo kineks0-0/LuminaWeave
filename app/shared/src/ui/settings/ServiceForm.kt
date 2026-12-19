@@ -160,12 +160,13 @@ internal class ModelSource(
 @Composable
 internal fun ChooseModels(
     source: ModelSource, existing: Set<String>, initial: List<String>, single: Boolean, unit: TokenUnit,
-    close: () -> Unit, apply: (Set<String>) -> Unit
+    close: () -> Unit, selection: MutableState<Set<String>> = remember { mutableStateOf(initial.toSet()) },
+    apply: (Set<String>) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(source) { if (!source.fetched) source.refresh() }
     ModelSelectionSheet(source.options, source.service?.icon ?: chatCompletionsIcon, unit, existing, initial,
-        single, source.loading, source.error, { scope.launch { source.refresh() } }, close, apply)
+        single, source.loading, source.error, { scope.launch { source.refresh() } }, close, selection, apply)
 }
 
 @Composable
@@ -178,6 +179,7 @@ private fun ModelBatchFields(
     var editing by remember { mutableStateOf<ModelDraft?>(null) }
     val rows = batch.rows
     val ids = rows.map { it.model.modelId }
+    val selection = remember(batch, ids) { mutableStateOf(ids.toSet()) }
     val unit = state.library.tokenUnit
     val provider = target?.icon ?: chatCompletionsIcon
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -238,9 +240,9 @@ private fun ModelBatchFields(
             }
         }
     }
-    if (choosing) ChooseModels(source, existing, ids, false, unit, { choosing = false }) { selection ->
-        batch.applySelection(selection, existing, source.options)
-        if (editing?.model?.modelId !in selection) editing = null
+    if (choosing) ChooseModels(source, existing, ids, false, unit, { choosing = false }, selection) { chosen ->
+        batch.applySelection(chosen, existing, source.options)
+        if (editing?.model?.modelId !in chosen) editing = null
         choosing = false
     }
 }

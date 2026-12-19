@@ -39,12 +39,12 @@ internal fun ModelSelectionSheet(
     options: ModelOptions, provider: DrawableResource, unit: TokenUnit,
     existing: Set<String>, initial: List<String>, single: Boolean,
     loading: Boolean, error: String?, refresh: () -> Unit,
-    close: () -> Unit, apply: (Set<String>) -> Unit
+    close: () -> Unit, selection: MutableState<Set<String>>, apply: (Set<String>) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var onlySelected by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf(initial.toSet()) }
-    val ids = remember(options) { (options.available + initial).distinct() }
+    var selected by selection
+    val ids = remember(options) { (options.available + initial + selected).distinct() }
     val term = query.trim()
     val matches = ids.filter { it.contains(term, ignoreCase = true) && (!onlySelected || it in selected) }
     val selectable = matches.filterNot { it in existing }
@@ -104,7 +104,10 @@ internal fun ModelSelectionSheet(
                 }
             }
             Row(Modifier.padding(top = RowPadding), horizontalArrangement = Arrangement.spacedBy(IconGap)) {
-                TextButton(close, Modifier.weight(1f).heightIn(min = TouchTarget)) { Text("取消") }
+                TextButton({
+                    selected = initial.toSet()
+                    close()
+                }, Modifier.weight(1f).heightIn(min = TouchTarget)) { Text("取消") }
                 if (!single) PrimaryButton({ apply(selected) }, Modifier.weight(2f).heightIn(min = TouchTarget),
                     enabled = !loading) {
                     Text("应用（${selected.size}）")
