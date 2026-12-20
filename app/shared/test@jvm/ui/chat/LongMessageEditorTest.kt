@@ -45,7 +45,7 @@ class LongMessageEditorTest {
             settle()
             assertEquals(125, heights.last())
             assertTrue(heights.any { it in (single + 1) until 125 })
-            assertNotNull(control("${hint.value} 空格键补全"))
+            assertNotNull(control("${hint.value} 空格补全"))
             val scroll = nodes().single {
                 val range = it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
                 range != null && range.maxValue() > 0f
@@ -58,7 +58,7 @@ class LongMessageEditorTest {
             keyboardVisible.value = false
             settle()
             assertTrue(input()[SemanticsProperties.Focused])
-            assertNull(control("${hint.value} 空格键补全"))
+            assertNull(control("${hint.value} 空格补全"))
             assertTrue(heights.any { it in (single + 1) until 125 })
             assertEquals(single, heights.last())
             assertTrue(heights.max() <= 125)

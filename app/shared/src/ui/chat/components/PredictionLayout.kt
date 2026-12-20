@@ -53,7 +53,7 @@ internal fun PredictionLayout(
 
 @Composable
 private fun InlinePrediction(draft: String, hint: String, expanded: Boolean, draftLines: Int) {
-    val label = if (draft.isEmpty()) "空格键补全" else "双击空格补全"
+    val label = if (draft.isEmpty()) "空格补全" else "双击空格补全"
     val text = buildAnnotatedString {
         // 与编辑器共用排版，正文只由编辑器绘制。
         if (draft.isNotEmpty()) withStyle(SpanStyle(color = Color.Transparent)) {
