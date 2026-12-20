@@ -91,6 +91,15 @@ internal class StorageWriter(builder: RoomDatabase.Builder<ChatDatabase>) {
         enqueue { transaction(block) }
     }
 
+    fun enqueueTransaction(block: suspend ChatDatabase.() -> Unit): CompletableDeferred<Boolean> {
+        val result = CompletableDeferred<Boolean>()
+        enqueue(onFailure = { result.complete(false) }) {
+            transaction(block)
+            result.complete(true)
+        }
+        return result
+    }
+
     // 需要确认写入结果的操作在事务成功后再更新界面或发布事件。
     suspend fun commit(block: suspend ChatDatabase.() -> Unit): Boolean {
         return awaitResult { transaction(block) } != null

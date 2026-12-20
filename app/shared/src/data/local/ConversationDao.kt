@@ -13,7 +13,7 @@ internal interface ConversationDao {
     @Query("""SELECT c.*, substr(m.body, 1, 120) AS preview
         FROM chat c LEFT JOIN branch b ON b.chat=c.id AND b.id=c.active
         LEFT JOIN message m ON m.chat=c.id AND m.id=CASE WHEN c.node=0 THEN b.tip ELSE c.node END
-        ORDER BY c.recent DESC""")
+        ORDER BY c.status='Hidden', c.recent DESC""")
     suspend fun chats(): List<ChatPreview>
 
     @Query("SELECT * FROM message_extension WHERE chat=:chat")
@@ -86,8 +86,11 @@ internal interface ConversationDao {
     @Query("DELETE FROM chat WHERE id=:id")
     suspend fun deleteChatById(id: Int)
 
-    @Query("INSERT INTO chat VALUES(:id,:role,:title,:time,(SELECT coalesce(max(recent),0)+1 FROM chat),:active,0)")
-    suspend fun insertChat(id: Int, role: String, title: String, time: String, active: Int)
+    @Query("INSERT INTO chat VALUES(:id,:role,:title,:time,(SELECT coalesce(max(recent),0)+1 FROM chat),:active,0,:status)")
+    suspend fun insertChat(id: Int, role: String, title: String, time: String, active: Int, status: String)
+
+    @Query("UPDATE chat SET status=:status WHERE id=:id")
+    suspend fun setStatus(id: Int, status: String)
 
     @Insert
     suspend fun insertBranch(row: BranchRow)

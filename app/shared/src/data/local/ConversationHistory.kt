@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.data.local
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
@@ -22,7 +23,8 @@ internal class SavedChat(
     val selectedBranchId: Int,
     val node: Int,
     val lastRequest: RequestSnapshot?,
-    val pendingPreview: String?
+    val pendingPreview: String?,
+    val status: ChatStatus
 )
 
 internal class ConversationHistory(val paths: List<Branch>, val lastRequest: RequestSnapshot?)
@@ -38,7 +40,7 @@ internal suspend fun ConversationDao.readChats(library: LibraryData, previousVer
         val full = chats.isEmpty() || previousVersion < 4
         val paths = branches.getValue(id)
         val chat = SavedChat(
-            id = id,
+            id = id, status = ChatStatus.valueOf(row.status),
             role = role,
             title = row.title,
             time = row.time,

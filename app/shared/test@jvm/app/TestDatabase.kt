@@ -9,6 +9,18 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.assertFalse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
+
+internal suspend fun AppState.sendFirstMessage() = coroutineScope {
+    val chat = current
+    chat.draft = "你好"
+    chat.send(this)
+    withTimeout(3000) { while (chat.status == ChatStatus.Draft) yield() }
+    chat.stop()
+}
 
 internal suspend fun reopen(path: String, client: ChatClient = ChatCompletions, check: suspend (AppState) -> Unit) {
     val store = ChatStore(path)

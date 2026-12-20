@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.domain.chat
 import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
 import io.github.kineks0_0.luminaweave.domain.prompt.RequestSnapshot
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
+import kotlinx.coroutines.Deferred
 
 /** 会话运行时只提交变更，数据库的打开、恢复和关闭由应用管理。 */
 internal interface ConversationStore {
@@ -15,7 +16,7 @@ internal interface ConversationStore {
     fun request(chat: Int, snapshot: RequestSnapshot)
     suspend fun saveSummary(chat: Int, branch: Int, summary: MemorySummary): Boolean
     fun updateReply(chat: Int, message: ChatMessage)
-    fun reject(chat: Int, branch: Branch, user: Int)
+    fun reject(chat: Int, branch: Branch, user: Int, restoreDraft: Boolean)
 
     fun saveBranch(
         chat: Int,
@@ -25,5 +26,5 @@ internal interface ConversationStore {
         clearDraftOf: Int? = null,
         inherited: Map<PersonaUse, String> = emptyMap(),
         copyHistory: Boolean = false
-    )
+    ): Deferred<Boolean>
 }

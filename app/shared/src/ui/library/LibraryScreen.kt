@@ -99,6 +99,14 @@ internal fun Library(state: AppState) {
             }
         }
     }
+    persona?.let { PersonaEditor(state, it) { persona = null } }
+    if (creatingBook || imported != null) BookEditor(state, imported) { creatingBook = false; imported = null }
+    if (invalidBook) AlertDialog(onDismissRequest = { invalidBook = false }, title = { Text("无法识别世界书 JSON") },
+        confirmButton = { TextButton({ invalidBook = false }) { Text("知道了") } })
+}
+
+@Composable
+internal fun CharacterImportError(state: AppState) {
     state.importError?.let { error ->
         val close = { state.importError = null }
         AlertDialog(onDismissRequest = close, containerColor = PanelSurface,
@@ -115,10 +123,6 @@ internal fun Library(state: AppState) {
             },
             dismissButton = { if (error.plainPng != null) TextButton(close) { Text("取消") } })
     }
-    persona?.let { PersonaEditor(state, it) { persona = null } }
-    if (creatingBook || imported != null) BookEditor(state, imported) { creatingBook = false; imported = null }
-    if (invalidBook) AlertDialog(onDismissRequest = { invalidBook = false }, title = { Text("无法识别世界书 JSON") },
-        confirmButton = { TextButton({ invalidBook = false }) { Text("知道了") } })
 }
 
 @Composable

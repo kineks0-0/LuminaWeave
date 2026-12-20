@@ -2,6 +2,11 @@ package io.github.kineks0_0.luminaweave.ui.chat
 
 import io.github.kineks0_0.luminaweave.ui.settings.TokenPrompt
 import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
+import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
+import io.github.kineks0_0.luminaweave.platform.FileKind
+import io.github.kineks0_0.luminaweave.platform.rememberFilePicker
+import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
+import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -39,7 +44,24 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable
 internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () -> Unit) {
-    val chat = state.current
+    val chat = state.currentOrNull
+    if (chat == null) {
+        val importCard = rememberFilePicker(FileKind.Character, state::importCharacter)
+        Box(Modifier.fillMaxSize()) {
+            IconButton(openDrawer, Modifier.padding(12.dp)) { Glyph(AppIcons.Menu, "打开会话侧边栏", 34) }
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (state.library.roles.isEmpty()) {
+                    Text("暂无角色", style = DetailTitleStyle)
+                    Spacer(Modifier.height(16.dp))
+                    PrimaryButton({ state.characterDraft = CharacterDraft() }) { Text("创建角色", color = OnInk) }
+                    TextButton(importCard) { Text("导入角色") }
+                } else {
+                    PrimaryButton({ state.tab = Tab.Library }) { Text("选择角色开始聊天", color = OnInk) }
+                }
+            }
+        }
+        return
+    }
     if (state.panel == null && chat.draft.isNotBlank()) {
         chat.memory.chatModel?.let { TokenPrompt(it) }
     }

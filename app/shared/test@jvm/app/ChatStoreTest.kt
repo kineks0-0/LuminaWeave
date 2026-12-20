@@ -3,7 +3,7 @@ package io.github.kineks0_0.luminaweave.app
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.data.local.ChatStore
-import io.github.kineks0_0.luminaweave.data.local.deleteChat
+import io.github.kineks0_0.luminaweave.data.local.deleteSelection
 import io.github.kineks0_0.luminaweave.data.local.history
 import io.github.kineks0_0.luminaweave.data.local.saveCharacter
 import io.github.kineks0_0.luminaweave.data.local.setChatPlugin
@@ -19,8 +19,10 @@ import kotlinx.coroutines.coroutineScope
 class ChatStoreTest {
     @Test
     fun upgradeKeepsOldMessagesAndStoresNewTimestamps() = withDatabase { path ->
-        reopen(path) { it.start(Role.Lan) }
+        reopen(path) { it.start(Role.Lan); it.current.draft = "未发送" }
         BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("ALTER TABLE chat DROP COLUMN status")
+            db.execSQL("ALTER TABLE model_config DROP COLUMN tokenizer")
             db.execSQL("ALTER TABLE message DROP COLUMN sentAt")
             db.execSQL("PRAGMA user_version = 16")
         }
@@ -50,7 +52,7 @@ class ChatStoreTest {
         try {
             val chat = checkNotNull(store.loaded.await()).chats.single { it.title == "东岸来信" }
             assertTrue(store.setChatPlugin(chat.id, "timeline", true))
-            assertFalse(store.deleteChat(chat.id, null))
+            assertFalse(store.deleteSelection(listOf(chat.id), emptyList(), null, false))
         } finally {
             store.close().join()
         }

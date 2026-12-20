@@ -91,7 +91,7 @@ internal fun Sidebar(state: AppState, drawer: DrawerState, close: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
             }
         }
-        val sessions = if (role == null) state.chats.take(8) else state.chats.filter { it.role == role }
+        val sessions = if (role == null) state.sessions.take(8) else state.sessions.filter { it.role == role }
         items(sessions, key = { it.id }) { chat ->
             ChatRow(state, chat, showPortrait = role == null) {
                 state.requestOpen(chat)

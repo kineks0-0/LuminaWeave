@@ -11,6 +11,8 @@ import io.github.kineks0_0.luminaweave.domain.plugin.tavernPageOwner
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.RequestSnapshot
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
+import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
+import kotlinx.coroutines.Deferred
 import kotlinx.serialization.json.*
 
 internal class RoomConversationStore(private val writer: StorageWriter) : ConversationStore {
@@ -70,10 +72,11 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         }
     }
 
-    override fun reject(chat: Int, branch: Branch, user: Int) {
+    override fun reject(chat: Int, branch: Branch, user: Int, restoreDraft: Boolean) {
         val parent = branch.messages.lastOrNull()?.id ?: 0
         val draft = branch.draft
         writer.writeTransaction {
+            if (restoreDraft) conversations().setStatus(chat, "Draft")
             conversations().deleteMessageByChatAndId(chat, user)
             conversations().updateBranchTip(parent, draft, chat, branch.id)
         }
@@ -96,7 +99,7 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         clearDraftOf: Int?,
         inherited: Map<PersonaUse, String>,
         copyHistory: Boolean
-    ) {
+    ): Deferred<Boolean> {
         // 入队前读取可变状态，避免后台执行时读到下一次编辑的草稿或分支末尾。
         val tip = branch.messages.lastOrNull()?.id ?: 0
         val draft = branch.draft
@@ -109,8 +112,9 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         val changes = if (copyHistory) branch.messages.mapNotNull { node ->
             node.extensions[owner]?.let { node.id to it }
         } else emptyList()
-        writer.writeTransaction {
+        return writer.enqueueTransaction {
             val dao = conversations()
+            if (message?.fromUser == true) dao.setStatus(chat, "Saved")
             if (message != null) saveMessage(chat, message)
             dao.putBranch(BranchRow(chat, branch.id, tip, draft, waiting, visited, opening, position))
             if (select) dao.activateBranch(branch.id, chat)
@@ -126,7 +130,15 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
     }
 }
 
-internal suspend fun ChatStore.deleteChat(id: Int, replacement: Conversation?) = writer.commit {
+internal suspend fun ChatStore.deleteSelection(
+    chats: List<Int>, roles: List<LibraryItem>, replacement: LibraryItem?, choosingRole: Boolean
+) = writer.commit {
+    if (choosingRole) settings().putPreference(PreferenceRow("choosingRole", 1))
+    for (id in chats) removeChat(id)
+    for (role in roles) removeItem(role, replacement)
+}
+
+private suspend fun ChatDatabase.removeChat(id: Int) {
     val dao = conversations()
     frames().deleteWebFrameByChat(id)
     dao.deleteMessageExtensionByChat(id)
@@ -142,25 +154,23 @@ internal suspend fun ChatStore.deleteChat(id: Int, replacement: Conversation?) =
     plugins().deleteChatPluginByChat(id)
     plugins().deletePluginViewByChat(id)
     dao.deleteChatById(id)
-    // 删除最后一条会话时原子地补一条空会话。
-    if (replacement != null) insertChat(initial(replacement))
 }
 
 private class InitialBranch(val id: Int, val messages: List<ChatMessage>, val opening: Int)
 
 private class Initial(
     val id: Int, val role: Role, val title: String, val time: String, val active: Int,
-    val paths: List<InitialBranch>, val persona: String?, val model: String?, val preset: PromptPreset
+    val status: String, val paths: List<InitialBranch>, val persona: String?, val model: String?, val preset: PromptPreset
 )
 
 private fun initial(chat: Conversation) = Initial(
-    chat.id, chat.role, chat.storedTitle, chat.time, chat.active.id,
+    chat.id, chat.role, chat.storedTitle, chat.time, chat.active.id, chat.status.name,
     chat.branches.map { InitialBranch(it.id, it.messages.toList(), it.opening) },
     chat.library.personas[PersonaUse(chat.id)], chat.library.models[chat.id], chat.preset
 )
 
 private suspend fun ChatDatabase.insertChat(chat: Initial) {
-    conversations().insertChat(chat.id, chat.role.id, chat.title, chat.time, chat.active)
+    conversations().insertChat(chat.id, chat.role.id, chat.title, chat.time, chat.active, chat.status)
     if (chat.persona != null) library().insertPersonaUse(PersonaUseRow(chat.id, 0, 0, chat.persona))
     if (chat.model != null) models().insertModelUse(ModelUseRow(chat.id, chat.model))
     presets().insertPresetUse(PresetUseRow(chat.id, chat.preset.id))
@@ -175,6 +185,16 @@ internal fun ChatStore.insert(chats: List<Conversation>) {
     writer.writeTransaction {
         // 每次插入递增 recent，倒序写入才能让列表首项仍是最近打开的会话。
         for (row in rows.asReversed()) insertChat(row)
+    }
+}
+
+internal fun ChatStore.refreshDefaults(id: Int, preset: String, model: String?, persona: String?) {
+    writer.writeTransaction {
+        presets().putPresetUse(PresetUseRow(id, preset))
+        if (model == null) models().deleteModelUseByChat(id)
+        else models().putModelUse(ModelUseRow(id, model))
+        if (persona == null) library().deletePersonaUseByChatAndBranchAndNode(id, 0, 0)
+        else library().putPersonaUse(PersonaUseRow(id, 0, 0, persona))
     }
 }
 

@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.library
 
+import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -15,7 +16,11 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable
 internal fun DeleteDialog(state: AppState, item: LibraryItem) {
-    val impact = state.library.impact(item, state.chats)
+    val character = item.kind == Kind.Character
+    val impact = state.library.impact(item, if (character) state.sessions else state.chats)
+    val drafts = state.chats.count { chat ->
+        character && chat.role.id == item.id && chat.status == ChatStatus.Draft && chat.branches.any { it.draft.isNotEmpty() }
+    }
     val replace = impact.isNotEmpty() && item.requiresReplacementWhenUsed
     val options = state.library.items.filter { it.kind == item.kind && it != item }
     var selected by remember(item) { mutableStateOf<LibraryItem?>(null) }
@@ -29,6 +34,7 @@ internal fun DeleteDialog(state: AppState, item: LibraryItem) {
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (drafts > 0) Text("将同时删除 $drafts 份新对话草稿")
                 if (impact.isNotEmpty()) {
                     val label = when (item.kind) {
                         Kind.Character, Kind.Persona -> "将替换以下引用"

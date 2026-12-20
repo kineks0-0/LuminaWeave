@@ -35,6 +35,7 @@ import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
 import io.github.kineks0_0.luminaweave.ui.components.FadeThrough
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.selectionPill
+import io.github.kineks0_0.luminaweave.ui.library.CharacterImportError
 import io.github.kineks0_0.luminaweave.ui.library.CharacterEditor
 import io.github.kineks0_0.luminaweave.ui.library.RolePanel
 import io.github.kineks0_0.luminaweave.ui.library.ScriptPage
@@ -144,7 +145,7 @@ internal fun AppContent(
                             Tab.Settings -> Settings(state)
                         }
                     }
-                    AnimatedVisibility(state.showNav) {
+                    AnimatedVisibility(state.showNav || state.currentOrNull == null) {
                         Navigation(state.tab) {
                             focus.clearFocus()
                             if (it == Tab.Chat) state.showingConversation = false
@@ -189,6 +190,7 @@ internal fun AppContent(
         DetailOverlay(state.scriptOwner) { ScriptPage(state, it) }
         TavernScripts(state)
         WebMonitor(state.webPreferences, state.developerMode)
+        CharacterImportError(state)
         SessionDialogs(state)
         state.updates.prompt?.let { UpdateDialog(state.updates, it) }
         state.deleting?.let { item -> DeleteDialog(state, item) }

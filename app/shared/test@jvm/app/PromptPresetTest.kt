@@ -91,6 +91,7 @@ class PromptPresetTest {
     fun versionElevenKeepsInlineTextsSeparateAndRestoresRequestPurposes() = withDatabase { path ->
         var chatId = 0
         reopen(path) { state ->
+            state.current.draft = "待发送"
             chatId = state.current.id
             state.updatePreset(standard, standard.defaults)
         }
@@ -227,7 +228,10 @@ class PromptPresetTest {
 
     @Test
     fun oldPresetSettingsSurviveUpgradeAndFirstEdit() = withDatabase { path ->
-        reopen(path) { it.selectPreset(PromptPreset.Light) }
+        reopen(path) {
+            it.current.draft = "待发送"
+            it.selectPreset(PromptPreset.Light)
+        }
         BundledSQLiteDriver().open(path).use { db ->
             db.execSQL("ALTER TABLE prompt_setting DROP COLUMN title")
             db.execSQL("ALTER TABLE request_part DROP COLUMN purpose")

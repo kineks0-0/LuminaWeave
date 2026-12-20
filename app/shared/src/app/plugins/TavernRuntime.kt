@@ -26,7 +26,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
     }
 
     val session by derivedStateOf {
-        val chat = state.chats.firstOrNull() ?: return@derivedStateOf null
+        val chat = state.currentOrNull ?: return@derivedStateOf null
         if (chat.tavernFrontend == null) return@derivedStateOf null
         TavernSession(state)
     }

@@ -54,6 +54,17 @@ internal fun legacyMigrations() = (1..14).map { version ->
     override fun migrate(connection: SQLiteConnection) {
         connection.execSQL("ALTER TABLE model_config ADD COLUMN tokenizer TEXT")
     }
+} + object : Migration(18, 19) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE chat ADD COLUMN status TEXT NOT NULL DEFAULT 'Saved'")
+        // 只隐藏各分支均为空或仅有原始开场白的记录。
+        connection.execSQL("""UPDATE chat SET status='Hidden'
+            WHERE NOT EXISTS (SELECT 1 FROM branch b WHERE b.chat=chat.id AND b.draft<>'')
+            AND NOT EXISTS (SELECT 1 FROM message m WHERE m.chat=chat.id AND
+                (m.fromUser OR m.parent<>0 OR m.revision<>0 OR NOT EXISTS
+                    (SELECT 1 FROM branch b WHERE b.chat=m.chat AND b.tip=m.id AND b.opening>=0)))""")
+        connection.execSQL("INSERT OR REPLACE INTO preference VALUES('initialized',1)")
+    }
 }
 
 // 旧表主键和普通列允许 NULL。按 Room 的约束重建，保留按 rowid 排序的资料与缓存顺序。

@@ -56,6 +56,7 @@ class BookScopeTest {
         val links = ChatBooks(listOf("共享", "专属"))
         reopen(path) { state ->
             assertTrue(state.saveCharacter(CharacterDraft(role), true))
+            state.sendFirstMessage()
             assertTrue(state.saveBook(shared, setOf(role.id), global = true))
             assertTrue(state.saveBook(book("专属")))
             assertTrue(state.savePersona(state.library.profiles.getValue("rain"), bookIds = listOf("共享")))
@@ -139,6 +140,7 @@ class BookScopeTest {
         reopen(path) { state ->
             val library = state.library
             assertTrue(state.saveCharacter(CharacterDraft(role), true))
+            state.sendFirstMessage()
             assertTrue(state.saveBook(book("航线"), setOf(role.id), global = true))
             assertTrue(state.saveBook(book("地图")))
             assertTrue(state.savePersona(library.profiles.getValue("rain"), bookIds = listOf("航线")))

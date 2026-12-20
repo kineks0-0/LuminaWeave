@@ -17,10 +17,10 @@ import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
 import kotlinx.serialization.json.*
 
-internal suspend fun LibraryDao.readLibrary(): LibraryData {
+internal suspend fun LibraryDao.readLibrary(seed: Boolean): LibraryData {
     val data = LibraryData()
     for (row in libraryItems()) data.items.add(LibraryItem(row.id, Kind.valueOf(row.kind), row.title))
-    if (data.items.isEmpty()) {
+    if (seed && data.items.isEmpty()) {
         data.seed()
         data.items.forEach { addItem(it) }
     } else {
@@ -215,6 +215,10 @@ internal fun ChatStore.assignPersona(use: PersonaUse, id: String) =
     writer.enqueue { library().putPersonaUse(PersonaUseRow(use.chat, use.branch, use.node, id)) }
 
 internal suspend fun ChatStore.delete(item: LibraryItem, replacement: LibraryItem?): Boolean = writer.commit {
+    removeItem(item, replacement)
+}
+
+internal suspend fun ChatDatabase.removeItem(item: LibraryItem, replacement: LibraryItem?) {
     val dao = library()
     when (item.kind) {
         Kind.Character -> {

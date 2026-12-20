@@ -44,13 +44,13 @@ internal fun SessionList(state: AppState, scroll: LazyListState) {
                 if (stacked) RoleFilter(state)
             }
         }
-        val matches = state.chats.filter {
+        val matches = state.sessions.filter {
             (state.filter == null || state.filter == it.role) &&
                 (it.title.contains(state.search, true) || it.role.title.contains(state.search, true))
         }
         // 选中底色向两侧延伸，行内头像仍与标题和搜索框对齐。
         LazyColumn(state = scroll, contentPadding = ListContentPadding) {
-            if (matches.isEmpty()) item { Text("没有找到会话", Modifier.padding(IconGap), color = Muted) }
+            if (matches.isEmpty()) item { Text(if (state.sessions.isEmpty()) "暂无会话" else "没有找到会话", Modifier.padding(IconGap), color = Muted) }
             items(matches, key = { it.id }) { chat ->
                 ChatRow(state, chat, showTime = true) { state.requestOpen(chat) }
             }
@@ -82,7 +82,7 @@ internal fun ChatRow(state: AppState, chat: Conversation, showPortrait: Boolean 
     var expanded by remember(chat.id) { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(SessionRadius))
-            .background(if (chat == state.current) Soft else Color.Transparent)
+            .background(if (chat == state.currentOrNull) Soft else Color.Transparent)
             .combinedClickable(onClick = open, onLongClick = { expanded = true })
             .padding(horizontal = IconGap, vertical = RowPadding),
         verticalAlignment = Alignment.CenterVertically

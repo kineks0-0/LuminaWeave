@@ -34,6 +34,7 @@ class ModelServicesTest {
     @Test
     fun pickingChatModelUpdatesDefaultAndKeepsEarlierChats() = withDatabase { path ->
         reopen(path) { state ->
+            state.sendFirstMessage()
             state.add(chat)
             state.add(summary)
             state.panel = Panel.Model
@@ -151,6 +152,7 @@ class ModelServicesTest {
     fun existingServiceKeepsChatCompletionsUntilProtocolIsChanged() = withDatabase { path ->
         reopen(path) { state ->
             state.add(chat)
+            state.current.draft = "保留会话"
             state.updateService(ChatService(service.id, service.name, service.url, "fixture"))
         }
         BundledSQLiteDriver().open(path).use { db ->

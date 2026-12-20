@@ -47,6 +47,7 @@ internal class ChatRow(
     val recent: Long,
     val active: Int,
     val node: Int,
+    @ColumnInfo(defaultValue = "'Saved'") val status: String,
 )
 
 @Entity(tableName = "branch", primaryKeys = ["chat", "id"])

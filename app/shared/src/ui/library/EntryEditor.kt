@@ -165,9 +165,9 @@ internal fun EntryEditor(state: AppState, book: WorldBook, index: Int, close: ()
                 if (sample.isNotBlank() && draft.invalidKey == null) {
                     val test = draft.copy(enabled = true, text = "测试", rules = draft.rules.copy(
                         delay = 0, probability = 100.0, recursionOnly = false))
-                    val chat = state.current.draftPlan.input
-                    val result = ChatComponents.worldBooks.evaluate(PromptInput(turn = sample, story = chat.story,
-                        role = chat.role?.takeIf { chat.settings.character }, persona = chat.user, scripts = emptyList(),
+                    val chat = state.currentOrNull?.draftPlan?.input
+                    val result = ChatComponents.worldBooks.evaluate(PromptInput(turn = sample, story = chat?.story,
+                        role = chat?.role?.takeIf { chat.settings.character }, persona = chat?.user, scripts = emptyList(),
                         books = listOf(book.copy(entries = listOf(test))), scanDepth = state.library.scanDepth), debug = true)
                     Text(result.traces.single().reason, style = NoteTextStyle)
                 }

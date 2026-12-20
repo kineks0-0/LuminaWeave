@@ -31,7 +31,7 @@ internal fun PluginHome(state: AppState, view: SelectedView, drawer: () -> Unit)
             if (action is ViewAction.OpenRole && state.plugins.selected()?.plugin === view.plugin && state.tab == Tab.Chat &&
                 !state.showingConversation && state.panel == null) {
                 val role = state.library.roles.find { it.id == action.id } ?: return@PluginContent
-                val matches = state.chats.filter { it.role.id == role.id }
+                val matches = state.sessions.filter { it.role.id == role.id }
                 when (matches.size) {
                     0 -> state.show(role)
                     1 -> state.requestOpen(matches.single())
@@ -47,7 +47,7 @@ internal fun PluginHome(state: AppState, view: SelectedView, drawer: () -> Unit)
         title = { Text(role.title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                for (chat in state.chats.filter { it.role.id == role.id }) {
+                for (chat in state.sessions.filter { it.role.id == role.id }) {
                     Text(chat.title, Modifier.fillMaxWidth().clickable {
                         choosing = null
                         state.requestOpen(chat)

@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.app
 
 import androidx.compose.runtime.*
+import io.github.kineks0_0.luminaweave.domain.library.item
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
@@ -22,6 +23,7 @@ import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.MessageEvents
 import io.github.kineks0_0.luminaweave.domain.chat.messageTime
@@ -92,7 +94,10 @@ internal class AppState(
     var exportingChat by mutableStateOf<Conversation?>(null)
     var renamingChat by mutableStateOf<Conversation?>(null)
     var deletingChat by mutableStateOf<Conversation?>(null)
-    val current get() = chats.first()
+    val sessions by derivedStateOf { chats.filter { it.status == ChatStatus.Saved } }
+    private var choosingRole by mutableStateOf(false)
+    val currentOrNull get() = chats.firstOrNull()?.takeUnless { choosingRole || it.status == ChatStatus.Hidden }
+    val current get() = checkNotNull(currentOrNull)
     val operationFailed get() = store?.operationFailed == true
     fun dismissStorageError() { store?.dismissError() }
     val presetSaveFailed get() = store?.presetSaveFailed == true
@@ -262,7 +267,7 @@ internal class AppState(
             }
             applySaved(saved, store)
             // 正则校验可能启动 QuickJS，先在后台准备当前会话，再让酒馆和首屏读取。
-            withContext(Dispatchers.Default) { current.scripts }
+            withContext(Dispatchers.Default) { currentOrNull?.scripts }
             store.startup.mark("scripts-ready")
             tavern.start(viewModelScope)
             startup = StartupState.Ready
@@ -304,6 +309,7 @@ internal class AppState(
     }
 
     private fun applySaved(saved: ChatStore.Saved, store: ChatStore) {
+        choosingRole = saved.choosingRole
         library = saved.library
         updates.restore(saved.updates)
         tavern.scopes.putAll(saved.tavernScopes)
@@ -317,11 +323,11 @@ internal class AppState(
         streamingAnimation = StreamingAnimation.entries.getOrNull(saved.streamingAnimation) ?: StreamingAnimation.Fade
         smoothStreaming = saved.smoothStreaming
         streamingFollow = StreamingFollow.entries.getOrNull(saved.streamingFollow) ?: StreamingFollow.Spring
-        if (saved.chats.isEmpty()) {
+        if (saved.initial) {
             chats.add(newChat(library.roles.first()))
             store.insert(chats)
         } else {
-            nextChatId = saved.chats.maxOf { it.id } + 1
+            nextChatId = (saved.chats.maxOfOrNull { it.id } ?: 0) + 1
             chats.addAll(saved.chats.map { chat ->
                 Conversation(
                     id = chat.id,
@@ -336,7 +342,7 @@ internal class AppState(
                     events = events,
                     node = chat.node,
                     lastRequest = chat.lastRequest,
-                    pendingPreview = chat.pendingPreview,
+                    pendingPreview = chat.pendingPreview, status = chat.status, hasDraft = ::hasDraft,
                     experience = plugins::prompt,
                     syncTavern = tavern::sync,
                     requestLog = { requestLog }, features = plugins::features
@@ -357,15 +363,16 @@ internal class AppState(
         val opening = role.greeting(openingIndex, library.name(library.defaultPersona))
         val path = if (opening.isBlank()) emptyList() else listOf(ChatMessage(1, 0, false, opening, sentAt = messageTime()))
         val chosen = if (path.isEmpty()) -1 else role.openingIds[openingIndex]
-        return createChat(role, "", "刚刚", listOf(Branch(1, path, opening = chosen)))
+        return createChat(role, "", "刚刚", listOf(Branch(1, path, opening = chosen)), status = ChatStatus.Draft)
     }
 
-    internal fun createChat(role: Role, title: String, time: String, paths: List<Branch>, active: Int = 1): Conversation {
+    internal fun createChat(role: Role, title: String, time: String, paths: List<Branch>, active: Int = 1,
+                            status: ChatStatus = ChatStatus.Saved): Conversation {
         val id = nextChatId++
         library.presetIds[id] = library.preset(0).id
         library.defaultPersona?.let { library.personas[PersonaUse(id)] = it }
         library.defaultModel?.let { library.models[id] = it }
-        return Conversation(id, role, title, time, paths, active, store, client, library, events,
+        return Conversation(id, role, title, time, paths, active, store, client, library, events, status = status, hasDraft = ::hasDraft,
             experience = plugins::prompt, syncTavern = tavern::sync, requestLog = { requestLog }, features = plugins::features)
     }
 
@@ -388,6 +395,10 @@ internal class AppState(
     }
 
     private fun selectChat(chat: Conversation) {
+        if (choosingRole) {
+            choosingRole = false
+            store?.preference("choosingRole", false)
+        }
         showingConversation = true
         chat.time = Clock.System.now().toEpochMilliseconds().toString()
         chats.remove(chat)
@@ -398,7 +409,7 @@ internal class AppState(
         panel = null
     }
 
-    val frequentRoles get() = (library.pinned + chats.map { it.role }).distinctBy { it.id }.take(4)
+    val frequentRoles get() = (library.pinned + sessions.map { it.role }).distinctBy { it.id }.take(4)
 
     fun togglePin(role: Role) {
         val pinned = role !in library.pinned
@@ -406,25 +417,38 @@ internal class AppState(
         store?.pin(role, pinned)
     }
 
-    suspend fun deleteChat(chat: Conversation): Boolean {
-        if (saving || chat.savingMessage || chat !in chats) return false
+    suspend fun deleteChat(chat: Conversation) = deleteSelection(listOf(chat))
+
+    suspend fun deleteSelection(
+        selected: List<Conversation> = emptyList(),
+        roles: List<Role> = emptyList(),
+        replacement: Role? = null
+    ): Boolean {
+        if (saving || roles.any { it !in library.roles } || selected.any { it !in chats }) return false
+        if (replacement != null && (replacement in roles || replacement !in library.roles)) return false
+        val related = chats.filter { it.role in roles }
+        if ((selected + related).any { it.busy }) return false
+        val removed = (selected + related.filter { replacement == null || it.status == ChatStatus.Draft }).toSet()
         saving = true
         try {
-            if (chat === current && chats.size > 1 && !loadHistory(chats[1])) return false
-            chat.cancelTasks()
-            val replacement = if (chats.size == 1) {
-                val role = library.roles.firstOrNull { it.id == Role.Assistant.id } ?: library.roles.first()
-                newChat(role)
-            } else null
-            if (store?.deleteChat(chat.id, replacement) == false) {
-                if (replacement != null) forgetReferences(replacement.id)
-                return false
+            val empty = removed.any { it.status == ChatStatus.Saved } && sessions.all { it in removed }
+            val next = chats.firstOrNull { it !in removed && it.status != ChatStatus.Hidden }
+            if (next != null && !loadHistory(next)) return false
+            if (store?.deleteSelection(removed.map { it.id }, roles.map { it.item }, replacement?.item, empty) == false) return false
+            if (empty) choosingRole = true
+            chats.removeAll(removed)
+            for (chat in removed) {
+                chat.cancelTasks()
+                requestLog?.removeChat(chat.id)
+                forgetReferences(chat.id)
             }
-            if (replacement != null) chats.add(replacement)
-            chats.remove(chat)
-            requestLog?.removeChat(chat.id)
-            forgetReferences(chat.id)
+            for (role in roles) {
+                library.remove(role.item, replacement?.item, chats)
+                if (filter == role) filter = null
+                if (roleDetail == role) roleDetail = library.roles.firstOrNull() ?: Role.Assistant
+            }
             deletingChat = null
+            deleting = null
             return true
         } finally {
             saving = false
@@ -498,8 +522,30 @@ internal class AppState(
         if (roleDetail.id == role.id) roleDetail = role
     }
 
+    private fun roleDraft(id: String) = chats.firstOrNull { it.role.id == id && it.status == ChatStatus.Draft }
+    private fun hasDraft(id: String) = roleDraft(id) != null
+
     fun start(role: Role, openingIndex: Int = role.defaultOpening) {
-        start(newChat(role, openingIndex))
+        val draft = roleDraft(role.id)
+        if (draft == null) return start(newChat(role, openingIndex))
+        opening?.cancel()
+        fun resume() {
+            if (!draft.busy && draft.branches.all { it.draft.isEmpty() }) {
+                val id = draft.id
+                val preset = library.preset(0).id
+                val model = library.defaultModel
+                val persona = library.defaultPersona
+                library.presetIds[id] = preset
+                if (model == null) library.models.remove(id) else library.models[id] = model
+                val use = PersonaUse(id)
+                if (persona == null) library.personas.remove(use) else library.personas[use] = persona
+                store?.refreshDefaults(id, preset, model, persona)
+                draft.selectOpening(if (role.openings[openingIndex].isBlank()) -1 else role.openingIds[openingIndex])
+            }
+            selectChat(draft)
+        }
+        if (draft.historyLoaded) resume()
+        else opening = viewModelScope.launch { if (loadHistory(draft) && draft in chats) resume() }
     }
 
     fun importChat(role: Role, archive: ChatArchive, user: String? = null) {
@@ -783,19 +829,18 @@ internal class AppState(
     suspend fun delete(item: LibraryItem, replacement: LibraryItem? = null): Boolean {
         if (saving || item !in library.items) return false
         if (replacement == null) {
-            if (item.requiresReplacementWhenUsed && library.impact(item, chats).isNotEmpty()) return false
+            if (item.requiresReplacementWhenUsed && library.impact(item, if (item.kind == Kind.Character) sessions else chats).isNotEmpty()) return false
         } else if (replacement == item || replacement.kind != item.kind || replacement !in library.items) {
             return false
+        }
+        if (item.kind == Kind.Character) {
+            return deleteSelection(roles = listOf(library.role(item.id)), replacement = replacement?.let { library.role(it.id) })
         }
         saving = true
         try {
             if (store?.delete(item, replacement) == false) return false
             library.remove(item, replacement, chats)
             if (bookId == item.id) bookId = null
-            if (item.kind == Kind.Character) {
-                if (filter?.id == item.id) filter = null
-                if (roleDetail.id == item.id) roleDetail = current.role
-            }
             deleting = null
             return true
         } finally {

@@ -46,6 +46,8 @@ import kotlinx.coroutines.*
 internal const val HistoryStart = -1
 internal const val PendingHistoryStart = Int.MIN_VALUE
 
+internal enum class ChatStatus { Draft, Saved, Hidden }
+
 /** 单个会话的剧情路径和回复任务。用户切换分支后，回复仍写入发起请求的分支。 */
 internal class Conversation(
     val id: Int,
@@ -64,8 +66,12 @@ internal class Conversation(
     private val syncTavern: suspend (Conversation, Branch) -> Unit = { _, _ -> },
     features: (Conversation) -> ChatFeatures = { ChatFeatures() },
     val requestLog: () -> RequestLog? = { null },
-    pendingPreview: String? = null
+    pendingPreview: String? = null,
+    private val hasDraft: (String) -> Boolean = { false },
+    status: ChatStatus = ChatStatus.Saved
 ) {
+    var status by mutableStateOf(status)
+        private set
     var role by mutableStateOf(initialRole)
     var storedTitle by mutableStateOf(title)
         private set
@@ -612,10 +618,24 @@ internal class Conversation(
         val inherited = if (newBranch) {
             library.personas.filterKeys { it.chat == id && it.branch == branch.id }
         } else emptyMap()
-        store?.saveBranch(id, branch, userMessage, select = newBranch && active == branch,
+        val firstSend = status == ChatStatus.Draft && userMessage?.fromUser == true
+        val saved = store?.saveBranch(id, branch, userMessage, select = newBranch && active == branch,
             clearDraftOf = clearDraftOf, inherited = inherited, copyHistory = newBranch)
 
-        replyJob = scope.launch {
+        replyJob = scope.launch(start = if (firstSend) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) {
+            if (firstSend) {
+                if (saved != null && !withContext(NonCancellable) { saved.await() }) {
+                    branch.messages.remove(userMessage)
+                    branch.draft = listOfNotNull(originalDraft, branch.draft.takeIf { it.isNotEmpty() }).joinToString("\n")
+                    branch.awaitingFirstChunk = false
+                    generatingBranch = null
+                    replyScope = null
+                    notice = "保存失败，请重试"
+                    return@launch
+                }
+                status = ChatStatus.Saved
+                ensureActive()
+            }
             val activations = request?.activations ?: promptPlan(branch.messages, "", branch).compose().activations
             if (variables) branch.tavernEvent("generation_started", JsonPrimitive(if (newBranch && userMessage == null) "regenerate" else "normal"))
             var replyId = -branch.id
@@ -667,7 +687,7 @@ internal class Conversation(
                 }
             } catch (failure: ChatFailure) {
                 pendingReasoning = ""
-                handleFailure(branch, parentId, originalDraft, failure)
+                handleFailure(branch, parentId, originalDraft, failure, firstSend)
                 if (variables) branch.tavernEvent("generation_stopped")
                 generatingBranch = null
                 replyJob = null
@@ -725,10 +745,11 @@ internal class Conversation(
         }
     }
 
-    private fun handleFailure(branch: Branch, userMessageId: Int, originalDraft: String?, failure: ChatFailure) {
+    private fun handleFailure(branch: Branch, userMessageId: Int, originalDraft: String?, failure: ChatFailure, firstSend: Boolean) {
         // 已有正文时保留中断标记。首段前失败则保留用户消息供重试，只有新输入超限才退回草稿。
         if (!branch.awaitingFirstChunk) return
-        if (!failure.overLimit || originalDraft == null) {
+        // 等待首条回复期间可能已经另开草稿。此时保留原消息供重试。
+        if (!failure.overLimit || originalDraft == null || (firstSend && hasDraft(role.id))) {
             branch.error = failure.hint
             return
         }
@@ -736,7 +757,8 @@ internal class Conversation(
         branch.awaitingFirstChunk = false
         // 等待期间用户可能已开始写下一条。
         branch.draft = if (branch.draft.isEmpty()) originalDraft else originalDraft + "\n" + branch.draft
-        store?.reject(id, branch, userMessageId)
+        if (firstSend) status = ChatStatus.Draft
+        store?.reject(id, branch, userMessageId, firstSend)
         if (active == branch) notice = failure.hint
     }
 }

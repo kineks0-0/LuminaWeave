@@ -7,6 +7,9 @@ import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
 import kotlin.test.*
@@ -16,6 +19,30 @@ class DataBackupTest {
         val out = ByteArrayOutputStream()
         assertTrue(exportData(backupOptions().filterKeys { it in groups }, out))
         return out.toByteArray()
+    }
+
+    @Test
+    fun restorePreservesDraftAndHiddenChatsAcrossRestart() = withDatabase { path ->
+        reopen(path) { it.current.draft = "待发送" }
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("UPDATE chat SET status='Hidden' WHERE role='Yuan'")
+        }
+        lateinit var bytes: ByteArray
+        reopen(path) { bytes = it.archive(BackupGroup.Chats) }
+        val backup = DataBackup { bytes.inputStream() }
+        val target = "$path.new"
+        reopen(target) { state ->
+            assertTrue(state.importData(backup, backup.options))
+        }
+        reopen(target) { state ->
+            val draft = state.chats.single { it.status == ChatStatus.Draft }
+            assertEquals("待发送", draft.draft)
+            assertTrue(state.chats.any { it.role.id == "Yuan" && it.status == ChatStatus.Hidden })
+            assertTrue(state.sessions.none { it.role.id == "Yuan" || it.draft == "待发送" })
+            assertTrue(state.importData(backup, backup.options))
+            assertEquals(1, state.chats.count { it.status == ChatStatus.Draft })
+            assertEquals(2, state.chats.count { it.draft == "待发送" })
+        }
     }
 
     @Test

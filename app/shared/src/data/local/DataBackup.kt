@@ -109,7 +109,7 @@ internal suspend fun ChatStore.exportBackup(selection: BackupSelection, output: 
                         table == "library" -> "kind='${group.kind!!.name}'"
                         table == "regex_script" -> if (group == BackupGroup.Scripts) "owner=''" else "owner<>''"
                         table in bindings -> if (group == BackupGroup.Chats) "chat>0" else "chat<=0"
-                        table == "preference" -> "name<>'legacyVersion'"
+                        table == "preference" -> "name NOT IN ('legacyVersion','initialized','choosingRole')"
                         else -> "1"
                     }
                     db.usePrepared("SELECT * FROM $table WHERE $filter ORDER BY rowid") { rows ->
@@ -171,7 +171,7 @@ private class BackupMerge(
                 buildList { while (rows.step()) add(rows.getText(0)) }
             }
             db.usePrepared("DELETE FROM preference WHERE name=?") { stmt ->
-                for (name in names) if (preferenceModule(name) in selected.getValue(group)) {
+                for (name in names) if (name != "initialized" && name != "choosingRole" && preferenceModule(name) in selected.getValue(group)) {
                     stmt.bindText(1, name)
                     stmt.step()
                     stmt.reset()
@@ -222,6 +222,7 @@ private class BackupMerge(
                 for ((i, key) in columns.withIndex()) {
                     val index = i + 1
                     when {
+                        table == "chat" && key == "status" && key !in row -> stmt.bindText(index, "Saved")
                         key == "credential" -> {
                             val service = keys[row.text("id")]?.takeIf { it.url == row.text("url") }
                             val local = service?.credential
@@ -252,6 +253,16 @@ private class BackupMerge(
     suspend fun finish() {
         require(missing.all { kinds[it] == Kind.Character.name })
         if (chats.isEmpty()) return
+        // 同角色优先保留有内容的本地草稿，冲突的文本仍可从会话列表找回。
+        db.usePrepared("""WITH drafts AS (
+            SELECT c.id, EXISTS(SELECT 1 FROM branch b WHERE b.chat=c.id AND b.draft<>'') AS written,
+                c.role FROM chat c WHERE c.status='Draft'
+        ), ranked AS (
+            SELECT id, written, row_number() OVER (PARTITION BY role ORDER BY written DESC, id) AS position
+            FROM drafts
+        )
+        UPDATE chat SET status=CASE WHEN ranked.written THEN 'Saved' ELSE 'Hidden' END
+        FROM ranked WHERE chat.id=ranked.id AND ranked.position>1""") { it.step() }
         // 聊天可单独导入，未随备份恢复的模型、身份和世界书不能留下失效绑定。
         for ((table, key, kind) in listOf(
             Triple("model_use", "model", Kind.Model),

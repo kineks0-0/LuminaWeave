@@ -136,6 +136,8 @@ class AppStateTest {
             assertEquals(harborCard, state.current.role.originalJson)
             assertEquals("明天见", state.current.role.opening)
             assertEquals("小雨，我是阿岚（2）。灯塔见。", state.current.messages.single().text)
+            state.current.draft = "出发"
+            coroutineScope { state.current.send(this) }
             assertTrue(state.delete(state.current.role.item, Role.Nan.item))
         }
         reopen(path) { state ->
@@ -146,7 +148,7 @@ class AppStateTest {
             state.current.selectOpening(0)
             assertEquals(Role.Nan.opening, state.current.messages.single().text)
             state.current.selectOpening(-1)
-            assertEquals("小雨，我是阿岚（2）。灯塔见。", state.current.messages.single().text)
+            assertEquals("小雨，我是阿岚（2）。灯塔见。", state.current.messages.first().text)
         }
     }
 
@@ -172,6 +174,8 @@ class AppStateTest {
         reopen(path) { state ->
             assertTrue(state.saveCharacter(CharacterDraft(role), startChat = true))
             assertTrue(state.current.messages.isEmpty())
+            state.current.draft = "你好"
+            coroutineScope { state.current.send(this) }
             state.start(role)
             state.togglePin(role)
             assertTrue(state.saveCharacter(CharacterDraft(role.copy(personality = "热情")), false))
@@ -553,12 +557,11 @@ class AppStateTest {
             assertTrue(state.chats.any { it.title == "码头" })
             assertFalse(state.chats.any { it.title == "星轨观测" })
             state.chats.toList().forEach { assertTrue(state.deleteChat(it)) }
-            assertEquals(1, state.chats.size)
-            assertTrue(state.current.messages.isEmpty())
+            assertTrue(state.chats.isEmpty())
         }
         reopen(path) { state ->
-            assertEquals(1, state.chats.size)
-            assertEquals(state.current.id, state.library.personas.keys.single { it.chat != 0 }.chat)
+            assertTrue(state.chats.isEmpty())
+            assertTrue(state.library.personas.keys.none { it.chat != 0 })
         }
     }
 

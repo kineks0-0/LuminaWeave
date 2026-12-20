@@ -194,6 +194,7 @@ class LibraryTest {
         reopen(path) { state ->
             assertTrue(state.saveCharacter(CharacterDraft(role), true))
             val chat = state.current
+            state.sendFirstMessage()
             chat.draft = "在码头等"
             chat.selectOpening(1)
             val changed = CharacterDraft(role).withOpening("{{USER}}，灯塔见")
@@ -267,6 +268,7 @@ class LibraryTest {
         reopen(path) { state ->
             assertEquals(5, state.library.scanDepth)
             assertTrue(state.saveCharacter(card, true))
+            state.current.draft = "待发送"
             assertTrue(state.saveBook(book))
             state.selectPreset(PromptPreset.Light, asDefault = true)
         }
@@ -334,6 +336,7 @@ class LibraryTest {
         val custom = WorldEntry("自建", "自建内容", constant = true)
         reopen(path) { state ->
             assertTrue(state.saveCharacter(card, true))
+            state.current.draft = "待发送"
             assertTrue(state.saveBook(book.copy(entries = listOf(edited, custom, book.entries[1]))))
         }
         BundledSQLiteDriver().open(path).use { db ->
@@ -401,6 +404,7 @@ class LibraryTest {
             val book = WorldBook("guide", "航线", listOf(WorldEntry("路线", "向东", constant = true)))
             assertTrue(state.saveBook(book))
             assertTrue(state.saveCharacter(CharacterDraft(role, listOf(book.id)), true))
+            state.sendFirstMessage()
             val first = state.current
             state.start(role)
             val second = state.current
