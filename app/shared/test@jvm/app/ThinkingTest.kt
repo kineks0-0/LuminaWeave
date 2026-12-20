@@ -71,6 +71,8 @@ class ThinkingTest {
             state.configureModel(b.item(""), service, b.copy(thinking = Thinking()))
         }
         BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("ALTER TABLE chat DROP COLUMN status")
+            db.execSQL("ALTER TABLE model_config DROP COLUMN tokenizer")
             db.execSQL("ALTER TABLE message DROP COLUMN sentAt")
             db.execSQL("ALTER TABLE model_thinking DROP COLUMN enabled")
             db.execSQL("PRAGMA user_version = 15")
