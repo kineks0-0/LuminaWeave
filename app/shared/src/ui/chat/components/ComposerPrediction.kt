@@ -1,9 +1,8 @@
 package io.github.kineks0_0.luminaweave.ui.chat.components
 
 import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.*
-import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import io.github.kineks0_0.luminaweave.domain.library.PredictionTiming
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import kotlinx.coroutines.CoroutineScope
@@ -85,16 +84,4 @@ internal fun rememberPrediction(
         prediction.suffix = chat.predict(field.text, scope, request)
     }
     return prediction
-}
-
-// 光标和选区只能落在草稿内，提示文本不交给输入法。
-internal fun predictionText(suffix: String, color: Color) = VisualTransformation { text ->
-    val display = buildAnnotatedString {
-        append(text)
-        withStyle(SpanStyle(color = color)) { append(suffix) }
-    }
-    TransformedText(display, object : OffsetMapping {
-        override fun originalToTransformed(offset: Int) = offset
-        override fun transformedToOriginal(offset: Int) = offset.coerceAtMost(text.length)
-    })
 }

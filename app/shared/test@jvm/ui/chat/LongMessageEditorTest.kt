@@ -1,12 +1,15 @@
 package io.github.kineks0_0.luminaweave.ui.chat
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.Lan
 import io.github.kineks0_0.luminaweave.app.sampleState
@@ -14,23 +17,67 @@ import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryStart
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageEditor
-import io.github.kineks0_0.luminaweave.ui.chat.components.draftOverflows
+import io.github.kineks0_0.luminaweave.ui.chat.components.PredictionLayout
 import io.github.kineks0_0.luminaweave.ui.theme.ComposerTextStyle
 import kotlin.test.*
 
 class LongMessageEditorTest {
     @Test
-    fun predictionStartingOnSixthLineDoesNotExpandDraft() {
-        ImageComposeScene(360, 720) {
-            val measure = rememberTextMeasurer()
-            val style = ComposerTextStyle
-            val width = measure.measure("海边", style).size.width
-            val five = "一\n二\n三\n四\n海边"
-            val layout = measure.measure(five + "吧", style, constraints = Constraints(maxWidth = width))
-            assertEquals(6, layout.lineCount)
-            assertFalse(layout.draftOverflows(five, measure))
-            assertTrue(layout.draftOverflows(five + "吧", measure))
-        }.use { it.render(0L).close() }
+    fun predictionExpandsAndScrollsWithoutEditingTheDraft() {
+        val keyboardVisible = mutableStateOf(false)
+        val draft = mutableStateOf("")
+        val hint = mutableStateOf("一起去看海吧。".repeat(20))
+        val heights = mutableListOf<Int>()
+        ImageComposeScene(320, 400) {
+            Box(Modifier.onSizeChanged { heights.add(it.height) }) {
+                BasicTextField(draft.value, {}, textStyle = ComposerTextStyle) { editor ->
+                    PredictionLayout(draft.value, hint.value, keyboardVisible.value, 0, 1, editor)
+                }
+            }
+        }.useEditor {
+            settle()
+            fun input() = nodes().single { SemanticsActions.SetText in it.config }.config
+            input()[SemanticsActions.RequestFocus].action!!()
+            settle()
+            val single = heights.last()
+            assertTrue(single in 20..30)
+            keyboardVisible.value = true
+            settle()
+            assertEquals(125, heights.last())
+            assertTrue(heights.any { it in (single + 1) until 125 })
+            assertNotNull(control("${hint.value} 空格键补全"))
+            val scroll = nodes().single {
+                val range = it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+                range != null && range.maxValue() > 0f
+            }
+            val range = scroll.config[SemanticsProperties.VerticalScrollAxisRange]
+            scroll.config[SemanticsActions.ScrollBy].action!!(0f, range.maxValue())
+            settle()
+            assertEquals(range.maxValue(), range.value())
+            heights.clear()
+            keyboardVisible.value = false
+            settle()
+            assertTrue(input()[SemanticsProperties.Focused])
+            assertNull(control("${hint.value} 空格键补全"))
+            assertTrue(heights.any { it in (single + 1) until 125 })
+            assertEquals(single, heights.last())
+            assertTrue(heights.max() <= 125)
+            draft.value = "我想"
+            keyboardVisible.value = true
+            hint.value = "去海边"
+            settle()
+            assertNotNull(control("去海边 双击空格补全"))
+            hint.value = "去海边".repeat(20)
+            settle()
+            keyboardVisible.value = false
+            settle()
+            assertNotNull(control(hint.value))
+            assertEquals(single, heights.last())
+            assertEquals("我想", input()[SemanticsProperties.EditableText].text)
+            keyboardVisible.value = true
+            settle()
+            assertNotNull(control("${hint.value} 双击空格补全"))
+        }
     }
 
     @Test

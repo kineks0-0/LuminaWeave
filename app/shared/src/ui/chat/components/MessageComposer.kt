@@ -22,13 +22,8 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
@@ -37,15 +32,7 @@ import io.github.kineks0_0.luminaweave.ui.components.pressFeedback
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CoroutineScope
 
-private const val ComposerLines = 5
-
-internal fun TextLayoutResult.draftOverflows(draft: String, measurer: TextMeasurer): Boolean {
-    if (lineCount <= ComposerLines) return false
-    if (layoutInput.text.length == draft.length) return true
-    // 预测后缀可能让最后一个词整体换行，按相同宽度单独测量正文。
-    return measurer.measure(draft, layoutInput.style, maxLines = ComposerLines + 1,
-        constraints = layoutInput.constraints).lineCount > ComposerLines
-}
+internal const val ComposerLines = 5
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,7 +55,8 @@ internal fun MessageComposer(
         submit()
     }
 
-    var overflow by remember(chat.active) { mutableStateOf(false) }
+    var draftLines by remember(chat.active) { mutableIntStateOf(1) }
+    val overflow = draftLines > ComposerLines
     var expanded by remember(chat.active) { mutableStateOf(false) }
     ComposerBar(compact, overflow, { expanded = true }) {
         if (onOptions != null) IconButton(onOptions, enabled = ready) { Glyph(AppIcons.ChatOptions, "会话选项", 25) }
@@ -88,9 +76,10 @@ internal fun MessageComposer(
                     requester.requestFocus()
                 }
             }
-            val measurer = rememberTextMeasurer(cacheSize = 1)
+            var draftHeight by remember { mutableIntStateOf(0) }
             val prediction = rememberPrediction(chat, value, ready, fieldFocused, predictionScope)
             val hint = if (prediction.pendingSpace) prediction.suffix.removePrefix(" ") else prediction.suffix
+            val showFullHint = fieldFocused && hint.isNotEmpty() && predictionKeyboardActive()
             val reply = hint.takeIf { value.text.isEmpty() && it.isNotBlank() && chat.library.sendCandidate }
             BasicTextField(
                 value = value,
@@ -107,16 +96,15 @@ internal fun MessageComposer(
                             true
                         } else false
                     },
-                visualTransformation = if (hint.isEmpty()) VisualTransformation.None else predictionText(hint, ComposerHint),
                 textStyle = ComposerTextStyle,
-                onTextLayout = { overflow = it.draftOverflows(value.text, measurer) },
-                maxLines = ComposerLines, cursorBrush = SolidColor(Ink)
+                onTextLayout = {
+                    draftHeight = it.size.height
+                    draftLines = it.lineCount
+                },
+                maxLines = if (hint.isNotEmpty()) Int.MAX_VALUE else ComposerLines,
+                cursorBrush = SolidColor(Ink)
             ) { editor ->
-                Box(Modifier.fillMaxWidth()) {
-                    if (chat.draft.isEmpty() && hint.isEmpty()) Text("说点什么…", Modifier.align(Alignment.CenterStart),
-                        fontSize = RowTextStyle.fontSize, color = ComposerHint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    editor()
-                }
+                PredictionLayout(value.text, hint, showFullHint, draftHeight, draftLines, editor)
             }
             if (expanded) {
                 val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
