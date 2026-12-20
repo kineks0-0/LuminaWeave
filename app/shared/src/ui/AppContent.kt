@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import io.github.kineks0_0.luminaweave.ui.settings.StoragePage
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -158,7 +159,7 @@ internal fun AppContent(
         val panel = state.panel
         val detail = when (panel) {
             Panel.Role, Panel.Services, Panel.Overview, Panel.StreamingPreview,
-            Panel.Display, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog -> panel
+            Panel.Display, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog -> panel
             Panel.Preset, Panel.Books -> panel.takeIf { state.tab == Tab.Settings }
             else -> null
         }
@@ -167,6 +168,7 @@ internal fun AppContent(
                 Panel.Role -> RolePanel(state, closeDrawer)
                 Panel.Services -> ModelServicesPage(state)
                 Panel.Display -> DisplayPage(state)
+                Panel.Storage -> StoragePage(state)
                 Panel.DataTransfer -> DataTransferPage(state)
                 Panel.About -> AboutPage(state.updates) { state.panel = null }
                 Panel.DeveloperOptions -> DeveloperOptionsPage(state)

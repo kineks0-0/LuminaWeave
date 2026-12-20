@@ -88,6 +88,7 @@ internal fun Settings(state: AppState) {
         SettingsLink("开发者选项", if (state.developerMode) "已启用" else "未启用") { state.panel = Panel.DeveloperOptions }
         HorizontalDivider()
         SettingsSection("数据管理")
+        SettingsLink("储存管理") { state.panel = Panel.Storage }
         DataTransfer(state)
         HorizontalDivider()
         SettingsLink("关于") { state.panel = Panel.About }
