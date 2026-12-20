@@ -28,7 +28,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-internal fun Sidebar(state: AppState, drawer: DrawerState, close: () -> Unit) {
+internal fun Sidebar(state: AppState, drawer: DrawerState, close: () -> Unit, navigate: (Tab) -> Unit) {
     var filter by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf<Role?>(null) }
@@ -76,7 +76,7 @@ internal fun Sidebar(state: AppState, drawer: DrawerState, close: () -> Unit) {
                             RoleRail(state, rail, railEntrance, close, { filter = it.id }, { exporting = it }, portrait)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("最近会话", Modifier.weight(1f), style = SectionTextStyle)
-                                TextButton({ state.tab = Tab.Sessions; close() }) {
+                                TextButton({ navigate(Tab.Sessions) }) {
                                     Text("查看全部", style = TypeScale.Caption)
                                     Glyph(AppIcons.ChevronRight, size = IconSizes.Small)
                                 }
@@ -99,10 +99,7 @@ internal fun Sidebar(state: AppState, drawer: DrawerState, close: () -> Unit) {
                 }
             }
         }
-        SidebarActions(Modifier.align(Alignment.BottomCenter), { searching = true }) {
-            state.tab = it
-            close()
-        }
+        SidebarActions(Modifier.align(Alignment.BottomCenter), { searching = true }, navigate)
     }
     CharacterExportSheet(state, exporting) { exporting = null }
 }

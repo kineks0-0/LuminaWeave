@@ -29,7 +29,7 @@ class SidebarTest {
         assertEquals(state.library.roles.toSet(), state.frequentRoles.toSet())
         state.search = "其他页面的搜索"
         ImageComposeScene(340, 710) {
-            LuminaTheme(false) { Sidebar(state, rememberDrawerState(DrawerValue.Open)) {} }
+            LuminaTheme(false) { Sidebar(state, rememberDrawerState(DrawerValue.Open), {}) {} }
         }.use { scene ->
             var frame = 0L
             fun settle() = repeat(24) { scene.render(frame++ * 16_666_667L).close() }

@@ -40,11 +40,19 @@ import kotlinx.coroutines.flow.drop
 import org.jetbrains.compose.resources.DrawableResource
 
 @Composable
-internal fun Settings(state: AppState) {
+internal fun Settings(state: AppState, scroll: ScrollState = rememberScrollState()) {
+    Column(Modifier.padding(horizontal = PageInset)) {
+        if (!state.showNav) Heading(state, Tab.Settings)
+        SettingsItems(state, scroll)
+    }
+}
+
+@Composable
+private fun SettingsItems(state: AppState, scroll: ScrollState) {
     val library = state.library
     val groups = library.modelGroups().sortedBy { it.service != null }
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = PageInset)) {
-        Heading(state, Tab.Settings)
+    Column(Modifier.verticalScroll(scroll)) {
+        if (state.showNav) Heading(state, Tab.Settings)
         ModelSetting(state, "聊天模型", library.defaultModel, Panel.Model)
         ModelSetting(state, "记忆压缩模型", library.summaryModel, Panel.SummaryModel)
         ModelSetting(state, "记忆整理模型", library.organizationModel, Panel.OrganizationModel)

@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -21,10 +23,12 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable
-internal fun <T : Any> DetailOverlay(page: T?, content: @Composable (T) -> Unit) {
+internal fun <T : Any> DetailOverlay(
+    page: T?, enterSpec: FiniteAnimationSpec<IntOffset> = tween(TransitionMillis), content: @Composable (T) -> Unit
+) {
     // 只在打开和关闭时切页，编辑中的草稿更新保留当前输入焦点。
     AnimatedContent(page, contentKey = { it != null }, transitionSpec = {
-        (slideInHorizontally(tween(TransitionMillis)) { it } togetherWith
+        (slideInHorizontally(enterSpec) { it } togetherWith
             slideOutHorizontally(tween(TransitionMillis)) { it }).using(null)
     }) { current ->
         if (current != null) content(current)

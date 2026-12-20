@@ -1,7 +1,9 @@
 package io.github.kineks0_0.luminaweave.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import io.github.kineks0_0.luminaweave.ui.chat.LocalChatSettled
 import androidx.compose.animation.core.animateFloatAsState
@@ -21,7 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -39,6 +44,7 @@ import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPanel
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
 import io.github.kineks0_0.luminaweave.ui.components.FadeThrough
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
+import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.components.motionTween
 import io.github.kineks0_0.luminaweave.ui.components.selectionPill
 import io.github.kineks0_0.luminaweave.ui.library.CharacterImportError
@@ -67,6 +73,7 @@ import io.github.kineks0_0.luminaweave.ui.settings.PresetPage
 import io.github.kineks0_0.luminaweave.ui.settings.WorldBookSettings
 import io.github.kineks0_0.luminaweave.ui.library.BookPage
 import io.github.kineks0_0.luminaweave.ui.theme.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal val Transition<Tab>.chatSettled: Boolean
@@ -99,17 +106,45 @@ internal fun AppContent(
         val home = state.plugins.selected()
         val showChat = state.tab == Tab.Chat && home == null && state.currentOrNull != null
         val contentAlpha by animateFloatAsState(if (ready || showChat) 1f else .3f, fade)
-        val tabs = updateTransition(state.tab)
-        val chatSettled = tabs.chatSettled
+        // 隐藏底栏时，聊天留在底层，当前选中的页面叠在上面。
+        val root = if (state.showNav) state.tab else Tab.Chat
+        val subpage = state.tab.takeUnless { it == root }
+        val tabs = updateTransition(root)
+        val chatSettled = tabs.chatSettled && subpage == null
         val sessionScroll = rememberLazyListState()
+        val settingsScroll = rememberScrollState()
         val drawer = rememberDrawerState(DrawerValue.Closed)
+        var drawerWidth by remember { mutableIntStateOf(0) }
         val scope = rememberCoroutineScope()
         val focus = LocalFocusManager.current
         val editing = state.characterDraft != null || state.bookId != null || state.scriptOwner != null
         LaunchedEffect(state.panel, editing, state.bookId) {
             if (state.panel == Panel.Role || editing) focus.clearFocus()
         }
-        val closeDrawer: () -> Unit = { scope.launch { drawer.close() } }
+        val closeDrawer: () -> Unit = {
+            focus.clearFocus()
+            scope.launch { drawer.close() }
+        }
+        var drawerTab by remember { mutableStateOf<Tab?>(null) }
+        LaunchedEffect(root) {
+            if (root != drawerTab) drawerTab = null
+        }
+        val navigateFromDrawer: (Tab) -> Unit = { tab ->
+            if (state.showNav) {
+                focus.clearFocus()
+                scope.launch {
+                    launch {
+                        snapshotFlow { -drawer.currentOffset >= drawerWidth * .8f }.first { it }
+                        drawerTab = tab
+                        state.tab = tab
+                    }
+                    drawer.close()
+                }
+            } else {
+                state.tab = tab
+                closeDrawer()
+            }
+        }
         NavigationBackHandler(
             rememberNavigationEventState(NavigationEventInfo.None),
             isBackEnabled = (state.tab != Tab.Chat || (home != null && state.showingConversation)) &&
@@ -118,13 +153,32 @@ internal fun AppContent(
             if (state.tab == Tab.Chat) state.showingConversation = false
             else state.tab = Tab.Chat
         }
+        val tabContent: @Composable (Tab) -> Unit = { tab ->
+            when (tab) {
+                Tab.Chat -> {
+                    val openDrawer: () -> Unit = {
+                        focus.clearFocus()
+                        scope.launch { drawer.open() }
+                    }
+                    if (home != null && !state.showingConversation) PluginHome(state, home, openDrawer)
+                    else CompositionLocalProvider(LocalChatSettled provides chatSettled) {
+                        ChatScreen(state, overview = { state.panel = Panel.Overview }, openDrawer = openDrawer)
+                    }
+                }
+                Tab.Sessions -> SessionList(state, sessionScroll)
+                Tab.Library -> Library(state)
+                Tab.Settings -> Settings(state, settingsScroll)
+            }
+        }
         ModalNavigationDrawer(
+            modifier = if (subpage == null) Modifier else Modifier.semantics { hideFromAccessibility() },
             drawerState = drawer,
             gesturesEnabled = ready && state.tab == Tab.Chat,
             scrimColor = OverlayScrim,
             drawerContent = {
                 ModalDrawerSheet(
-                    drawer, Modifier.fillMaxWidth(.89f).widthIn(max = 370.dp),
+                    drawer, Modifier.fillMaxWidth(.89f).widthIn(max = 370.dp)
+                        .onSizeChanged { drawerWidth = it.width },
                     drawerShape = RectangleShape, drawerContainerColor = PanelSurface
                 ) {
                     if (ready) {
@@ -133,12 +187,12 @@ internal fun AppContent(
                             withFrameNanos { }
                             value = true
                         }
-                        if (prepared) PanelContent { Sidebar(state, drawer, closeDrawer) }
+                        if (prepared) PanelContent { Sidebar(state, drawer, closeDrawer, navigateFromDrawer) }
                     }
                 }
             }
         ) {
-            val edgeChat = state.tab == Tab.Chat && state.currentOrNull != null &&
+            val edgeChat = state.currentOrNull != null &&
                 (home == null || state.showingConversation) && !state.storageFailed && !state.operationFailed
             val safeSides = when {
                 !edgeChat -> WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical
@@ -157,29 +211,18 @@ internal fun AppContent(
                             TextButton(state::dismissStorageError) { Text("关闭") }
                         }
                     }
-                    tabs.FadeThrough(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = contentAlpha }) { tab ->
+                    tabs.FadeThrough(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = contentAlpha },
+                        fromDrawer = root == drawerTab) { tab ->
                         if (!ready && (tab != Tab.Chat || !showChat)) {
                             LoadingContent()
                             return@FadeThrough
                         }
-                        when (tab) {
-                            Tab.Chat -> {
-                                val openDrawer: () -> Unit = {
-                                    focus.clearFocus()
-                                    scope.launch { drawer.open() }
-                                }
-                                if (home != null && !state.showingConversation) PluginHome(state, home, openDrawer)
-                                else CompositionLocalProvider(LocalChatSettled provides chatSettled) {
-                                    ChatScreen(state, overview = { state.panel = Panel.Overview }, openDrawer = openDrawer)
-                                }
-                            }
-                            Tab.Sessions -> SessionList(state, sessionScroll)
-                            Tab.Library -> Library(state)
-                            Tab.Settings -> Settings(state)
-                        }
+                        // 转场时两页各自处理顶部安全区，避免聊天列表跟着目标页下移。
+                        if (tab == Tab.Chat) tabContent(tab)
+                        else Box(Modifier.fillMaxSize().safeDrawingPadding()) { tabContent(tab) }
                     }
                     AnimatedVisibility(
-                        state.showNav || (ready && state.currentOrNull == null),
+                        state.showNav,
                         Modifier.graphicsLayer { alpha = navAlpha }
                     ) {
                         Navigation(state.tab) {
@@ -192,6 +235,15 @@ internal fun AppContent(
             }
         }
         if (!ready) return@LuminaTheme
+        if (!state.showNav) {
+            DetailOverlay(subpage, enterSpec = tween(320 * LocalMotionScale.current, easing = LinearOutSlowInEasing)) { tab ->
+                Surface(Modifier.fillMaxSize(), color = PageSurface) {
+                    Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) { tabContent(tab) }
+                    }
+                }
+            }
+        }
         val panel = state.panel
         val detail = when (panel) {
             Panel.Role, Panel.Services, Panel.Overview, Panel.SendPreview, Panel.StreamingPreview,
