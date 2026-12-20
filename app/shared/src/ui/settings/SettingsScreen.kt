@@ -253,8 +253,11 @@ private fun WebPerformanceSettings(state: AppState) {
     SettingsSection("加载与复用")
     StepperSetting("同时加载上限", if (options.maxLoads == 0) "不限" else "${options.maxLoads} 个",
         options.maxLoads > 0, options.maxLoads < 4) { update(options.copy(maxLoads = options.maxLoads + it)) }
-    StepperSetting("预热数量", options.warm.toString(), options.warm > 0, options.warm < 3) {
-        update(options.copy(warm = options.warm + it))
+    SwitchRow("主动预热", options.prewarm) { update(options.copy(prewarm = it)) }
+    if (options.prewarm) {
+        StepperSetting("预热数量", options.warm.toString(), options.warm > 0, options.warm < 3) {
+            update(options.copy(warm = options.warm + it))
+        }
     }
     if (options.keep > 0 && preview.canPreload) {
         StepperSetting("相邻预加载", options.preload.toString(), options.preload > 0, options.preload < minOf(options.keep, 2)) {

@@ -1,6 +1,8 @@
 package io.github.kineks0_0.luminaweave.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.updateTransition
+import io.github.kineks0_0.luminaweave.ui.chat.LocalChatEntering
 import androidx.compose.animation.core.animateFloatAsState
 import io.github.kineks0_0.luminaweave.ui.settings.StoragePage
 import androidx.compose.foundation.*
@@ -92,6 +94,8 @@ internal fun AppContent(
         val home = state.plugins.selected()
         val showChat = state.tab == Tab.Chat && home == null && state.currentOrNull != null
         val contentAlpha by animateFloatAsState(if (ready || showChat) 1f else .3f, fade)
+        val tabs = updateTransition(state.tab)
+        val enteringChat = tabs.targetState == Tab.Chat && tabs.currentState != Tab.Chat
         val sessionScroll = rememberLazyListState()
         val drawer = rememberDrawerState(DrawerValue.Closed)
         val scope = rememberCoroutineScope()
@@ -139,7 +143,7 @@ internal fun AppContent(
                             TextButton(state::dismissStorageError) { Text("关闭") }
                         }
                     }
-                    FadeThrough(state.tab, Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = contentAlpha }) { tab ->
+                    tabs.FadeThrough(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = contentAlpha }) { tab ->
                         if (!ready && (tab != Tab.Chat || !showChat)) {
                             LoadingContent()
                             return@FadeThrough
@@ -151,7 +155,9 @@ internal fun AppContent(
                                     scope.launch { drawer.open() }
                                 }
                                 if (home != null && !state.showingConversation) PluginHome(state, home, openDrawer)
-                                else ChatScreen(state, overview = { state.panel = Panel.Overview }, openDrawer = openDrawer)
+                                else CompositionLocalProvider(LocalChatEntering provides enteringChat) {
+                                    ChatScreen(state, overview = { state.panel = Panel.Overview }, openDrawer = openDrawer)
+                                }
                             }
                             Tab.Sessions -> SessionList(state, sessionScroll)
                             Tab.Library -> Library(state)
@@ -206,7 +212,7 @@ internal fun AppContent(
         DetailOverlay(state.characterDraft) { CharacterEditor(state, it) }
         DetailOverlay(state.bookId) { BookPage(state, it) }
         DetailOverlay(state.scriptOwner) { ScriptPage(state, it) }
-        TavernScripts(state)
+        TavernScripts(state, enteringChat)
         WebMonitor(state.webPreferences, state.developerMode)
         CharacterImportError(state)
         SessionDialogs(state)

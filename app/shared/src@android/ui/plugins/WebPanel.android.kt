@@ -24,6 +24,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.webLibrary
 import io.github.kineks0_0.luminaweave.app.plugins.zodWebLibrary
 import io.github.kineks0_0.luminaweave.domain.plugin.parseViewAction
 import io.github.kineks0_0.luminaweave.ui.theme.LocalDarkTheme
+import io.github.kineks0_0.luminaweave.ui.chat.LocalChatEntering
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -306,7 +307,14 @@ internal actual fun WebPanelScope(settings: TavernWebSettings, content: @Composa
     if (settings.keepLatestLimit != null && cache != null) LaunchedEffect(cache) {
         snapshotFlow { settings.session?.chat?.messages?.lastOrNull()?.id }.collect { cache.keepLatest(it) }
     }
-    LaunchedEffect(cache) { cache?.prewarm(context, minimum) }
+    if (settings.performance.prewarm && !LocalChatEntering.current) LaunchedEffect(cache, settings.session) {
+        // 聊天首帧完成后只启动引擎，实例数量仍由网页性能设置决定。
+        if (webStartup == null && (cache != null || settings.session?.active() == true && WebDependency.Helper in settings.dependencies)) {
+            withFrameNanos { }
+            awaitWebStartup(context)
+        }
+        cache?.prewarm(context, minimum)
+    }
     DisposableEffect(cache) {
         val unsubscribe = cache?.let { settings.session?.observeEdits(it::invalidate) }
         onDispose {
@@ -425,6 +433,11 @@ private fun LiveWebPanel(
     val onClick by rememberUpdatedState(click)
     val cache = LocalCache.current
     val inlinePage = pageKey != null
+    // 转场期间 FrameHost 仍能显示快照，结束后再挂载原生网页。
+    if (pageKey != null && LocalChatEntering.current) {
+        Spacer(Modifier.fillMaxWidth().pageSize(pageKey, ready = false))
+        return
+    }
     val allowNetwork = tavern?.restrictNetwork == false
     val minHeight = LocalTavernWeb.current.height?.first ?: 0
     val minHeightPx = with(LocalDensity.current) { minHeight.dp.roundToPx() }

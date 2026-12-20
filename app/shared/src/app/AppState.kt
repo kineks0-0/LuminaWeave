@@ -145,6 +145,7 @@ internal class AppState(
 
     fun changeWebPreferences(value: WebPreferences) {
         val old = webPreferences.values()
+        val performanceChanged = webPreferences.performance != value.performance
         if (webPreferences.preview.enabled && !value.preview.enabled) tavern.frames.forget()
         if (value.preview.capacity < webPreferences.preview.capacity) {
             tavern.frames.trim(value.preview.capacity)
@@ -152,7 +153,7 @@ internal class AppState(
         }
         webPreferences = value
         value.values().forEach { (key, setting) ->
-            if (old[key] != setting) store?.preference(key, setting)
+            if (old[key] != setting || (performanceChanged && key == "webPrewarm")) store?.preference(key, setting)
         }
     }
 

@@ -43,6 +43,8 @@ import io.github.kineks0_0.luminaweave.ui.plugins.TavernWebSettings
 import io.github.kineks0_0.luminaweave.ui.settings.chatLabel
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
+internal val LocalChatEntering = compositionLocalOf { false }
+
 @Composable
 internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () -> Unit) {
     val chat = state.currentOrNull
@@ -117,6 +119,13 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
         if (ready) key(chat.id, chat.active.id) { StoryStatus(chat.storyVariables) }
         Box(Modifier.fillMaxWidth().weight(1f)) {
             if (!ready) return@Box
+            // 从列表进入时，首帧先布局标题和输入框，消息列表在淡入前的下一帧测量。
+            val entering = LocalChatEntering.current
+            var showMessages by remember { mutableStateOf(!entering) }
+            if (!showMessages) {
+                LaunchedEffect(Unit) { withFrameNanos { showMessages = true } }
+                return@Box
+            }
             if (chat.messages.isEmpty() && (chat.inHistory || !chat.active.awaitingFirstChunk)) {
                 Text("今天想聊点什么？", Modifier.align(BiasAlignment(0f, -.32f)),
                     style = LocalTextStyle.current.merge(GreetingStyle))

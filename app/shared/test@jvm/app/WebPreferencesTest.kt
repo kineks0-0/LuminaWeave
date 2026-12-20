@@ -5,6 +5,28 @@ import kotlin.test.*
 
 class WebPreferencesTest {
     @Test
+    fun legacySettingsDisablePrewarmOnlyForSaver() {
+        for (mode in WebPreset.entries) {
+            val old = WebPreferences(performance = mode.performance).values() - "webPrewarm"
+            assertEquals(mode != WebPreset.Saver, WebPreferences.read(old).performance.prewarm)
+        }
+        val custom = WebPerformance(keep = 0, animate = false)
+        assertEquals(custom, WebPreferences.read(WebPreferences(performance = custom).values() - "webPrewarm").performance)
+    }
+
+    @Test
+    fun prewarmSurvivesRestartWhenOtherSettingsMatchSaver() = withDatabase { path ->
+        val custom = WebPerformance(keep = 0)
+        val disabled = WebPreset.Fast.performance.copy(prewarm = false)
+        reopen(path) { it.changeWebPreferences(WebPreferences(performance = custom)) }
+        reopen(path) {
+            assertEquals(custom, it.webPreferences.performance)
+            it.changeWebPreferences(WebPreferences(performance = disabled))
+        }
+        reopen(path) { assertEquals(disabled, it.webPreferences.performance) }
+    }
+
+    @Test
     fun defaultsKeepAndRestoreLatestMessage() {
         val web = WebPreferences.read(emptyMap())
         assertEquals(WebDependency.entries.toSet(), web.dependencies)

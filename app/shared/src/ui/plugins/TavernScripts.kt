@@ -21,6 +21,8 @@ import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 
 // DOM 脚本运行在各自的子窗口，悬浮控件挂到共同的父文档。
@@ -50,7 +52,7 @@ private fun scriptDocument(scripts: List<TavernScript>): String = buildString {
 }
 
 @Composable
-internal fun TavernScripts(state: AppState) {
+internal fun TavernScripts(state: AppState, enteringChat: Boolean) {
     if (!supportsWebPanels || WebDependency.Helper !in state.webPreferences.dependencies) return
     val session = state.tavern.session ?: return
     if (!session.active() || session.loading) return
@@ -58,6 +60,10 @@ internal fun TavernScripts(state: AppState) {
     if (scripts.isEmpty()) return
     val source = "角色脚本 · 会话 ${session.chat.id}"
     key(session, state.restrictTavernNetwork) {
+        var document by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(Unit) {
+            document = withContext(Dispatchers.Default) { scriptDocument(scripts) }
+        }
         var helper by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(Unit) {
             try {
@@ -83,7 +89,11 @@ internal fun TavernScripts(state: AppState) {
                 Text("角色卡脚本", Modifier.weight(1f), style = RowTextStyle)
                 TextButton(close) { Text("关闭") }
             }
-            if (script != null && snapshot != null) {
+            val html = document
+            // 只延后新脚本的首次挂载，切回同一会话时保留运行中的网页。
+            var mounted by remember { mutableStateOf(false) }
+            if (script != null && snapshot != null && html != null && (mounted || !enteringChat)) {
+                SideEffect { mounted = true }
                 val scope = rememberCoroutineScope()
                 val bridge = WebBridge("(data, post) => ($script)(data, null, post)", snapshot, background = true) { action ->
                     scope.launch {
@@ -96,7 +106,6 @@ internal fun TavernScripts(state: AppState) {
                         }
                     }
                 }
-                val html = remember { scriptDocument(scripts) }
                 WebPanel(html, true, source, null, tavern = TavernWebSettings(null, state.restrictTavernNetwork, session, state.webPreferences.dependencies),
                     bridge = bridge, fallback = { Text("脚本加载失败", style = NoteTextStyle) })
             }

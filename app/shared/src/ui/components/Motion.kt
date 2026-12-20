@@ -27,8 +27,13 @@ internal fun <T> motionTween(duration: Int) = tween<T>(duration * LocalMotionSca
 
 @Composable
 internal fun <T> FadeThrough(target: T, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+    updateTransition(target).FadeThrough(modifier, content)
+}
+
+@Composable
+internal fun <T> Transition<T>.FadeThrough(modifier: Modifier, content: @Composable (T) -> Unit) {
     val scale = LocalMotionScale.current
-    AnimatedContent(target, modifier, transitionSpec = {
+    AnimatedContent(modifier, transitionSpec = {
         val delay = (TransitionMillis - FeedbackMillis) * scale
         val enter = fadeIn(tween(FeedbackMillis * scale, delay)) + scaleIn(tween(FeedbackMillis * scale, delay), initialScale = .985f)
         (enter togetherWith fadeOut(tween(PressMillis * scale))).using(null)

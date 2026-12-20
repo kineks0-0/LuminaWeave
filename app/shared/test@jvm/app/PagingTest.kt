@@ -5,6 +5,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
+import io.github.kineks0_0.luminaweave.app.navigation.Tab
+import io.github.kineks0_0.luminaweave.ui.AppContent
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -16,6 +18,31 @@ import kotlin.test.*
 import kotlin.time.TimeSource
 
 class PagingTest {
+    @Test
+    fun chatShowsMessagesDuringEntryEvenAfterQuickTabSwitches() {
+        val state = AppState(false)
+        state.current.active.messages.add(ChatMessage(1, 0, false, "会话正文"))
+        state.tab = Tab.Sessions
+        ImageComposeScene(360, 780) { AppContent(state, false) {} }.use { scene ->
+            var time = 0L
+            fun frames(count: Int) = repeat(count) {
+                scene.render(time).close()
+                time += 16_666_667L
+            }
+            fun hasMessage() = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                .any { it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == "会话正文" } == true }
+            frames(4)
+            state.tab = Tab.Chat
+            frames(5)
+            assertTrue(hasMessage())
+            state.tab = Tab.Sessions
+            frames(2)
+            state.tab = Tab.Chat
+            frames(20)
+            assertTrue(hasMessage())
+        }
+    }
+
     @Test
     fun jumpingToAnOlderMessageKeepsItsPositionWhenPrepending() {
         val chat = AppState(false).current

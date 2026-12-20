@@ -15,14 +15,15 @@ internal data class WebPerformance(
     val stagger: Boolean = true,
     val animate: Boolean = true,
     val maxLoads: Int = 2,
-    val throttle: Boolean = false
+    val throttle: Boolean = false,
+    val prewarm: Boolean = true
 ) {
     fun withLimit(count: Int) = copy(keep = count, running = minOf(running, count), preload = minOf(preload, count))
     val label get() = WebPreset.entries.firstOrNull { it.performance == this }?.label ?: "自定义"
 }
 
 internal enum class WebPreset(val label: String, val performance: WebPerformance) {
-    Saver("节能", WebPerformance(keep = 0)),
+    Saver("节能", WebPerformance(keep = 0, prewarm = false)),
     Balanced("平衡", WebPerformance()),
     Fast("高性能", WebPerformance(warm = 1, keep = 6, running = 2, reuse = true, preload = 1)),
     Extreme("极致", WebPerformance(warm = 3, keep = 12, running = 6, reuse = true, preload = 2, defer = false))
@@ -67,6 +68,7 @@ internal data class WebPreferences(
         fun flag(key: String, enabled: Boolean) = put(key, if (enabled) 1 else 0)
         for (lib in WebDependency.entries) flag("webLib${lib.name}", lib in dependencies)
         with(performance) {
+            flag("webPrewarm", prewarm)
             put("webWarm", warm)
             put("webKeep", keep)
             put("webRunning", running)
@@ -107,8 +109,13 @@ internal data class WebPreferences(
                     stagger = values["webStagger"] != 0,
                     animate = values["webAnimate"] != 0,
                     maxLoads = (values["webMaxLoads"] ?: 2).coerceIn(0, 4),
-                    throttle = values["webThrottle"] == 1
-                ),
+                    throttle = values["webThrottle"] == 1,
+                    prewarm = values["webPrewarm"] == 1
+                ).let { options ->
+                    // 旧版没有独立开关，仅完整匹配节能预设时默认关闭。
+                    if ("webPrewarm" !in values && options != WebPreset.Saver.performance) options.copy(prewarm = true)
+                    else options
+                },
                 keepLatest = values["webKeepLatest"] != 0,
                 keepLatestLimit = (values["webKeepLatestLimit"] ?: 0).coerceIn(0, 30),
                 preview = WebPreview(
