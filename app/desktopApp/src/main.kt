@@ -22,7 +22,7 @@ fun main() {
                 directory.mkdirs()
                 directory.resolve("chats.db").path
             }
-            LuminaApp(databasePath = databasePath)
+            DesktopApp(databasePath)
         }
     }
 }

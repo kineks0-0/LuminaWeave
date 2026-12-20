@@ -61,15 +61,22 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun AppContent(state: AppState, dark: Boolean, onWelcomeClosed: () -> Unit) {
+internal fun AppContent(
+    state: AppState, dark: Boolean, recoveryActions: (@Composable () -> Unit)? = null,
+    onWelcomeClosed: () -> Unit
+) {
     LuminaTheme(dark) {
         val colors = MaterialTheme.colorScheme
         when (val startup = state.startup) {
             StartupState.Ready -> Unit
             else -> {
                 Box(Modifier.fillMaxSize().background(PageSurface), contentAlignment = Alignment.Center) {
-                    if (startup is StartupState.Failed) Text(startup.message, color = Ink)
-                    else CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+                    if (startup is StartupState.Failed) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(startup.message, color = Ink)
+                            if (state.storageFailed) recoveryActions?.invoke()
+                        }
+                    } else CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
                 }
                 return@LuminaTheme
             }

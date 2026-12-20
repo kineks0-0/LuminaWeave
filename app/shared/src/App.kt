@@ -40,6 +40,7 @@ fun App() = LuminaApp()
 @Composable
 fun LuminaApp(
     showWelcome: Boolean = true, databasePath: String? = null,
+    recoveryActions: (@Composable () -> Unit)? = null,
     onReady: () -> Unit = {},
     onDarkThemeChanged: (Boolean) -> Unit = {}, onWelcomeClosed: () -> Unit = {}
 ) {
@@ -82,7 +83,7 @@ fun LuminaApp(
         CompositionLocalProvider(LocalDensity provides density, LocalCompactLayout provides (maxWidth < 420.dp),
             LocalLibraryImages provides images, LocalStreamingAnimation provides state.streamingAnimation,
             LocalSmoothStreaming provides state.smoothStreaming, LocalStreamingFollow provides state.streamingFollow) {
-            AppContent(state, dark, onWelcomeClosed)
+            AppContent(state, dark, recoveryActions, onWelcomeClosed)
         }
     }
 }
