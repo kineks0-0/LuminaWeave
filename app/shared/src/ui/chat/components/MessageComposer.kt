@@ -22,17 +22,32 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
+import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
 import io.github.kineks0_0.luminaweave.ui.components.pressFeedback
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CoroutineScope
 
+private const val ComposerLines = 5
+
+internal fun TextLayoutResult.draftOverflows(draft: String, measurer: TextMeasurer): Boolean {
+    if (lineCount <= ComposerLines) return false
+    if (layoutInput.text.length == draft.length) return true
+    // 预测后缀可能让最后一个词整体换行，按相同宽度单独测量正文。
+    return measurer.measure(draft, layoutInput.style, maxLines = ComposerLines + 1,
+        constraints = layoutInput.constraints).lineCount > ComposerLines
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MessageComposer(
     chat: Conversation,
@@ -41,6 +56,7 @@ internal fun MessageComposer(
     predictionScope: CoroutineScope,
     onOptions: (() -> Unit)?,
     focusRequest: Int = 0,
+    editorNotice: @Composable () -> Unit = {},
     submit: () -> Unit
 ) {
     val focus = LocalFocusManager.current
@@ -52,15 +68,10 @@ internal fun MessageComposer(
         submit()
     }
 
-    val shape = RoundedCornerShape(ComposerRadius)
-    Row(
-        Modifier.padding(horizontal = 13.dp, vertical = 8.dp).fillMaxWidth()
-            .shadow(ComposerElevation, shape, ambientColor = ComposerAmbientShadow, spotColor = ComposerSpotShadow)
-            .background(ComposerSurface, shape).border(ComposerBorder, ComposerOutline, shape)
-            .padding(horizontal = 8.dp, vertical = if (compact) 0.dp else 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (onOptions != null) IconButton(onOptions, enabled = ready) { Glyph(AppIcons.Sliders, "会话选项", 26) }
+    var overflow by remember(chat.active) { mutableStateOf(false) }
+    var expanded by remember(chat.active) { mutableStateOf(false) }
+    ComposerBar(compact, overflow, { expanded = true }) {
+        if (onOptions != null) IconButton(onOptions, enabled = ready) { Glyph(AppIcons.ChatOptions, "会话选项", 25) }
         // 分支各有自己的草稿，切换时也要重置输入法的组合文本和光标位置。
         val candidate = key(chat.active) {
             val requester = remember { FocusRequester() }
@@ -77,6 +88,7 @@ internal fun MessageComposer(
                     requester.requestFocus()
                 }
             }
+            val measurer = rememberTextMeasurer(cacheSize = 1)
             val prediction = rememberPrediction(chat, value, ready, fieldFocused, predictionScope)
             val hint = if (prediction.pendingSpace) prediction.suffix.removePrefix(" ") else prediction.suffix
             val reply = hint.takeIf { value.text.isEmpty() && it.isNotBlank() && chat.library.sendCandidate }
@@ -97,7 +109,8 @@ internal fun MessageComposer(
                     },
                 visualTransformation = if (hint.isEmpty()) VisualTransformation.None else predictionText(hint, ComposerHint),
                 textStyle = ComposerTextStyle,
-                maxLines = 5, cursorBrush = SolidColor(Ink)
+                onTextLayout = { overflow = it.draftOverflows(value.text, measurer) },
+                maxLines = ComposerLines, cursorBrush = SolidColor(Ink)
             ) { editor ->
                 Box(Modifier.fillMaxWidth()) {
                     if (chat.draft.isEmpty() && hint.isEmpty()) Text("说点什么…", Modifier.align(Alignment.CenterStart),
@@ -105,11 +118,27 @@ internal fun MessageComposer(
                     editor()
                 }
             }
+            if (expanded) {
+                val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+                val collapse = { expanded = false }
+                EditorSheet(sheet, value, {
+                    field = it
+                    if (chat.draft != it.text) chat.draft = it.text
+                }, collapse, notice = editorNotice, header = {
+                    TextButton(collapse) { Text("收起") }
+                    Text("编辑草稿", style = SheetTitleStyle)
+                    PrimaryButton({
+                        collapse()
+                        send(null)
+                    }, enabled = canSend && value.text.isNotBlank()) { Text("发送") }
+                })
+            }
             reply
         }
         val press = remember { MutableInteractionSource() }
         Box(
-            Modifier.size(TouchTarget).pressFeedback(press).clip(CircleShape)
+            Modifier.align(if (overflow) Alignment.Bottom else Alignment.CenterVertically)
+                .size(TouchTarget).pressFeedback(press).clip(CircleShape)
                 .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button,
                     interactionSource = press) {
                     // 列表重排前释放网页焦点，避免移除 AndroidView 时同步触发焦点搜索。
@@ -136,5 +165,25 @@ internal fun MessageComposer(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ComposerBar(
+    compact: Boolean, overflow: Boolean, expand: () -> Unit, content: @Composable RowScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(ComposerRadius)
+    Box(
+        Modifier.padding(horizontal = 13.dp, vertical = 8.dp).fillMaxWidth()
+            .shadow(ComposerElevation, shape, ambientColor = ComposerAmbientShadow, spotColor = ComposerSpotShadow)
+            .background(ComposerSurface, shape).border(ComposerBorder, ComposerOutline, shape)
+            .padding(horizontal = 8.dp, vertical = if (compact) 0.dp else 6.dp)
+    ) {
+        if (overflow) {
+            IconButton(expand, Modifier.align(Alignment.TopEnd)) {
+                Glyph(AppIcons.ExpandEditor, "展开编辑", 21)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }

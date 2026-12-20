@@ -48,19 +48,14 @@ internal fun ChatPanel(state: AppState, panel: Panel, go: (Panel?) -> Unit) {
     val pickingModel = panel == Panel.Model
     val sheet = if (pickingModel) rememberBottomSheetState(SheetValue.Hidden)
         else rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    val handleHeight = 39.dp
-    val expansion = if (pickingModel) rememberModelExpansion(sheet) else null
+    val expansion = if (pickingModel) rememberSheetExpansion(sheet) else null
     ModalBottomSheet(
         onDismissRequest = { go(null) },
         sheetState = sheet,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !pickingModel),
         containerColor = PanelSurface,
         scrimColor = OverlayScrim,
-        dragHandle = {
-            val handle = if (expansion != null) Modifier.nestedScroll(expansion).verticalScroll(rememberScrollState())
-                else Modifier
-            Box(handle.height(handleHeight).wrapContentHeight().size(46.dp, 5.dp).background(SheetHandle, CircleShape))
-        }
+        dragHandle = { ChatSheetHandle(expansion) }
     ) {
         val limit = if (expansion != null) {
             val scope = rememberCoroutineScope()
@@ -70,11 +65,7 @@ internal fun ChatPanel(state: AppState, panel: Panel, go: (Panel?) -> Unit) {
                     go(null)
                 }
             }
-            val bottom = BottomSheetDefaults.modalWindowInsets.asPaddingValues().calculateBottomPadding()
-            val height = with(LocalDensity.current) {
-                (LocalWindowInfo.current.containerSize.height - expansion.gap).toDp()
-            }
-            Modifier.heightIn(max = height - handleHeight - bottom).nestedScroll(expansion)
+            Modifier.heightIn(max = expansion.contentHeight()).nestedScroll(expansion)
         } else Modifier
         Column(limit.verticalScroll(rememberScrollState()).padding(start = PageInset, end = PageInset, bottom = PageInset)) {
             when (panel) {
@@ -166,14 +157,30 @@ internal fun ChatPanel(state: AppState, panel: Panel, go: (Panel?) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun rememberModelExpansion(sheet: SheetState): ModelExpansion {
+internal fun rememberSheetExpansion(sheet: SheetState): SheetExpansion {
     val maxGap = LocalWindowInfo.current.containerSize.height * 0.1f
-    return remember(sheet, maxGap) { ModelExpansion(maxGap) }
+    return remember(sheet, maxGap) { SheetExpansion(maxGap) }
 }
 
-private class ModelExpansion(private val maxGap: Float) : NestedScrollConnection {
+private val HandleHeight = 39.dp
+
+@Composable
+internal fun ChatSheetHandle(expansion: SheetExpansion?) {
+    val handle = if (expansion != null) Modifier.nestedScroll(expansion).verticalScroll(rememberScrollState())
+        else Modifier
+    Box(handle.height(HandleHeight).wrapContentHeight().size(46.dp, 5.dp).background(SheetHandle, CircleShape))
+}
+
+internal class SheetExpansion(private val maxGap: Float) : NestedScrollConnection {
     var gap by mutableFloatStateOf(maxGap)
         private set
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    fun contentHeight() = with(LocalDensity.current) {
+        val bottom = BottomSheetDefaults.modalWindowInsets.asPaddingValues().calculateBottomPadding()
+        (LocalWindowInfo.current.containerSize.height - gap).toDp() - HandleHeight - bottom
+    }
 
     private fun drag(delta: Float): Offset {
         val previous = gap

@@ -101,18 +101,12 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
             Column(Modifier.background(Brush.verticalGradient(
                 0f to clear, .32f to surface.copy(alpha = .78f), 1f to surface
             )).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
-                if (ready && chat.inHistory) {
-                    Row(Modifier.fillMaxWidth().background(surface).padding(horizontal = ChatInset),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Glyph(AppIcons.Branch, size = 18, tint = Muted)
-                        Text("发送将新建分支", Modifier.weight(1f).padding(start = 8.dp), color = Muted)
-                        TextButton(chat::returnToOrigin) { Text("回到原处") }
-                    }
-                }
-                if (ready) BudgetHint(chat) { panel(Panel.Usage) }
+                val budget = if (ready) rememberDraftBudget(chat) else null
+                if (ready) ComposerNotices(chat, budget) { panel(Panel.Usage) }
                 MessageComposer(chat, ready, state.compactComposer, state.viewModelScope,
                     onOptions = if (state.showComposerOptions) ({ panel(Panel.Options) }) else null,
-                    focusRequest = focusRequest) {
+                    focusRequest = focusRequest,
+                    editorNotice = { if (ready) ComposerNotices(chat, budget) }) {
                     if (!state.modelReady) focus.clearFocus()
                     state.submit()
                 }
@@ -288,7 +282,7 @@ private fun PluginReply(
 }
 
 @Composable
-private fun BudgetHint(chat: Conversation, usage: () -> Unit) {
+private fun rememberDraftBudget(chat: Conversation): ContextBudget? {
     val model = chat.memory.chatModel
     val summaryModel = chat.memory.model
     val draft = if (model != null && chat.draft.isNotBlank() && !chat.busy) chat.draftPlan else null
@@ -302,6 +296,20 @@ private fun BudgetHint(chat: Conversation, usage: () -> Unit) {
             }
         }
     }
+    return budget
+}
+
+@Composable
+private fun ComposerNotices(chat: Conversation, budget: ContextBudget?, usage: (() -> Unit)? = null) {
+    val modifier = if (usage == null) Modifier.fillMaxWidth()
+        else Modifier.fillMaxWidth().background(PageSurface).padding(horizontal = ChatInset)
+    if (chat.inHistory) {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            Glyph(AppIcons.Branch, size = 18, tint = Muted)
+            Text("发送将新建分支", Modifier.weight(1f).padding(start = 8.dp), color = Muted)
+            if (usage != null) TextButton(chat::returnToOrigin) { Text("回到原处") }
+        }
+    }
     val excess = budget?.excess ?: 0
     val hint = when {
         chat.checkingBudget && chat.active.compression != null -> return
@@ -312,9 +320,9 @@ private fun BudgetHint(chat: Conversation, usage: () -> Unit) {
         excess > 0 -> "预计超出 ${chat.library.tokenUnit.format(excess)}"
         else -> return
     }
-    Row(Modifier.fillMaxWidth().background(PageSurface).padding(horizontal = ChatInset, vertical = 5.dp),
+    Row(modifier.padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(hint, Modifier.weight(1f), color = Muted)
-        if (excess > 0) TextButton(usage) { Text("查看占用") }
+        if (usage != null && excess > 0) TextButton(usage) { Text("查看占用") }
     }
 }

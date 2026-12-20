@@ -16,6 +16,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatSheetHandle
+import io.github.kineks0_0.luminaweave.ui.chat.panels.rememberSheetExpansion
 import io.github.kineks0_0.luminaweave.ui.components.inputBackground
 import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
 import io.github.kineks0_0.luminaweave.ui.theme.*
@@ -25,7 +27,6 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun MessageEditor(chat: Conversation, message: ChatMessage, inline: Boolean, close: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val focus = remember { FocusRequester() }
     val count = chat.tree.node(message.id).references
     var value by remember { mutableStateOf(TextFieldValue(message.text, TextRange(message.text.length))) }
     var failed by remember { mutableStateOf(false) }
@@ -34,39 +35,89 @@ internal fun MessageEditor(chat: Conversation, message: ChatMessage, inline: Boo
             if (chat.editMessage(message, value.text)) close() else failed = true
         }
     }
-    val editor = @Composable {
+    val warning = @Composable {
+        if (count > 1) Text("修改会同步到 ${count} 个分支", color = Muted, fontSize = HintTextSize)
+    }
+    val canSave = !chat.busy && value.text.isNotBlank()
+    if (inline) {
+        val focus = remember { FocusRequester() }
         BasicTextField(
             value, { value = it },
             Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "消息正文" }
                 .inputBackground().padding(16.dp),
             cursorBrush = SolidColor(Ink), textStyle = UserMessageStyle.copy(color = Ink),
-            minLines = if (inline) 2 else 6, maxLines = if (inline) 5 else 15
+            minLines = 2, maxLines = 5
         )
         LaunchedEffect(Unit) { focus.requestFocus() }
         if (failed) Text("保存失败，请重试", color = MaterialTheme.colorScheme.error)
-    }
-    val actions = @Composable {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (count > 1) Text("修改会同步到 ${count} 个分支", Modifier.weight(1f), color = Muted, fontSize = HintTextSize)
-            else Spacer(Modifier.weight(1f))
+            Box(Modifier.weight(1f)) { warning() }
             TextButton(close, enabled = !chat.savingMessage) { Text("取消") }
-            PrimaryButton(submit, enabled = !chat.busy && value.text.isNotBlank()) { Text("完成") }
+            PrimaryButton(submit, enabled = canSave) { Text("完成") }
+        }
+        return
+    }
+
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val canClose = remember(message) {
+        {
+            if (!chat.savingMessage && value.text != message.text) confirmDiscard = true
+            !chat.savingMessage && value.text == message.text
         }
     }
-    if (inline) {
-        editor()
-        actions()
-    } else {
-        ModalBottomSheet(
-            onDismissRequest = { if (!chat.savingMessage) close() },
-            sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
-            containerColor = PanelSurface
-        ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp)) {
-                Text("编辑消息", Modifier.align(Alignment.CenterHorizontally), style = LocalTextStyle.current.merge(SheetTitleStyle))
-                Box(Modifier.weight(1f, fill = false)) { Column { editor() } }
-                actions()
-            }
+    val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)) {
+        it != SheetValue.Hidden || canClose()
+    }
+    val cancel = { if (canClose()) close() }
+    EditorSheet(sheet, value, { value = it }, cancel, saving = chat.savingMessage, header = {
+        TextButton(cancel, enabled = !chat.savingMessage) { Text("取消") }
+        Text("编辑消息", style = SheetTitleStyle)
+        PrimaryButton(submit, enabled = canSave) { Text("完成") }
+    }) {
+        warning()
+        if (failed) Text("保存失败，请重试", color = MaterialTheme.colorScheme.error)
+    }
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            containerColor = PanelSurface,
+            title = { Text("放弃修改？") },
+            dismissButton = { TextButton({ confirmDiscard = false }) { Text("继续编辑") } },
+            confirmButton = { TextButton(close) { Text("放弃修改") } }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EditorSheet(
+    sheet: SheetState,
+    value: TextFieldValue,
+    change: (TextFieldValue) -> Unit,
+    close: () -> Unit,
+    saving: Boolean = false,
+    header: @Composable RowScope.() -> Unit,
+    notice: @Composable () -> Unit = {}
+) {
+    val expansion = rememberSheetExpansion(sheet)
+    val focus = remember { FocusRequester() }
+    ModalBottomSheet(
+        onDismissRequest = close,
+        sheetState = sheet,
+        containerColor = PanelSurface,
+        scrimColor = OverlayScrim,
+        dragHandle = { ChatSheetHandle(expansion) }
+    ) {
+        Column(Modifier.fillMaxWidth().height(expansion.contentHeight()).padding(horizontal = 18.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically, content = header)
+            notice()
+            BasicTextField(
+                value, change,
+                Modifier.padding(vertical = 10.dp).weight(1f).fillMaxWidth().focusRequester(focus)
+                    .semantics { contentDescription = "消息正文" }.inputBackground().padding(16.dp),
+                readOnly = saving, cursorBrush = SolidColor(Ink), textStyle = UserMessageStyle.copy(color = Ink)
+            )
+            LaunchedEffect(Unit) { focus.requestFocus() }
         }
     }
 }

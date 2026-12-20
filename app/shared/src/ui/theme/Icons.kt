@@ -21,6 +21,8 @@ internal object AppIcons {
     val ChevronLeft = icon("向左", Res.drawable.ic_chevron_left)
     val ChevronRight = icon("向右", Res.drawable.ic_chevron_right)
     val ChevronDown = icon("向下", Res.drawable.ic_chevron_down)
+    val ExpandEditor = icon("展开编辑", Res.drawable.ic_expand_editor)
+    val ChatOptions = icon("会话选项", Res.drawable.ic_chat_options)
     val Expand = icon("全屏", Res.drawable.ic_expand)
 
     val Plus = icon("添加", Res.drawable.ic_plus)
