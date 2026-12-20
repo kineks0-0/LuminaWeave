@@ -1,11 +1,9 @@
 package io.github.kineks0_0.luminaweave.ui.chat.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -118,8 +116,7 @@ internal fun ColumnScope.MessageItem(
         .semantics { onLongClick("消息操作") { menu = true; true } }
     Box(actions) {
         val bubble = if (message.fromUser) {
-            Modifier.widthIn(max = 480.dp).fillMaxWidth(.83f).wrapContentWidth(Alignment.End)
-                .background(Soft, RoundedCornerShape(MessageBubbleRadius)).padding(horizontal = BubbleHorizontalPadding, vertical = BubbleVerticalPadding)
+            Modifier.userBubble(message.id)
         } else Modifier.padding(horizontal = 4.dp)
         if (replyContent != null) replyContent() else {
             val entry = display.entry(message, depth)

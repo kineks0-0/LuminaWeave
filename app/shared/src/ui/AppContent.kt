@@ -58,6 +58,7 @@ import io.github.kineks0_0.luminaweave.ui.settings.AboutPage
 import io.github.kineks0_0.luminaweave.ui.settings.UpdateDialog
 import io.github.kineks0_0.luminaweave.ui.settings.DisplayPage
 import io.github.kineks0_0.luminaweave.ui.settings.DataTransferPage
+import io.github.kineks0_0.luminaweave.ui.settings.SendPreviewPage
 import io.github.kineks0_0.luminaweave.ui.settings.StreamingPreviewPage
 import io.github.kineks0_0.luminaweave.ui.settings.ModelServicesPage
 import io.github.kineks0_0.luminaweave.ui.settings.PresetPage
@@ -191,7 +192,7 @@ internal fun AppContent(
         if (!ready) return@LuminaTheme
         val panel = state.panel
         val detail = when (panel) {
-            Panel.Role, Panel.Services, Panel.Overview, Panel.StreamingPreview,
+            Panel.Role, Panel.Services, Panel.Overview, Panel.SendPreview, Panel.StreamingPreview,
             Panel.Display, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog -> panel
             Panel.Preset, Panel.Books -> panel.takeIf { state.tab == Tab.Settings }
             else -> null
@@ -210,6 +211,7 @@ internal fun AppContent(
                 Panel.Preset -> PresetPage(state)
                 Panel.Books -> WorldBookSettings(state)
                 Panel.Overview -> BranchOverview(state.current) { state.panel = null }
+                Panel.SendPreview -> SendPreviewPage(state) { state.panel = null }
                 Panel.StreamingPreview -> StreamingPreviewPage(state) { state.panel = null }
                 else -> Unit
             }

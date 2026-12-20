@@ -98,27 +98,7 @@ internal fun StreamingPreviewPage(state: AppState, close: () -> Unit) {
     DetailPage("流式输出", close) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = GroupSpacing)) {
             Text("流式动画", Modifier.padding(top = RowPadding), style = SectionTextStyle)
-            FlowRow(
-                Modifier.fillMaxWidth().padding(top = Spacing.Sm.size),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.Sm.size),
-                verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)
-            ) {
-                for (item in StreamingAnimation.entries) {
-                    val selected = item == style
-                    Surface(
-                        onClick = { state.changeStreamingAnimation(item) },
-                        shape = RoundedCornerShape(PreviewRadius),
-                        color = if (selected) Ink else Soft
-                    ) {
-                        Text(
-                            item.label,
-                            Modifier.padding(horizontal = Spacing.Md.size, vertical = Spacing.Sm.size),
-                            color = if (selected) OnInk else Ink,
-                            style = TypeScale.Label
-                        )
-                    }
-                }
-            }
+            AnimationChoices(StreamingAnimation.entries, style, { it.label }, state::changeStreamingAnimation)
 
             SwitchRow("平滑输出", smooth, state::changeSmoothStreaming)
             MenuSetting("贴底跟随", follow.label) {
@@ -127,25 +107,7 @@ internal fun StreamingPreviewPage(state: AppState, close: () -> Unit) {
                 }
             }
 
-            HorizontalDivider(Modifier.padding(vertical = RowPadding))
-            Text("动效预览", style = SectionTextStyle)
-            Row(
-                Modifier.padding(top = Spacing.Sm.size),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(IconGap)
-            ) {
-                SegmentedTabs(if (slow) 1 else 0, 2f, Modifier.weight(1f)) {
-                    SegmentTab("原速", !slow) { slow = false }
-                    SegmentTab("0.33×", slow) { slow = true }
-                }
-                PrimaryButton({ replay++ }, Modifier.height(TouchTarget), contentPadding = PaddingValues(horizontal = RowPadding)) {
-                    Glyph(AppIcons.Retry, size = IconSizes.Compact, tint = OnInk)
-                    Spacer(Modifier.width(Spacing.Xs.size))
-                    Text("重播", style = TypeScale.Label)
-                }
-            }
-
-            Spacer(Modifier.height(RowPadding))
+            PreviewControls(slow, { slow = it }, { replay++ })
             CompositionLocalProvider(
                 LocalStreamingAnimation provides style,
                 LocalSmoothStreaming provides smooth,
@@ -210,4 +172,52 @@ private fun PreviewTranscript(done: Boolean, content: @Composable ColumnScope.()
         item { Column(verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size), content = content) }
         item { Spacer(Modifier) }
     }
+}
+
+@Composable
+internal fun <T> AnimationChoices(items: List<T>, style: T, label: (T) -> String, choose: (T) -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(top = Spacing.Sm.size),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.Sm.size),
+        verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)
+    ) {
+        for (item in items) {
+            val selected = item == style
+            Surface(
+                onClick = { choose(item) },
+                shape = RoundedCornerShape(PreviewRadius),
+                color = if (selected) Ink else Soft
+            ) {
+                Text(
+                    label(item),
+                    Modifier.padding(horizontal = Spacing.Md.size, vertical = Spacing.Sm.size),
+                    color = if (selected) OnInk else Ink,
+                    style = TypeScale.Label
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PreviewControls(slow: Boolean, onSpeed: (Boolean) -> Unit, replay: () -> Unit) {
+    HorizontalDivider(Modifier.padding(vertical = RowPadding))
+    Text("动效预览", style = SectionTextStyle)
+    Row(
+        Modifier.padding(top = Spacing.Sm.size),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(IconGap)
+    ) {
+        SegmentedTabs(if (slow) 1 else 0, 2f, Modifier.weight(1f)) {
+            SegmentTab("原速", !slow) { onSpeed(false) }
+            SegmentTab("0.33×", slow) { onSpeed(true) }
+        }
+        PrimaryButton(replay, Modifier.height(TouchTarget), contentPadding = PaddingValues(horizontal = RowPadding)) {
+            Glyph(AppIcons.Retry, size = IconSizes.Compact, tint = OnInk)
+            Spacer(Modifier.width(Spacing.Xs.size))
+            Text("重播", style = TypeScale.Label)
+        }
+    }
+
+    Spacer(Modifier.height(RowPadding))
 }

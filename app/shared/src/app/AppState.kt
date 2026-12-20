@@ -71,6 +71,10 @@ internal enum class Appearance(val label: String) {
     }
 }
 
+internal enum class SendAnimation(val label: String) {
+    Rise("上浮淡入"), Fly("从输入框飞入"), Pop("气泡弹出")
+}
+
 internal enum class StreamingAnimation(val label: String) {
     Fade("柔和渐现"), Typewriter("打字光标"), Pulse("呼吸圆点"), None("无动效")
 }
@@ -183,6 +187,12 @@ internal class AppState(
     fun changeAppearance(value: Appearance) {
         appearance = value
         store?.preference("appearance", value.ordinal)
+    }
+    var sendAnimation by mutableStateOf(SendAnimation.Rise)
+        private set
+    fun changeSendAnimation(value: SendAnimation) {
+        sendAnimation = value
+        store?.preference("sendAnimation", value.ordinal)
     }
     var streamingAnimation by mutableStateOf(StreamingAnimation.Fade)
         private set
@@ -380,6 +390,7 @@ internal class AppState(
         inlinePages = saved.inlinePages
         restrictTavernNetwork = saved.restrictTavernNetwork
         pageHeight = saved.pageHeight
+        sendAnimation = SendAnimation.entries.getOrNull(saved.sendAnimation) ?: SendAnimation.Rise
         streamingAnimation = StreamingAnimation.entries.getOrNull(saved.streamingAnimation) ?: StreamingAnimation.Fade
         smoothStreaming = saved.smoothStreaming
         streamingFollow = StreamingFollow.entries.getOrNull(saved.streamingFollow) ?: StreamingFollow.Spring
@@ -991,12 +1002,12 @@ internal class AppState(
         if (modelReady) current.regenerate(viewModelScope, message) else panel = Panel.Model
     }
 
-    fun submit() {
+    fun submit(onSent: (Int) -> Unit = {}) {
         when {
             current.generating -> current.stop()
             current.busy -> return
             !modelReady -> panel = Panel.Model
-            else -> current.send(viewModelScope)
+            else -> current.send(viewModelScope, onSent)
         }
     }
 }

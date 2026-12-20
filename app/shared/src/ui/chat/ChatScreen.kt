@@ -40,6 +40,7 @@ import io.github.kineks0_0.luminaweave.domain.summary.ContextBudget
 import io.github.kineks0_0.luminaweave.domain.summary.checkBudget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import io.github.kineks0_0.luminaweave.ui.chat.components.SendAnimationHost
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
@@ -70,6 +71,17 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
         }
         return
     }
+    key(chat) {
+        SendAnimationHost(state.sendAnimation) { onSent ->
+            ChatBody(state, chat, overview, openDrawer, onSent)
+        }
+    }
+}
+
+@Composable
+private fun ChatBody(
+    state: AppState, chat: Conversation, overview: () -> Unit, openDrawer: () -> Unit, onSent: (Int) -> Unit
+) {
     DisposableEffect(chat) {
         onDispose { chat.releasePages() }
     }
@@ -108,7 +120,7 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
                     focusRequest = focusRequest,
                     editorNotice = { if (ready) ComposerNotices(chat, budget) }) {
                     if (!state.modelReady) focus.clearFocus()
-                    state.submit()
+                    state.submit(onSent)
                 }
                 if (!state.showNav) Spacer(Modifier.height(10.dp))
             }

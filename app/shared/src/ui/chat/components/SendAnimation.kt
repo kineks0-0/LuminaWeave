@@ -1,0 +1,176 @@
+package io.github.kineks0_0.luminaweave.ui.chat.components
+
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
+import io.github.kineks0_0.luminaweave.app.SendAnimation
+import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
+import io.github.kineks0_0.luminaweave.ui.theme.*
+import org.jetbrains.compose.resources.painterResource
+
+private class Entrance(
+    val id: Int, val style: SendAnimation, val origin: Rect, val field: Rect, val send: Rect, val options: Offset?
+) {
+    val progress = Animatable(0f)
+}
+
+private class SendMotion(val overlay: SharedTransitionScope?) {
+    var send = Rect.Zero
+    var options: Offset? = null
+    var bar = Rect.Zero
+    var field = Rect.Zero
+    var entrance by mutableStateOf<Entrance?>(null)
+}
+
+private val LocalSendMotion = staticCompositionLocalOf<SendMotion?> { null }
+
+@Composable
+internal fun SendAnimationHost(style: SendAnimation, content: @Composable ((Int) -> Unit) -> Unit) {
+    if (style == SendAnimation.Fly) {
+        SharedTransitionLayout { SendContent(style, this, content) }
+    } else SendContent(style, null, content)
+}
+
+@Composable
+private fun SendContent(
+    style: SendAnimation, overlay: SharedTransitionScope?, content: @Composable ((Int) -> Unit) -> Unit
+) {
+    val motion = remember(overlay) { SendMotion(overlay) }
+    val scale = LocalMotionScale.current
+    val entrance = motion.entrance
+    LaunchedEffect(entrance) {
+        if (entrance == null) return@LaunchedEffect
+        val duration = if (entrance.style == SendAnimation.Fly) 320 else TransitionMillis
+        entrance.progress.animateTo(1f, tween(duration * scale, easing = MotionEasing))
+        motion.entrance = null
+    }
+    CompositionLocalProvider(LocalSendMotion provides motion) {
+        content { id ->
+            if (scale > 0) motion.entrance = Entrance(id, style, motion.bar, motion.field, motion.send, motion.options)
+        }
+    }
+}
+
+@Composable
+internal fun Modifier.sendTextOrigin(): Modifier {
+    val motion = LocalSendMotion.current
+    if (motion?.overlay == null) return this
+    return onPlaced { motion.field = Rect(it.positionInRoot(), it.size.toSize()) }
+}
+
+@Composable
+internal fun Modifier.sendButtonOrigin(): Modifier {
+    val motion = LocalSendMotion.current
+    if (motion?.overlay == null) return this
+    return onPlaced { motion.send = Rect(it.positionInRoot(), it.size.toSize()) }
+}
+
+@Composable
+internal fun Modifier.optionsOrigin(): Modifier {
+    val motion = LocalSendMotion.current
+    if (motion?.overlay == null) return this
+    DisposableEffect(motion) { onDispose { motion.options = null } }
+    return onPlaced { motion.options = it.positionInRoot() + it.size.toSize().center }
+}
+
+@Composable
+internal fun Modifier.sendBarOrigin(): Modifier {
+    val motion = LocalSendMotion.current
+    if (motion?.overlay == null) return this
+    val bar = onPlaced { motion.bar = Rect(it.positionInRoot(), it.size.toSize()) }
+    val entry = motion.entrance ?: return bar
+    return bar.graphicsLayer {
+        alpha = ((entry.progress.value - .35f) * 3).coerceIn(0f, 1f)
+    }
+}
+
+@Composable
+internal fun Modifier.userBubble(id: Int): Modifier {
+    val motion = LocalSendMotion.current
+    val entry = motion?.entrance?.takeIf { it.id == id }
+    val base = widthIn(max = 480.dp).fillMaxWidth(.83f).wrapContentWidth(Alignment.End)
+    val shape = RoundedCornerShape(MessageBubbleRadius)
+    val bubble = when (entry?.style) {
+        null -> base.background(Soft, shape)
+        SendAnimation.Rise -> base.graphicsLayer {
+            alpha = entry.progress.value
+            translationY = 14.dp.toPx() * (1f - alpha)
+        }.background(Soft, shape)
+        SendAnimation.Pop -> base.graphicsLayer {
+            val t = entry.progress.value
+            transformOrigin = TransformOrigin(.9f, 1f)
+            alpha = (t * 3).coerceAtMost(1f)
+            scaleX = 1f - .035f * (1f - t)
+            scaleY = if (t < .75f) 1.08f - .12f * t else 1f - .04f * (1f - t)
+        }.background(Soft, shape)
+        SendAnimation.Fly -> with(checkNotNull(motion.overlay)) {
+            // 保持列表中的实际占位，越过输入栏和固定面板绘制同一个气泡。
+            var target by remember(entry) { mutableStateOf(Offset.Zero) }
+            val start = entry.origin
+            val source = ComposerSurface
+            val color = Soft
+            val button = Ink
+            val send = painterResource(AppIcons.Send)
+            val options = painterResource(AppIcons.ChatOptions)
+            val arrowTint = ColorFilter.tint(OnInk)
+            val optionsTint = ColorFilter.tint(Ink)
+            base.onPlaced { target = it.positionInRoot() }
+                .renderInSharedTransitionScopeOverlay(renderInOverlay = { true })
+                .graphicsLayer {
+                    val remaining = 1f - entry.progress.value
+                    translationX = (start.left - target.x) * remaining
+                    translationY = (start.bottom - size.height - target.y) * remaining
+                }.drawWithContent {
+                    val t = entry.progress.value
+                    val bounds = lerp(start.size, size, t)
+                    val top = size.height - bounds.height
+                    val radius = ComposerRadius.toPx() * (1 - t) + MessageBubbleRadius.toPx() * t
+                    drawRoundRect(lerpColor(source, color, t), Offset(0f, top), bounds, CornerRadius(radius))
+
+                    // 新输入栏可以切换为停止按钮，飞出的箭头独立淡出。
+                    val field = entry.field
+                    if (t < .35f) {
+                        val alpha = 1f - t / .35f
+                        val center = Offset(bounds.width - (start.right - entry.send.center.x),
+                            size.height - (start.bottom - entry.send.center.y))
+                        drawCircle(button, entry.send.width / 2, center, alpha)
+                        val arrow = 27.dp.toPx()
+                        translate(center.x - arrow / 2, center.y - arrow / 2) {
+                            with(send) { draw(Size(arrow, arrow), alpha, arrowTint) }
+                        }
+                        entry.options?.let {
+                            val icon = 25.dp.toPx()
+                            translate(it.x - start.left - icon / 2, top + (bounds.height - icon) / 2) {
+                                with(options) { draw(Size(icon, icon), alpha, optionsTint) }
+                            }
+                        }
+                    }
+                    val x = (field.left - start.left - BubbleHorizontalPadding.toPx()) * (1 - t)
+                    val y = (field.bottom - start.bottom + BubbleVerticalPadding.toPx()) * (1 - t)
+                    clipRect(top = top, right = bounds.width) {
+                        translate(x, y) { this@drawWithContent.drawContent() }
+                    }
+                }
+        }
+    }
+    return bubble.padding(horizontal = BubbleHorizontalPadding, vertical = BubbleVerticalPadding)
+}

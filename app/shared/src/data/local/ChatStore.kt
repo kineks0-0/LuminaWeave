@@ -48,7 +48,7 @@ internal class ChatStore private constructor(internal val writer: StorageWriter)
     data class Saved(
         val initial: Boolean, val choosingRole: Boolean,
         val chats: List<SavedChat>, val library: LibraryData, val developerMode: Boolean,
-        val streamingAnimation: Int, val smoothStreaming: Boolean, val streamingFollow: Int,
+        val sendAnimation: Int, val streamingAnimation: Int, val smoothStreaming: Boolean, val streamingFollow: Int,
         val inlinePages: Boolean,
         val tavernEnabled: Boolean, val tavernHelper: Boolean, val restrictTavernNetwork: Boolean,
         val pageHeight: IntRange, val webPreferences: WebPreferences, val webFrames: Map<WebFrameKey, WebFrameSize>,
@@ -90,6 +90,7 @@ internal suspend fun ChatDatabase.restore(
         chats = chats,
         library = library,
         developerMode = prefs["developerMode"] == 1,
+        sendAnimation = prefs["sendAnimation"] ?: 0,
         streamingAnimation = prefs["streamingAnimation"] ?: 0,
         smoothStreaming = prefs["smoothStreaming"] == 1,
         streamingFollow = prefs["streamingFollow"] ?: -1,

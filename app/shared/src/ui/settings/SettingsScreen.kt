@@ -85,6 +85,7 @@ internal fun Settings(state: AppState) {
         HorizontalDivider()
         SettingsSection("应用偏好")
         SettingsLink("外观与显示") { state.panel = Panel.Display }
+        SettingsLink("发送动画", state.sendAnimation.label) { state.panel = Panel.SendPreview }
         SettingsLink("流式输出", state.streamingAnimation.label) { state.panel = Panel.StreamingPreview }
         var showTavern by remember { mutableStateOf(false) }
         SettingsLink("酒馆兼容", if (state.plugins.tavernEnabled) "已启用" else "未启用") { showTavern = true }

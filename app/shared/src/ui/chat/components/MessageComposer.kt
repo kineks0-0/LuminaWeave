@@ -59,7 +59,7 @@ internal fun MessageComposer(
     val overflow = draftLines > ComposerLines
     var expanded by remember(chat.active) { mutableStateOf(false) }
     ComposerBar(compact, overflow, { expanded = true }) {
-        if (onOptions != null) IconButton(onOptions, enabled = ready) { Glyph(AppIcons.ChatOptions, "会话选项", 25) }
+        if (onOptions != null) IconButton(onOptions, Modifier.optionsOrigin(), enabled = ready) { Glyph(AppIcons.ChatOptions, "会话选项", 25) }
         // 分支各有自己的草稿，切换时也要重置输入法的组合文本和光标位置。
         val candidate = key(chat.active) {
             val requester = remember { FocusRequester() }
@@ -89,6 +89,7 @@ internal fun MessageComposer(
                 },
                 modifier = Modifier.weight(1f).focusRequester(requester).onFocusChanged { fieldFocused = it.isFocused }
                     .padding(horizontal = 8.dp, vertical = 7.dp)
+                    .sendTextOrigin()
                     .semantics { contentDescription = "消息输入框" }
                     .onPreviewKeyEvent {
                         if (it.key == Key.Enter && !it.isShiftPressed && it.type == KeyEventType.KeyDown && value.composition == null) {
@@ -144,6 +145,7 @@ internal fun MessageComposer(
             contentAlignment = Alignment.Center
         ) {
             val button = Modifier.size(if (compact) 38.dp else TouchTarget)
+                .sendButtonOrigin()
                 .background(if (enabled) Ink else DisabledSendBackground, CircleShape)
             Crossfade(chat.generating, modifier = button, animationSpec = tween(FeedbackMillis)) { generating ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -163,6 +165,7 @@ private fun ComposerBar(
     val shape = RoundedCornerShape(ComposerRadius)
     Box(
         Modifier.padding(horizontal = 13.dp, vertical = 8.dp).fillMaxWidth()
+            .sendBarOrigin()
             .shadow(ComposerElevation, shape, ambientColor = ComposerAmbientShadow, spotColor = ComposerSpotShadow)
             .background(ComposerSurface, shape).border(ComposerBorder, ComposerOutline, shape)
             .padding(horizontal = 8.dp, vertical = if (compact) 0.dp else 6.dp)

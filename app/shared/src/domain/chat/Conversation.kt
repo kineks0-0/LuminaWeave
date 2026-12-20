@@ -383,7 +383,7 @@ internal class Conversation(
         return result.await()
     }
 
-    fun send(scope: CoroutineScope) {
+    fun send(scope: CoroutineScope, onSent: (Int) -> Unit = {}) {
         val prompt = draft.trim()
         val origin = active
         val position = cursor
@@ -402,6 +402,7 @@ internal class Conversation(
             val userMessage = ChatMessage(nextMessageId++, parentId, fromUser = true, text = prompt,
                 senderId = sender, sentAt = messageTime())
             target.messages.add(userMessage)
+            onSent(userMessage.id)
             generate(
                 scope, target, userMessage, request,
                 newBranch = target != origin,
