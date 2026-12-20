@@ -21,9 +21,10 @@
 ## 界面预览
 
 <p align="center">
-  <img src="docs/images/chat.png" width="31%" alt="守钟人对话中的 Markdown 标题、引用、蓝色消息气泡和紧凑输入框">
-  <img src="docs/images/preset.png" width="31%" alt="标准预设中的提示词顺序与世界书开关">
-  <img src="docs/images/settings.png" width="31%" alt="聊天外观设置中的气泡颜色、最大宽度、圆角和内边距">
+  <img src="docs/images/chat.png" width="24%" alt="守钟人对话中的 MVU 网页卡，显示旧城钟楼的时间、天气、信任度和两个剧情选项">
+  <img src="docs/images/sidebar.png" width="24%" alt="侧栏中的置顶角色、最近会话和消息预览">
+  <img src="docs/images/preset.png" width="24%" alt="标准预设中的提示词顺序与世界书开关">
+  <img src="docs/images/settings.png" width="24%" alt="聊天模型、输入预测和分词资源设置">
 </p>
 
 ## 主要功能
