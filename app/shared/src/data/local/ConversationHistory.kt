@@ -15,8 +15,9 @@ import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryPageSize
 import io.github.kineks0_0.luminaweave.domain.chat.MessageBody
 import io.github.kineks0_0.luminaweave.domain.chat.MessagePage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.future.future
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -105,7 +106,8 @@ private class HistoryPage(
 
     // 同步的插件与导出接口也可以访问尚未滚动到的节点。
     override fun body(id: Int): MessageBody {
-        return (bodies ?: runBlocking(Dispatchers.IO) { load() }).getValue(id)
+        // 同步等待时不能处理调用线程上排队的酒馆事件，否则会重入剧情状态计算。
+        return (bodies ?: CoroutineScope(Dispatchers.IO).future { load() }.get()).getValue(id)
     }
 }
 

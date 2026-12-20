@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.app
 
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.ImageComposeScene
@@ -19,6 +20,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.data.local.preloadTavernHistory
 import io.github.kineks0_0.luminaweave.domain.library.Kind
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlin.test.*
 import kotlin.time.TimeSource
@@ -95,6 +97,25 @@ class PagingTest {
             scene.sendPointerEvent(PointerEventType.Scroll, Offset(180f, 320f), scrollDelta = Offset(0f, -5f))
             settle()
             assertTrue(visible().any { it.startsWith("消息-7") }, visible().toString())
+        }
+    }
+
+    @Test
+    fun loadingReleasedHistoryDoesNotReenterStoryCalculation() = withDatabase { path ->
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("INSERT INTO chat VALUES(100,'Lan','历史','',100,1,0,'Saved')")
+            db.execSQL("INSERT INTO branch VALUES(100,1,1,'',0,1,-1,0)")
+            db.execSQL("INSERT INTO message(chat,id,parent,fromUser,body,interrupted) VALUES(100,1,0,0,'回复',0)")
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            val message = chat.messages.single()
+            chat.releasePages()
+            assertFalse(message.page!!.loaded)
+            val story = derivedStateOf { message.text }
+            val event = async { story.value }
+            assertEquals("回复", story.value)
+            assertEquals("回复", event.await())
         }
     }
 
