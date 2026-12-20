@@ -43,6 +43,7 @@ internal class Branch(
     val summaries = mutableStateListOf<MemorySummary>()
     var compression by mutableStateOf<Compression?>(null)
     var backgroundCheck: Job? = null
+    var replyPrediction: ReplyPrediction? = null
 
     // 回看旧节点时不读取之后才生成的摘要。同一位置优先使用最近保存的版本。
     fun summaryAt(length: Int) = summaries.asReversed().asSequence().filter { it.at <= length }.maxByOrNull { it.at }

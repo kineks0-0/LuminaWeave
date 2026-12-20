@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.viewModelScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -105,7 +106,7 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
                     }
                 }
                 if (ready) BudgetHint(chat) { panel(Panel.Usage) }
-                MessageComposer(chat, ready, state.compactComposer,
+                MessageComposer(chat, ready, state.compactComposer, state.viewModelScope,
                     onOptions = if (state.showComposerOptions) ({ panel(Panel.Options) }) else null,
                     focusRequest = focusRequest) {
                     if (!state.modelReady) focus.clearFocus()

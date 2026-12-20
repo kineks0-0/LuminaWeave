@@ -4,7 +4,7 @@ package io.github.kineks0_0.luminaweave.data.local
 internal typealias BackupSelection = Map<BackupGroup, Map<String, String>>
 
 internal val preferenceModules = mapOf(
-    "display" to "外观与显示", "streaming" to "流式输出", "requests" to "自动重试",
+    "prediction" to "输入预测", "display" to "外观与显示", "streaming" to "流式输出", "requests" to "自动重试",
     "books" to "世界书扫描", "tavern" to "酒馆兼容", "developer" to "开发者选项", "updates" to "更新偏好"
 )
 
@@ -12,6 +12,7 @@ internal fun preferenceModule(name: String) = when (name) {
     "appearance", "uiScalePercent", "followSystemFontScale", "navigation", "tokenUnit",
     "showChatRole", "showChatModel", "compactComposer", "showComposerOptions" -> "display"
     "streamingAnimation", "smoothStreaming", "streamingFollow" -> "streaming"
+    "predictReply", "sendCandidate", "predictionTiming", "predictSuffix", "predictionDelay" -> "prediction"
     "retries" -> "requests"
     "bookBudget", "recursionSteps", "scanDepth" -> "books"
     "developerMode", "requestTimeInMs", "webMonitor", "webExpanded", "webInterval" -> "developer"

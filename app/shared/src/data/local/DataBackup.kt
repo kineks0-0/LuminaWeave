@@ -241,7 +241,7 @@ private class BackupMerge(
                             stmt.bindInt(index, chats.getValue(row.text(key).toInt()))
                         key == "chat" && table in bindings -> {
                             val slot = row.text(key).toInt()
-                            require(slot == 0 || table == "model_use" && slot in -2..-1)
+                            require(slot == 0 || table == "model_use" && slot in -3..-1)
                             stmt.bindInt(index, slot)
                         }
                         table == "model_config" && key == "tokenizer" && key !in row -> stmt.bindNull(index)

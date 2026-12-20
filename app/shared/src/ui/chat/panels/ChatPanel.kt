@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.github.kineks0_0.luminaweave.ui.library.PersonaPicker
 import io.github.kineks0_0.luminaweave.ui.settings.ModelPicker
 import io.github.kineks0_0.luminaweave.ui.settings.ServiceForm
+import io.github.kineks0_0.luminaweave.ui.settings.PredictionSettings
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -93,6 +94,12 @@ internal fun ChatPanel(state: AppState, panel: Panel, go: (Panel?) -> Unit) {
                 Panel.OrganizationModel -> MemoryModelPicker(state, "记忆整理模型", state.library.organizationModel) {
                     state.selectOrganizationModel(it)
                     go(null)
+                }
+                Panel.Prediction -> PredictionSettings(state)
+                Panel.PredictionModel -> MemoryModelPicker(state, "预测模型", state.library.predictionModel,
+                    back = { go(Panel.Prediction) }) {
+                    state.selectPredictionModel(it)
+                    go(Panel.Prediction)
                 }
                 Panel.Memory -> MemoryPanel(state, go)
                 Panel.Usage -> UsagePanel(state, go)

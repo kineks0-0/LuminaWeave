@@ -16,8 +16,10 @@ import kotlinx.coroutines.launch
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable
-internal fun MemoryModelPicker(state: AppState, title: String, selected: String?, select: (String?) -> Unit) {
-    PanelTitle(title)
+internal fun MemoryModelPicker(
+    state: AppState, title: String, selected: String?, back: (() -> Unit)? = null, select: (String?) -> Unit
+) {
+    PanelTitle(title, back)
     PanelRow(AppIcons.HardDrive, "跟随聊天模型", selected = selected == null) { select(null) }
     ConfiguredModels(state.library, selected) { _, model -> select(model.id) }
 }

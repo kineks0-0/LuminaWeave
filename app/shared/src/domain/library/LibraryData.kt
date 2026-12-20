@@ -17,9 +17,14 @@ import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptSettings
 
-// model_use 中正数为会话，0 为新会话默认值，负数为独立的记忆任务。
+// model_use 中正数为会话，0 为新会话默认值，负数为独立的模型任务。
 internal const val SummaryModel = -1
 internal const val OrganizationModel = -2
+internal const val PredictionModel = -3
+
+internal enum class PredictionTiming(val label: String) {
+    Reply("仅回复后"), Session("回复后、切换会话时"), Active("回复后、切换会话、聚焦或清空时")
+}
 
 internal class LibraryData {
     val items = mutableStateListOf<LibraryItem>()
@@ -48,6 +53,12 @@ internal class LibraryData {
     var tokenUnit by mutableStateOf(TokenUnit.K)
     var requestTimeInMs by mutableStateOf(false)
     var retries by mutableIntStateOf(1)
+    var predictReply by mutableStateOf(true)
+    var sendCandidate by mutableStateOf(true)
+    var predictionTiming by mutableStateOf(PredictionTiming.Session)
+    var predictSuffix by mutableStateOf(false)
+    var predictionDelay by mutableIntStateOf(800)
+    val predictionModel get() = models[PredictionModel]
     val defaultPersona get() = personas[PersonaUse(0)]
     val defaultModel get() = models[0]
     val summaryModel get() = models[SummaryModel]
@@ -137,6 +148,7 @@ internal class LibraryData {
             when (id) {
                 0 -> "聊天模型"
                 SummaryModel -> "记忆压缩模型"
+                PredictionModel -> "输入预测模型"
                 OrganizationModel -> "记忆整理模型"
                 else -> chats.first { it.id == id }.title
             }

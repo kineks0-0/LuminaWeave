@@ -20,6 +20,7 @@ import io.github.kineks0_0.luminaweave.app.Appearance
 import io.github.kineks0_0.luminaweave.app.UiScaleSteps
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
+import io.github.kineks0_0.luminaweave.domain.library.PredictionTiming
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.demoModel
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
@@ -44,6 +45,9 @@ internal fun Settings(state: AppState) {
         ModelSetting(state, "聊天模型", library.defaultModel, Panel.Model)
         ModelSetting(state, "记忆压缩模型", library.summaryModel, Panel.SummaryModel)
         ModelSetting(state, "记忆整理模型", library.organizationModel, Panel.OrganizationModel)
+        SettingsLink("输入预测", if (library.predictReply || library.predictSuffix) "已启用" else "未启用") {
+            state.panel = Panel.Prediction
+        }
         HorizontalDivider()
         SettingsSection("模型服务") {
             if (groups.isNotEmpty()) IconButton({ state.openServices() }, Modifier.offset(x = ActionInset)) {
@@ -93,6 +97,31 @@ internal fun Settings(state: AppState) {
         HorizontalDivider()
         SettingsLink("关于") { state.panel = Panel.About }
     }
+}
+
+@Composable
+internal fun PredictionSettings(state: AppState) {
+    val library = state.library
+    PanelTitle("输入预测")
+    ModelSetting(state, "预测模型", library.predictionModel, Panel.PredictionModel)
+    HorizontalDivider()
+    SwitchRow("空框预测 · 单空格填入", library.predictReply, state::predictReply)
+    if (library.predictReply) {
+        MenuSetting("空框发送", if (library.sendCandidate) "发送候选" else "继续") {
+            Option("发送候选", library.sendCandidate) { state.changeSendCandidate(true) }
+            Option("继续", !library.sendCandidate) { state.changeSendCandidate(false) }
+        }
+        MenuSetting("空框请求时机", library.predictionTiming.label) {
+            for (timing in PredictionTiming.entries) Option(timing.label, timing == library.predictionTiming) {
+                state.changePredictionTiming(timing)
+            }
+        }
+    }
+    SwitchRow("输入后预测 · 双空格补全", library.predictSuffix, state::predictSuffix)
+    if (library.predictSuffix) {
+        NumberSetting("停顿时间", library.predictionDelay, 0, "毫秒", state::predictionDelay)
+    }
+    Text("预测会额外调用模型，输入后预测会将未发送的草稿提交给模型。", style = NoteTextStyle)
 }
 
 @Composable

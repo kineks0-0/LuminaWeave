@@ -114,7 +114,7 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         } else emptyList()
         return writer.enqueueTransaction {
             val dao = conversations()
-            if (message?.fromUser == true) dao.setStatus(chat, "Saved")
+            if (message != null && (message.fromUser || message.interrupted)) dao.setStatus(chat, "Saved")
             if (message != null) saveMessage(chat, message)
             dao.putBranch(BranchRow(chat, branch.id, tip, draft, waiting, visited, opening, position))
             if (select) dao.activateBranch(branch.id, chat)

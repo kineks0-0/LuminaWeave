@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.app
 
 import androidx.compose.runtime.*
+import io.github.kineks0_0.luminaweave.domain.library.PredictionTiming
 import io.github.kineks0_0.luminaweave.domain.library.item
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -35,6 +36,7 @@ import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
 import io.github.kineks0_0.luminaweave.domain.library.SummaryModel
+import io.github.kineks0_0.luminaweave.domain.library.PredictionModel
 import io.github.kineks0_0.luminaweave.domain.library.OrganizationModel
 import io.github.kineks0_0.luminaweave.domain.library.demoModel
 import io.github.kineks0_0.luminaweave.domain.llm.RequestLog
@@ -886,6 +888,33 @@ internal class AppState(
         store?.saveScanDepth(depth)
     }
 
+    fun predictReply(enabled: Boolean) {
+        library.predictReply = enabled
+        store?.preference("predictReply", enabled)
+    }
+
+    fun changeSendCandidate(enabled: Boolean) {
+        library.sendCandidate = enabled
+        store?.preference("sendCandidate", enabled)
+    }
+
+    fun changePredictionTiming(timing: PredictionTiming) {
+        library.predictionTiming = timing
+        store?.preference("predictionTiming", timing.ordinal)
+    }
+
+    fun predictSuffix(enabled: Boolean) {
+        library.predictSuffix = enabled
+        store?.preference("predictSuffix", enabled)
+    }
+
+    fun predictionDelay(ms: Int) {
+        library.predictionDelay = ms
+        store?.preference("predictionDelay", ms)
+    }
+
+    fun selectPredictionModel(id: String?) = selectMemoryModel(PredictionModel, id)
+
     fun selectSummaryModel(id: String?) = selectMemoryModel(SummaryModel, id)
 
     fun selectOrganizationModel(id: String?) = selectMemoryModel(OrganizationModel, id)
@@ -954,7 +983,7 @@ internal class AppState(
     fun submit() {
         when {
             current.generating -> current.stop()
-            current.draft.isBlank() -> return
+            current.busy -> return
             !modelReady -> panel = Panel.Model
             else -> current.send(viewModelScope)
         }

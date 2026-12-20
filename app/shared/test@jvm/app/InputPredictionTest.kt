@@ -1,0 +1,182 @@
+package io.github.kineks0_0.luminaweave.app
+
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.lifecycle.viewModelScope
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.use
+import io.github.kineks0_0.luminaweave.domain.library.PredictionTiming
+import io.github.kineks0_0.luminaweave.domain.library.item
+import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.ui.chat.components.ComposerPrediction
+import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
+import kotlinx.coroutines.*
+import kotlin.test.*
+
+class InputPredictionTest {
+    private fun field(text: String) = TextFieldValue(text, TextRange(text.length))
+
+    @Test fun spacesAndComposition() {
+        val p = ComposerPrediction()
+        p.suffix = "我们去海边吧"
+        assertEquals(field("我们去海边吧"), p.edit(field(""), field(" ")))
+        for ((prefix, suffix) in listOf("我想" to "去海边", "I" to " want")) {
+            p.suffix = suffix
+            val first = p.edit(field(prefix), field("$prefix "))
+            assertEquals("$prefix ", first.text)
+            assertEquals(field(prefix + suffix), p.edit(first, field("$prefix  ")))
+        }
+        p.suffix = " home"
+        p.edit(field("Go"), field("Go "))
+        assertEquals("Go home", p.edit(field("Go "), field("Go. ")).text)
+        p.suffix = " home"
+        assertEquals("Go. ", p.edit(field("Go"), field("Go. ")).text)
+        p.suffix = "不采纳"
+        assertEquals("wo ", p.edit(field("wo").copy(composition = TextRange(0, 2)), field("wo ")).text)
+        assertEquals("  ", p.edit(field(" "), field("  ")).text)
+    }
+
+    @Test fun settingsSurviveRestart() = withDatabase { path ->
+        reopen(path) { state ->
+            assertTrue(state.library.predictReply)
+            assertTrue(state.library.sendCandidate)
+            state.changeSendCandidate(false)
+            assertFalse(state.library.predictSuffix)
+            assertEquals(800, state.library.predictionDelay)
+            assertEquals(PredictionTiming.Session, state.library.predictionTiming)
+            state.changePredictionTiming(PredictionTiming.Active)
+            state.predictReply(false)
+            state.predictSuffix(true)
+            state.predictionDelay(375)
+            state.selectPredictionModel("custom")
+        }
+        reopen(path) { state ->
+            assertEquals(PredictionTiming.Active, state.library.predictionTiming)
+            assertFalse(state.library.predictReply)
+            assertFalse(state.library.sendCandidate)
+            assertTrue(state.library.predictSuffix)
+            assertEquals(375, state.library.predictionDelay)
+            assertEquals("custom", state.library.predictionModel)
+        }
+    }
+
+    @Test fun continueAndAcceptHint() = withDatabase { path ->
+        val calls = mutableListOf<String>()
+        val firstPrediction = CompletableDeferred<Unit>()
+        val client = object : ChatClient {
+            override suspend fun models(service: ChatService) = emptyList<ListedModel>()
+            override suspend fun stream(service: ChatService, model: ChatModel, parts: List<PromptPart>,
+                retries: Int, onSent: () -> Unit, onText: (String) -> Unit,
+                effort: Effort?, onReasoning: ((String) -> Unit)?): Int? {
+                calls.add(model.id)
+                onSent()
+                if (model.id != "predict") onText("想去哪？")
+                else if (calls.size == 2) {
+                    firstPrediction.await()
+                    onText("海边吧")
+                } else onText("换个话题")
+                return null
+            }
+        }
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                state.open(state.chats.first { it.title == "东岸来信" })
+                val chat = state.current
+                val model = ChatModel("chat", "service", "test", 16384, 512)
+                val predict = model.copy(id = "predict", modelId = "predict")
+                state.configureModels(ChatService("service", "测试", "http://localhost", ""),
+                    listOf(model.item("聊天") to model, predict.item("预测") to predict), model.id)
+                state.selectPredictionModel(predict.id)
+                chat.draft = ""
+                val original = chat.messages.toList()
+                state.submit()
+                withTimeout(5000) { while (chat.busy) delay(10) }
+                assertTrue(chat.lastRequest!!.parts.last().text.startsWith("请继续当前对话"))
+                assertEquals(original, chat.messages.dropLast(1))
+                assertFalse(chat.messages.last().fromUser)
+                assertEquals(original.last().id, chat.messages.last().parentId)
+                ImageComposeScene(360, 180) {
+                    MessageComposer(state.current, true, false, state.viewModelScope, null, submit = state::submit)
+                }.use { scene ->
+                    var frame = 0L
+                    suspend fun settle() = repeat(6) {
+                        Snapshot.sendApplyNotifications()
+                        scene.render(frame++ * 16_666_667L).close()
+                        yield()
+                    }
+                    settle()
+                    assertEquals(listOf("chat", "predict"), calls)
+                    val other = state.chats.first { it.title == "花店的雨天" }
+                    state.open(other)
+                    other.draft = "先保留草稿"
+                    settle()
+                    assertEquals(2, calls.size)
+                    other.draft = ""
+                    settle()
+                    assertEquals(2, calls.size)
+                    state.open(chat)
+                    settle()
+                    state.open(other)
+                    settle()
+                    assertEquals(listOf("chat", "predict", "predict"), calls)
+                    state.open(chat)
+                    settle()
+                    assertEquals(3, calls.size)
+                    firstPrediction.complete(Unit)
+                    settle()
+                    state.changePredictionTiming(PredictionTiming.Reply)
+                    chat.select(chat.branches.last())
+                    settle()
+                    assertEquals(3, calls.size)
+                    chat.draft = "草稿"
+                    state.changePredictionTiming(PredictionTiming.Active)
+                    settle()
+                    chat.draft = ""
+                    settle()
+                    assertEquals(4, calls.size)
+                    chat.select(chat.branches.first())
+                    settle()
+                    assertEquals(4, calls.size)
+                    assertEquals("", chat.draft)
+                    suspend fun clickSend(label: String) {
+                        val button = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+                            .single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(label) }
+                        button.config[SemanticsActions.OnClick].action!!()
+                        withTimeout(5000) { while (chat.busy) delay(10) }
+                        settle()
+                    }
+                    clickSend("发送候选")
+                    assertEquals("海边吧", chat.messages.dropLast(1).last().text)
+                    assertTrue(chat.messages.dropLast(1).last().fromUser)
+                    assertEquals("", chat.draft)
+                    val count = chat.messages.size
+                    state.changeSendCandidate(false)
+                    settle()
+                    clickSend("继续")
+                    assertEquals(count + 1, chat.messages.size)
+                    assertFalse(chat.messages.last().fromUser)
+                    val input = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+                        .single { SemanticsActions.SetText in it.config }.config
+                    input[SemanticsActions.SetText].action!!(AnnotatedString(" "))
+                    assertEquals("换个话题", chat.draft)
+                }
+            }
+            reopen(path, client) { state ->
+                assertEquals("想去哪？", state.current.messages.last().text)
+                assertEquals("换个话题", state.current.draft)
+
+                state.open(state.chats.first { it.title == "星轨观测" })
+                val chat = state.current
+                state.configureModel(state.library.items.first { it.id == "chat" })
+                val expected = chat.buildPrompt(emptyList(), "")
+                chat.regenerate(this, chat.messages.single())
+                withTimeout(5000) { while (chat.busy) delay(10) }
+                assertEquals(expected, chat.lastRequest!!.parts)
+            }
+        }
+    }
+}

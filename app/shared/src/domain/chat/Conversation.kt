@@ -155,6 +155,7 @@ internal class Conversation(
         get() = active.draft
         set(value) {
             notice = null
+            pendingPrediction = null
             active.draft = value
             store?.draft(id, active.id, value)
         }
@@ -184,6 +185,7 @@ internal class Conversation(
         branches.forEach {
             it.compression?.result?.cancel()
             it.backgroundCheck?.cancel()
+            it.replyPrediction?.result?.cancel()
         }
         titleJob?.cancel()
         budgetJob?.cancel()
@@ -215,6 +217,7 @@ internal class Conversation(
 
     private fun moveTo(branch: Branch, node: Int) {
         notice = null
+        pendingPrediction = null
         if (branch.opening == active.opening) clearPendingPersona()
         active = branch
         cursor = node
@@ -352,17 +355,49 @@ internal class Conversation(
         replyScope = null
     }
 
+    private var pendingPrediction: ChatMessage? = null
+
+    suspend fun predict(prefix: String, scope: CoroutineScope, allowRequest: Boolean): String {
+        val model = library.configs[library.predictionModel ?: library.models[id]] ?: return ""
+        val service = library.services[model.serviceId] ?: return ""
+        if (service.needsKey) return ""
+        val history = messages.takeLast(6)
+        if (prefix.isNotEmpty()) return client.predictInput(service, model, history, role.title, prefix)
+
+        // 空框候选随分支保留，切走后仍可完成请求。编辑历史或更换模型后重新预测。
+        val branch = active
+        val context = history.map { it.id to it.contentRevision }
+        val afterReply = pendingPrediction != null && pendingPrediction == history.lastOrNull()
+        pendingPrediction = null
+        branch.replyPrediction?.let {
+            if (it.model == model && it.context == context) return it.result.await()
+        }
+        if (!afterReply && !allowRequest) return ""
+        branch.replyPrediction?.result?.cancel()
+        val result = scope.async(start = CoroutineStart.LAZY) {
+            val text = client.predictInput(service, model, history, role.title, "")
+            if (text.isBlank() && branch.replyPrediction?.result === coroutineContext.job) branch.replyPrediction = null
+            text
+        }
+        branch.replyPrediction = ReplyPrediction(model, context, result)
+        return result.await()
+    }
+
     fun send(scope: CoroutineScope) {
         val prompt = draft.trim()
-        if (prompt.isEmpty()) return
         val origin = active
         val position = cursor
         val path = messages.toList()
         val sender = library.persona(this, path)
-        prepareRequest(scope, path, prompt) { request ->
+        prepareRequest(scope, path, prompt, continuing = prompt.isEmpty()) { request ->
+            if (prompt.isEmpty() && origin.draft.isNotBlank()) return@prepareRequest
             val originalDraft = origin.draft
             origin.draft = ""
             val target = if (position == 0) origin else fork(path, origin, position, sender)
+            if (prompt.isEmpty()) {
+                generate(scope, target, path.lastOrNull(), request, newBranch = target != origin)
+                return@prepareRequest
+            }
             val parentId = path.lastOrNull()?.id ?: 0
             val userMessage = ChatMessage(nextMessageId++, parentId, fromUser = true, text = prompt,
                 senderId = sender, sentAt = messageTime())
@@ -381,7 +416,9 @@ internal class Conversation(
         // 重试复用原用户消息，输入框里可能已经是下一轮的草稿。
         val origin = active
         val path = messages.toList()
-        prepareRequest(scope, path) { generate(scope, origin, path.lastOrNull(), it) }
+        prepareRequest(scope, path, continuing = path.lastOrNull()?.fromUser != true) {
+            generate(scope, origin, path.lastOrNull(), it)
+        }
     }
 
     fun regenerate(scope: CoroutineScope, message: ChatMessage) {
@@ -393,7 +430,7 @@ internal class Conversation(
         val origin = active
         val position = cursor
         val sender = library.persona(this, path)
-        prepareRequest(scope, path) {
+        prepareRequest(scope, path, continuing = path.lastOrNull()?.fromUser == false) {
             if (message.fromUser && origin.messages.lastOrNull()?.id == message.id) {
                 generate(scope, origin, message, it, newBranch = false)
             } else {
@@ -523,6 +560,7 @@ internal class Conversation(
         scope: CoroutineScope,
         path: List<ChatMessage>,
         input: String = "",
+        continuing: Boolean,
         start: (Request?) -> Unit
     ) {
         if (busy) return
@@ -588,7 +626,10 @@ internal class Conversation(
                     if (latest != parts) return@launch
                     composed
                 }
-                val finalParts = result.parts
+                // 继续指令只发给模型，不创建用户节点。重试和重新生成沿用同一条路径。
+                val finalParts = if (continuing) {
+                    result.parts + PromptPart("user", "请继续当前对话，发出下一条回复，不要代替用户发言。")
+                } else result.parts
                 val tokens = if (finalParts === parts) budget.tokens else withContext(Dispatchers.Default) {
                     countInput(model, finalParts)
                 }
@@ -679,6 +720,9 @@ internal class Conversation(
                         extensions = last.extensions + (DiagnosticsOwner to MessageExtension(last.contentRevision, it)))
                 }
                 finishReply(branch, owner, payload, variables)
+                if (library.predictReply && branch == active && !inHistory && draft.isEmpty()) {
+                    pendingPrediction = branch.messages.last()
+                }
                 if (variables) branch.tavernEvent("generation_ended", JsonPrimitive(branch.messages.lastIndex))
                 if (storedTitle.isEmpty() && userMessage?.fromUser == true) {
                     val input = branch.messages.first { it.fromUser }.text
@@ -743,6 +787,7 @@ internal class Conversation(
                 interrupted = true, extensions = events, sentAt = messageTime())
             branch.awaitingFirstChunk = false
             branch.messages.add(first)
+            if (status == ChatStatus.Draft) status = ChatStatus.Saved
             store?.saveBranch(id, branch, first)
         } else {
             val last = branch.messages.last()
