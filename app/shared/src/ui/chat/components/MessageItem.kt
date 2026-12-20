@@ -27,6 +27,8 @@ import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
+import io.github.kineks0_0.luminaweave.ui.components.messageHeight
+import io.github.kineks0_0.luminaweave.ui.components.rememberMessageHeight
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
 import io.github.kineks0_0.luminaweave.ui.components.Expandable
 import io.github.kineks0_0.luminaweave.ui.components.PopupMenu
@@ -162,6 +164,9 @@ internal fun ColumnScope.MessageItem(
             if (streaming) return@Box
             if (finishing && !retain) SideEffect { finishing = false }
             val style = LocalTextStyle.current.merge(messageStyle)
+            val height = if (markdown || pages == null) {
+                rememberMessageHeight(display.cache, chat.id, message, text, style)
+            } else null
             if (pages == null || pages.isNotEmpty()) {
                 val web = LocalTavernWeb.current
                 val id = if (web.height != null && web.session != null && frontend != null) {
@@ -171,7 +176,8 @@ internal fun ColumnScope.MessageItem(
                 } else null
                 val webBody = Modifier.webReply()
                 val modifier = if (id == null) webBody else webBody.fillMaxWidth().pageSize(id, ready = pages != null)
-                if (pages == null) Spacer(modifier.height(32.dp))
+                if (pages == null && height?.available == true) Spacer(bubble.messageHeight(height, ready = false).height(32.dp))
+                else if (pages == null) Spacer(modifier.height(32.dp))
                 else key(message.id, message.contentRevision, text) {
                     TavernMessage(text, message, pages, source, id, modifier, scrolling = id != null && scroll.isScrollInProgress)
                 }
@@ -181,7 +187,7 @@ internal fun ColumnScope.MessageItem(
                     val body = if (retain) Modifier.drawWithContent { }.clearAndSetSemantics { }.then(bubble) else bubble
                     MarkdownBody(text, body.onSizeChanged { size ->
                         shortHeight = size.height.takeIf { it <= limit }
-                    }, style, display.cache, onReady = if (retain) ({ finishing = false }) else null)
+                    }, style, display.cache, height, onReady = if (retain) ({ finishing = false }) else null)
                 } else if (text.length > MessageBlockSize) {
                     LongMessage(display.cache, text, bubble, measurer, messageStyle)
                 } else if (LocalParagraphGap.current > 0 && "\n\n" in text) {

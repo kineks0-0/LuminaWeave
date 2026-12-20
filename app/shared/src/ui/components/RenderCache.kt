@@ -9,6 +9,7 @@ import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.data.local.RenderStore
 import io.github.kineks0_0.luminaweave.data.local.signature
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.CachedHeight
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
@@ -96,6 +97,7 @@ internal class RenderCache(val store: RenderStore? = null) {
 
     val markdownSizes = RenderStage<LayoutInput, Array<IntSize?>>(512_000) { input, _ -> input.text.length }
     val plainSizes = RenderStage<LayoutInput, List<IntSize>>(512_000) { input, _ -> input.text.length }
+    val heights = RenderStage<Pair<Int, Int>, CachedHeight>(256) { _, _ -> 1 }
 
     fun display(input: DisplayInput) = regex.getOrCompute(input) { input.render() }
 

@@ -185,12 +185,12 @@ internal fun tableDisplayText(source: String): String {
 @Composable
 internal fun MarkdownBody(
     text: String, modifier: Modifier, style: TextStyle, cache: RenderCache? = LocalRenderCache.current,
-    onReady: (() -> Unit)? = null
+    height: MessageHeight? = null, onReady: (() -> Unit)? = null
 ) {
     var state by remember(cache, text) { mutableStateOf<MarkdownState?>(cache?.markdown?.get(text)) }
     val parsed = state
     if (parsed == null) {
-        Spacer(modifier.height(24.dp))
+        Spacer(modifier.messageHeight(height, ready = false).height(24.dp))
         LaunchedEffect(cache, text) {
             suspend fun parse(): MarkdownState {
                 val start = TimeSource.Monotonic.markNow()
@@ -212,9 +212,9 @@ internal fun MarkdownBody(
             components = components,
             annotator = annotator,
             success = { document, elements, body ->
-                if (text.length > MessageBlockSize) MarkdownBlocks(document, elements, body, style, cache, onReady)
+                if (text.length > MessageBlockSize) MarkdownBlocks(document, elements, body, style, cache, height, onReady)
                 else {
-                    MarkdownSuccess(document, elements, body)
+                    MarkdownSuccess(document, elements, body.messageHeight(height, ready = true))
                     if (onReady != null) SideEffect(onReady)
                 }
             },

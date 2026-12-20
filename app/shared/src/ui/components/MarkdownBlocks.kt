@@ -117,7 +117,7 @@ private suspend fun LayoutInput.measureParagraphs(
 @Composable
 internal fun MarkdownBlocks(
     state: State.Success, components: MarkdownComponents, modifier: Modifier, style: TextStyle, cache: RenderCache?,
-    onReady: (() -> Unit)?
+    height: MessageHeight?, onReady: (() -> Unit)?
 ) {
     val typography = LocalMarkdownTypography.current
     val blocks = remember(state) { state.blocks(typography) }
@@ -141,7 +141,7 @@ internal fun MarkdownBlocks(
         }
         val sizes = measured ?: previous
         if (sizes == null) {
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.messageHeight(height, ready = false).height(24.dp))
             return@BoxWithConstraints
         }
         SideEffect { previous = sizes }
@@ -163,7 +163,7 @@ internal fun MarkdownBlocks(
             }
         }
         val placement = if (onReady != null && !positioned) Modifier.onGloballyPositioned { positioned = true } else Modifier
-        Column(placement) {
+        Column(placement.messageHeight(height, ready = measured != null)) {
             for ((index, block) in blocks.withIndex()) {
                 val size = sizes[index]
                 var nearby by remember(state.content) { mutableStateOf(size == null || edges[index]) }

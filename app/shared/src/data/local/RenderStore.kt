@@ -40,7 +40,7 @@ internal interface RenderDao {
 }
 
 // 阶段算法变化时调整对应版本。摘要只作缓存索引，避免另存一份原文和脚本。
-private fun signature(text: String, options: JsonArray): String {
+internal fun signature(text: String, options: JsonArray): String {
     val digest = MessageDigest.getInstance("MD5")
     digest.update(options.toString().toByteArray())
     return digest.digest(text.toByteArray()).toHexString()

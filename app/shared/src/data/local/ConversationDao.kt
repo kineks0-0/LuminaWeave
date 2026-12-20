@@ -29,8 +29,10 @@ internal interface ConversationDao {
     @Query("SELECT id,parent,fromUser,interrupted,revision,sender,sentAt FROM message WHERE chat=:chat ORDER BY id DESC")
     suspend fun nodes(chat: Int): List<MessageNode>
 
-    @Query("""SELECT m.id, m.body, r.signature, r.output, r.markdown FROM message m LEFT JOIN render_cache r
-        ON r.chat=m.chat AND r.message=m.id AND r.stage='regex' WHERE m.chat=:chat AND m.id IN (:ids)""")
+    @Query("""SELECT m.id, m.body, r.signature, r.output, r.markdown, h.signature AS layout, h.output AS height
+        FROM message m LEFT JOIN render_cache r ON r.chat=m.chat AND r.message=m.id AND r.stage='regex'
+        LEFT JOIN render_cache h ON h.chat=m.chat AND h.message=m.id AND h.stage='height'
+        WHERE m.chat=:chat AND m.id IN (:ids)""")
     suspend fun page(chat: Int, ids: List<Int>): List<MessagePageRow>
 
     @Query("SELECT * FROM message_extension WHERE chat=:chat AND message IN (:ids)")

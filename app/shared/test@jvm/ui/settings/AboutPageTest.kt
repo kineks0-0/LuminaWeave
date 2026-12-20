@@ -40,6 +40,7 @@ class AboutPageTest {
                 time += 16_666_667L
             }
             fun node(label: String) = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+                .filter { it.positionInRoot.x + it.size.width > 0 }
                 .single { it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true ||
                     it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true }
             settle()
