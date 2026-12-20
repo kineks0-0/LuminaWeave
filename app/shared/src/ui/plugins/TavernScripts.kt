@@ -52,7 +52,7 @@ private fun scriptDocument(scripts: List<TavernScript>): String = buildString {
 }
 
 @Composable
-internal fun TavernScripts(state: AppState, enteringChat: Boolean) {
+internal fun TavernScripts(state: AppState, chatSettled: Boolean) {
     if (!supportsWebPanels || WebDependency.Helper !in state.webPreferences.dependencies) return
     val session = state.tavern.session ?: return
     if (!session.active() || session.loading) return
@@ -92,7 +92,7 @@ internal fun TavernScripts(state: AppState, enteringChat: Boolean) {
             val html = document
             // 只延后新脚本的首次挂载，切回同一会话时保留运行中的网页。
             var mounted by remember { mutableStateOf(false) }
-            if (script != null && snapshot != null && html != null && (mounted || !enteringChat)) {
+            if (script != null && snapshot != null && html != null && (mounted || chatSettled)) {
                 SideEffect { mounted = true }
                 val scope = rememberCoroutineScope()
                 val bridge = WebBridge("(data, post) => ($script)(data, null, post)", snapshot, background = true) { action ->

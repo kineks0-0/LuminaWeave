@@ -43,7 +43,7 @@ import io.github.kineks0_0.luminaweave.ui.plugins.TavernWebSettings
 import io.github.kineks0_0.luminaweave.ui.settings.chatLabel
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
-internal val LocalChatEntering = compositionLocalOf { false }
+internal val LocalChatSettled = compositionLocalOf { true }
 
 @Composable
 internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () -> Unit) {
@@ -120,8 +120,8 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
         Box(Modifier.fillMaxWidth().weight(1f)) {
             if (!ready) return@Box
             // 从列表进入时，首帧先布局标题和输入框，消息列表在淡入前的下一帧测量。
-            val entering = LocalChatEntering.current
-            var showMessages by remember { mutableStateOf(!entering) }
+            val settled = LocalChatSettled.current
+            var showMessages by remember { mutableStateOf(settled) }
             if (!showMessages) {
                 LaunchedEffect(Unit) { withFrameNanos { showMessages = true } }
                 return@Box

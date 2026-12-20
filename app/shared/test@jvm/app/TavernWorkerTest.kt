@@ -3,12 +3,38 @@ package io.github.kineks0_0.luminaweave.app
 import io.github.kineks0_0.luminaweave.app.plugins.TavernWorker
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class TavernWorkerTest {
+    @Test
+    fun lateBrowserScriptsReceiveOnlyTheActiveGenerationStart() = runBlocking {
+        val branch = Branch(1, emptyList())
+        for ((mode, end) in listOf("normal" to "generation_ended", "regenerate" to "generation_stopped")) {
+            val live = async(start = CoroutineStart.UNDISPATCHED) { branch.scriptEvents.take(3).toList() }
+            branch.tavernEvent("generation_started", JsonPrimitive(mode))
+            branch.tavernEvent("stream_token_received", JsonPrimitive("text"))
+            val late = async(start = CoroutineStart.UNDISPATCHED) { branch.scriptEvents.take(2).toList() }
+            val page = async(start = CoroutineStart.UNDISPATCHED) { branch.tavernEvents.first() }
+            branch.tavernEvent(end)
+            val start = JsonArray(listOf(JsonPrimitive("generation_started"), JsonPrimitive(mode)))
+            val token = JsonArray(listOf(JsonPrimitive("stream_token_received"), JsonPrimitive("text")))
+            val finish = JsonArray(listOf(JsonPrimitive(end)))
+            withTimeout(3000) {
+                assertEquals(listOf(start, finish), late.await())
+                assertEquals(finish, page.await())
+                assertEquals(listOf(start, token, finish), live.await())
+            }
+            assertNull(branch.generationStart)
+        }
+    }
+
     @Test
     fun cardsKeepScriptOrderAndDisabledFolders() {
         val scripts = readTavernHelper("""{"data":{"extensions":{"tavern_helper":{"scripts":[
@@ -38,7 +64,9 @@ class TavernWorkerTest {
             state.plugins.setScriptEnabled(chat, script, false)
             state.tavern.refresh()
             assertTrue(state.tavern.session!!.scripts.isEmpty())
+            state.sendFirstMessage()
             state.start(chat.role)
+            assertNotEquals(chat.id, state.current.id)
             assertTrue(state.plugins.scriptEnabled(state.current, script))
             assertFalse(old.apply(null, """{"chat":{"port":"wrong"}}"""))
             state.open(chat)

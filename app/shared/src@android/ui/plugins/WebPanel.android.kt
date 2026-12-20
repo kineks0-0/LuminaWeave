@@ -24,7 +24,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.webLibrary
 import io.github.kineks0_0.luminaweave.app.plugins.zodWebLibrary
 import io.github.kineks0_0.luminaweave.domain.plugin.parseViewAction
 import io.github.kineks0_0.luminaweave.ui.theme.LocalDarkTheme
-import io.github.kineks0_0.luminaweave.ui.chat.LocalChatEntering
+import io.github.kineks0_0.luminaweave.ui.chat.LocalChatSettled
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -158,7 +158,7 @@ private class WebPanelCache(val options: WebPerformance, private val latestLimit
 
     suspend fun prewarm(context: Context, minimum: Int) {
         if (options.warm > 0) awaitWebStartup(context)
-        repeat(options.warm) {
+        repeat((options.warm - warm.size).coerceAtLeast(0)) {
             withFrameNanos { }
             awaitCreationFrame()
             val view = runCatching { InlineWebView(context, minimum) }.getOrNull() ?: return
@@ -307,7 +307,7 @@ internal actual fun WebPanelScope(settings: TavernWebSettings, content: @Composa
     if (settings.keepLatestLimit != null && cache != null) LaunchedEffect(cache) {
         snapshotFlow { settings.session?.chat?.messages?.lastOrNull()?.id }.collect { cache.keepLatest(it) }
     }
-    if (settings.performance.prewarm && !LocalChatEntering.current) LaunchedEffect(cache, settings.session) {
+    if (settings.performance.prewarm && LocalChatSettled.current) LaunchedEffect(cache, settings.session) {
         // 聊天首帧完成后只启动引擎，实例数量仍由网页性能设置决定。
         if (webStartup == null && (cache != null || settings.session?.active() == true && WebDependency.Helper in settings.dependencies)) {
             withFrameNanos { }
@@ -434,7 +434,8 @@ private fun LiveWebPanel(
     val cache = LocalCache.current
     val inlinePage = pageKey != null
     // 转场期间 FrameHost 仍能显示快照，结束后再挂载原生网页。
-    if (pageKey != null && LocalChatEntering.current) {
+    var mounted by remember(pageKey, html) { mutableStateOf(false) }
+    if (pageKey != null && !mounted && !LocalChatSettled.current) {
         Spacer(Modifier.fillMaxWidth().pageSize(pageKey, ready = false))
         return
     }
@@ -522,6 +523,7 @@ private fun LiveWebPanel(
         var loaded by page.loaded
         var failed by page.failed
         SideEffect {
+            mounted = true
             if (!preloading) page.shown = true
             page.action = if (preloading) null else bridge?.action
             stats.release = {
@@ -555,7 +557,8 @@ private fun LiveWebPanel(
             stats.submitNanos = System.nanoTime() - start
         }
         if (loaded && bridge != null && scripts && session != null) LaunchedEffect(page, session) {
-            session.branch.tavernEvents.collect { event ->
+            val events = if (bridge.background) session.branch.scriptEvents else session.branch.tavernEvents
+            events.collect { event ->
                 web.evaluateJavascript("window.__lwUpdate && window.__lwUpdate.emit && window.__lwUpdate.emit(...${event.toString().asScriptData()})", null)
             }
         }

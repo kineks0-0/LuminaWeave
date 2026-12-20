@@ -322,7 +322,7 @@ internal class Conversation(
         val branch = generatingBranch ?: return
         replyJob?.cancel()
         finishReply(branch, stopped = true)
-        if (tavernEnabled) branch.tavernEvent("generation_stopped")
+        if (tavernEnabled || branch.generationStart != null) branch.tavernEvent("generation_stopped")
     }
 
     // 自然结束和主动停止都保留普通回复。首段前停止时没有回复节点需要更新。

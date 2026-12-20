@@ -1,5 +1,9 @@
 package io.github.kineks0_0.luminaweave.app
 
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -7,6 +11,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.ui.AppContent
+import io.github.kineks0_0.luminaweave.ui.chatSettled
+import io.github.kineks0_0.luminaweave.ui.components.FadeThrough
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -18,6 +24,33 @@ import kotlin.test.*
 import kotlin.time.TimeSource
 
 class PagingTest {
+    @Test
+    fun interruptedChatEntryDoesNotStartWebViewsOnExit() {
+        val target = mutableStateOf(Tab.Sessions)
+        var starts = 0
+        ImageComposeScene(360, 780) {
+            val tabs = updateTransition(target.value)
+            val settled = tabs.chatSettled
+            tabs.FadeThrough(Modifier) { tab ->
+                if (tab == Tab.Chat && settled) LaunchedEffect(Unit) { starts++ }
+            }
+        }.use { scene ->
+            var frame = 0L
+            fun frames(count: Int) = repeat(count) { scene.render(frame++ * 16_666_667L).close() }
+            frames(4)
+            target.value = Tab.Chat
+            frames(5)
+            target.value = Tab.Sessions
+            frames(3)
+            assertEquals(0, starts)
+            target.value = Tab.Chat
+            frames(5)
+            assertEquals(0, starts)
+            frames(20)
+            assertEquals(1, starts)
+        }
+    }
+
     @Test
     fun chatShowsMessagesDuringEntryEvenAfterQuickTabSwitches() {
         val state = AppState(false)
