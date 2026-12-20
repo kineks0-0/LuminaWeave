@@ -16,6 +16,7 @@ import io.github.kineks0_0.luminaweave.domain.update.Release
 import io.github.kineks0_0.luminaweave.domain.update.Repository
 import io.github.kineks0_0.luminaweave.ui.components.SwitchRow
 import io.github.kineks0_0.luminaweave.ui.components.DetailPage
+import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
@@ -62,7 +63,7 @@ internal fun UpdateDialog(updates: UpdateChecker, release: Release) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (release.date.isNotEmpty()) Text(release.date, style = NoteTextStyle)
-                if (release.notes.isNotEmpty()) Text(release.notes, Modifier.padding(top = 12.dp), style = RowTextStyle)
+                if (release.notes.isNotEmpty()) MarkdownBody(release.notes, Modifier.padding(top = 12.dp), RowTextStyle)
             }
         },
         confirmButton = {
