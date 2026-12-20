@@ -23,6 +23,8 @@ import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingAnimatio
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingFollow
 import io.github.kineks0_0.luminaweave.ui.chat.components.ReasoningSection
 import io.github.kineks0_0.luminaweave.ui.chat.components.StreamingReplyText
+import io.github.kineks0_0.luminaweave.ui.chat.components.LocalParagraphGap
+import io.github.kineks0_0.luminaweave.ui.chat.components.ParagraphText
 import io.github.kineks0_0.luminaweave.ui.chat.components.WaitingIndicator
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
@@ -112,6 +114,7 @@ internal fun StreamingPreviewPage(state: AppState, close: () -> Unit) {
                 LocalStreamingAnimation provides style,
                 LocalSmoothStreaming provides smooth,
                 LocalStreamingFollow provides follow,
+                LocalParagraphGap provides ChatStyles.type(false).paragraph,
                 LocalMotionScale provides scale
             ) {
                 PreviewTranscript(phase == PreviewPhase.Done) {
@@ -134,7 +137,7 @@ internal fun StreamingPreviewPage(state: AppState, close: () -> Unit) {
                                 StreamingReplyText(
                                     text = reply,
                                     messageId = replay,
-                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                    modifier = Modifier.replyBubble()
                                 )
                             }
                         }
@@ -145,10 +148,10 @@ internal fun StreamingPreviewPage(state: AppState, close: () -> Unit) {
                                 onToggle = { thoughtExpanded = !thoughtExpanded },
                                 seconds = 1L
                             )
-                            Text(
+                            ParagraphText(
                                 reply,
-                                Modifier.padding(horizontal = 4.dp),
-                                style = ReplyMessageStyle
+                                Modifier.replyBubble(),
+                                style = LocalStyles.current.message(false)
                             )
                         }
                     }
@@ -165,7 +168,7 @@ private fun PreviewTranscript(done: Boolean, content: @Composable ColumnScope.()
     else FollowBottomEffect(scroll, bottomIndex = 1, receiving = true)
     LazyColumn(
         Modifier.fillMaxWidth().height(240.dp)
-            .background(Quiet, RoundedCornerShape(PanelRadius)).padding(Spacing.Lg.size),
+            .background(PageSurface, RoundedCornerShape(PanelRadius)).padding(Spacing.Lg.size),
         state = scroll,
         userScrollEnabled = done
     ) {
@@ -181,17 +184,18 @@ internal fun <T> AnimationChoices(items: List<T>, style: T, label: (T) -> String
         horizontalArrangement = Arrangement.spacedBy(Spacing.Sm.size),
         verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)
     ) {
+        val choice = if (LocalStyles.current.selected) SelectionColor else Ink
         for (item in items) {
             val selected = item == style
             Surface(
                 onClick = { choose(item) },
                 shape = RoundedCornerShape(PreviewRadius),
-                color = if (selected) Ink else Soft
+                color = if (selected) choice else Soft
             ) {
                 Text(
                     label(item),
                     Modifier.padding(horizontal = Spacing.Md.size, vertical = Spacing.Sm.size),
-                    color = if (selected) OnInk else Ink,
+                    color = if (selected) choice.foreground() else Soft.foreground(),
                     style = TypeScale.Label
                 )
             }

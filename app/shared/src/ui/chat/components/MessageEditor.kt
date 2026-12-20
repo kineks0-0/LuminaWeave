@@ -78,9 +78,8 @@ internal fun MessageEditor(chat: Conversation, message: ChatMessage, inline: Boo
         if (failed) Text("保存失败，请重试", color = MaterialTheme.colorScheme.error)
     }
     if (confirmDiscard) {
-        AlertDialog(
+        PanelDialog(
             onDismissRequest = { confirmDiscard = false },
-            containerColor = PanelSurface,
             title = { Text("放弃修改？") },
             dismissButton = { TextButton({ confirmDiscard = false }) { Text("继续编辑") } },
             confirmButton = { TextButton(close) { Text("放弃修改") } }
@@ -101,10 +100,9 @@ internal fun EditorSheet(
 ) {
     val expansion = rememberSheetExpansion(sheet)
     val focus = remember { FocusRequester() }
-    ModalBottomSheet(
+    PanelSheet(
         onDismissRequest = close,
         sheetState = sheet,
-        containerColor = PanelSurface,
         scrimColor = OverlayScrim,
         dragHandle = { ChatSheetHandle(expansion) }
     ) {

@@ -134,7 +134,7 @@ internal fun OpeningPicker(
         Text("${selected + 1} / ${values.size}")
         Glyph(AppIcons.ChevronDown, "选择开场白", 18)
     }
-    if (visible) ModalBottomSheet(onDismissRequest = { visible = false }, containerColor = PanelSurface) {
+    if (visible) PanelSheet(onDismissRequest = { visible = false }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp)) {
             Text(if (add == null) "选择开场白" else "选择默认开场白",
                 Modifier.align(Alignment.CenterHorizontally), style = LocalTextStyle.current.merge(SheetTitleStyle))

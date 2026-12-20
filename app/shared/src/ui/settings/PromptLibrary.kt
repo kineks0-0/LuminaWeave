@@ -70,7 +70,7 @@ private fun LibraryEditor(settings: PromptSettings, entry: PromptText, close: ()
         if (settings.compression.blocks.any { it.entry?.id == entry.id }) add("记忆压缩")
     }.joinToString("和")
     if (deleting) {
-        AlertDialog(onDismissRequest = { deleting = false }, containerColor = PanelSurface,
+        PanelDialog(onDismissRequest = { deleting = false },
             title = { Text("删除「${entry.title}」？") },
             text = { Text(if (uses.isEmpty()) "将从提示词库删除。" else "将从提示词库和${uses}中移除。") },
             confirmButton = { TextButton({ save(settings.deleteText(entry)) }) { Text("删除", color = MaterialTheme.colorScheme.error) } },

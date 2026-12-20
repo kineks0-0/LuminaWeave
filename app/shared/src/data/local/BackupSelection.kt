@@ -1,5 +1,7 @@
 package io.github.kineks0_0.luminaweave.data.local
 
+import io.github.kineks0_0.luminaweave.domain.display.StylePrefix
+
 // 分类 → 条目 ID → 显示名。同名条目仍能独立选择。
 internal typealias BackupSelection = Map<BackupGroup, Map<String, String>>
 
@@ -16,7 +18,7 @@ internal fun preferenceModule(name: String) = when (name) {
     "retries" -> "requests"
     "bookBudget", "recursionSteps", "scanDepth" -> "books"
     "developerMode", "requestTimeInMs", "webMonitor", "webExpanded", "webInterval" -> "developer"
-    else -> "tavern"
+    else -> if (name.startsWith(StylePrefix)) "display" else "tavern"
 }
 
 internal fun BackupSelection.toggle(group: BackupGroup, options: Map<String, String>, id: String? = null): BackupSelection {

@@ -415,8 +415,10 @@ internal actual fun WebPanel(
     }
     val cache = LocalCache.current
     val available = remember(pageKey, cache) { cache?.contains(pageKey) == true }
-    FrameHost(pageKey, frame, html, session, tavern.preview, available, scrolling) { ready, release ->
-        LiveWebPanel(html, scripts, source, click, pageKey, tavern, bridge, scrolling, false, fallback, ready, release)
+    BoxWithConstraints(Modifier.fillMaxWidth(), propagateMinConstraints = true) {
+        FrameHost(pageKey, frame, html, session, tavern.preview, available, scrolling, constraints.maxWidth) { ready, release ->
+            LiveWebPanel(html, scripts, source, click, pageKey, tavern, bridge, scrolling, false, fallback, ready, release)
+        }
     }
 }
 

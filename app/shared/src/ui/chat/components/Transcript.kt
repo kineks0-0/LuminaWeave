@@ -191,7 +191,7 @@ internal fun Transcript(
                     if (hasSiblings) expanded = if (expanded == message.id) null else message.id
                     else overview()
                 }
-                val gap = if (index < bottomIndex - 1) MessageSpacing else 0.dp
+                val gap = if (index < bottomIndex - 1) ChatStyles.gap.dp else 0.dp
                 Column(Modifier.fillMaxWidth().padding(bottom = gap)) {
                     if (divider) NewBranchDivider(expand)
                     if (divider && expanded == message.id) BranchChoices(chat, message, options, overview) { expanded = null }
@@ -212,8 +212,10 @@ internal fun Transcript(
                             }
                         }
                         val content = if (message.fromUser || streaming) null else replyContent(message)
-                        MessageItem(chat, message, depth, streaming, scroll, edit, regenerate, editInComposer,
-                            expand, content, display, measurer, progress)
+                        CompositionLocalProvider(LocalParagraphGap provides ChatStyles.type(message.fromUser).paragraph) {
+                            MessageItem(chat, message, depth, streaming, scroll, edit, regenerate, editInComposer,
+                                expand, content, display, measurer, progress)
+                        }
                         if (!message.fromUser && !streaming && requestLog != null) {
                             val trace = requestLog[chat.id, message.id]
                             val overview = message.extension(DiagnosticsOwner) ?: trace?.overview?.takeIf { message.contentRevision == 0 }
@@ -417,7 +419,7 @@ private fun JumpToBottomButton(
             color = PanelSurface
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Glyph(AppIcons.ChevronDown, "回到底部", IconSizes.Medium, Ink)
+                Glyph(AppIcons.ChevronDown, "回到底部", IconSizes.Medium, PanelSurface.foreground())
             }
         }
     }

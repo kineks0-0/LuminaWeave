@@ -128,25 +128,30 @@ internal fun StreamingReplyText(
     val anim = LocalStreamingAnimation.current
     val smooth = LocalSmoothStreaming.current
     val motionScale = LocalMotionScale.current
-    val baseStyle = LocalTextStyle.current.merge(ReplyMessageStyle)
+    val baseStyle = LocalTextStyle.current.merge(LocalStyles.current.message(false))
     val previous = remember(messageId) { progress.intValue }
     val paced = rememberPacedText(text, messageId, smooth, motionScale, progress)
     val effective = if (motionScale <= 0) StreamingAnimation.None else anim
 
-    Column(modifier.streamingHeight()) {
+    Column(Modifier.streamingHeight().then(modifier)) {
         // 仅在换行处固定已经写完的段落，渐显和光标更新只排版末段。
         var start = key(messageId) { StreamingMarkdownPrefix(text, paced.length, baseStyle) }
-        while (paced.length - start > StreamBlockSize) {
-            val end = paced.indexOf('\n', start + StreamBlockSize)
+        val gap = LocalParagraphGap.current
+        val first = start
+        while (gap > 0 || paced.length - start > StreamBlockSize) {
+            val end = blockEnd(paced, start, StreamBlockSize, gap > 0)
             if (end < 0) break
-            Text(paced.substring(start, end), style = baseStyle)
+            val style = if (gap > 0) baseStyle.blockStyle(start == first, false) else baseStyle
+            Text(paced.substring(start, end), style = style)
             start = end + 1
+            if (gap > 0 && paced.getOrNull(start) == '\n') Spacer(Modifier.height(gap.dp))
         }
+        val tail = if (gap > 0 && start != first) baseStyle.blockStyle(false, true) else baseStyle
         if (effective == StreamingAnimation.Fade) {
-            FadeStreamingText(paced, messageId, previous, start, baseStyle, motionScale, onTextLayout)
+            FadeStreamingText(paced, messageId, previous, start, tail, motionScale, onTextLayout)
         } else {
             StaticStreamingText(
-                paced.substring(start), baseStyle, bar = effective == StreamingAnimation.Typewriter,
+                paced.substring(start), tail, bar = effective == StreamingAnimation.Typewriter,
                 animateCursor = effective != StreamingAnimation.None, onTextLayout = onTextLayout
             )
         }
@@ -338,7 +343,7 @@ private fun rememberStreamCursorContent(bar: Boolean, animated: Boolean): Map<St
                         v
                     } else 0.85f
                     Box(Modifier.fillMaxSize().padding(start = 3.dp), contentAlignment = Alignment.Center) {
-                        Box(Modifier.width(2.dp).height(16.dp).alpha(alpha).background(Ink))
+                        Box(Modifier.width(2.dp).height(16.dp).alpha(alpha).background(LocalStyles.current.text(false)))
                     }
                 } else {
                     val scale: Float
@@ -368,7 +373,7 @@ private fun rememberStreamCursorContent(bar: Boolean, animated: Boolean): Map<St
                                     scaleY = scale
                                     this.alpha = alpha
                                 }
-                                .background(if (useAnim) Ink else Muted, CircleShape)
+                                .background(LocalStyles.current.text(false), CircleShape)
                         )
                     }
                 }

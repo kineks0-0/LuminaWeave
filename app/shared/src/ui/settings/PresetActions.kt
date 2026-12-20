@@ -68,7 +68,7 @@ internal fun PresetSelectionSheet(
         }
     }
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = PanelSurface) {
+    PanelSheet(onDismissRequest = close, sheetState = sheet) {
         val counts = state.chats.groupingBy { it.preset.id }.eachCount()
         val default = state.library.preset(0)
         Text("提示词预设", Modifier.align(Alignment.CenterHorizontally).padding(bottom = RowPadding),
@@ -144,7 +144,7 @@ private fun PresetMenu(
         it.title == name.trim() && (selected != PresetAction.Rename || it != preset)
     }
     val close = { if (!state.saving) action = null }
-    AlertDialog(onDismissRequest = close, containerColor = PanelSurface,
+    PanelDialog(onDismissRequest = close,
         title = { Text(selected.label) },
         text = {
             when {
@@ -278,7 +278,7 @@ internal fun PromptEditorSheet(
     val focusName = initialName == ""
     val focusedField = Modifier.fillMaxWidth().focusRequester(focus)
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = PanelSurface) {
+    PanelSheet(onDismissRequest = close, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().padding(horizontal = SheetInset, vertical = 8.dp)) editor@{
             Text(title, Modifier.align(Alignment.CenterHorizontally), style = LocalTextStyle.current.merge(SheetTitleStyle))
             if (browse != null) {

@@ -116,9 +116,10 @@ internal fun ColumnScope.MessageItem(
         .pointerInput(message.id) { detectTapGestures(onLongPress = { menu = true }) }
         .semantics { onLongClick("消息操作") { menu = true; true } }
     Box(actions) {
+        val messageStyle = LocalStyles.current.message(message.fromUser)
         val bubble = if (message.fromUser) {
             Modifier.userBubble(message.id)
-        } else Modifier.padding(horizontal = 4.dp)
+        } else Modifier.replyBubble()
         if (replyContent != null) replyContent() else {
             val entry = display.entry(message, depth, streaming)
             val text = entry.text.value
@@ -160,32 +161,36 @@ internal fun ColumnScope.MessageItem(
             }
             if (streaming) return@Box
             if (finishing && !retain) SideEffect { finishing = false }
+            val style = LocalTextStyle.current.merge(messageStyle)
             if (pages == null || pages.isNotEmpty()) {
                 val web = LocalTavernWeb.current
                 val id = if (web.height != null && web.session != null && frontend != null) {
                     val density = LocalDensity.current
-                    val layout = TavernPageSizes.Layout(frontend, web.height, density.density, density.fontScale, web.dependencies, web.restrictNetwork, web.session.active())
+                    val layout = TavernPageSizes.Layout(frontend, web.height, density.density, density.fontScale, web.dependencies, web.restrictNetwork, web.session.active(), ChatStyles.webLayout())
                     PageKey(web.session.pageSizes.reply(chat.id, message.id, text, layout, recognized = pages != null, frame = web.frame(message)))
                 } else null
-                val modifier = if (id == null) bubble else bubble.fillMaxWidth().pageSize(id, ready = pages != null)
+                val webBody = Modifier.webReply()
+                val modifier = if (id == null) webBody else webBody.fillMaxWidth().pageSize(id, ready = pages != null)
                 if (pages == null) Spacer(modifier.height(32.dp))
                 else key(message.id, message.contentRevision, text) {
                     TavernMessage(text, message, pages, source, id, modifier, scrolling = id != null && scroll.isScrollInProgress)
                 }
             } else {
                 if (markdown) {
-                    val style = LocalTextStyle.current.merge(if (message.fromUser) UserMessageStyle else ReplyMessageStyle)
                     val limit = with(LocalDensity.current) { style.lineHeight.toPx() * 3 }
-                    val body = if (retain) bubble.drawWithContent { }.clearAndSetSemantics { } else bubble
+                    val body = if (retain) Modifier.drawWithContent { }.clearAndSetSemantics { }.then(bubble) else bubble
                     MarkdownBody(text, body.onSizeChanged { size ->
                         shortHeight = size.height.takeIf { it <= limit }
                     }, style, display.cache, onReady = if (retain) ({ finishing = false }) else null)
                 } else if (text.length > MessageBlockSize) {
-                    LongMessage(display.cache, text, bubble, measurer, if (message.fromUser) UserMessageStyle else ReplyMessageStyle)
+                    LongMessage(display.cache, text, bubble, measurer, messageStyle)
+                } else if (LocalParagraphGap.current > 0 && "\n\n" in text) {
+                    val limit = with(LocalDensity.current) { messageStyle.lineHeight.toPx() * 3 }
+                    ParagraphText(text, bubble.onSizeChanged { size -> shortHeight = size.height.takeIf { it <= limit } }, messageStyle)
                 } else {
                     Text(
                         text, bubble,
-                        style = LocalTextStyle.current.merge(if (message.fromUser) UserMessageStyle else ReplyMessageStyle),
+                        style = style,
                         onTextLayout = { shortHeight = if (it.lineCount <= 3) it.size.height else null }
                     )
                 }

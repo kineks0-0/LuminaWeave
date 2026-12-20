@@ -31,7 +31,7 @@ internal fun CardSheet(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = PanelSurface) {
+    PanelSheet(onDismissRequest = close, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = SheetInset, vertical = RowPadding)) {
             Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                 Text(title, Modifier.align(Alignment.Center), style = LocalTextStyle.current.merge(SheetTitleStyle))

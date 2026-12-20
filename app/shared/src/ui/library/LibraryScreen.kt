@@ -149,7 +149,7 @@ internal fun Library(state: AppState) {
 internal fun CharacterImportError(state: AppState) {
     state.importError?.let { error ->
         val close = { state.importError = null }
-        AlertDialog(onDismissRequest = close, containerColor = PanelSurface,
+        PanelDialog(onDismissRequest = close,
             title = { Text("无法导入角色卡") },
             text = { Text(error.message.orEmpty()) },
             confirmButton = {

@@ -65,7 +65,7 @@ internal fun ModelSelectionSheet(
     }
     val selectable = remember(matches, existing) { matches.filterNot { it in existing } }
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = PanelSurface) {
+    PanelSheet(onDismissRequest = close, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().padding(horizontal = SheetInset).padding(bottom = RowPadding)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("选择模型", Modifier.weight(1f), style = SheetTitleStyle)

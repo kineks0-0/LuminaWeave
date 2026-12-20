@@ -43,7 +43,7 @@ internal fun PluginHome(state: AppState, view: SelectedView, drawer: () -> Unit)
         }
     }
     val role = roles[choosing] ?: return
-    AlertDialog(onDismissRequest = { choosing = null }, containerColor = PanelSurface,
+    PanelDialog(onDismissRequest = { choosing = null },
         title = { Text(role.title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {

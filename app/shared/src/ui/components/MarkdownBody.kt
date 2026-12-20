@@ -2,6 +2,9 @@ package io.github.kineks0_0.luminaweave.ui.components
 
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import com.mikepenz.markdown.compose.elements.MarkdownParagraph
+import io.github.kineks0_0.luminaweave.ui.chat.components.LocalParagraphGap
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.model.State as MarkdownState
@@ -59,7 +62,14 @@ private class RemoteImages(private val width: Int) : ImageTransformer by Coil3Im
     }
 }
 
+internal fun ASTNode.extraParagraph() = type == MarkdownElementTypes.PARAGRAPH &&
+    startOffset > 0 && parent?.type == MarkdownElementTypes.MARKDOWN_FILE
+
 private val components = markdownComponents(
+    paragraph = { model ->
+        val gap = if (model.node.extraParagraph()) LocalParagraphGap.current else 0
+        MarkdownParagraph(model.content, model.node, Modifier.padding(top = gap.dp), model.typography.paragraph)
+    },
     table = { model ->
         MarkdownTable(
             model.content, model.node, model.typography.table,

@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.app
 
+import io.github.kineks0_0.luminaweave.domain.display.AppearanceSettings
 import androidx.compose.runtime.*
 import io.github.kineks0_0.luminaweave.domain.library.PredictionTiming
 import io.github.kineks0_0.luminaweave.domain.library.item
@@ -193,6 +194,17 @@ internal class AppState(
         pageHeight = value
         store?.pageHeight(value)
     }
+    var styles by mutableStateOf(AppearanceSettings())
+        private set
+    fun changeStyles(value: AppearanceSettings) {
+        if (value == styles) return
+        val old = styles.preferences()
+        styles = value
+        for ((name, setting) in value.preferences()) {
+            if (setting != old[name]) store?.preference(name, setting)
+        }
+    }
+
     var appearance by mutableStateOf(Appearance.System)
         private set
     fun changeAppearance(value: Appearance) {
@@ -361,6 +373,7 @@ internal class AppState(
         showChatModel = display.showChatModel
         compactComposer = display.compactComposer
         showComposerOptions = display.showComposerOptions
+        styles = display.styles
         appearance = Appearance.entries.getOrNull(display.appearance) ?: Appearance.System
         uiScalePercent = display.uiScalePercent.takeIf { it in UiScaleSteps } ?: 100
         followSystemFontScale = display.followSystemFontScale

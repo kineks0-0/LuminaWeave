@@ -14,7 +14,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
 import io.github.kineks0_0.luminaweave.ui.plugins.*
-import io.github.kineks0_0.luminaweave.ui.theme.TranscriptInset
+import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -29,7 +29,7 @@ internal fun PreloadTavernPages(chat: Conversation, scroll: LazyListState, displ
     if (count == 0 || !web.preview.canPreload || session.loading || scroll.isScrollInProgress) return
     val frontend = chat.tavernFrontend ?: return
     val density = LocalDensity.current
-    val layout = TavernPageSizes.Layout(frontend, limits, density.density, density.fontScale, web.dependencies, web.restrictNetwork, session.active())
+    val layout = TavernPageSizes.Layout(frontend, limits, density.density, density.fontScale, web.dependencies, web.restrictNetwork, session.active(), ChatStyles.webLayout())
     val visible = web.visiblePages.toMap()
     val range by remember(scroll) {
         derivedStateOf {
@@ -78,7 +78,6 @@ internal fun PreloadTavernPages(chat: Conversation, scroll: LazyListState, displ
                 for (item in if (next) items else items.asReversed()) {
                     if (results.size == count) break
                     if ((requireNotNull(item.key.index) - boundary) * step <= 0) continue
-                    if (item.key.frame?.let { it in session.frames.sizes } == true) continue
                     results.add(item)
                 }
             }
@@ -86,11 +85,13 @@ internal fun PreloadTavernPages(chat: Conversation, scroll: LazyListState, displ
         neighbors = results
     }
     for (item in neighbors) key(item.key) {
-        Box(Modifier.padding(horizontal = TranscriptInset + 4.dp).alpha(0f).clearAndSetSemantics {}
+        BoxWithConstraints(Modifier.padding(horizontal = TranscriptInset).alpha(0f).webReply().fillMaxWidth().clearAndSetSemantics {}
             .layout { measurable, constraints ->
                 val child = measurable.measure(constraints.copy(minHeight = 0))
                 layout(1, 1) { child.place(0, 0) }
             }.heightIn(limits.first.dp, limits.last.dp), propagateMinConstraints = true) {
+            val frame = item.key.frame?.let { session.frames.sizes[it] }
+            if (frame?.width == constraints.maxWidth && frame.layout == layout.profile) return@BoxWithConstraints
             WebPanel(item.page.html, true, item.source, null, item.key, web, item.page.bridge(item.message),
                 preloading = true, fallback = {})
         }

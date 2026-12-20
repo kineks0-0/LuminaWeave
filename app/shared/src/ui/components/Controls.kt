@@ -62,10 +62,12 @@ internal fun Glyph(asset: DrawableResource, label: String? = null, size: Int? = 
 internal fun PrimaryButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    background: Color = LocalStyles.current.button,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable RowScope.() -> Unit
 ) {
     Button(onClick, modifier.pressFeedback(interactionSource), enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = background, contentColor = background.foreground()),
         contentPadding = contentPadding, interactionSource = interactionSource, content = content)
 }
 
@@ -103,7 +105,7 @@ internal fun SegmentedTabs(
     pager: TabPagerState? = null, content: @Composable RowScope.() -> Unit
 ) {
     Row(modifier.fillMaxWidth().selectableGroup().background(Soft, CircleShape).padding(3.dp)
-        .selectionPill(selected, slots, PageSurface, pager = pager), content = content)
+        .selectionPill(selected, slots, if (LocalStyles.current.selected) SelectionColor else PageSurface, pager = pager), content = content)
 }
 
 @Composable
@@ -119,6 +121,7 @@ internal fun RowScope.SegmentTab(
             enabled = enabled, role = Role.Tab, onClick = select)
         .padding(vertical = if (large) 9.dp else 10.dp), contentAlignment = Alignment.Center) {
         val color by animateColorAsState(when {
+            selected && LocalStyles.current.selected -> SelectionColor.foreground()
             selected || (enabled && (hovered || focused)) -> Ink
             enabled -> Muted
             else -> Muted.copy(alpha = Opacity.DisabledTab)

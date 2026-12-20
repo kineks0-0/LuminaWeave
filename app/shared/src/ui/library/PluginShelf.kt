@@ -131,7 +131,7 @@ internal fun PluginShelf(state: AppState) {
     }
     error?.let {
         val close = { error = null }
-        AlertDialog(onDismissRequest = close, containerColor = PanelSurface, title = { Text("插件操作失败") },
+        PanelDialog(onDismissRequest = close, title = { Text("插件操作失败") },
             text = { Text(it) }, confirmButton = { TextButton(close) { Text("知道了") } })
     }
 }

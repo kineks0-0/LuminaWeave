@@ -21,9 +21,9 @@ internal class TavernPageSizes(events: MessageEvents, private val frames: WebFra
     data class Layout(
         val frontend: PluginPackage, val limits: IntRange, val density: Float, val fontScale: Float,
         val dependencies: Set<WebDependency> = WebDependency.entries.toSet(),
-        val restrictNetwork: Boolean = false, val helper: Boolean = true
+        val restrictNetwork: Boolean = false, val helper: Boolean = true, val replyLayout: String = ""
     ) {
-        val profile get() = "${frontend.version}/$limits/$density/$fontScale/$restrictNetwork/$helper/${dependencies.joinToString()}"
+        val profile get() = "${frontend.version}/$limits/$density/$fontScale/$restrictNetwork/$helper/${dependencies.joinToString()}$replyLayout"
     }
 
     // 正则和剧情变量都能改变显示文本，正文版本相同也可能需要重新测量。

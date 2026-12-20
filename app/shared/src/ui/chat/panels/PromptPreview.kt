@@ -172,7 +172,7 @@ internal fun PromptPreview(chat: Conversation, developer: Boolean, initialTarget
         }
     } else {
         val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-        ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = PanelSurface) {
+        PanelSheet(onDismissRequest = close, sheetState = sheet) {
             Column(Modifier.fillMaxWidth().fillMaxHeight(.84f).padding(horizontal = ChatInset), content = content)
         }
     }

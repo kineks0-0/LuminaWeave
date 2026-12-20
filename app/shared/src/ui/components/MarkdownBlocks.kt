@@ -26,6 +26,7 @@ import com.mikepenz.markdown.compose.MarkdownElement
 import com.mikepenz.markdown.compose.components.MarkdownComponents
 import com.mikepenz.markdown.model.State
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageBlockSize
+import io.github.kineks0_0.luminaweave.ui.chat.components.LocalParagraphGap
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.MarkdownElementTypes as Elements
 import org.intellij.markdown.MarkdownTokenTypes
@@ -36,12 +37,12 @@ import kotlin.time.TimeSource
 
 internal data class LayoutInput(
     val text: String, val width: Int, val style: TextStyle, val density: Density,
-    val direction: LayoutDirection, val resolver: FontFamily.Resolver, val images: Boolean
+    val direction: LayoutDirection, val resolver: FontFamily.Resolver, val images: Boolean, val paragraph: Int = 0
 )
 
 @Composable
 internal fun layoutInput(text: String, width: Int, style: TextStyle, images: Boolean = false) =
-    LayoutInput(text, width, style, LocalDensity.current, LocalLayoutDirection.current, LocalFontFamilyResolver.current, images)
+    LayoutInput(text, width, style, LocalDensity.current, LocalLayoutDirection.current, LocalFontFamilyResolver.current, images, LocalParagraphGap.current)
 
 private fun MarkdownTypography.styleFor(node: ASTNode): TextStyle? = when (node.type) {
     Elements.PARAGRAPH -> paragraph
@@ -105,6 +106,7 @@ private suspend fun LayoutInput.measureParagraphs(
             val annotated = text.buildMarkdownAnnotatedString(body, nodeStyle, settings)
             val size = measurer.measure(annotated, nodeStyle, constraints = bounds).size
             height += size.height
+            if (node.extraParagraph()) height += with(density) { paragraph.dp.roundToPx() }
             widest = maxOf(widest, size.width)
         }
         sizes[index] = IntSize(widest, height)

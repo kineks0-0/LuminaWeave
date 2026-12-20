@@ -34,7 +34,7 @@ internal val SubheadingStyle = TypeScale.Heading.copy(fontSize = 18.sp)
 
 internal val UserMessageStyle = TypeScale.Large
 internal val ReplyMessageStyle = TypeScale.Large.copy(lineHeight = 30.sp)
-internal val ComposerTextStyle @Composable get() = TypeScale.Large.copy(lineHeight = 25.sp, color = Ink)
+internal val ComposerTextStyle @Composable get() = TypeScale.Large.copy(lineHeight = 25.sp, color = ComposerInk)
 internal val EditorTextStyle @Composable get() = TypeScale.Large.copy(lineHeight = 28.sp, color = Ink)
 internal val ReadingTextStyle = TypeScale.Body.copy(lineHeight = 26.sp)
 internal val PreviewTextStyle = TypeScale.Body.copy(lineHeight = 25.sp)

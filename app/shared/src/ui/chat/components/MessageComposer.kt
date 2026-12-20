@@ -59,7 +59,7 @@ internal fun MessageComposer(
     val overflow = draftLines > ComposerLines
     var expanded by remember(chat.active) { mutableStateOf(false) }
     ComposerBar(compact, overflow, { expanded = true }) {
-        if (onOptions != null) IconButton(onOptions, Modifier.optionsOrigin(), enabled = ready) { Glyph(AppIcons.ChatOptions, "会话选项", 25) }
+        if (onOptions != null) IconButton(onOptions, Modifier.optionsOrigin(), enabled = ready) { Glyph(AppIcons.ChatOptions, "会话选项", 25, ComposerInk) }
         // 分支各有自己的草稿，切换时也要重置输入法的组合文本和光标位置。
         val candidate = key(chat.active) {
             val requester = remember { FocusRequester() }
@@ -103,7 +103,7 @@ internal fun MessageComposer(
                     draftLines = it.lineCount
                 },
                 maxLines = if (hint.isNotEmpty()) Int.MAX_VALUE else ComposerLines,
-                cursorBrush = SolidColor(Ink)
+                cursorBrush = SolidColor(ComposerInk)
             ) { editor ->
                 PredictionLayout(value.text, hint, showFullHint, draftHeight, draftLines, editor)
             }
@@ -119,7 +119,7 @@ internal fun MessageComposer(
                     PrimaryButton({
                         collapse()
                         send(null)
-                    }, enabled = canSend && value.text.isNotBlank()) { Text("发送") }
+                    }, background = SendColor, enabled = canSend && value.text.isNotBlank()) { Text("发送") }
                 })
             }
             reply
@@ -146,10 +146,10 @@ internal fun MessageComposer(
         ) {
             val button = Modifier.size(if (compact) 38.dp else TouchTarget)
                 .sendButtonOrigin()
-                .background(if (enabled) Ink else DisabledSendBackground, CircleShape)
+                .background(if (enabled) SendColor else DisabledSendBackground, CircleShape)
             Crossfade(chat.generating, modifier = button, animationSpec = tween(FeedbackMillis)) { generating ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    val tint = if (enabled) OnInk else Muted
+                    val tint = if (enabled) OnSend else DisabledSendBackground.foreground().copy(alpha = .55f)
                     if (generating) Glyph(AppIcons.Stop, tint = tint)
                     else Glyph(AppIcons.Send, size = 27, tint = tint)
                 }

@@ -25,9 +25,8 @@ internal fun DeleteDialog(state: AppState, item: LibraryItem) {
     val options = state.library.items.filter { it.kind == item.kind && it != item }
     var selected by remember(item) { mutableStateOf<LibraryItem?>(null) }
     val cancel = { if (!state.saving) state.deleting = null }
-    AlertDialog(
+    PanelDialog(
         onDismissRequest = cancel,
-        containerColor = PanelSurface,
         title = {
             val title = if (item.kind == Kind.Model) state.library.modelLabel(item.id) else item.title
             Text("删除「$title」？", fontWeight = Title)

@@ -77,7 +77,7 @@ internal fun PopupMenu(
         }, shape = RoundedCornerShape(PopupMenuRadius), color = PanelSurface, shadowElevation = PopupMenuElevation) {
             Column(Modifier.widthIn(min = PopupMenuMinWidth, max = 280.dp).width(IntrinsicSize.Max)
                 .padding(vertical = Spacing.Sm.size).verticalScroll(rememberScrollState())) {
-                PopupMenuScope(dismiss).content()
+                PanelContent { PopupMenuScope(dismiss).content() }
             }
         }
     }

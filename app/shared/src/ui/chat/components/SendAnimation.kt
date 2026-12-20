@@ -120,10 +120,15 @@ internal fun Modifier.sendBarOrigin(): Modifier {
 internal fun Modifier.userBubble(id: Int): Modifier {
     val motion = LocalSendMotion.current
     val entry = motion?.entrance?.takeIf { it.id == id }
-    val base = widthIn(max = 480.dp).fillMaxWidth(.83f).wrapContentWidth(Alignment.End)
-    val shape = RoundedCornerShape(MessageBubbleRadius)
+    val spec = ChatStyles.mine
+    val base = bubbleWidth(spec, true)
+    val color = LocalStyles.current.fill(true)
+    val radiusDp = if (spec.enabled) spec.radius.dp else 0.dp
+    val horizontal = if (spec.enabled) spec.horizontal.dp else 0.dp
+    val vertical = if (spec.enabled) spec.vertical.dp else 0.dp
+    val shape = RoundedCornerShape(radiusDp)
     val bubble = when (entry?.style) {
-        null -> base.background(Soft, shape)
+        null -> base.background(color, shape)
         SendAnimation.Rise, SendAnimation.Pop -> base.graphicsLayer {
             val t = entry.progress.value
             alpha = t
@@ -133,18 +138,17 @@ internal fun Modifier.userBubble(id: Int): Modifier {
                 scaleX = 1f - .035f * (1f - t)
                 scaleY = if (t < .75f) 1.08f - .12f * t else 1f - .04f * (1f - t)
             }
-        }.background(Soft, shape)
+        }.background(color, shape)
         SendAnimation.Fly -> with(checkNotNull(motion.overlay)) {
             // 保持列表中的实际占位，越过输入栏和固定面板绘制同一个气泡。
             var target by remember(entry) { mutableStateOf(Offset.Zero) }
             val start = entry.origin
             val source = ComposerSurface
-            val color = Soft
-            val button = Ink
+            val button = SendColor
             val send = painterResource(AppIcons.Send)
             val options = painterResource(AppIcons.ChatOptions)
-            val arrowTint = ColorFilter.tint(OnInk)
-            val optionsTint = ColorFilter.tint(Ink)
+            val arrowTint = ColorFilter.tint(OnSend)
+            val optionsTint = ColorFilter.tint(ComposerInk)
             base.onPlaced { target = it.positionInRoot() }
                 .renderInSharedTransitionScopeOverlay(renderInOverlay = { true })
                 .graphicsLayer {
@@ -162,7 +166,7 @@ internal fun Modifier.userBubble(id: Int): Modifier {
                     val t = entry.progress.value
                     val bounds = lerp(start.size, size, t)
                     val top = size.height - bounds.height
-                    val radius = ComposerRadius.toPx() * (1 - t) + MessageBubbleRadius.toPx() * t
+                    val radius = ComposerRadius.toPx() * (1 - t) + radiusDp.toPx() * t
                     drawRoundRect(lerpColor(source, color, t), Offset(0f, top), bounds, CornerRadius(radius))
 
                     // 新输入栏可以切换为停止按钮，飞出的箭头独立淡出。
@@ -183,13 +187,13 @@ internal fun Modifier.userBubble(id: Int): Modifier {
                             }
                         }
                     }
-                    val x = (field.left - start.left - BubbleHorizontalPadding.toPx()) * (1 - t)
-                    val y = (field.bottom - start.bottom + BubbleVerticalPadding.toPx()) * (1 - t)
+                    val x = (field.left - start.left - horizontal.toPx()) * (1 - t)
+                    val y = (field.bottom - start.bottom + vertical.toPx()) * (1 - t)
                     clipRect(top = top, right = bounds.width) {
                         translate(x, y) { this@drawWithContent.drawContent() }
                     }
                 }
         }
     }
-    return bubble.padding(horizontal = BubbleHorizontalPadding, vertical = BubbleVerticalPadding)
+    return bubble.padding(horizontal = horizontal, vertical = vertical)
 }

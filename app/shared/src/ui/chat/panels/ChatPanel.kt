@@ -146,7 +146,7 @@ internal fun ChatPanel(state: AppState, panel: Panel, go: (Panel?) -> Unit) {
                 Panel.Options -> ChatOptionsPanel(state, go)
                 Panel.Plugins -> ChatPluginsPanel(state) { go(Panel.Options) }
                 Panel.Overview, Panel.Role, Panel.Preview, Panel.Services, Panel.SendPreview, Panel.StreamingPreview,
-                Panel.Display, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog -> Unit
+                Panel.Display, Panel.Colors, Panel.ChatStyle, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog -> Unit
             }
         }
     }

@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.ui.settings
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -11,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,8 +88,6 @@ internal fun Settings(state: AppState) {
         HorizontalDivider()
         SettingsSection("应用偏好")
         SettingsLink("外观与显示") { state.panel = Panel.Display }
-        SettingsLink("发送动画", state.sendAnimation.label) { state.panel = Panel.SendPreview }
-        SettingsLink("流式输出", state.streamingAnimation.label) { state.panel = Panel.StreamingPreview }
         var showTavern by remember { mutableStateOf(false) }
         SettingsLink("酒馆兼容", if (state.plugins.tavernEnabled) "已启用" else "未启用") { showTavern = true }
         if (showTavern) CardSheet("酒馆兼容", { showTavern = false }) { TavernSettings(state) }
@@ -128,27 +129,60 @@ internal fun PredictionSettings(state: AppState) {
 @Composable
 internal fun DisplayPage(state: AppState) {
     val library = state.library
+    val mine = state.styles.type(true).size
+    val reply = state.styles.type(false).size
     DetailPage("外观与显示", { state.panel = null }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = GroupSpacing)) {
+            DisplaySection("主题与样式")
+            MenuSetting("明暗模式", state.appearance.label) {
+                for (mode in Appearance.entries) {
+                    Option(mode.label, mode == state.appearance) { state.changeAppearance(mode) }
+                }
+            }
+            SettingsLink("自定义配色", trailing = {
+                val colors = LocalStyles.current
+                Row(Modifier.padding(end = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (color in listOf(colors.page, colors.selection, colors.button, colors.send).distinct()) {
+                        Spacer(Modifier.size(18.dp).background(color, CircleShape)
+                            .border(1.dp, Ink.copy(alpha = .16f), CircleShape))
+                    }
+                }
+            }) { state.panel = Panel.Colors }
+            SettingsLink("聊天外观", if (mine == reply) "字号 $mine sp" else "我 $mine · AI $reply sp") {
+                state.panel = Panel.ChatStyle
+            }
+            LauncherIconSetting()
+
+            HorizontalDivider()
+            DisplaySection("通用显示")
+            ScaleSettings(state)
+            NavSwitch(state)
             MenuSetting("Token 单位", library.tokenUnit.name) {
                 for (unit in TokenUnit.entries) {
                     Option(unit.name, unit == library.tokenUnit) { state.changeTokenUnit(unit) }
                 }
             }
-            MenuSetting("外观", state.appearance.label) {
-                for (mode in Appearance.entries) {
-                    Option(mode.label, mode == state.appearance) { state.changeAppearance(mode) }
-                }
-            }
-            DisplaySettings(state)
+
+            HorizontalDivider()
+            DisplaySection("聊天界面")
+            SettingsLink("发送动画", state.sendAnimation.label) { state.panel = Panel.SendPreview }
+            SettingsLink("流式输出", state.streamingAnimation.label) { state.panel = Panel.StreamingPreview }
             SwitchRow("显示角色名称", state.showChatRole, state::changeShowChatRole)
             SwitchRow("显示模型名称", state.showChatModel, state::changeShowChatModel)
-            SwitchRow("紧凑输入框", state.compactComposer, state::changeCompactComposer)
-            SwitchRow("显示输入框会话选项按钮", state.showComposerOptions, state::changeShowComposerOptions)
-            LauncherIconSetting()
-            NavSwitch(state)
+            SwitchRow("自动加载 Markdown 图片", state.markdownImages, state::changeMarkdownImages)
+
+            HorizontalDivider()
+            DisplaySection("输入框")
+            SwitchRow("紧凑布局", state.compactComposer, state::changeCompactComposer)
+            SwitchRow("显示会话选项按钮", state.showComposerOptions, state::changeShowComposerOptions)
         }
     }
+}
+
+@Composable
+private fun DisplaySection(title: String) {
+    Text(title, Modifier.semantics { heading() }.padding(top = 14.dp, bottom = 6.dp),
+        style = SectionTextStyle, fontWeight = Title)
 }
 
 @Composable
@@ -325,7 +359,7 @@ private fun PageHeightSetting(state: AppState) {
     val min = lower.toIntOrNull() ?: 0
     val max = upper.toIntOrNull() ?: 0
     val close = { editing = false }
-    AlertDialog(onDismissRequest = close, containerColor = PanelSurface, title = { Text("网页高度") },
+    PanelDialog(onDismissRequest = close, title = { Text("网页高度") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppTextField(lower, { if (it.length <= 4 && it.all(Char::isDigit)) lower = it },
@@ -348,7 +382,7 @@ private fun PageHeightSetting(state: AppState) {
 }
 
 @Composable
-private fun DisplaySettings(state: AppState) {
+private fun ScaleSettings(state: AppState) {
     val controls = remember { BringIntoViewRequester() }
     LaunchedEffect(state) {
         snapshotFlow { state.uiScalePercent to state.followSystemFontScale }.drop(1).collect {
@@ -361,7 +395,6 @@ private fun DisplaySettings(state: AppState) {
         StepperSetting("整体缩放", "${scale / 100f}×", scale > UiScaleSteps.first, scale < UiScaleSteps.last) { delta ->
             state.changeUiScale(scale + delta * UiScaleSteps.step)
         }
-        SwitchRow("自动加载 Markdown 图片", state.markdownImages, state::changeMarkdownImages)
         SwitchRow("跟随系统字体缩放", state.followSystemFontScale, state::changeFollowSystemFontScale)
     }
 }
@@ -385,7 +418,7 @@ private fun StepperSetting(
 }
 
 @Composable
-private fun SettingsSection(title: String, action: @Composable () -> Unit = {}) {
+internal fun SettingsSection(title: String, action: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().heightIn(min = ItemHeight), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = SectionTextStyle)
         action()

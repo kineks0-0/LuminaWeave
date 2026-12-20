@@ -42,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.kineks0_0.luminaweave.ui.chat.components.SendAnimationHost
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
+import io.github.kineks0_0.luminaweave.ui.chat.components.ParagraphText
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.plugins.PluginContent
@@ -159,7 +160,7 @@ private fun ChatHeader(
     val pill = Modifier.shadow(ComposerElevation, CircleShape).background(ComposerSurface, CircleShape)
     Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(openDrawer, pill, enabled = ready) { Glyph(AppIcons.Menu, "打开会话侧边栏", 26) }
+        IconButton(openDrawer, pill, enabled = ready) { Glyph(AppIcons.Menu, "打开会话侧边栏", 26, ComposerInk) }
         BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (state.showChatRole || state.showChatModel) {
                 val model = state.library.name(state.library.models[chat.id]) ?: state.modelName
@@ -187,7 +188,7 @@ private fun ChatHeader(
                                 focus.clearFocus()
                                 state.show(chat.role)
                             }.padding(horizontal = inset), contentAlignment = Alignment.Center) {
-                            Text(chat.role.title, style = FeatureTitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(chat.role.title, color = ComposerInk, style = FeatureTitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     if (both) VerticalDivider(Modifier.height(18.dp))
@@ -196,7 +197,7 @@ private fun ChatHeader(
                             .clickable(enabled = ready) { panel(Panel.Model) }.padding(horizontal = inset),
                             verticalAlignment = Alignment.CenterVertically) {
                             Text(model, Modifier.weight(1f, fill = false), style = SectionTextStyle,
-                                color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                color = ComposerInk.copy(alpha = .68f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (showLevel) {
                                 Text(level, Modifier.padding(start = 6.dp).background(Soft, CircleShape)
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -208,9 +209,9 @@ private fun ChatHeader(
             }
         }
         Row(pill) {
-            IconButton({ panel(Panel.Preview) }, enabled = ready) { Glyph(AppIcons.Document, "提示词预览", 23) }
+            IconButton({ panel(Panel.Preview) }, enabled = ready) { Glyph(AppIcons.Document, "提示词预览", 23, ComposerInk) }
             IconButton({ panel(Panel.Options) }, Modifier.rotate(90f), enabled = ready) {
-                Glyph(AppIcons.More, "会话选项", 22)
+                Glyph(AppIcons.More, "会话选项", 22, ComposerInk)
             }
         }
     }
@@ -257,7 +258,9 @@ private fun ConversationContent(
             replyContent = { message ->
                 if (view.slot != ViewSlot.Reply || raw || message.interrupted) null
                 else ({
-                    PluginReply(state, chat, view, message) { Text(message.text, style = ReplyMessageStyle) }
+                    PluginReply(state, chat, view, message) {
+                        ParagraphText(message.text, Modifier.replyBubble(), LocalStyles.current.message(false))
+                    }
                 })
             }, chooseOpening = opening, initialMessageId = if (raw) page?.id else null)
     }

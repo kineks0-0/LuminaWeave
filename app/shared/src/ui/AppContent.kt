@@ -59,6 +59,8 @@ import io.github.kineks0_0.luminaweave.ui.settings.UpdateDialog
 import io.github.kineks0_0.luminaweave.ui.settings.DisplayPage
 import io.github.kineks0_0.luminaweave.ui.settings.DataTransferPage
 import io.github.kineks0_0.luminaweave.ui.settings.SendPreviewPage
+import io.github.kineks0_0.luminaweave.ui.settings.ColorPage
+import io.github.kineks0_0.luminaweave.ui.settings.ChatStylePage
 import io.github.kineks0_0.luminaweave.ui.settings.StreamingPreviewPage
 import io.github.kineks0_0.luminaweave.ui.settings.ModelServicesPage
 import io.github.kineks0_0.luminaweave.ui.settings.PresetPage
@@ -75,7 +77,7 @@ internal fun AppContent(
     state: AppState, dark: Boolean, recoveryActions: (@Composable () -> Unit)? = null,
     onWelcomeClosed: () -> Unit
 ) {
-    LuminaTheme(dark) {
+    LuminaTheme(dark, state.styles) {
         val colors = MaterialTheme.colorScheme
         val startup = state.startup
         val fade = motionTween<Float>(120)
@@ -131,7 +133,7 @@ internal fun AppContent(
                             withFrameNanos { }
                             value = true
                         }
-                        if (prepared) Sidebar(state, drawer, closeDrawer)
+                        if (prepared) PanelContent { Sidebar(state, drawer, closeDrawer) }
                     }
                 }
             }
@@ -193,7 +195,7 @@ internal fun AppContent(
         val panel = state.panel
         val detail = when (panel) {
             Panel.Role, Panel.Services, Panel.Overview, Panel.SendPreview, Panel.StreamingPreview,
-            Panel.Display, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog -> panel
+            Panel.Display, Panel.Colors, Panel.ChatStyle, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog -> panel
             Panel.Preset, Panel.Books -> panel.takeIf { state.tab == Tab.Settings }
             else -> null
         }
@@ -202,6 +204,8 @@ internal fun AppContent(
                 Panel.Role -> RolePanel(state, closeDrawer)
                 Panel.Services -> ModelServicesPage(state)
                 Panel.Display -> DisplayPage(state)
+                Panel.Colors -> ColorPage(state)
+                Panel.ChatStyle -> ChatStylePage(state)
                 Panel.Storage -> StoragePage(state)
                 Panel.DataTransfer -> DataTransferPage(state)
                 Panel.About -> AboutPage(state.updates) { state.panel = null }
@@ -211,16 +215,16 @@ internal fun AppContent(
                 Panel.Preset -> PresetPage(state)
                 Panel.Books -> WorldBookSettings(state)
                 Panel.Overview -> BranchOverview(state.current) { state.panel = null }
-                Panel.SendPreview -> SendPreviewPage(state) { state.panel = null }
-                Panel.StreamingPreview -> StreamingPreviewPage(state) { state.panel = null }
+                Panel.SendPreview -> SendPreviewPage(state) { state.panel = Panel.Display }
+                Panel.StreamingPreview -> StreamingPreviewPage(state) { state.panel = Panel.Display }
                 else -> Unit
             }
         }
         if (panel != null && detail == null) {
-            ChatPanel(state, panel) { next ->
+            PanelContent { ChatPanel(state, panel) { next ->
                 if (panel == Panel.Welcome) onWelcomeClosed()
                 state.panel = next
-            }
+            } }
         }
         DetailOverlay(state.characterDraft) { CharacterEditor(state, it) }
         DetailOverlay(state.bookId) { BookPage(state, it) }
@@ -246,7 +250,7 @@ private fun Navigation(current: Tab, select: (Tab) -> Unit) {
     // 点击区上下各比胶囊多 4 dp，胶囊下沿距安全区底部 12 dp。
     Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.Xxl.size)
         .padding(top = Spacing.Xxs.size, bottom = Spacing.Sm.size)
-        .selectionPill(current.ordinal, Tab.entries.size.toFloat(), Soft, maxSize = NavigationPillSize)) {
+        .selectionPill(current.ordinal, Tab.entries.size.toFloat(), SelectionColor, maxSize = NavigationPillSize)) {
         for (tab in Tab.entries) {
             val selected = current == tab
             val interactions = remember { MutableInteractionSource() }
@@ -272,7 +276,7 @@ private fun Navigation(current: Tab, select: (Tab) -> Unit) {
                         else -> Modifier
                     }),
                 contentAlignment = Alignment.Center
-            ) { Glyph(icon, tab.label, tint = if (selected) Ink else Muted) }
+            ) { Glyph(icon, tab.label, tint = if (selected) SelectionColor.foreground() else Muted) }
         }
     }
 }

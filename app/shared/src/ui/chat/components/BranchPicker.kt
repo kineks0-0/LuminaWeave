@@ -83,7 +83,7 @@ internal fun BranchChoices(
         }
     }
     if (asSheet) {
-        ModalBottomSheet(onDismissRequest = close, containerColor = PanelSurface) {
+        PanelSheet(onDismissRequest = close) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = SheetInset, vertical = RowPadding)) { content() }
         }
     } else {

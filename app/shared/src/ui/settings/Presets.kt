@@ -142,7 +142,7 @@ internal fun PresetPage(state: AppState) {
                 val host = remember { SnackbarHostState() }
                 SnackbarHost(host) { data ->
                     Snackbar(data, Modifier.widthIn(max = 200.dp), shape = RoundedCornerShape(PanelRadius),
-                        containerColor = Ink, contentColor = OnInk, actionColor = OnInk)
+                        containerColor = LocalStyles.current.button, contentColor = OnInk, actionColor = OnInk)
                 }
                 LaunchedEffect(previous, undone) {
                     val saved = previous
@@ -245,7 +245,7 @@ private fun PresetRules(settings: PromptSettings, compressing: Boolean, idle: Bo
         var text by remember { mutableStateOf(value.toString()) }
         val number = text.toIntOrNull()?.takeIf { it >= (if (compressing) 0 else 1) }
         val focus = remember { FocusRequester() }
-        AlertDialog(onDismissRequest = { editing = false }, containerColor = PanelSurface, title = { Text(label) },
+        PanelDialog(onDismissRequest = { editing = false }, title = { Text(label) },
             text = {
                 AppTextField(text, { if (it.all(Char::isDigit)) text = it }, Modifier.focusRequester(focus),
                     singleLine = true, isError = number == null, suffix = { Text("条") },

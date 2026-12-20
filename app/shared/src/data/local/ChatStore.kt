@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.data.local
 
+import io.github.kineks0_0.luminaweave.domain.display.AppearanceSettings
 import androidx.room.RoomDatabase
 import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
 import io.github.kineks0_0.luminaweave.StartupTimer
@@ -39,6 +40,7 @@ internal class ChatStore private constructor(internal val writer: StorageWriter)
         val showChatModel = prefs["showChatModel"] != 0
         val compactComposer = prefs["compactComposer"] == 1
         val showComposerOptions = prefs["showComposerOptions"] != 0
+        val styles = AppearanceSettings.read(prefs)
         val appearance = prefs["appearance"] ?: 0
         val uiScalePercent = prefs["uiScalePercent"] ?: 100
         val markdownImages = prefs["markdownImages"] != 0

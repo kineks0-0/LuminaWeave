@@ -45,24 +45,24 @@ internal fun SendPreviewPage(state: AppState, close: () -> Unit) {
                             sent = true
                             send(1)
                         }
-                        Column(Modifier.fillMaxWidth().background(Quiet, RoundedCornerShape(PanelRadius)).padding(12.dp)) {
-                            Text("雨停了，要出去走走吗？", style = ReplyMessageStyle)
+                        Column(Modifier.fillMaxWidth().background(PageSurface, RoundedCornerShape(PanelRadius)).padding(12.dp)) {
+                            Text("雨停了，要出去走走吗？", Modifier.replyBubble(), style = LocalStyles.current.message(false))
                             Box(Modifier.fillMaxWidth().heightIn(min = 120.dp), contentAlignment = Alignment.CenterEnd) {
-                                if (sent) Text(sample, Modifier.userBubble(1), style = UserMessageStyle)
+                                if (sent) Text(sample, Modifier.userBubble(1), style = LocalStyles.current.message(true))
                             }
                             Row(Modifier.fillMaxWidth().sendBarOrigin().background(ComposerSurface, RoundedCornerShape(ComposerRadius))
                                 .padding(8.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 if (state.showComposerOptions) {
                                     Box(Modifier.size(38.dp).optionsOrigin(), contentAlignment = Alignment.Center) {
-                                        Glyph(AppIcons.ChatOptions, size = 25)
+                                        Glyph(AppIcons.ChatOptions, size = 25, tint = ComposerInk)
                                     }
                                 }
                                 Text(if (sent) "说点什么…" else sample, Modifier.weight(1f).padding(horizontal = 8.dp).sendTextOrigin(),
-                                    style = ComposerTextStyle, color = if (sent) ComposerHint else Ink)
-                                Box(Modifier.size(38.dp).sendButtonOrigin().background(if (sent) DisabledSendBackground else Ink, CircleShape),
+                                    style = ComposerTextStyle, color = if (sent) ComposerHint else ComposerInk)
+                                Box(Modifier.size(38.dp).sendButtonOrigin().background(if (sent) DisabledSendBackground else SendColor, CircleShape),
                                     contentAlignment = Alignment.Center) {
-                                    Glyph(AppIcons.Send, size = 27, tint = if (sent) Muted else OnInk)
+                                    Glyph(AppIcons.Send, size = 27, tint = if (sent) Muted else OnSend)
                                 }
                             }
                         }

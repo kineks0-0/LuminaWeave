@@ -11,6 +11,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.graphics.Color
+import io.github.kineks0_0.luminaweave.ui.theme.StyleColors
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewModelScope
@@ -80,7 +82,8 @@ fun LuminaApp(
         }
     }
     val dark = state.appearance.isDark(isSystemInDarkTheme())
-    LaunchedEffect(dark) { onDarkThemeChanged(dark) }
+    val darkBars = remember(dark, state.styles) { StyleColors(state.styles, dark).ink == Color.White }
+    LaunchedEffect(darkBars) { onDarkThemeChanged(darkBars) }
     val system = LocalDensity.current
     val density = Density(
         density = system.density * (state.uiScalePercent / 100f),

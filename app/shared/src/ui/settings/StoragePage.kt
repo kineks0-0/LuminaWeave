@@ -216,7 +216,7 @@ private fun StorageConfirmation(
         Group.Cache -> "清理"
         else -> "删除"
     }
-    AlertDialog(onDismissRequest = dismiss, containerColor = PanelSurface,
+    PanelDialog(onDismissRequest = dismiss,
         title = { Text(when (page) {
             null -> "$action？"
             Group.Cache -> "清理所选的 $count 项资源？"

@@ -113,18 +113,18 @@ internal fun captureFrame(
 @Composable
 internal fun FrameHost(
     id: PageKey, key: WebFrameKey, html: String, session: TavernSession,
-    preview: WebPreview, available: Boolean, scrolling: Boolean,
+    preview: WebPreview, available: Boolean, scrolling: Boolean, width: Int,
     live: @Composable (ready: () -> Unit, release: () -> Unit) -> Unit
 ) {
-    var manual by remember(id) { mutableStateOf(false) }
-    val stored = remember(id, manual) {
-        session.frames.sizes[key]?.takeIf { (!available || manual) && it.layout == id.reply.profile }
+    var manual by remember(id, width) { mutableStateOf(false) }
+    val stored = remember(id, manual, width) {
+        session.frames.sizes[key]?.takeIf { (!available || manual) && it.width == width && it.layout == id.reply.profile }
     }
-    var started by remember(id, manual) { mutableStateOf(!manual && (available || stored == null && preview.loadMissing)) }
-    var ready by remember(id, manual) { mutableStateOf(false) }
-    var image by remember(id, manual) { mutableStateOf<Bitmap?>(null) }
-    var checked by remember(id, manual) { mutableStateOf(false) }
-    LaunchedEffect(id, manual, ready) {
+    var started by remember(id, manual, width) { mutableStateOf(!manual && (available || stored == null && preview.loadMissing)) }
+    var ready by remember(id, manual, width) { mutableStateOf(false) }
+    var image by remember(id, manual, width) { mutableStateOf<Bitmap?>(null) }
+    var checked by remember(id, manual, width) { mutableStateOf(false) }
+    LaunchedEffect(id, manual, ready, width) {
         if (ready || (stored == null && !manual)) {
             image = null
             return@LaunchedEffect

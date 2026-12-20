@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun StepSlider(
-    label: String, options: List<String>, index: Int, modifier: Modifier = Modifier, select: (Int) -> Unit
+    label: String, options: List<String>, index: Int, modifier: Modifier = Modifier, enabled: Boolean = true, select: (Int) -> Unit
 ) {
     if (options.size < 2) return
     val source = remember { MutableInteractionSource() }
@@ -43,9 +43,9 @@ internal fun StepSlider(
                 if (next != index) select(next)
             },
             onValueChangeFinished = { if (unselected) select(0) },
-            interactionSource = source,
+            interactionSource = source, enabled = enabled,
             modifier = Modifier.fillMaxSize().onPreviewKeyEvent {
-                if (it.type != KeyEventType.KeyDown || it.key != Key.DirectionLeft && it.key != Key.DirectionRight)
+                if (!enabled || it.type != KeyEventType.KeyDown || it.key != Key.DirectionLeft && it.key != Key.DirectionRight)
                     return@onPreviewKeyEvent false
                 val delta = if ((it.key == Key.DirectionRight) != rtl) 1 else -1
                 select((index + delta).coerceIn(options.indices))
@@ -63,6 +63,7 @@ internal fun StepSlider(
 @Composable
 internal fun StepTrack(count: Int, index: Int, modifier: Modifier, focused: Boolean = false) {
     val track = Soft
+    val fill = SliderFill
     val mark = SheetHandle
     Canvas(modifier) {
         val radius = size.height / 2
@@ -71,13 +72,14 @@ internal fun StepTrack(count: Int, index: Int, modifier: Modifier, focused: Bool
         val corners = CornerRadius(radius)
         scale(if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, 1f) {
             drawRoundRect(track, cornerRadius = corners)
-            if (index >= 0) drawRoundRect(SliderFill, size = Size(x + radius, size.height), cornerRadius = corners)
-            repeat(count) { i ->
+            if (index >= 0) drawRoundRect(fill, size = Size(x + radius, size.height), cornerRadius = corners)
+            val interval = if (step < radius * .55f) 5 else 1
+            for (i in 0 until count step interval) {
                 val color = if (i < index) Palette.White.copy(alpha = .3f) else mark
                 drawCircle(color, radius * .2f, Offset(radius + i * step, radius))
             }
             if (index >= 0) drawCircle(Palette.White, radius * .82f, Offset(x, radius))
-            if (focused) drawCircle(SliderFill, radius * .24f, Offset(x.coerceAtLeast(radius), radius))
+            if (focused) drawCircle(fill, radius * .24f, Offset(x.coerceAtLeast(radius), radius))
         }
     }
 }

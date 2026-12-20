@@ -12,9 +12,8 @@ internal fun SessionDialogs(state: AppState) {
     state.renamingChat?.let { chat ->
         var title by remember(chat.id) { mutableStateOf(chat.title) }
         val close = { state.renamingChat = null }
-        AlertDialog(
+        PanelDialog(
             onDismissRequest = close,
-            containerColor = PanelSurface,
             title = { Text("重命名会话") },
             text = { AppTextField(title, { title = it }, singleLine = true, label = { Text("会话标题") }) },
             confirmButton = {
@@ -27,9 +26,8 @@ internal fun SessionDialogs(state: AppState) {
     }
     state.deletingChat?.let { chat ->
         val close = { if (!state.saving) state.deletingChat = null }
-        AlertDialog(
+        PanelDialog(
             onDismissRequest = close,
-            containerColor = PanelSurface,
             title = { Text("删除「${chat.title}」？") },
             text = {
                 Text(if (state.storageFailed) "本地保存失败，未删除会话。" else "此会话的所有分支、消息和草稿都将删除，无法撤销。")
