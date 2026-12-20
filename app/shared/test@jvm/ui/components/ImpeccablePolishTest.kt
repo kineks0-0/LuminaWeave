@@ -46,16 +46,15 @@ class ImpeccablePolishTest {
     }
 
     @Test
-    fun sidebarLoadsOnFirstOpen() {
+    fun sidebarPreparesRecentSessionsBeforeFirstOpen() {
         val state = AppState(false)
+        state.chats.add(state.createChat(state.current.role, "已保存的会话", "", state.current.branches))
         ImageComposeScene(360, 780) { AppContent(state, false) {} }.use { scene ->
             repeat(4) { scene.frame() }
-            assertTrue(scene.nodes().none {
-                it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == "角色"
-            })
+            assertTrue(scene.label("已保存的会话").positionInRoot.x < 0)
             scene.click(scene.button("打开会话侧边栏"))
             repeat(30) { scene.frame() }
-            assertTrue(scene.label("角色").boundsInRoot.width > 0)
+            assertTrue(scene.label("已保存的会话").boundsInRoot.width > 0)
             assertTrue(scene.label("最近会话").boundsInRoot.width > 0)
         }
     }

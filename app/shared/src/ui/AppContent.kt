@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
@@ -65,7 +64,6 @@ import io.github.kineks0_0.luminaweave.ui.settings.PresetPage
 import io.github.kineks0_0.luminaweave.ui.settings.WorldBookSettings
 import io.github.kineks0_0.luminaweave.ui.library.BookPage
 import io.github.kineks0_0.luminaweave.ui.theme.*
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal val Transition<Tab>.chatSettled: Boolean
@@ -122,18 +120,18 @@ internal fun AppContent(
             gesturesEnabled = ready && state.tab == Tab.Chat,
             scrimColor = OverlayScrim,
             drawerContent = {
-                var width by remember { mutableIntStateOf(0) }
-                var opened by remember { mutableStateOf(drawer.isOpen) }
-                if (!opened) LaunchedEffect(drawer) {
-                    snapshotFlow { drawer.targetValue == DrawerValue.Open || drawer.currentOffset > -width }
-                        .first { it }
-                    opened = true
-                }
                 ModalDrawerSheet(
-                    drawer, Modifier.fillMaxWidth(.89f).widthIn(max = 370.dp).onSizeChanged { width = it.width },
+                    drawer, Modifier.fillMaxWidth(.89f).widthIn(max = 370.dp),
                     drawerShape = RectangleShape, drawerContainerColor = PanelSurface
                 ) {
-                    if (ready && opened) Sidebar(state, drawer, closeDrawer)
+                    if (ready) {
+                        // 首屏绘制后在屏外准备侧栏，避免首次侧滑时才布局和加载最近会话。
+                        val prepared by produceState(drawer.isOpen) {
+                            withFrameNanos { }
+                            value = true
+                        }
+                        if (prepared) Sidebar(state, drawer, closeDrawer)
+                    }
                 }
             }
         ) {
