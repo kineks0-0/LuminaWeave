@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.ui.chat.components
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -26,11 +27,14 @@ import io.github.kineks0_0.luminaweave.app.SendAnimation
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import org.jetbrains.compose.resources.painterResource
+import kotlin.math.PI
+import kotlin.math.sin
 
 private class Entrance(
     val id: Int, val style: SendAnimation, val origin: Rect, val field: Rect, val send: Rect, val options: Offset?
 ) {
     val progress = Animatable(0f)
+    val compression = Animatable(-.06f)
 }
 
 private class SendMotion(val overlay: SharedTransitionScope?) {
@@ -59,8 +63,17 @@ private fun SendContent(
     val entrance = motion.entrance
     LaunchedEffect(entrance) {
         if (entrance == null) return@LaunchedEffect
-        val duration = if (entrance.style == SendAnimation.Fly) 320 else TransitionMillis
+        val flying = entrance.style == SendAnimation.Fly
+        val duration = if (flying) 260 else TransitionMillis
         entrance.progress.animateTo(1f, tween(duration * scale, easing = MotionEasing))
+        if (flying) {
+            // 落点固定后，气泡再回弹复原。
+            entrance.compression.animateTo(0f, keyframes {
+                durationMillis = 150 * scale
+                -.06f at 0 using MotionEasing
+                .015f at 85 * scale using MotionEasing
+            })
+        }
         motion.entrance = null
     }
     CompositionLocalProvider(LocalSendMotion provides motion) {
@@ -111,16 +124,15 @@ internal fun Modifier.userBubble(id: Int): Modifier {
     val shape = RoundedCornerShape(MessageBubbleRadius)
     val bubble = when (entry?.style) {
         null -> base.background(Soft, shape)
-        SendAnimation.Rise -> base.graphicsLayer {
-            alpha = entry.progress.value
-            translationY = 14.dp.toPx() * (1f - alpha)
-        }.background(Soft, shape)
-        SendAnimation.Pop -> base.graphicsLayer {
+        SendAnimation.Rise, SendAnimation.Pop -> base.graphicsLayer {
             val t = entry.progress.value
-            transformOrigin = TransformOrigin(.9f, 1f)
-            alpha = (t * 3).coerceAtMost(1f)
-            scaleX = 1f - .035f * (1f - t)
-            scaleY = if (t < .75f) 1.08f - .12f * t else 1f - .04f * (1f - t)
+            alpha = t
+            translationY = 14.dp.toPx() * (1f - t)
+            if (entry.style == SendAnimation.Pop) {
+                transformOrigin = TransformOrigin(.9f, 1f)
+                scaleX = 1f - .035f * (1f - t)
+                scaleY = if (t < .75f) 1.08f - .12f * t else 1f - .04f * (1f - t)
+            }
         }.background(Soft, shape)
         SendAnimation.Fly -> with(checkNotNull(motion.overlay)) {
             // 保持列表中的实际占位，越过输入栏和固定面板绘制同一个气泡。
@@ -136,7 +148,14 @@ internal fun Modifier.userBubble(id: Int): Modifier {
             base.onPlaced { target = it.positionInRoot() }
                 .renderInSharedTransitionScopeOverlay(renderInOverlay = { true })
                 .graphicsLayer {
-                    val remaining = 1f - entry.progress.value
+                    val t = entry.progress.value
+                    val remaining = 1f - t
+                    val stretch = if (t < .82f) .07f * sin(PI * t / .82f).toFloat()
+                        else entry.compression.value * ((t - .82f) / .18f)
+                    val bounds = lerp(start.size, size, t)
+                    transformOrigin = TransformOrigin(bounds.width / (2 * size.width), 1f - bounds.height / (2 * size.height))
+                    scaleX = 1f - stretch * .5f
+                    scaleY = 1f + stretch * minOf(1f, 140.dp.toPx() / bounds.height)
                     translationX = (start.left - target.x) * remaining
                     translationY = (start.bottom - size.height - target.y) * remaining
                 }.drawWithContent {
