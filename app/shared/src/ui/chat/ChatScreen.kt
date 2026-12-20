@@ -17,7 +17,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,11 +38,9 @@ import kotlinx.coroutines.withContext
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
-import io.github.kineks0_0.luminaweave.ui.components.modelIcon
 import io.github.kineks0_0.luminaweave.ui.plugins.PluginContent
 import io.github.kineks0_0.luminaweave.ui.plugins.WebPanelScope
 import io.github.kineks0_0.luminaweave.ui.plugins.TavernWebSettings
-import io.github.kineks0_0.luminaweave.ui.settings.chatLabel
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 internal val LocalChatSettled = compositionLocalOf { true }
@@ -79,45 +79,43 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
         focus.clearFocus()
         state.panel = next
     }
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().height(66.dp).padding(horizontal = 12.dp)) {
-            IconButton(openDrawer, Modifier.align(Alignment.CenterStart), enabled = ready) {
-                Glyph(AppIcons.Menu, "打开会话侧边栏", 34)
+    val surface = PageSurface
+    val clear = surface.copy(alpha = 0f)
+    Scaffold(
+        containerColor = surface,
+        contentWindowInsets = WindowInsets(0),
+        topBar = {
+            Column(Modifier.background(Brush.verticalGradient(
+                0f to surface.copy(alpha = .94f), .68f to surface.copy(alpha = .72f), 1f to clear
+            )).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
+                ChatHeader(state, chat, ready, openDrawer, ::panel)
+                if (ready) key(chat.id, chat.active.id) { StoryStatus(chat.storyVariables) }
             }
-            Row(
-                Modifier.align(Alignment.Center).padding(horizontal = TouchTarget)
-                    .clip(CircleShape).clickable(enabled = ready, onClickLabel = "角色详情") {
-                    focus.clearFocus()
-                    state.show(chat.role)
-                }.padding(horizontal = 10.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(chat.role.title, Modifier.weight(1f, fill = false),
-                    style = LocalTextStyle.current.merge(FeatureTitleStyle), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.width(6.dp))
-                Glyph(AppIcons.ChevronDown, size = 19)
-            }
-            IconButton({ panel(Panel.Preview) }, Modifier.align(Alignment.CenterEnd), enabled = ready) {
-                Glyph(AppIcons.Document, "提示词预览", 25)
+        },
+        bottomBar = {
+            Column(Modifier.background(Brush.verticalGradient(
+                0f to clear, .32f to surface.copy(alpha = .78f), 1f to surface
+            )).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
+                if (ready && chat.inHistory) {
+                    Row(Modifier.fillMaxWidth().background(surface).padding(horizontal = ChatInset),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(AppIcons.Branch, size = 18, tint = Muted)
+                        Text("发送将新建分支", Modifier.weight(1f).padding(start = 8.dp), color = Muted)
+                        TextButton(chat::returnToOrigin) { Text("回到原处") }
+                    }
+                }
+                if (ready) BudgetHint(chat) { panel(Panel.Usage) }
+                MessageComposer(chat, ready, state.compactComposer,
+                    onOptions = if (state.showComposerOptions) ({ panel(Panel.Options) }) else null,
+                    focusRequest = focusRequest) {
+                    if (!state.modelReady) focus.clearFocus()
+                    state.submit()
+                }
+                if (!state.showNav) Spacer(Modifier.height(10.dp))
             }
         }
-        Row(
-            Modifier.align(Alignment.CenterHorizontally).clip(CircleShape)
-                .clickable(enabled = ready) { panel(Panel.Model) }.padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (state.modelReady) {
-                Glyph(state.library.modelIcon(state.library.models[chat.id]), size = 18, tint = Color.Unspecified)
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(state.modelName, Modifier.weight(1f, fill = false), style = SectionTextStyle,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val level = chat.memory.chatModel?.thinking?.chatLabel.orEmpty()
-            if (level.isNotEmpty()) Text(level, Modifier.padding(horizontal = 6.dp), style = SectionTextStyle)
-            if (!state.modelReady || level.isNotEmpty()) Glyph(AppIcons.ChevronRight, size = 16, tint = Muted)
-        }
-        if (ready) key(chat.id, chat.active.id) { StoryStatus(chat.storyVariables) }
-        Box(Modifier.fillMaxWidth().weight(1f)) {
+    ) { bars ->
+        Box(Modifier.fillMaxSize()) {
             if (!ready) return@Box
             // 从列表进入时，首帧先布局标题和输入框，消息列表在淡入前的下一帧测量。
             val settled = LocalChatSettled.current
@@ -127,7 +125,7 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
                 return@Box
             }
             if (chat.messages.isEmpty() && (chat.inHistory || !chat.active.awaitingFirstChunk)) {
-                Text("今天想聊点什么？", Modifier.align(BiasAlignment(0f, -.32f)),
+                Text("今天想聊点什么？", Modifier.align(BiasAlignment(0f, -.32f)).padding(bars),
                     style = LocalTextStyle.current.merge(GreetingStyle))
             } else key(chat.id, chat.active) {
                 val height = state.pageHeight.takeIf { state.inlinePages && chat.tavernEnabled }
@@ -135,23 +133,52 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
                 val web = state.webPreferences
                 WebPanelScope(TavernWebSettings(height, state.restrictTavernNetwork, session,
                     web.dependencies, web.performance, web.preview, web.keepLatestLimit.takeIf { web.keepLatest })) {
-                    ConversationContent(state, chat, overview, editInComposer) { panel(Panel.Opening) }
+                    ConversationContent(state, chat, overview, editInComposer, bars) { panel(Panel.Opening) }
                 }
             }
         }
-        if (ready && chat.inHistory) {
-            Row(Modifier.padding(horizontal = ChatInset).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Glyph(AppIcons.Branch, size = 18, tint = Muted)
-                Text("发送将新建分支", Modifier.weight(1f).padding(start = 8.dp), color = Muted)
-                TextButton(chat::returnToOrigin) { Text("回到原处") }
+    }
+}
+
+@Composable
+private fun ChatHeader(
+    state: AppState, chat: Conversation, ready: Boolean, openDrawer: () -> Unit, panel: (Panel) -> Unit
+) {
+    val focus = LocalFocusManager.current
+    val pill = Modifier.shadow(ComposerElevation, CircleShape).background(ComposerSurface, CircleShape)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(openDrawer, pill, enabled = ready) { Glyph(AppIcons.Menu, "打开会话侧边栏", 26) }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            if (state.showChatRole || state.showChatModel) {
+                Row(pill, verticalAlignment = Alignment.CenterVertically) {
+                    if (state.showChatRole) {
+                        Box(Modifier.weight(1f, fill = false).heightIn(min = TouchTarget)
+                            .clickable(enabled = ready, onClickLabel = "角色详情") {
+                                focus.clearFocus()
+                                state.show(chat.role)
+                            }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                            Text(chat.role.title, style = FeatureTitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (state.showChatRole && state.showChatModel) VerticalDivider(Modifier.height(18.dp))
+                    if (state.showChatModel) {
+                        Box(Modifier.weight(1f, fill = false).heightIn(min = TouchTarget)
+                            .clickable(enabled = ready) { panel(Panel.Model) }.padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center) {
+                            Text(state.library.name(state.library.models[chat.id]) ?: state.modelName,
+                                style = SectionTextStyle, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
         }
-        if (ready) BudgetHint(chat) { panel(Panel.Usage) }
-        MessageComposer(chat, ready, onOptions = { panel(Panel.Options) }, focusRequest = focusRequest) {
-            if (!state.modelReady) focus.clearFocus()
-            state.submit()
+        Row(pill) {
+            IconButton({ panel(Panel.Preview) }, enabled = ready) { Glyph(AppIcons.Document, "提示词预览", 23) }
+            IconButton({ panel(Panel.Options) }, Modifier.rotate(90f), enabled = ready) {
+                Glyph(AppIcons.More, "会话选项", 22)
+            }
         }
-        if (!state.showNav) Spacer(Modifier.height(10.dp))
     }
 }
 
@@ -176,12 +203,12 @@ private fun StoryStatus(values: Map<String, String>) {
 @Composable
 private fun ConversationContent(
     state: AppState, chat: Conversation, overview: () -> Unit,
-    editInComposer: (ChatMessage) -> Unit, opening: () -> Unit
+    editInComposer: (ChatMessage) -> Unit, bars: PaddingValues, opening: () -> Unit
 ) {
     val view = state.plugins.selected(chat)
     if (view == null) {
         Transcript(chat, state::retry, state::regenerate, overview, state::retryCompression,
-            editInComposer = editInComposer, chooseOpening = opening)
+            bars = bars, editInComposer = editInComposer, chooseOpening = opening)
         return
     }
     val last = chat.messages.lastOrNull()
@@ -200,7 +227,7 @@ private fun ConversationContent(
                 })
             }, chooseOpening = opening, initialMessageId = if (raw) page?.id else null)
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(bars)) {
         if (view.slot == ViewSlot.Reply || page != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(view.label, Modifier.weight(1f).padding(start = 10.dp), style = SectionTextStyle,
@@ -257,7 +284,7 @@ private fun BudgetHint(chat: Conversation, usage: () -> Unit) {
         excess > 0 -> "预计超出 ${chat.library.tokenUnit.format(excess)}"
         else -> return
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = ChatInset, vertical = 5.dp),
+    Row(Modifier.fillMaxWidth().background(PageSurface).padding(horizontal = ChatInset, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(hint, Modifier.weight(1f), color = Muted)
         if (excess > 0) TextButton(usage) { Text("查看占用") }

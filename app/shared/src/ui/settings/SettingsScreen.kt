@@ -111,6 +111,10 @@ internal fun DisplayPage(state: AppState) {
                 }
             }
             DisplaySettings(state)
+            SwitchRow("显示角色名称", state.showChatRole, state::changeShowChatRole)
+            SwitchRow("显示模型名称", state.showChatModel, state::changeShowChatModel)
+            SwitchRow("紧凑输入框", state.compactComposer, state::changeCompactComposer)
+            SwitchRow("显示输入框会话选项按钮", state.showComposerOptions, state::changeShowComposerOptions)
             LauncherIconSetting()
             NavSwitch(state)
         }

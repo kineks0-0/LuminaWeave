@@ -43,6 +43,41 @@ import org.jetbrains.skia.Bitmap
 import kotlin.test.*
 
 class TranscriptTest {
+    @Test
+    fun compactComposerKeepsDraftAndHeaderActionsOnNarrowScreens() {
+        val state = sampleState()
+        val title = "西岸钟楼最后一位守钟人 · 阿岚"
+        state.current.role = Role("harbor", title)
+        ImageComposeScene(320, 640) { ChatScreen(state, {}, {}) }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(4) { scene.render(time++ * 16_666_667L).close() }
+            fun nodes() = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+            fun labels(text: String) = nodes().filter {
+                it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == text
+            }
+            fun buttons(name: String) = nodes().filter {
+                it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(name) == true
+            }
+
+            settle()
+            val role = labels(title).single().boundsInRoot
+            assertTrue(role.left >= buttons("打开会话侧边栏").single().boundsInRoot.right)
+            assertTrue(role.right <= buttons("提示词预览").single().boundsInRoot.left)
+            assertEquals(2, buttons("会话选项").size)
+            assertEquals(1, labels("说点什么…").size)
+            state.current.draft = "草稿"
+            state.changeCompactComposer(true)
+            state.changeShowComposerOptions(false)
+            state.changeShowChatRole(false)
+            state.changeShowChatModel(false)
+            settle()
+            assertTrue(labels(title).isEmpty())
+            assertEquals(1, buttons("会话选项").size)
+            assertEquals(48f, buttons("发送").single().boundsInRoot.width)
+            assertEquals("草稿", buttons("消息输入框").single().config[SemanticsProperties.EditableText].text)
+        }
+    }
+
     @Suppress("DEPRECATION")
     @Test
     fun requestDetailsOnlyExpandInDeveloperMode() {

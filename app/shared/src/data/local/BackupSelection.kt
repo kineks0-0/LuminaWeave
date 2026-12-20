@@ -9,7 +9,8 @@ internal val preferenceModules = mapOf(
 )
 
 internal fun preferenceModule(name: String) = when (name) {
-    "appearance", "uiScalePercent", "followSystemFontScale", "navigation", "tokenUnit" -> "display"
+    "appearance", "uiScalePercent", "followSystemFontScale", "navigation", "tokenUnit",
+    "showChatRole", "showChatModel", "compactComposer", "showComposerOptions" -> "display"
     "streamingAnimation", "smoothStreaming", "streamingFollow" -> "streaming"
     "retries" -> "requests"
     "bookBudget", "recursionSteps", "scanDepth" -> "books"

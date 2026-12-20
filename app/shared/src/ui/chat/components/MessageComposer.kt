@@ -35,7 +35,8 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 internal fun MessageComposer(
     chat: Conversation,
     ready: Boolean,
-    onOptions: () -> Unit,
+    compact: Boolean,
+    onOptions: (() -> Unit)?,
     focusRequest: Int = 0,
     submit: () -> Unit
 ) {
@@ -48,10 +49,10 @@ internal fun MessageComposer(
         Modifier.padding(horizontal = 13.dp, vertical = 8.dp).fillMaxWidth()
             .shadow(ComposerElevation, shape, ambientColor = ComposerAmbientShadow, spotColor = ComposerSpotShadow)
             .background(ComposerSurface, shape).border(ComposerBorder, ComposerOutline, shape)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = if (compact) 0.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onOptions, enabled = ready) { Glyph(AppIcons.Sliders, "会话选项", 26) }
+        if (onOptions != null) IconButton(onOptions, enabled = ready) { Glyph(AppIcons.Sliders, "会话选项", 26) }
         // 分支各有自己的草稿，切换时也要重置输入法的组合文本和光标位置。
         key(chat.active) {
             val requester = remember { FocusRequester() }
@@ -87,7 +88,7 @@ internal fun MessageComposer(
                 maxLines = 5, cursorBrush = SolidColor(Ink)
             ) { editor ->
                 Box(Modifier.fillMaxWidth()) {
-                    if (chat.draft.isEmpty()) Text("发消息给" + chat.role.title, Modifier.align(Alignment.Center),
+                    if (chat.draft.isEmpty()) Text("说点什么…", Modifier.align(Alignment.CenterStart),
                         fontSize = RowTextStyle.fontSize, color = ComposerHint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     editor()
                 }
@@ -96,7 +97,6 @@ internal fun MessageComposer(
         val press = remember { MutableInteractionSource() }
         Box(
             Modifier.size(TouchTarget).pressFeedback(press).clip(CircleShape)
-                .background(if (enabled) Ink else DisabledSendBackground)
                 .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button,
                     interactionSource = press) {
                     // 列表重排前释放网页焦点，避免移除 AndroidView 时同步触发焦点搜索。
@@ -106,8 +106,10 @@ internal fun MessageComposer(
                 .semantics { contentDescription = if (chat.generating) "停止生成" else "发送" },
             contentAlignment = Alignment.Center
         ) {
-            Crossfade(chat.generating, animationSpec = tween(FeedbackMillis)) { generating ->
-                Box(Modifier.size(27.dp), contentAlignment = Alignment.Center) {
+            val button = Modifier.size(if (compact) 38.dp else TouchTarget)
+                .background(if (enabled) Ink else DisabledSendBackground, CircleShape)
+            Crossfade(chat.generating, modifier = button, animationSpec = tween(FeedbackMillis)) { generating ->
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     val tint = if (enabled) OnInk else Muted
                     if (generating) Glyph(AppIcons.Stop, tint = tint)
                     else Glyph(AppIcons.Send, size = 27, tint = tint)

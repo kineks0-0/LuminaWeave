@@ -53,7 +53,8 @@ internal fun Transcript(
     editInComposer: (ChatMessage) -> Unit = { chat.rewindToEdit(it) },
     replyContent: (ChatMessage) -> (@Composable () -> Unit)? = { null },
     initialMessageId: Int? = null,
-    chooseOpening: (() -> Unit)? = null
+    chooseOpening: (() -> Unit)? = null,
+    bars: PaddingValues = PaddingValues()
 ) {
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
     var inline by remember { mutableStateOf(false) }
@@ -93,7 +94,11 @@ internal fun Transcript(
     }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val availableHeight = remember(scroll) { derivedStateOf { scroll.layoutInfo.viewportSize.height } }
+    val top = bars.calculateTopPadding()
+    val bottom = bars.calculateBottomPadding()
+    val topPx = with(density) { top.roundToPx() }
+    val covered = with(density) { (top + bottom).roundToPx() }
+    val availableHeight = remember(scroll, covered) { derivedStateOf { scroll.layoutInfo.viewportSize.height - covered } }
     val bottomSnapPx = with(density) { 16.dp.roundToPx() }
     val jumpThresholdPx = with(density) { JumpThreshold.roundToPx() }
     val headerHeightPx = with(density) { TouchTarget.roundToPx() }
@@ -159,7 +164,7 @@ internal fun Transcript(
     ) {
         LazyColumn(
             Modifier.fillMaxSize(), state = scroll,
-            contentPadding = PaddingValues(horizontal = TranscriptInset, vertical = 22.dp)
+            contentPadding = PaddingValues(TranscriptInset, top + 22.dp, TranscriptInset, bottom + 22.dp)
         ) {
             itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
                 val depth = messages.lastIndex - index
@@ -262,19 +267,19 @@ internal fun Transcript(
         if (!receiving) PreloadTavernPages(chat, scroll, display, messages)
 
         // 流式思考展开且内容顶部滚出视口上方时，显示吸顶折叠头。
-        val showStickyHeader by remember(awaiting, receiving, pendingReasoningExpanded, headerHeightPx) {
+        val showStickyHeader by remember(awaiting, receiving, pendingReasoningExpanded, headerHeightPx, topPx) {
             derivedStateOf {
                 if (!awaiting || !receiving || !pendingReasoningExpanded || !pendingVisible) return@derivedStateOf false
                 val top = pendingTopInRoot - rootTop
                 val bottom = pendingBottomInRoot - rootTop
-                top < 0f && bottom > headerHeightPx * 0.5f
+                top < topPx && bottom > topPx + headerHeightPx * 0.5f
             }
         }
         if (showStickyHeader) {
             StickyReasoningHeader(
                 chat,
                 onCollapse = togglePendingReasoning,
-                modifier = Modifier.align(Alignment.TopCenter)
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = top)
             )
         }
 
@@ -295,7 +300,7 @@ internal fun Transcript(
             },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = Spacing.Lg.size)
+                .padding(bottom = bottom + Spacing.Lg.size)
         )
     }
 }

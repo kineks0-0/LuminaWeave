@@ -9,6 +9,33 @@ import kotlinx.coroutines.cancel
 
 class DisplayPreferencesTest {
     @Test
+    fun chatHeaderAndComposerPreferencesAreIndependent() = withDatabase { path ->
+        reopen(path) { state ->
+            assertTrue(state.showChatRole)
+            assertTrue(state.showChatModel)
+            assertFalse(state.compactComposer)
+            assertTrue(state.showComposerOptions)
+            state.changeShowChatRole(false)
+            state.changeCompactComposer(true)
+        }
+        reopen(path) { state ->
+            assertFalse(state.showChatRole)
+            assertTrue(state.showChatModel)
+            assertTrue(state.compactComposer)
+            assertTrue(state.showComposerOptions)
+            state.changeShowChatModel(false)
+            state.changeShowComposerOptions(false)
+            state.changeCompactComposer(false)
+        }
+        reopen(path) { state ->
+            assertFalse(state.showChatRole)
+            assertFalse(state.showChatModel)
+            assertFalse(state.compactComposer)
+            assertFalse(state.showComposerOptions)
+        }
+    }
+
+    @Test
     fun displaySettingsApplyEvenWhenConversationRestoreFails() = withEmptyDatabase { path ->
         reopen(path) { state ->
             assertEquals(StartupState.Ready, state.startup)

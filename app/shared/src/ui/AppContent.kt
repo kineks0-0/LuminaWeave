@@ -137,7 +137,16 @@ internal fun AppContent(
                 }
             }
         ) {
-            Box(Modifier.fillMaxSize().background(PageSurface).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+            val edgeChat = state.tab == Tab.Chat && state.currentOrNull != null &&
+                (home == null || state.showingConversation) && !state.storageFailed && !state.operationFailed
+            val safeSides = when {
+                !edgeChat -> WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical
+                state.showNav -> WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                else -> WindowInsetsSides.Horizontal
+            }
+            Box(Modifier.fillMaxSize().background(PageSurface)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(safeSides)).imePadding(),
+                contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) {
                     if (ready && state.storageFailed) {
                         Text("本地保存失败，请先保留未保存的内容。", Modifier.padding(12.dp), color = colors.error)

@@ -213,6 +213,30 @@ internal class AppState(
         followSystemFontScale = enabled
         store?.preference("followSystemFontScale", enabled)
     }
+    var showChatRole by mutableStateOf(true)
+        private set
+    fun changeShowChatRole(enabled: Boolean) {
+        showChatRole = enabled
+        store?.preference("showChatRole", enabled)
+    }
+    var showChatModel by mutableStateOf(true)
+        private set
+    fun changeShowChatModel(enabled: Boolean) {
+        showChatModel = enabled
+        store?.preference("showChatModel", enabled)
+    }
+    var compactComposer by mutableStateOf(false)
+        private set
+    fun changeCompactComposer(enabled: Boolean) {
+        compactComposer = enabled
+        store?.preference("compactComposer", enabled)
+    }
+    var showComposerOptions by mutableStateOf(true)
+        private set
+    fun changeShowComposerOptions(enabled: Boolean) {
+        showComposerOptions = enabled
+        store?.preference("showComposerOptions", enabled)
+    }
     var showNav: Boolean
         get() = navigation
         set(value) {
@@ -302,6 +326,10 @@ internal class AppState(
 
     private fun applyDisplay(display: ChatStore.Display) {
         navigation = display.showNav
+        showChatRole = display.showChatRole
+        showChatModel = display.showChatModel
+        compactComposer = display.compactComposer
+        showComposerOptions = display.showComposerOptions
         appearance = Appearance.entries.getOrNull(display.appearance) ?: Appearance.System
         uiScalePercent = display.uiScalePercent.takeIf { it in UiScaleSteps } ?: 100
         followSystemFontScale = display.followSystemFontScale
