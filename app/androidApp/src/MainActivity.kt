@@ -1,7 +1,10 @@
 package io.github.kineks0_0.luminaweave
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -27,6 +30,15 @@ class MainActivity : ComponentActivity() {
             LuminaApp(
                 showWelcome = !preferences.getBoolean("seen", false),
                 databasePath = noBackupFilesDir.resolve("chats.db").path,
+                beginModelTask = {
+                    val finish = GenerationService.begin(applicationContext)
+                    if (Build.VERSION.SDK_INT >= 33 && !preferences.getBoolean("askedNotifications", false) &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        preferences.edit().putBoolean("askedNotifications", true).apply()
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+                    }
+                    finish
+                },
                 onReady = { reportFullyDrawn() },
                 onDarkThemeChanged = { dark ->
                     darkBars = dark

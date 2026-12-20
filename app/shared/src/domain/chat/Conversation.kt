@@ -68,7 +68,8 @@ internal class Conversation(
     val requestLog: () -> RequestLog? = { null },
     pendingPreview: String? = null,
     private val hasDraft: (String) -> Boolean = { false },
-    status: ChatStatus = ChatStatus.Saved
+    status: ChatStatus = ChatStatus.Saved,
+    val trackModelTask: (Job) -> Unit = {}
 ) {
     var status by mutableStateOf(status)
         private set
@@ -544,6 +545,7 @@ internal class Conversation(
         val covered = base?.covered ?: 0
         branch.backgroundCheck?.cancel()
         branch.backgroundCheck = scope.launch {
+            trackModelTask(coroutineContext.job)
             if (tavernEnabled) syncTavern(this@Conversation, branch)
             val plan = promptPlan(path, "", branch)
             val budget = withContext(Dispatchers.Default) {
@@ -580,6 +582,7 @@ internal class Conversation(
         val selected = experience(this)
         checkingBudget = true
         budgetJob = scope.launch {
+            trackModelTask(coroutineContext.job)
             try {
                 if (tavernEnabled) syncTavern(this@Conversation, branch)
                 val usePreview = branch == active && path == messages && input == draft.trim()
@@ -671,6 +674,7 @@ internal class Conversation(
             clearDraftOf = clearDraftOf, inherited = inherited, copyHistory = newBranch)
 
         replyJob = scope.launch(start = if (firstSend) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) {
+            if (request != null) trackModelTask(coroutineContext.job)
             if (firstSend) {
                 if (saved != null && !withContext(NonCancellable) { saved.await() }) {
                     branch.messages.remove(userMessage)
@@ -730,6 +734,7 @@ internal class Conversation(
                     // 先保存首行，生成标题时切换会话、退出或请求失败也能识别这段会话。
                     rename(firstLineTitle(input))
                     if (request != null) titleJob = scope.launch {
+                        trackModelTask(coroutineContext.job)
                         val result = client.generateTitle(request.service, request.config, input, reply)
                         ensureActive()
                         storedTitle = result

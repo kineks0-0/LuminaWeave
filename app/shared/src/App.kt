@@ -44,6 +44,7 @@ fun App() = LuminaApp()
 fun LuminaApp(
     showWelcome: Boolean = true, databasePath: String? = null,
     recoveryActions: (@Composable () -> Unit)? = null,
+    beginModelTask: (() -> () -> Unit)? = null,
     onReady: () -> Unit = {},
     onDarkThemeChanged: (Boolean) -> Unit = {}, onWelcomeClosed: () -> Unit = {}
 ) {
@@ -56,6 +57,10 @@ fun LuminaApp(
         AppState(showWelcome, databasePath?.let(createStore)).also { app ->
             app.viewModelScope.launch { app.restore() }
         }
+    }
+    DisposableEffect(state, beginModelTask) {
+        state.beginModelTask = beginModelTask
+        onDispose { state.beginModelTask = null }
     }
     if (state.startup == StartupState.Ready && databasePath != null) {
         LaunchedEffect(state) {

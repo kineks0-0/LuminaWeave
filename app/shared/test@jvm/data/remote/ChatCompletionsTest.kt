@@ -698,15 +698,22 @@ class ChatCompletionsTest {
             }
         }
         val state = AppState(false, client = client)
+        var active = 0
+        state.beginModelTask = {
+            active++
+            { active -= 1 }
+        }
         val service = ChatService("demo", "本地", "http://localhost", "")
         val model = ChatModel("one", service.id, "test", 8192, 1024)
         state.configureModel(LibraryItem("one", Kind.Model, "test"), service, model)
         coroutineScope {
             state.current.submit(this, "去哪里？")
             titleStarted.await()
+            assertTrue(active > 0)
             state.current.rename("手动标题")
             release.complete(Unit)
         }
+        assertEquals(0, active)
         assertEquals("手动标题", state.current.title)
         assertEquals("去哪里？", state.current.lastRequest?.parts?.last()?.text)
     }

@@ -69,6 +69,7 @@ internal class ConversationMemory(
             }
         }
         branch.compression = work
+        chat.trackModelTask(work.result)
         work.result.start()
         return work.result
     }

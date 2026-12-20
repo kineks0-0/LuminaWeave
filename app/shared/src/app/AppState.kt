@@ -89,6 +89,16 @@ internal class AppState(
     private val store: ChatStore? = null,
     private val client: ChatClient = ChatCompletions
 ) : ViewModel() {
+    var beginModelTask: (() -> () -> Unit)? = null
+
+    private fun trackModelTask(job: Job) {
+        val finish = beginModelTask?.invoke() ?: return
+        job.invokeOnCompletion {
+            // 将释放排在正文和标题的最后一次数据库写入之后。
+            if (store == null) finish() else store.writer.enqueue(onFailure = finish) { finish() }
+        }
+    }
+
     var startup by mutableStateOf<StartupState>(if (store == null) StartupState.Ready else StartupState.Loading)
         private set
     // 打开会话会将它移到首位，与数据库按最近访问时间恢复的顺序一致。
@@ -412,6 +422,7 @@ internal class AppState(
                     client = client,
                     library = library,
                     events = events,
+                    trackModelTask = ::trackModelTask,
                     node = chat.node,
                     lastRequest = chat.lastRequest,
                     pendingPreview = chat.pendingPreview, status = chat.status, hasDraft = ::hasDraft,
@@ -444,7 +455,8 @@ internal class AppState(
         library.defaultPersona?.let { library.personas[PersonaUse(id)] = it }
         library.defaultModel?.let { library.models[id] = it }
         return Conversation(id, role, title, time, paths, active, store, client, library, events, status = status, hasDraft = ::hasDraft,
-            experience = plugins::prompt, syncTavern = tavern::sync, requestLog = { requestLog }, features = plugins::features)
+            trackModelTask = ::trackModelTask, experience = plugins::prompt, syncTavern = tavern::sync,
+            requestLog = { requestLog }, features = plugins::features)
     }
 
     private var opening: Job? = null
