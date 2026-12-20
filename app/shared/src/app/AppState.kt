@@ -483,7 +483,9 @@ internal class AppState(
         panel = null
     }
 
-    val frequentRoles get() = (library.pinned + sessions.map { it.role }).distinctBy { it.id }.take(4)
+    val frequentRoles by derivedStateOf {
+        (library.pinned + sessions.map { it.role } + library.roles).distinctBy { it.id }
+    }
 
     fun togglePin(role: Role) {
         val pinned = role !in library.pinned

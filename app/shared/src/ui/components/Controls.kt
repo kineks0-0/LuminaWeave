@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -161,8 +162,9 @@ internal fun NavSwitch(state: AppState) {
 
 @Composable
 internal fun SearchRow(hint: String, query: String, change: (String) -> Unit,
-                       modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
+                       modifier: Modifier = Modifier, autoFocus: Boolean = false, action: @Composable () -> Unit = {}) {
     val focus = remember { FocusRequester() }
+    if (autoFocus) LaunchedEffect(focus) { focus.requestFocus() }
     Row(modifier.fillMaxWidth().padding(vertical = RowPadding), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).heightIn(min = TouchTarget).inputBackground(CircleShape)
             .padding(start = Spacing.Lg.size, end = if (query.isEmpty()) Spacing.Lg.size else Spacing.Xs.size),

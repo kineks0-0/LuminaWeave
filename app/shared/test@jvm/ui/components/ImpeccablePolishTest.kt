@@ -51,11 +51,11 @@ class ImpeccablePolishTest {
         ImageComposeScene(360, 780) { AppContent(state, false) {} }.use { scene ->
             repeat(4) { scene.frame() }
             assertTrue(scene.nodes().none {
-                it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == "常用角色"
+                it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == "角色"
             })
             scene.click(scene.button("打开会话侧边栏"))
             repeat(30) { scene.frame() }
-            assertTrue(scene.label("常用角色").boundsInRoot.width > 0)
+            assertTrue(scene.label("角色").boundsInRoot.width > 0)
             assertTrue(scene.label("最近会话").boundsInRoot.width > 0)
         }
     }

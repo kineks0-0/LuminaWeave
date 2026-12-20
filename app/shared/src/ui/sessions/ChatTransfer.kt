@@ -128,7 +128,7 @@ internal fun ExportChatDialog(state: AppState) {
 }
 
 @Composable
-private fun TransferError(message: String, close: () -> Unit) {
+internal fun TransferError(message: String, close: () -> Unit) {
     AlertDialog(onDismissRequest = close, text = { Text(message) },
         confirmButton = { TextButton(close) { Text("确定") } })
 }

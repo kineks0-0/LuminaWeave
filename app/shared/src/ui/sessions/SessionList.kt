@@ -35,9 +35,9 @@ import java.util.Locale
 internal class SessionPage(val rows: List<Pair<Conversation, String?>>, val more: Boolean, val loading: Boolean, val next: () -> Unit)
 
 @Composable
-internal fun sessionPage(state: AppState, query: String, role: String?, recent: Boolean = false): SessionPage =
-    key(query, role, recent) {
-        var limit by remember { mutableIntStateOf(if (recent) 8 else 30) }
+internal fun sessionPage(state: AppState, query: String, role: String?, initialLimit: Int = 30): SessionPage =
+    key(query, role) {
+        var limit by remember { mutableIntStateOf(initialLimit) }
         var page by remember { mutableStateOf<List<SessionPreview>?>(null) }
         var local by remember { mutableStateOf(!state.persistent) }
         LaunchedEffect(limit) {
@@ -54,7 +54,7 @@ internal fun sessionPage(state: AppState, query: String, role: String?, recent: 
                 page.orEmpty().mapNotNull { row -> byId[row.id]?.let { it to row.preview } }
             }
         }
-        SessionPage(rows.take(limit), !recent && rows.size > limit, !local && page == null) { limit += 30 }
+        SessionPage(rows.take(limit), rows.size > limit, !local && page == null) { limit += 30 }
     }
 
 @Composable
@@ -102,24 +102,30 @@ private fun RoleFilter(state: AppState, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun ChatRow(state: AppState, chat: Conversation, showPortrait: Boolean = true,
-                    showTime: Boolean = false, preview: String? = null, open: () -> Unit) {
+                    showTime: Boolean = false, compact: Boolean = false, preview: String? = null, open: () -> Unit) {
     var expanded by remember(chat.id) { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(SessionRadius))
             .background(if (chat == state.currentOrNull) Soft else Color.Transparent)
             .combinedClickable(onClick = open, onLongClick = { expanded = true })
-            .padding(horizontal = IconGap, vertical = RowPadding),
+            .padding(horizontal = IconGap, vertical = if (compact) 6.dp else RowPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (showPortrait) Portrait(chat.role, Modifier.padding(end = IconGap).size(ListPortraitSize).clip(CircleShape))
+        if (showPortrait) Portrait(chat.role, Modifier.padding(end = IconGap).size(if (compact) 36.dp else ListPortraitSize).clip(CircleShape))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(chat.title, Modifier.weight(1f), fontWeight = Title, style = RowTextStyle,
                     overflow = TextOverflow.Ellipsis, maxLines = 1)
                 if (showTime) Text(remember(chat.time) { recentTime(chat.time) }, Modifier.padding(start = IconGap), style = NoteTextStyle)
             }
-            Text(chat.sessionPreview ?: preview ?: "暂无消息", Modifier.padding(top = 4.dp),
-                maxLines = 1, overflow = TextOverflow.Ellipsis, color = SecondaryInk, fontSize = ValueTextSize)
+            val message = chat.sessionPreview ?: preview ?: "暂无消息"
+            if (compact) {
+                Text(message.trim().replace('\n', ' ').ifBlank { "暂无消息" }, style = NoteTextStyle,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(message, Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = SecondaryInk, fontSize = ValueTextSize)
+            }
         }
         Box {
             MoreButton("管理${chat.title}") { expanded = true }

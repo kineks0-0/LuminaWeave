@@ -32,16 +32,21 @@ internal actual fun rememberFilePicker(kind: FileKind, onFile: (ByteArray?) -> U
 }
 
 @Composable
-internal actual fun rememberFileSaver(extension: String, onError: () -> Unit): (String, String) -> Unit {
+internal actual fun rememberFileWriter(extension: String, onError: () -> Unit): (String, () -> ByteArray) -> Unit {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
-    var pending by remember { mutableStateOf("") }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(if (extension == "txt") "text/plain" else "application/json")) { uri ->
-        val content = pending
-        pending = ""
+    var pending by remember { mutableStateOf<(() -> ByteArray)?>(null) }
+    val type = when (extension) {
+        "txt" -> "text/plain"
+        "png" -> "image/png"
+        else -> "application/json"
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(type)) { uri ->
+        val content = pending ?: return@rememberLauncherForActivityResult
+        pending = null
         if (uri != null) scope.launch {
             val written = withContext(Dispatchers.IO) {
-                runCatching { checkNotNull(resolver.openOutputStream(uri)).use { it.write(content.encodeToByteArray()) } }.isSuccess
+                runCatching { checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(content()) } }.isSuccess
             }
             if (!written) onError()
         }

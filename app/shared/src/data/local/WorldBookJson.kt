@@ -161,7 +161,9 @@ private fun WorldEntry.exportLocked(old: JsonObject): JsonObject {
     return JsonObject(fields)
 }
 
-internal fun WorldBook.exportJson(): String {
+internal fun WorldBook.exportJson() = exportBook().toString()
+
+internal fun WorldBook.exportBook(): JsonObject {
     val original = originalJson.takeIf { it.isNotBlank() }?.let { Json.parseToJsonElement(it).jsonObject }
     val rows = original?.entryRows()
     return buildJsonObject {
@@ -193,5 +195,5 @@ internal fun WorldBook.exportJson(): String {
                 }
             }
         }
-    }.toString()
+    }
 }

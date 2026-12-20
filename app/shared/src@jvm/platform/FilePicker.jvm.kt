@@ -31,7 +31,7 @@ internal actual fun rememberFilePicker(kind: FileKind, onFile: (ByteArray?) -> U
 }
 
 @Composable
-internal actual fun rememberFileSaver(extension: String, onError: () -> Unit): (String, String) -> Unit {
+internal actual fun rememberFileWriter(extension: String, onError: () -> Unit): (String, () -> ByteArray) -> Unit {
     val scope = rememberCoroutineScope()
     return { name, content ->
         val dialog = FileDialog(null as Frame?, "导出 ${extension.uppercase()}", FileDialog.SAVE)
@@ -40,7 +40,7 @@ internal actual fun rememberFileSaver(extension: String, onError: () -> Unit): (
         val file = dialog.files.firstOrNull()
         dialog.dispose()
         if (file != null) scope.launch {
-            if (!withContext(Dispatchers.IO) { runCatching { file.writeText(content) }.isSuccess }) onError()
+            if (!withContext(Dispatchers.IO) { runCatching { file.writeBytes(content()) }.isSuccess }) onError()
         }
     }
 }

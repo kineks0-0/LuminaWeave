@@ -10,7 +10,15 @@ internal enum class FileKind { Avatar, Character, Plugin, Json, ChatJson, ChatTe
 internal fun rememberJsonSaver(onError: () -> Unit) = rememberFileSaver("json", onError)
 
 @Composable
-internal expect fun rememberFileSaver(extension: String, onError: () -> Unit): (String, String) -> Unit
+internal fun rememberFileSaver(extension: String, onError: () -> Unit): (String, String) -> Unit {
+    val save = rememberFileWriter(extension, onError)
+    return { name, text -> save(name) { text.encodeToByteArray() } }
+}
+
+@Composable
+internal expect fun rememberFileWriter(extension: String, onError: () -> Unit): (String, () -> ByteArray) -> Unit
+
+internal expect fun portraitPng(image: ByteArray?, initial: String): ByteArray
 
 /** 取消选择时保持当前草稿，读取失败时回调 null。 */
 @Composable
