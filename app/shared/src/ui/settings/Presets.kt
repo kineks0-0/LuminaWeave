@@ -19,6 +19,8 @@ import io.github.kineks0_0.luminaweave.domain.prompt.BlockType
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptBlock
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptSettings
+import io.github.kineks0_0.luminaweave.data.local.unsupportedMarkers
+import io.github.kineks0_0.luminaweave.ui.components.UnsupportedRow
 import io.github.kineks0_0.luminaweave.ui.components.AppTextField
 import io.github.kineks0_0.luminaweave.ui.components.DetailPage
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
@@ -55,6 +57,7 @@ internal fun PresetPage(state: AppState) {
     var presetId by remember { mutableStateOf(library.preset(0).id) }
     val preset = library.presets.firstOrNull { it.id == presetId } ?: PromptPreset.Standard
     val settings = library.settingsFor(preset)
+    val unsupported = remember(settings.tavernSource) { settings.tavernSource?.let(::unsupportedMarkers).orEmpty() }
     val modules = PresetModule.entries
     val pager = rememberTabPagerState(modules.size)
     val scope = rememberCoroutineScope()
@@ -127,6 +130,10 @@ internal fun PresetPage(state: AppState) {
                                 update(settings.replaceBlock(index, block.copy(enabled = it), compressing))
                             }
                         }
+                    }
+                    if (!compressing) for (marker in unsupported) {
+                        HorizontalDivider()
+                        UnsupportedRow(marker.title, "暂不支持预设占位符：${marker.id}", marker.enabled)
                     }
                 }
             }

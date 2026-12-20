@@ -64,7 +64,8 @@ class TavernCompatibilityTest {
             {"key":["/{{user}}(/"],"content":"坏规则"}
         ]}""")
         assertTrue(book.entries.take(2).all { it.enabled && it.unsupported == null })
-        assertFalse(book.entries.last().enabled)
+        assertTrue(book.entries.last().enabled)
+        assertNotNull(book.entries.last().unsupported)
         val input = PromptInput("A.B+的成长", listOf(ChatMessage(1, 0, false, "lan(1)")),
             Role.Lan.copy(title = "Lan(1)"), Persona(name = "A.B+"), listOf(book))
         fun hits(value: PromptInput) = ChatComponents.worldBooks.evaluate(value).parts.map { it.text }
@@ -261,6 +262,7 @@ class TavernCompatibilityTest {
         val book = card.book!!
         reopen(path) { state ->
             assertTrue(state.saveCharacter(card, true))
+            state.current.draft = "待发送"
             assertTrue(state.saveBook(book.copy(entries = listOf(
                 book.entries.first().copy(enabled = false, unsupported = "暂不支持正则匹配", text = "新航线"),
                 book.entries[1].copy(originalRule = "暂不支持整词匹配", rules = EntryRules()),

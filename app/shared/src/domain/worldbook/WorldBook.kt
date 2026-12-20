@@ -7,6 +7,7 @@ import io.github.kineks0_0.luminaweave.domain.regex.isPattern
 import io.github.kineks0_0.luminaweave.domain.regex.macroToken
 import io.github.kineks0_0.luminaweave.domain.regex.matchesSomewhere
 
+internal const val UnsupportedDirective = "暂不支持条目指令："
 internal const val DefaultScanDepth = 5
 
 internal enum class BookPosition(val label: String) {
@@ -71,6 +72,9 @@ internal data class WorldEntry(
     val insertionOrder: Double? = null,
     val rules: EntryRules = EntryRules()
 ) {
+    val canChangeTrigger get() = unsupported?.startsWith(UnsupportedDirective) != true &&
+        (position != BookPosition.Outlet || rules.outlet.isNotBlank())
+
     val placement get() = buildList {
         when (position) {
             BookPosition.Default -> Unit
@@ -82,7 +86,7 @@ internal data class WorldEntry(
     }.joinToString(" · ")
 
     val trigger get() = when {
-        unsupported != null -> "规则不兼容 · 已停用"
+        unsupported != null -> unsupported
         constant -> "常驻"
         keys.isEmpty() -> "关键词"
         else -> buildString {

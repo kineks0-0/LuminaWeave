@@ -134,7 +134,7 @@ internal fun WorldBook.upgradeEntries(saved: List<WorldEntry>, version: Int = 3)
             edited.keys != original.keys || edited.constant != original.constant) continue
         updated[index] = edited.copy(
             enabled = when {
-                original.unsupported != null -> false
+                original.unsupported != null -> original.enabled
                 edited.unsupported != null -> original.enabled
                 else -> edited.enabled
             },

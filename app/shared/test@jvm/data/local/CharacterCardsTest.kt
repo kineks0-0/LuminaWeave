@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.data.local
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPlan
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptRole
 import io.github.kineks0_0.luminaweave.domain.worldbook.BookPosition
 import io.github.kineks0_0.luminaweave.domain.worldbook.KeyCondition
 import java.awt.image.BufferedImage
@@ -15,6 +16,33 @@ import kotlin.io.encoding.Base64
 import kotlin.test.*
 
 class CharacterCardsTest {
+    @Test
+    fun unsupportedSwitchesSurviveEditingAndExport() {
+        val book = importBook("""{"entries":[
+            {"constant":true,"content":"@@is_greeting 0\n北","enabled":true},
+            {"constant":true,"content":"@@is_greeting 1\n南","disable":true}
+        ]}""")
+        val saved = book.entries.map { it.copy(enabled = false) }
+        assertEquals(book.entries, book.restoreLockedEntries(saved))
+        val entries = importBook(book.exportJson()).entries
+        assertEquals(listOf(true, false), entries.map { it.enabled })
+        assertTrue(entries.all { it.unsupported?.contains("@@is_greeting") == true })
+    }
+
+    @Test
+    fun editedDirectiveKeepsItsLockAndOriginalExtensions() {
+        val book = importBook("""{"entries":[{"name":"旧名","content":"@@is_greeting 0\n@@custom 2\n旧文",
+            "key":["港"],"insertion_order":9,"extensions":{"position":0,"depth":1,"role":0,"custom":42}}]}""")
+        val entry = book.entries.single()
+        assertFalse(entry.canChangeTrigger)
+        val edited = entry.copy(title = "新名", text = "新文", position = BookPosition.AtDepth, insertionOrder = 3.0,
+            rules = entry.rules.copy(depth = 7, role = PromptRole.User))
+        val json = book.copy(entries = listOf(edited)).exportJson()
+        assertContains(json, """"custom":42""")
+        assertEquals(edited, importBook(json).entries.single())
+        assertTrue(importBook("""{"entries":[{"content":"缺关键词"}]}""").entries.single().canChangeTrigger)
+    }
+
     private val legacy = """{"name":"知夏","description":"花店店主","first_mes":"进来坐坐。"}"""
     private val v2 = """{"spec":"chara_card_v2","data":$legacy}"""
     private val v3 = """{"spec":"chara_card_v3","data":{"name":"南星","description":"观星人","extensions":{"a":[1]}}}"""
@@ -83,7 +111,8 @@ class CharacterCardsTest {
             {"keys":["/east/west"],"content":"小径","use_regex":false}
         ]}}""".encodeToByteArray())
         val book = assertNotNull(card.book)
-        assertFalse(book.entries.first().enabled)
+        assertTrue(book.entries.first().enabled)
+        assertNotNull(book.entries.first().unsupported)
         assertTrue(book.entries.drop(1).all { it.enabled })
         assertTrue(book.entries[1].rules.whole)
         fun hits(input: String) = PromptPlan(card.role, null, emptyList(), input, listOf(book))
@@ -112,7 +141,7 @@ class CharacterCardsTest {
         assertTrue(book.entries.take(4).all { it.enabled && it.secondaryKeys == listOf("票", "船") })
         assertNull(book.entries[5].scanDepth)
         assertTrue(book.entries[5].secondaryKeys.isEmpty())
-        for (i in listOf(4, 6)) assertFalse(book.entries[i].enabled)
+        for (i in listOf(4, 6)) assertTrue(book.entries[i].enabled && book.entries[i].unsupported != null)
         assertTrue(book.entries[7].matcher { it }.containsKey("TICKET", "/ticket/i"))
     }
 

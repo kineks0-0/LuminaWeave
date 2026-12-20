@@ -117,11 +117,13 @@ internal fun ScriptShelf(title: String, rules: List<RegexScript>, update: (List<
             HorizontalDivider()
             Row(Modifier.fillMaxWidth().clickable { editing = index }.padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(script.name, style = RowTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    script.error?.let { Text(it, style = NoteTextStyle, color = MaterialTheme.colorScheme.error) }
+                val reason = script.error
+                if (reason != null) Box(Modifier.weight(1f)) {
+                    UnsupportedRow(script.name, reason, script.enabled)
+                } else {
+                    Text(script.name, Modifier.weight(1f), style = RowTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Switch(script.enabled, { change(index, script.copy(enabled = it)) })
                 }
-                Switch(script.enabled, { change(index, script.copy(enabled = it)) }, enabled = script.error == null)
                 Box {
                     MoreButton("管理正则") { menu = true }
                     PopupMenu(menu, { menu = false }) {

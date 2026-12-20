@@ -17,6 +17,24 @@ private fun JsonObject.rows(key: String) = (get(key) as? JsonArray).orEmpty().ma
 private fun List<JsonObject>.activeOrder() = firstOrNull { it.string("character_id") == "100001" }
     ?: maxByOrNull { it.rows("order").size }
 
+internal data class UnsupportedMarker(val id: String, val title: String, val enabled: Boolean)
+
+private fun JsonObject.unknownMarker(key: String) =
+    key !in markers && key != "SPresetSettings" && string("marker") == "true"
+
+internal fun unsupportedMarkers(source: String): List<UnsupportedMarker> {
+    val root = Json.parseToJsonElement(source).jsonObject
+    val prompts = root.rows("prompts").associateBy { it.string("identifier") }
+    val slots = root.rows("prompt_order").activeOrder()?.rows("order") ?: prompts.values
+    return slots.mapNotNull { slot ->
+        val key = slot.string("identifier")
+        val row = prompts[key] ?: slot
+        if (key.isBlank() || !row.unknownMarker(key)) return@mapNotNull null
+        UnsupportedMarker(key, row.string("name").ifBlank { key },
+            slot.string("enabled") != "false" && row.string("enabled") != "false")
+    }
+}
+
 internal fun importPreset(raw: String): PromptPreset {
     val source = raw.removePrefix("\uFEFF")
     val root = Json.parseToJsonElement(source).jsonObject
@@ -126,9 +144,15 @@ internal fun PromptSettings.exportPreset(title: String): String {
     val original = source.rows("prompts").associateBy { it.string("identifier") }
     val orders = source.rows("prompt_order")
     val active = orders.activeOrder()
-    val slots = active?.rows("order").orEmpty().associateBy { it.string("identifier") }
+    val slots = active?.rows("order")?.associateBy { it.string("identifier") } ?: original.mapValues { (key, row) ->
+        buildJsonObject {
+            put("identifier", key)
+            put("enabled", row.string("enabled") != "false")
+        }
+    }
     val rules = scripts.scriptsJson()
     val rows = original.filter { (key, row) -> key in markers || row.string("marker") == "true" }.toMutableMap()
+    for ((key, slot) in slots) if (slot.unknownMarker(key) && key !in original) rows[key] = slot
     val ordered = linkedMapOf<String, JsonObject>()
     val positions = mutableListOf<JsonObject>()
     val attached = blocks.mapNotNull { block -> block.entry?.let { it.id to block } }.toMap()
@@ -191,10 +215,14 @@ internal fun PromptSettings.exportPreset(title: String): String {
     }
     // 性格和场景在本地合并到角色设定。用户没有移动组件时，保留酒馆里穿插的文本和扩展锚点。
     val merged = markerKeys[BlockType.Character].orEmpty().drop(1).toSet()
-    val visible = slots.keys.filter { it != "SPresetSettings" && (it in markers || original[it]?.string("marker") != "true") }
+    val visible = slots.keys.filter { it != "SPresetSettings" && rows[it]?.unknownMarker(it) != true }
     val order = if (visible - merged == ordered.keys.toList() - merged) {
         slots.mapNotNull { (key, slot) -> if (key in rows) ordered[key] ?: slot else null }
-    } else ordered.values.toList()
+    } else ordered.values.toMutableList().apply {
+        slots.entries.forEachIndexed { index, (key, slot) ->
+            if (rows[key]?.unknownMarker(key) == true) add(index.coerceAtMost(size), slot)
+        }
+    }
     val group = active.updated {
         put("character_id", 100001)
         put("order", JsonArray(order))

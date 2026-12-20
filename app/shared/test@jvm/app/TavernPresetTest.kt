@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.app
 
+import io.github.kineks0_0.luminaweave.data.local.unsupportedMarkers
 import io.github.kineks0_0.luminaweave.data.local.exportPreset
 import io.github.kineks0_0.luminaweave.data.local.importPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.*
@@ -8,6 +9,26 @@ import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class TavernPresetTest {
+    @Test
+    fun reorderingKeepsUnsupportedMarkersAndTheirSwitches() {
+        val raw = """{"prompts":[{"identifier":"a","content":"早"},{"identifier":"b","content":"晚"},
+            {"identifier":"unknown","marker":true,"name":"扩展","content":"禁止注入"},
+            {"identifier":"off","marker":true}],
+            "prompt_order":[{"character_id":100001,"order":[{"identifier":"a"},{"identifier":"unknown"},
+            {"identifier":"off","enabled":false},{"identifier":"b"}]}]}"""
+        val settings = importPreset(raw).defaults
+        assertEquals(listOf(true, false), unsupportedMarkers(raw).map { it.enabled })
+        assertTrue(settings.blocks.none { it.text == "禁止注入" })
+        val exported = settings.copy(blocks = settings.blocks.reversed()).exportPreset("新顺序")
+        assertEquals(unsupportedMarkers(raw), unsupportedMarkers(exported))
+
+        val implicit = """{"prompts":[{"identifier":"custom","marker":true,"enabled":false,"content":"原文"}]}"""
+        val roundTrip = importPreset(implicit).defaults.exportPreset("默认顺序")
+        assertEquals(unsupportedMarkers(implicit), unsupportedMarkers(roundTrip))
+        assertEquals(1, Regex("原文").findAll(roundTrip).count())
+    }
+
+
     private val rule = """{"findRegex":"港","replaceString":"港口","placement":[1]}"""
 
     @Test

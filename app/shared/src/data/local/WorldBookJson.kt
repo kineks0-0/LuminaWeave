@@ -96,7 +96,7 @@ internal fun JsonObject.toWorldEntry(index: Int): WorldEntry {
         rules = entryRules(index)
     )
     val unsupported = when {
-        directives.isNotEmpty() -> "暂不支持条目指令：${directives.joinToString("、")}"
+        directives.isNotEmpty() -> UnsupportedDirective + directives.joinToString("、")
         body.isBlank() -> "缺少正文"
         entry.invalidKey != null -> "无效的正则：${entry.invalidKey}"
         secondary.isNotEmpty() && condition == null -> "暂不支持附加条件：$logic"
@@ -106,22 +106,59 @@ internal fun JsonObject.toWorldEntry(index: Int): WorldEntry {
         else -> null
     }
     return when {
-        unsupported != null -> entry.copy(enabled = false, unsupported = unsupported, originalRule = unsupported)
+        unsupported != null -> entry.copy(unsupported = unsupported, originalRule = unsupported)
         secondary.isNotEmpty() || depth != null -> entry.copy(originalRule = entry.trigger)
         else -> entry
     }
 }
 
-// 旧版把含宏的正则连同停用状态写入编辑版。只解除仍由导入错误锁定的条目。
-internal fun WorldBook.restoreMacroKeys(saved: List<WorldEntry>): List<WorldEntry> {
+// 旧版强制关闭了不支持的条目。仅对仍被锁定且可定位原文的条目恢复开关。
+internal fun WorldBook.restoreLockedEntries(saved: List<WorldEntry>): List<WorldEntry> {
     val originals by lazy { entries.associateBy { it.rules.originalIndex } }
     return saved.map { entry ->
         val error = entry.unsupported ?: return@map entry
+        val index = entry.rules.originalIndex ?: return@map entry
+        val original = originals[index] ?: return@map entry
+        if (original.unsupported != null) return@map entry.copy(enabled = original.enabled)
         if (!error.startsWith("无效的正则：") || "{{" !in error) return@map entry
-        val original = originals[entry.rules.originalIndex] ?: return@map entry
-        if (original.unsupported != null || entry.keys != original.keys || entry.secondaryKeys != original.secondaryKeys) entry
+        if (entry.keys != original.keys || entry.secondaryKeys != original.secondaryKeys) entry
         else entry.copy(enabled = original.enabled, unsupported = null, originalRule = original.originalRule)
     }
+}
+
+private val BookPosition.code get() = when (this) {
+    BookPosition.BeforeCharacter -> 0
+    BookPosition.AfterCharacter -> 1
+    BookPosition.AtDepth -> 4
+    BookPosition.Outlet -> 7
+    BookPosition.Default -> -1
+}
+
+// 保留未识别的规则。导入优先读取 extensions，修改时同步原卡使用的字段和别名。
+private fun WorldEntry.exportLocked(old: JsonObject): JsonObject {
+    val original = old.toWorldEntry(requireNotNull(rules.originalIndex))
+    val fields = old.toMutableMap()
+    val extra = (old["extensions"] as? JsonObject)?.toMutableMap()
+    fun update(key: String, value: JsonElement, alias: String? = null) {
+        fields[key] = value
+        if (extra?.containsKey(key) == true) extra[key] = value
+        if (alias != null) {
+            if (alias in fields) fields[alias] = value
+            if (extra?.containsKey(alias) == true) extra[alias] = value
+        }
+    }
+    if (title != original.title) update("comment", JsonPrimitive(title), "name")
+    if (text != original.text) {
+        val directives = old.field("content").splitDirectives().first
+        update("content", JsonPrimitive((directives + text).joinToString("\n")))
+    }
+    if (position != original.position) update("position", JsonPrimitive(position.code))
+    if (insertionOrder != original.insertionOrder) update("order", JsonPrimitive(insertionOrder), "insertion_order")
+    if (rules.depth != original.rules.depth) update("depth", JsonPrimitive(rules.depth))
+    if (rules.role != original.rules.role) update("role", JsonPrimitive(roles.indexOf(rules.role)))
+    if (rules.outlet != original.rules.outlet) update("outletName", JsonPrimitive(rules.outlet), "outlet_name")
+    if (extra != null) fields["extensions"] = JsonObject(extra)
+    return JsonObject(fields)
 }
 
 internal fun WorldBook.exportJson(): String {
@@ -135,8 +172,8 @@ internal fun WorldBook.exportJson(): String {
                 val old = entry.rules.originalIndex?.let { rows?.getOrNull(it) } as? JsonObject
                 putJsonObject(i.toString()) {
                     if (entry.unsupported != null && old != null) {
-                        old.forEach { (key, value) -> put(key, value) }
-                        put("enabled", false)
+                        entry.exportLocked(old).forEach { (key, value) -> put(key, value) }
+                        put("enabled", entry.enabled)
                     } else {
                         entry.rules.copy(originalIndex = null).json().forEach { (key, value) -> put(key, value) }
                         put("content", entry.text)
@@ -147,13 +184,7 @@ internal fun WorldBook.exportJson(): String {
                         put("selectiveLogic", logicOrder.indexOf(entry.condition))
                         put("caseSensitive", entry.caseSensitive)
                         put("scanDepth", entry.scanDepth)
-                        put("position", when (entry.position) {
-                            BookPosition.BeforeCharacter -> 0
-                            BookPosition.AfterCharacter -> 1
-                            BookPosition.AtDepth -> 4
-                            BookPosition.Outlet -> 7
-                            BookPosition.Default -> -1
-                        })
+                        put("position", entry.position.code)
                         put("order", entry.insertionOrder)
                     }
                     put("uid", i)

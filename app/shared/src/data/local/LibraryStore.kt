@@ -109,7 +109,7 @@ private suspend fun LibraryDao.readBooks(data: LibraryData) {
             val rows = entries[id].orEmpty()
             val edited = StoredEntries(rows.size) {
                 val saved = decodeEntries(rows, row.rules)
-                if (row.original == null) saved else original.restoreMacroKeys(saved)
+                if (row.original == null) saved else original.restoreLockedEntries(saved)
             }
             original.copy(entries = edited, cover = if (row.hasCover) LibraryImage.Stored(id, ::bookCover) else null)
         }
@@ -164,7 +164,6 @@ internal suspend fun ChatStore.saveCharacter(draft: CharacterDraft) = writer.com
     val dao = library()
     val role = draft.role
     dao.upsertLibrary(LibraryRow(role.id, "Character", role.title))
-    // 编辑只修改可用字段。原始 JSON 始终保留导入时的内容。
     dao.saveCard(role.id, role.bio, role.personality, role.scenario, role.examples, JsonArray(role.openings.map(::JsonPrimitive)).toString(),
         role.defaultOpening, role.avatar.replacement(role.id), role.originalJson.orEmpty(),
         JsonArray(role.openingIds.map(::JsonPrimitive)).toString())

@@ -33,6 +33,25 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
 @Composable
+internal fun LockedSwitch(checked: Boolean) {
+    Glyph(AppIcons.Warning, if (checked) "原已开启，当前不支持" else "原已关闭，当前不支持",
+        19, if (LocalDarkTheme.current) Color(0xFFFFBF55) else Color(0xFFAB6100))
+    Spacer(Modifier.width(IconGap))
+    Switch(checked, onCheckedChange = null, enabled = false)
+}
+
+@Composable
+internal fun UnsupportedRow(title: String, reason: String, checked: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = IconGap)) {
+            Text(title, style = RowTextStyle)
+            Text("已停用 · $reason", style = NoteTextStyle, color = Muted)
+        }
+        LockedSwitch(checked)
+    }
+}
+
+@Composable
 internal fun Glyph(asset: DrawableResource, label: String? = null, size: Int? = null, tint: Color = Ink) {
     val color = if (tint == Color.Unspecified && LocalDarkTheme.current && asset !in AppIcons.colorLogos) Ink else tint
     Icon(painterResource(asset), label, Modifier.size(size?.dp ?: IconSize), tint = color)

@@ -28,9 +28,10 @@ internal class Expression(source: String, ignoreCase: Boolean = false) {
     private val parsed = literal.matchEntire(source)
     private val flags = parsed?.groupValues?.get(2)
     private val pattern = parsed?.groupValues?.get(1) ?: source
+    val unsupportedFlags = flags.orEmpty().filterNot { it in "gimsu" }
     val global = flags == null || 'g' in flags
     val regex = runCatching {
-        require(flags == null || flags.all { it in "gimsu" })
+        require(unsupportedFlags.isEmpty())
         Regex(pattern, buildSet {
             if (flags?.contains('i') ?: ignoreCase) add(RegexOption.IGNORE_CASE)
             if (flags?.contains('m') == true) add(RegexOption.MULTILINE)
@@ -82,9 +83,11 @@ internal data class RegexScript(
     private val scripts by lazy { scriptBlock.findAll(replace).map { it.range }.toList() }
     val error: String? by lazy {
         when {
-            find.isBlank() -> "请输入查找表达式"
-            substitute == 0 && !compiled.supported -> "表达式或修饰符无效"
-            Target.entries.none { it.code in targets } -> "请选择支持的作用对象"
+            find.isBlank() -> "缺少查找表达式"
+            compiled.unsupportedFlags.isNotEmpty() -> "暂不支持正则修饰符：${compiled.unsupportedFlags}"
+            (substitute == 0 || !macroToken.containsMatchIn(find)) && !compiled.supported -> "无效的正则表达式：$find"
+            targets.isEmpty() -> "缺少作用对象"
+            Target.entries.none { it.code in targets } -> "暂不支持作用对象：${targets.joinToString("、")}"
             minDepth != null && maxDepth != null && maxDepth >= 0 && minDepth > maxDepth -> "最小深度超过最大深度"
             else -> null
         }

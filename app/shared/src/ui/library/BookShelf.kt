@@ -79,7 +79,7 @@ internal fun BookEditor(state: AppState, original: WorldBook?, close: () -> Unit
     }) {
         ProfileFields("书名", book.title, book.cover, { book = book.copy(title = it) },
             { book = book.copy(cover = it) }, firstOwner?.let(library::role))
-        if (importing) Text("${book.entries.size} 个条目 · ${book.entries.count { !it.enabled }} 个停用", style = NoteTextStyle)
+        if (importing) Text("${book.entries.size} 个条目 · ${book.entries.count { !it.enabled || it.unsupported != null }} 个停用", style = NoteTextStyle)
         if (duplicate) Text("已有同名世界书", color = MaterialTheme.colorScheme.error)
         CheckRow("全局启用", global) { global = it }
         Text("关联角色", Modifier.padding(vertical = RowPadding), fontWeight = Title)
@@ -144,12 +144,14 @@ internal fun BookPage(state: AppState, id: String) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(entry.title, Modifier.weight(1f), style = LocalTextStyle.current.merge(SubheadingStyle),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (entry.unsupported != null) LockedSwitch(entry.enabled)
                         val placement = entry.placement
-                        if (placement.isNotEmpty()) Text(placement, color = Muted, fontSize = NoteTextStyle.fontSize)
+                        if (entry.unsupported == null && placement.isNotEmpty()) Text(placement, color = Muted, fontSize = NoteTextStyle.fontSize)
                     }
                     Text(entry.text, Modifier.padding(vertical = 5.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val disabled = if (!entry.enabled && entry.unsupported == null) "已停用 · " else ""
-                    Text(disabled + entry.trigger, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = NoteTextStyle.fontSize)
+                    val disabled = if (!entry.enabled || entry.unsupported != null) "已停用 · " else ""
+                    Text(disabled + entry.trigger, color = Muted, maxLines = if (entry.unsupported == null) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis, fontSize = NoteTextStyle.fontSize)
                 }
             }
         }

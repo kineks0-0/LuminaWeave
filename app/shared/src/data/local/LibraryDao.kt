@@ -83,7 +83,7 @@ internal interface LibraryDao {
             coalesce(:avatar, (SELECT avatar FROM character_card WHERE id=:id)),:original,:openingIds) ON
         CONFLICT(id) DO UPDATE SET
         bio=excluded.bio,personality=excluded.personality,scenario=excluded.scenario,examples=excluded.examples,
-        openings=excluded.openings,chosen=excluded.chosen,avatar=excluded.avatar,openingIds=excluded.openingIds""")
+        openings=excluded.openings,chosen=excluded.chosen,avatar=excluded.avatar,original=excluded.original,openingIds=excluded.openingIds""")
     suspend fun saveCard(
         id: String,
         bio: String,

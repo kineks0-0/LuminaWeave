@@ -21,6 +21,44 @@ import kotlin.test.*
 
 class LibraryTest {
     @Test
+    fun overwriteKeepsHistoryAndAvatarButReplacesCardAndLinks() = withDatabase { path ->
+        val old = readCharacterCard("""{"name":"灯塔","first_mes":"日出","alternate_greetings":["午后"],
+            "character_book":{"name":"岛屿","entries":[]}}""".encodeToByteArray())
+        val avatar = LibraryImage.Bytes(byteArrayOf(1, 2))
+        val updated = readCharacterCard("""{"name":"灯塔","first_mes":"日落","description":"守塔人",
+            "extensions":{"regex_scripts":[{"findRegex":"海","placement":[1]}]}}""".encodeToByteArray())
+        val id = old.role.id
+        val book = assertNotNull(old.book)
+        reopen(path) { state ->
+            assertTrue(state.saveCharacter(old.copy(role = old.role.copy(avatar = avatar)), true))
+            state.sendFirstMessage()
+            state.current.selectOpening(1)
+            assertEquals(2, state.current.branches.size)
+        }
+        reopen(path) { state ->
+            assertTrue(state.saveCharacter(updated.overwrite(state.library.role(id)), false))
+            assertTrue(state.library.owners(book.id).isEmpty())
+            assertEquals("午后", state.current.messages.single().text)
+        }
+        reopen(path) { state ->
+            val role = state.library.role(id)
+            assertEquals(updated.role.originalJson, role.originalJson)
+            assertEquals("守塔人", role.bio)
+            assertEquals("海", role.scripts.single().find)
+            assertContentEquals(avatar.read(), role.avatar?.read())
+            assertTrue(book.id in state.library.worldBooks)
+            assertTrue(state.library.owners(book.id).isEmpty())
+            assertEquals(2, state.current.branches.size)
+            assertEquals("午后", state.current.messages.single().text)
+            state.start(role)
+            assertEquals("日落", state.current.messages.single().text)
+            assertTrue(state.saveCharacter(updated.copy(linkedBooks = listOf(book.id)).overwrite(role), false))
+            assertEquals(setOf(id), state.library.owners(book.id))
+        }
+    }
+
+
+    @Test
     fun imageReferencesSurviveTextEditsAndCanBeReplacedOrRemoved() = withEmptyDatabase { path ->
         val avatar = LibraryImage.Bytes(byteArrayOf(1, 2))
         val cover = LibraryImage.Bytes(byteArrayOf(3))

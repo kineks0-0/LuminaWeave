@@ -85,7 +85,7 @@ internal class TavernSession(
                                 put("uid", entry.rules.originalIndex ?: i)
                                 put("name", entry.title)
                                 put("content", entry.text)
-                                put("enabled", entry.enabled)
+                                put("enabled", entry.enabled && entry.unsupported == null)
                                 putJsonObject("strategy") {
                                     put("type", if (entry.constant) "constant" else "selective")
                                     putJsonArray("keys") { for (key in entry.keys) add(key) }

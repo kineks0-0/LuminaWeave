@@ -28,6 +28,7 @@ import io.github.kineks0_0.luminaweave.ui.settings.NumberSetting
 import io.github.kineks0_0.luminaweave.domain.worldbook.KeyCondition
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
+import io.github.kineks0_0.luminaweave.ui.components.LockedSwitch
 import io.github.kineks0_0.luminaweave.ui.components.inputBackground
 import io.github.kineks0_0.luminaweave.ui.components.AppTextField
 import io.github.kineks0_0.luminaweave.ui.components.DetailPage
@@ -59,8 +60,9 @@ internal fun EntryEditor(state: AppState, book: WorldBook, index: Int, close: ()
         secondaryKeys = entry.secondaryKeys.withPending(secondary), scanDepth = depth.toIntOrNull()
     )
     val validDepth = depth.isEmpty() || draft.scanDepth != null
-    val valid = entry.title.isNotBlank() && entry.text.isNotBlank() && (!entry.enabled || draft.invalidKey == null) &&
-        (entry.constant || (validDepth && (!entry.enabled || draft.keys.isNotEmpty())))
+    val active = entry.enabled && entry.unsupported == null
+    val valid = entry.title.isNotBlank() && entry.text.isNotBlank() && (!active || draft.invalidKey == null) &&
+        (entry.constant || (validDepth && (!active || draft.keys.isNotEmpty())))
     fun save(value: WorldEntry?) {
         val entries = book.entries.toMutableList()
         if (value == null) entries.removeAt(index)
@@ -120,19 +122,21 @@ internal fun EntryEditor(state: AppState, book: WorldBook, index: Int, close: ()
             DisclosureArrow(expanded)
         }
         Expandable(expanded, Modifier.heightIn(max = 510.dp).verticalScroll(rememberScrollState())) {
-            entry.originalRule?.takeIf { it != draft.trigger }?.let { Text("导入时 · $it", color = Muted) }
+            entry.unsupported?.let { Text("已停用 · $it", color = Muted) }
+                ?: entry.originalRule?.takeIf { it != draft.trigger }?.let { Text("导入时 · $it", color = Muted) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("启用条目", Modifier.weight(1f))
-                Switch(entry.enabled, { entry = entry.copy(enabled = it) }, enabled = entry.unsupported == null)
+                if (entry.unsupported != null) LockedSwitch(entry.enabled)
+                else Switch(entry.enabled, { entry = entry.copy(enabled = it) })
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("触发方式", Modifier.weight(1f))
                 FilterChip(entry.constant && entry.unsupported == null, {
                     entry = entry.copy(constant = true, unsupported = null)
-                }, { Text("常驻") })
+                }, { Text("常驻") }, enabled = entry.canChangeTrigger)
                 FilterChip(!entry.constant && entry.unsupported == null, {
                     entry = entry.copy(constant = false, unsupported = null)
-                }, { Text("关键词") })
+                }, { Text("关键词") }, enabled = entry.canChangeTrigger)
             }
             if (!entry.constant && entry.unsupported == null) {
                 KeyField("主关键词", entry.keys, keyword, { keyword = it }) { entry = entry.copy(keys = it) }

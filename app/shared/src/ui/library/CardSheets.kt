@@ -15,6 +15,7 @@ import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
+import io.github.kineks0_0.luminaweave.ui.components.UnsupportedRow
 import io.github.kineks0_0.luminaweave.ui.components.AppTextField
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.LibraryCover
@@ -77,7 +78,7 @@ internal fun BookLinks(state: AppState, draft: CharacterDraft) {
             Column(Modifier.weight(1f).padding(start = IconGap)) {
                 Text(book.title, fontWeight = Title)
                 val disabled = book.entries.count { it.unsupported != null }
-                val summary = if (disabled == 0) "" else " · ${disabled} 条将停用"
+                val summary = if (disabled == 0) "" else " · ${disabled} 条不支持"
                 Text("${book.entries.size} 条目$summary", color = Muted, fontSize = NoteTextStyle.fontSize)
             }
             Glyph(AppIcons.ChevronRight, size = 19)
@@ -85,8 +86,11 @@ internal fun BookLinks(state: AppState, draft: CharacterDraft) {
         CheckRow("一并导入并关联", draft.includeBook, change)
         if (showEntries) CardSheet(book.title, { showEntries = false }) {
             for (entry in book.entries) {
+                if (entry.unsupported != null) {
+                    UnsupportedRow(entry.title, entry.unsupported, entry.enabled)
+                    continue
+                }
                 val rule = when {
-                    entry.unsupported != null -> "将停用 · ${entry.unsupported}"
                     !entry.enabled -> "已停用"
                     else -> listOf(entry.trigger, entry.placement).filter { it.isNotEmpty() }.joinToString(" · ")
                 }
@@ -134,15 +138,41 @@ internal fun DuplicateNames(
     close: () -> Unit, save: (CharacterDraft) -> Unit
 ) {
     val role = draft.role
-    val book = draft.book
+    val previous = if (role.originalJson == null) null else library.roles.firstOrNull {
+        it.id != role.id && it.title == role.title.trim()
+    }
+    var overwrite by remember { mutableStateOf<Boolean?>(null) }
+    var include by remember { mutableStateOf(draft.includeBook) }
+    var linked by remember { mutableStateOf(draft.linkedBooks) }
+    val updating = overwrite == true
+    val book = if (updating) draft.bundledBook?.takeIf { include } else draft.book
     val suggestedRole = library.suggestName(Kind.Character, role.title.trim(), role.id)
     val suggestedBook = book?.let { library.suggestName(Kind.Book, it.title) }
     var roleName by remember { mutableStateOf(suggestedRole) }
-    var bookName by remember { mutableStateOf(suggestedBook.orEmpty()) }
+    var bookName by remember(suggestedBook) { mutableStateOf(suggestedBook.orEmpty()) }
     val validRole = roleName.isNotBlank() && library.suggestName(Kind.Character, roleName.trim(), role.id) == roleName.trim()
     val validBook = book == null || (bookName.isNotBlank() && library.suggestName(Kind.Book, bookName.trim()) == bookName.trim())
-    CardSheet("已有同名内容", close) {
-        if (suggestedRole != role.title.trim()) {
+    val title = when (overwrite) {
+        true -> "覆盖更新"
+        false -> "重复导入"
+        null -> "已有同名内容"
+    }
+    CardSheet(title, close) {
+        if (previous != null && overwrite == null) {
+            Text("已有角色「${previous.title}」", Modifier.padding(vertical = RowPadding))
+            PrimaryButton({ overwrite = true }, Modifier.fillMaxWidth()) { Text("覆盖更新") }
+            TextButton({ overwrite = false }, Modifier.fillMaxWidth()) { Text("重复导入") }
+            return@CardSheet
+        }
+        if (updating && previous != null) {
+            Text("更新「${previous.title}」的角色资料、开场白和正则，保留聊天记录。", Modifier.padding(vertical = RowPadding), color = Muted)
+            draft.bundledBook?.let { CheckRow("随卡世界书 · ${it.title}", include) { value -> include = value } }
+            val choices = library.books.filter { it.first.id == previous.id }.map { it.second }.toSet() + draft.linkedBooks
+            if (choices.isNotEmpty()) Text("关联已有世界书", fontWeight = Title)
+            for (id in choices) CheckRow(library.name(id).orEmpty(), id in linked) { checked ->
+                linked = if (checked) linked + id else linked - id
+            }
+        } else if (suggestedRole != role.title.trim()) {
             AppTextField(roleName, { roleName = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp),
                 label = { Text("角色") }, singleLine = true, isError = !validRole)
         }
@@ -150,11 +180,15 @@ internal fun DuplicateNames(
             AppTextField(bookName, { bookName = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp),
                 label = { Text("世界书") }, singleLine = true, isError = !validBook)
         }
-        Text("原有资料和关联将保留", Modifier.padding(vertical = 14.dp), color = Muted)
+        if (!updating) Text("原有资料和关联将保留", Modifier.padding(vertical = 14.dp), color = Muted)
         PrimaryButton({
-            save(draft.copy(role = role.copy(title = roleName.trim()), bundledBook = book?.copy(title = bookName.trim())))
-        }, Modifier.fillMaxWidth().height(54.dp), enabled = validRole && validBook) {
-            Text(if (startChat) "另存并开始会话" else "另存", fontSize = RowTextStyle.fontSize)
+            val resolved = draft.copy(bundledBook = book?.copy(title = bookName.trim()))
+            if (updating && previous != null) {
+                save(resolved.copy(linkedBooks = linked, includeBook = include).overwrite(previous))
+            } else save(resolved.copy(role = role.copy(title = roleName.trim())))
+        }, Modifier.fillMaxWidth().height(54.dp), enabled = (updating || validRole) && validBook) {
+            val action = if (updating) "确认覆盖" else "另存"
+            Text(if (startChat) "${action}并开始会话" else action, fontSize = RowTextStyle.fontSize)
         }
     }
 }

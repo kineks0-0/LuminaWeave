@@ -5,11 +5,44 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.ui.sessions.SessionList
 import kotlin.test.*
 
 class CharacterShelfTest {
+    @Test
+    fun sameNameOffersSeparateCopyOrExplicitBookSelection() {
+        val library = AppState(showWelcome = false).library
+        fun card(book: String) = readCharacterCard("""{"name":"渡船","first_mes":"起航",
+            "character_book":{"name":"$book","entries":[]}}""".encodeToByteArray())
+        val old = card("旧书")
+        val extra = card("预选书")
+        library.saveRole(extra.role.copy(title = "其他角色"), extra.bookIds, extra.book)
+        val fresh = card("新书").copy(linkedBooks = extra.bookIds)
+        library.saveRole(old.role, old.bookIds, old.book)
+        fun choose(vararg actions: String): CharacterDraft {
+            var result: CharacterDraft? = null
+            ImageComposeScene(400, 800) { DuplicateNames(library, fresh, false, {}, { result = it }) }.use { scene ->
+                for (label in actions) {
+                    scene.frames(28)
+                    val node = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+                        .single { it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true }
+                    node.config[SemanticsActions.OnClick].action!!()
+                }
+            }
+            return assertNotNull(result)
+        }
+        val copy = choose("重复导入", "另存")
+        assertEquals("渡船（2）", copy.role.title)
+        assertEquals(fresh.role.id, copy.role.id)
+        val update = choose("覆盖更新", "确认覆盖")
+        assertEquals(old.role.id, update.role.id)
+        assertEquals(fresh.bookIds, update.bookIds)
+        assertEquals(old.bookIds, choose("覆盖更新", "随卡世界书 · 新书", "预选书", "旧书", "确认覆盖").bookIds)
+    }
+
     private var time = 0L
 
     private fun ImageComposeScene.frames(count: Int = 1) = repeat(count) {
@@ -27,6 +60,7 @@ class CharacterShelfTest {
     fun roleWithLongBioHasSameBoundsAsSessionRow() {
         val state = AppState(showWelcome = false)
         val title = Role.Assistant.title
+        state.chats.add(state.createChat(Role.Assistant, title, "刚刚", state.current.branches))
         val session = ImageComposeScene(400, 700) { SessionList(state, rememberLazyListState()) }.use {
             it.frames()
             it.row(title)

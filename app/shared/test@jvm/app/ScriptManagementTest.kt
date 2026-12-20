@@ -4,11 +4,36 @@ import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
+import io.github.kineks0_0.luminaweave.domain.regex.scripts
+import io.github.kineks0_0.luminaweave.domain.regex.scriptsJson
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptOwner
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
 import kotlin.test.*
 
 class ScriptManagementTest {
+    @Test
+    fun unsupportedRulesKeepTheirSwitchAndIdentifyTheCause() {
+        val draft = readCharacterCard("""{"name":"灯塔","description":"海边","extensions":{"regex_scripts":[
+            {"findRegex":"/海/gx","placement":[1]},{"findRegex":"岛","placement":[99],"disabled":true}
+        ]}}""".encodeToByteArray())
+        val rules = draft.role.scripts
+        assertEquals(listOf(true, false), rules.map { it.enabled })
+        assertContains(assertNotNull(rules.first().error), "x")
+        assertContains(assertNotNull(rules.last().error), "99")
+        assertEquals(rules, rules.scriptsJson().scripts())
+    }
+
+    @Test
+    fun substitutionOnlyDefersChecksForDynamicPatterns() {
+        for (mode in 1..2) {
+            fun error(find: String) = RegexScript(find = find, substitute = mode).error
+            assertContains(assertNotNull(error("/海/gx")), "x")
+            assertContains(assertNotNull(error("/{{user}}/gx")), "x")
+            assertNotNull(error("/(/g"))
+            assertNull(error("/{{user}}/g"))
+        }
+    }
+
     private val rule = RegexScript(id = "dock", name = "码头", find = "渡口", replace = "码头")
     @Test
     fun variableLengthLookbehindSkipsCodeAndKeepsCaptures() {

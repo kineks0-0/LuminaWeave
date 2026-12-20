@@ -28,6 +28,7 @@ internal object AppIcons {
     val Check = icon("勾选", Res.drawable.ic_check)
     val More = icon("更多", Res.drawable.ic_ellipsis)
     val Edit = icon("编辑", Res.drawable.ic_edit)
+    val Warning = icon("不支持", Res.drawable.ic_triangle_alert)
     val ReadOnly = icon("只读", Res.drawable.ic_pencil_off)
     val Copy = icon("复制", Res.drawable.ic_copy)
     val Delete = icon("删除", Res.drawable.ic_trash)

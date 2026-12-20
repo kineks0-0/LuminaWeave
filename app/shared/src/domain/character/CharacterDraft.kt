@@ -14,6 +14,11 @@ internal data class CharacterDraft(
     val book get() = bundledBook?.takeIf { includeBook }
     val bookIds get() = listOfNotNull(book?.id) + linkedBooks
 
+    fun overwrite(previous: Role) = copy(role = role.copy(
+        id = previous.id, title = previous.title, avatar = role.avatar ?: previous.avatar,
+        openingIds = role.openings.indices.map { previous.openingIds.getOrNull(it) ?: -1 }
+    ))
+
     fun withOpening(text: String): CharacterDraft {
         val openings = role.openings.toMutableList()
         openings[role.defaultOpening] = text

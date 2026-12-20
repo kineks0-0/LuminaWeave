@@ -22,6 +22,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlinx.coroutines.launch
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
+import io.github.kineks0_0.luminaweave.ui.components.UnsupportedRow
 import io.github.kineks0_0.luminaweave.ui.components.CheckRow
 import io.github.kineks0_0.luminaweave.ui.components.Action
 import io.github.kineks0_0.luminaweave.ui.components.PanelTitle
@@ -111,8 +112,9 @@ internal fun ChatPanel(state: AppState, panel: Panel, go: (Panel?) -> Unit) {
                         if (group.rules.isEmpty()) continue
                         Text(group.title, style = NoteTextStyle)
                         for (script in group.rules) {
-                            if (script.error != null) {
-                                Text("${script.name} · ${script.error}", style = NoteTextStyle)
+                            val reason = script.error
+                            if (reason != null) {
+                                UnsupportedRow(script.name, reason, script.enabled)
                                 continue
                             }
                             val override = chat.scriptOverrides[group.key(script)]
