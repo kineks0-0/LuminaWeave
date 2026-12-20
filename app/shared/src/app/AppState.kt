@@ -682,6 +682,7 @@ internal class AppState(
         val preset = PromptPreset(kotlin.uuid.Uuid.random().toString(), title)
         library.presets.add(preset)
         updatePreset(preset, settings)
+        selectPreset(preset, asDefault = true)
         return preset
     }
 

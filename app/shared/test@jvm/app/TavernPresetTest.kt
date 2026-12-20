@@ -33,9 +33,11 @@ class TavernPresetTest {
         reopen(path) { state ->
             val imported = importPreset(source)
             val original = state.addPreset(imported.title, imported.defaults)
+            assertEquals(original, state.library.preset(0))
             val rules = imported.defaults.scripts
             assertEquals(2, rules.size)
             val copy = state.copyPreset(original, "副本")
+            assertEquals(copy, state.library.preset(0))
             state.updatePreset(copy, imported.defaults.copy(scriptOverrides = listOf(
                 rules.first().copy(replace = "码头"), rules.last().copy(enabled = false))))
             state.selectPreset(original)
