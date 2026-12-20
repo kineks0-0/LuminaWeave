@@ -34,13 +34,14 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 @Composable
 internal fun MessageComposer(
     chat: Conversation,
+    ready: Boolean,
     onOptions: () -> Unit,
     focusRequest: Int = 0,
     submit: () -> Unit
 ) {
     val focus = LocalFocusManager.current
     var fieldFocused by remember(chat.active) { mutableStateOf(false) }
-    val canSend = !chat.busy && chat.draft.isNotBlank()
+    val canSend = ready && !chat.busy && chat.draft.isNotBlank()
     val enabled = chat.generating || canSend
     val shape = RoundedCornerShape(ComposerRadius)
     Row(
@@ -50,7 +51,7 @@ internal fun MessageComposer(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onOptions) { Glyph(AppIcons.Sliders, "会话选项", 26) }
+        IconButton(onOptions, enabled = ready) { Glyph(AppIcons.Sliders, "会话选项", 26) }
         // 分支各有自己的草稿，切换时也要重置输入法的组合文本和光标位置。
         key(chat.active) {
             val requester = remember { FocusRequester() }

@@ -3,7 +3,7 @@ package io.github.kineks0_0.luminaweave.app
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import io.github.kineks0_0.luminaweave.data.local.StoredEntries
+import io.github.kineks0_0.luminaweave.data.local.StoredList
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
@@ -69,6 +69,10 @@ class LibraryTest {
         }
         reopen(path) { state ->
             val saved = state.library.role(role.id)
+            val openings = assertIs<StoredList<String>>(saved.openings)
+            assertFalse(openings.parsed)
+            assertEquals(role.openings, saved.openings)
+            assertTrue(openings.parsed)
             val persona = state.library.profiles.getValue(profile.id)
             val book = state.library.worldBooks.getValue("port")
             assertIs<LibraryImage.Stored>(saved.avatar)
@@ -104,7 +108,7 @@ class LibraryTest {
         reopen(path) { assertTrue(it.saveCharacter(draft, false)) }
         reopen(path) { state ->
             val book = state.library.worldBooks.getValue(id)
-            val entries = assertIs<StoredEntries>(book.entries)
+            val entries = assertIs<StoredList<WorldEntry>>(book.entries)
             assertEquals(id, state.matchingBooks.single().item.id)
             assertFalse(entries.parsed)
             val entry = entries.single()
@@ -113,7 +117,7 @@ class LibraryTest {
             assertTrue(state.saveBook(book.copy(entries = listOf(entry.copy(text = "港口")))))
         }
         reopen(path) { state ->
-            val entries = assertIs<StoredEntries>(state.library.worldBooks.getValue(id).entries)
+            val entries = assertIs<StoredList<WorldEntry>>(state.library.worldBooks.getValue(id).entries)
             assertEquals(1, entries.size)
             assertFalse(entries.parsed)
             assertEquals("港口", entries.single().text)

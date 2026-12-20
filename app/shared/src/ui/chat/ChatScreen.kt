@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.StartupState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.plugins.applyViewAction
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
@@ -62,7 +63,8 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
         }
         return
     }
-    if (state.panel == null && chat.draft.isNotBlank()) {
+    val ready = state.startup == StartupState.Ready
+    if (ready && state.panel == null && chat.draft.isNotBlank()) {
         chat.memory.chatModel?.let { TokenPrompt(it) }
     }
     val focus = LocalFocusManager.current
@@ -74,12 +76,12 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
     }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().height(66.dp).padding(horizontal = 12.dp)) {
-            IconButton(openDrawer, Modifier.align(Alignment.CenterStart)) {
+            IconButton(openDrawer, Modifier.align(Alignment.CenterStart), enabled = ready) {
                 Glyph(AppIcons.Menu, "打开会话侧边栏", 34)
             }
             Row(
                 Modifier.align(Alignment.Center).padding(horizontal = TouchTarget)
-                    .clip(CircleShape).clickable(onClickLabel = "角色详情") {
+                    .clip(CircleShape).clickable(enabled = ready, onClickLabel = "角色详情") {
                     focus.clearFocus()
                     state.show(chat.role)
                 }.padding(horizontal = 10.dp, vertical = 9.dp),
@@ -90,13 +92,13 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
                 Spacer(Modifier.width(6.dp))
                 Glyph(AppIcons.ChevronDown, size = 19)
             }
-            IconButton({ panel(Panel.Preview) }, Modifier.align(Alignment.CenterEnd)) {
+            IconButton({ panel(Panel.Preview) }, Modifier.align(Alignment.CenterEnd), enabled = ready) {
                 Glyph(AppIcons.Document, "提示词预览", 25)
             }
         }
         Row(
             Modifier.align(Alignment.CenterHorizontally).clip(CircleShape)
-                .clickable { panel(Panel.Model) }.padding(horizontal = 14.dp, vertical = 6.dp),
+                .clickable(enabled = ready) { panel(Panel.Model) }.padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (state.modelReady) {
@@ -109,8 +111,9 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
             if (level.isNotEmpty()) Text(level, Modifier.padding(horizontal = 6.dp), style = SectionTextStyle)
             if (!state.modelReady || level.isNotEmpty()) Glyph(AppIcons.ChevronRight, size = 16, tint = Muted)
         }
-        key(chat.id, chat.active.id) { StoryStatus(chat.storyVariables) }
+        if (ready) key(chat.id, chat.active.id) { StoryStatus(chat.storyVariables) }
         Box(Modifier.fillMaxWidth().weight(1f)) {
+            if (!ready) return@Box
             if (chat.messages.isEmpty() && (chat.inHistory || !chat.active.awaitingFirstChunk)) {
                 Text("今天想聊点什么？", Modifier.align(BiasAlignment(0f, -.32f)),
                     style = LocalTextStyle.current.merge(GreetingStyle))
@@ -124,15 +127,15 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
                 }
             }
         }
-        if (chat.inHistory) {
+        if (ready && chat.inHistory) {
             Row(Modifier.padding(horizontal = ChatInset).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(AppIcons.Branch, size = 18, tint = Muted)
                 Text("发送将新建分支", Modifier.weight(1f).padding(start = 8.dp), color = Muted)
                 TextButton(chat::returnToOrigin) { Text("回到原处") }
             }
         }
-        BudgetHint(chat) { panel(Panel.Usage) }
-        MessageComposer(chat, onOptions = { panel(Panel.Options) }, focusRequest = focusRequest) {
+        if (ready) BudgetHint(chat) { panel(Panel.Usage) }
+        MessageComposer(chat, ready, onOptions = { panel(Panel.Options) }, focusRequest = focusRequest) {
             if (!state.modelReady) focus.clearFocus()
             state.submit()
         }

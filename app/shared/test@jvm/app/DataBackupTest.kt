@@ -124,6 +124,24 @@ class DataBackupTest {
     }
 
     @Test
+    fun invalidInactivePresetRollsBackImport() = withEmptyDatabase { path ->
+        reopen(path) { it.copyPreset(it.current.preset, "备用") }
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("UPDATE prompt_setting SET blocks='[' WHERE title='备用'")
+        }
+        lateinit var bytes: ByteArray
+        reopen(path) { state ->
+            bytes = state.archive(BackupGroup.Presets)
+            assertTrue(state.deletePreset(state.library.presets.single { it.title == "备用" }))
+        }
+        reopen(path) { state ->
+            val backup = DataBackup { bytes.inputStream() }
+            assertFalse(state.importData(backup, backup.options))
+        }
+        reopen(path) { state -> assertTrue(state.library.presets.none { it.title == "备用" }) }
+    }
+
+    @Test
     fun truncatedArchiveRollsBackPreferencesAndChats() = withDatabase { path ->
         reopen(path) { state ->
             state.changeAppearance(Appearance.Dark)

@@ -40,6 +40,10 @@ class PromptPresetTest {
             state.updatePreset(PromptPreset.Light, copied)
         }
         reopen(path) { state ->
+            val light = state.library.settings.getValue(PromptPreset.Light.id)
+            assertFalse(light.isInitialized())
+            assertEquals(copied, state.library.settingsFor(PromptPreset.Light))
+            assertTrue(light.isInitialized())
             val saved = state.library.settingsFor(standard)
             assertEquals(edited, saved)
             val chat = state.current.buildPrompt(input = "现在呢")

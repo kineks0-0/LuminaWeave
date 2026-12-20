@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.app
 
+import io.github.kineks0_0.luminaweave.data.local.StoredList
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
@@ -40,7 +41,7 @@ class ScriptManagementTest {
         val script = RegexScript(find = """/^(?<!<code>\n(?:(?!</code>)[^\n]*\n)*)\[(?<tag>[A-Z]+)\]$/gm""",
             replace = "$<tag>-$1")
         assertNull(script.error)
-        val body = "<code>\nline\n[CODE]\n</code>\n[OK]"
+        val body = "<code>\n\"line\\end\"\n[CODE]\n</code>\n[OK]"
         assertEquals(body.replace("[OK]", "OK-OK"), script.transform(body))
     }
 
@@ -67,7 +68,10 @@ class ScriptManagementTest {
         }
         reopen(path) { state ->
             val role = state.library.role(lan.id)
+            val scripts = assertIs<StoredList<RegexScript>>(role.scripts)
+            assertFalse(scripts.parsed)
             assertEquals(listOf(rule), role.scripts)
+            assertTrue(scripts.parsed)
             state.editCharacter(role)
             assertEquals(listOf("port", "guild"), state.characterDraft?.bookIds)
         }

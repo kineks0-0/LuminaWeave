@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import io.github.kineks0_0.luminaweave.ui.settings.StoragePage
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
@@ -35,6 +37,7 @@ import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPanel
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
 import io.github.kineks0_0.luminaweave.ui.components.FadeThrough
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
+import io.github.kineks0_0.luminaweave.ui.components.motionTween
 import io.github.kineks0_0.luminaweave.ui.components.selectionPill
 import io.github.kineks0_0.luminaweave.ui.library.CharacterImportError
 import io.github.kineks0_0.luminaweave.ui.library.CharacterEditor
@@ -69,21 +72,26 @@ internal fun AppContent(
 ) {
     LuminaTheme(dark) {
         val colors = MaterialTheme.colorScheme
-        when (val startup = state.startup) {
-            StartupState.Ready -> Unit
-            else -> {
-                Box(Modifier.fillMaxSize().background(PageSurface), contentAlignment = Alignment.Center) {
-                    if (startup is StartupState.Failed) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(startup.message, color = Ink)
-                            if (state.storageFailed) recoveryActions?.invoke()
-                        }
-                    } else CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
-                }
-                return@LuminaTheme
-            }
+        val startup = state.startup
+        val fade = motionTween<Float>(120)
+        val navAlpha by animateFloatAsState(if (startup == StartupState.Loading) .3f else 1f, fade)
+        if (startup == StartupState.Loading) {
+            LoadingContent()
+            return@LuminaTheme
         }
+        if (startup is StartupState.Failed) {
+            Box(Modifier.fillMaxSize().background(PageSurface), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(startup.message, color = Ink)
+                    if (state.storageFailed) recoveryActions?.invoke()
+                }
+            }
+            return@LuminaTheme
+        }
+        val ready = startup == StartupState.Ready
         val home = state.plugins.selected()
+        val showChat = state.tab == Tab.Chat && home == null && state.currentOrNull != null
+        val contentAlpha by animateFloatAsState(if (ready || showChat) 1f else .3f, fade)
         val sessionScroll = rememberLazyListState()
         val drawer = rememberDrawerState(DrawerValue.Closed)
         val scope = rememberCoroutineScope()
@@ -103,7 +111,7 @@ internal fun AppContent(
         }
         ModalNavigationDrawer(
             drawerState = drawer,
-            gesturesEnabled = state.tab == Tab.Chat,
+            gesturesEnabled = ready && state.tab == Tab.Chat,
             scrimColor = OverlayScrim,
             drawerContent = {
                 var width by remember { mutableIntStateOf(0) }
@@ -117,13 +125,13 @@ internal fun AppContent(
                     drawer, Modifier.fillMaxWidth(.89f).widthIn(max = 370.dp).onSizeChanged { width = it.width },
                     drawerShape = RectangleShape, drawerContainerColor = PanelSurface
                 ) {
-                    if (opened) Sidebar(state, drawer, closeDrawer)
+                    if (ready && opened) Sidebar(state, drawer, closeDrawer)
                 }
             }
         ) {
             Box(Modifier.fillMaxSize().background(PageSurface).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) {
-                    if (state.storageFailed) {
+                    if (ready && state.storageFailed) {
                         Text("本地保存失败，请先保留未保存的内容。", Modifier.padding(12.dp), color = colors.error)
                     } else if (state.operationFailed) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -131,7 +139,11 @@ internal fun AppContent(
                             TextButton(state::dismissStorageError) { Text("关闭") }
                         }
                     }
-                    FadeThrough(state.tab, Modifier.weight(1f).fillMaxWidth()) { tab ->
+                    FadeThrough(state.tab, Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = contentAlpha }) { tab ->
+                        if (!ready && (tab != Tab.Chat || !showChat)) {
+                            LoadingContent()
+                            return@FadeThrough
+                        }
                         when (tab) {
                             Tab.Chat -> {
                                 val openDrawer: () -> Unit = {
@@ -146,7 +158,10 @@ internal fun AppContent(
                             Tab.Settings -> Settings(state)
                         }
                     }
-                    AnimatedVisibility(state.showNav || state.currentOrNull == null) {
+                    AnimatedVisibility(
+                        state.showNav || (ready && state.currentOrNull == null),
+                        Modifier.graphicsLayer { alpha = navAlpha }
+                    ) {
                         Navigation(state.tab) {
                             focus.clearFocus()
                             if (it == Tab.Chat) state.showingConversation = false
@@ -156,6 +171,7 @@ internal fun AppContent(
                 }
             }
         }
+        if (!ready) return@LuminaTheme
         val panel = state.panel
         val detail = when (panel) {
             Panel.Role, Panel.Services, Panel.Overview, Panel.StreamingPreview,
@@ -196,6 +212,13 @@ internal fun AppContent(
         SessionDialogs(state)
         state.updates.prompt?.let { UpdateDialog(state.updates, it) }
         state.deleting?.let { item -> DeleteDialog(state, item) }
+    }
+}
+
+@Composable
+private fun LoadingContent() {
+    Box(Modifier.fillMaxSize().background(PageSurface), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
     }
 }
 

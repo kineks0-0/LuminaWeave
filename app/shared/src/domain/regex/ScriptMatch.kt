@@ -1,7 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.regex
 
 import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.function
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
@@ -16,10 +15,10 @@ internal fun jsMatches(pattern: String, flags: String, text: String): List<Scrip
     try {
         js.evaluationTimeoutMillis = 200
         js.memoryLimit = 16L * 1024 * 1024
-        js.function("subject") { text }
+        // 直接传入 JSON 字符串，避免首次绑定 Kotlin 回调时初始化反射。
         val result = js.evaluate<String>("""
             const re = new RegExp(${JsonPrimitive(pattern)}, ${JsonPrimitive(flags)});
-            const text = subject(), matches = [];
+            const text = ${JsonPrimitive(text)}, matches = [];
             let m;
             while ((m = re.exec(text))) {
                 matches.push([m.index, Array.from(m), m.groups || {}]);

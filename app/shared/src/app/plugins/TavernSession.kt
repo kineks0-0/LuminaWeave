@@ -14,6 +14,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
+private val bookAccess = Regex("worldbook|lorebook", RegexOption.IGNORE_CASE)
+private val swipeAccess = Regex("include_swipes", RegexOption.IGNORE_CASE)
+
 /** 当前分支的网页共用一份已完成消息快照。楼层号只对应可见路径，不包含其他分支或生成中的文本。 */
 internal class TavernSession(
     private val state: AppState,
@@ -44,10 +47,10 @@ internal class TavernSession(
         for (script in scripts) script.data?.takeIf { it.isNotEmpty() }?.let { put("script:${script.id}", it) }
     }
 
-    private fun uses(name: String) = scripts.any { it.code.contains(name, true) } ||
-        chat.scripts.any { it.replace.contains(name, true) }
-    private val includeBooks = uses("worldbook") || uses("lorebook")
-    private val includeSwipes = uses("include_swipes")
+    private fun uses(pattern: Regex) = scripts.any { pattern.containsMatchIn(it.code) } ||
+        chat.scripts.any { pattern.containsMatchIn(it.replace) }
+    private val includeBooks = uses(bookAccess)
+    private val includeSwipes = uses(swipeAccess)
 
     private fun attached() = state.chats.firstOrNull() === chat &&
         chat.active === branch && position == chat.historyPosition && frontend != null && chat.tavernFrontend === frontend &&

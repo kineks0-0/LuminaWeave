@@ -34,6 +34,7 @@ internal class ChatStore private constructor(internal val writer: StorageWriter)
     fun savePreset(preset: PromptPreset, settings: PromptSettings) = presets.savePreset(preset, settings)
 
     class Display(prefs: Map<String, Int>) {
+        val showNav = prefs["navigation"] != 0
         val appearance = prefs["appearance"] ?: 0
         val uiScalePercent = prefs["uiScalePercent"] ?: 100
         val followSystemFontScale = prefs["followSystemFontScale"] != 0
@@ -41,7 +42,7 @@ internal class ChatStore private constructor(internal val writer: StorageWriter)
 
     data class Saved(
         val initial: Boolean, val choosingRole: Boolean,
-        val chats: List<SavedChat>, val library: LibraryData, val showNav: Boolean, val developerMode: Boolean,
+        val chats: List<SavedChat>, val library: LibraryData, val developerMode: Boolean,
         val streamingAnimation: Int, val smoothStreaming: Boolean, val streamingFollow: Int,
         val inlinePages: Boolean,
         val tavernEnabled: Boolean, val tavernHelper: Boolean, val restrictTavernNetwork: Boolean,
@@ -82,7 +83,6 @@ internal suspend fun ChatDatabase.restore(
         choosingRole = prefs["choosingRole"] == 1 && chats.none { it.status == ChatStatus.Saved },
         chats = chats,
         library = library,
-        showNav = prefs["navigation"] != 0,
         developerMode = prefs["developerMode"] == 1,
         streamingAnimation = prefs["streamingAnimation"] ?: 0,
         smoothStreaming = prefs["smoothStreaming"] == 1,

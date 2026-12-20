@@ -29,12 +29,12 @@ internal suspend fun PresetDao.readPresets(data: LibraryData) {
     for (row in settings()) {
         val id = row.preset
         if (PromptPreset.builtIns.none { preset -> preset.id == id }) data.presets.add(PromptPreset(id, row.title.orEmpty()))
-        val books = row.books
-        val limit = row.historyLimit
-        data.settings[id] = if (row.blocks == null) {
-            PromptSettings(row.character, row.persona, row.examples, books, limit)
-        } else {
-            readPromptSettings(row.blocks, limit, books, row.keepRecent, row.compression)
+        data.settings[id] = lazy {
+            if (row.blocks == null) {
+                PromptSettings(row.character, row.persona, row.examples, row.books, row.historyLimit)
+            } else {
+                readPromptSettings(row.blocks, row.historyLimit, row.books, row.keepRecent, row.compression)
+            }
         }
     }
 }

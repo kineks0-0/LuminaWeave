@@ -145,11 +145,11 @@ class PluginPromptTest {
                 assertEquals(plain, chat.preview)
                 state.plugins.select(chat, view)
                 val settings = state.library.settingsFor(chat.preset)
-                state.library.settings[chat.preset.id] = settings.copy(blocks = settings.blocks.map {
+                state.updatePreset(chat.preset, settings.copy(blocks = settings.blocks.map {
                     if (it.type == BlockType.Format) it.copy(enabled = false) else it
-                })
+                }))
                 assertTrue(chat.preview.parts.none { "lw-data" in it.text })
-                state.library.settings[chat.preset.id] = settings
+                state.updatePreset(chat.preset, settings)
                 assertTrue(client.calls.isEmpty())
                 chat.send(this)
                 withTimeout(5000) { while (chat.busy) delay(10) }

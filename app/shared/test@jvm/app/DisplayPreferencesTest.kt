@@ -12,6 +12,7 @@ class DisplayPreferencesTest {
     fun displaySettingsApplyEvenWhenConversationRestoreFails() = withEmptyDatabase { path ->
         reopen(path) { state ->
             assertEquals(StartupState.Ready, state.startup)
+            state.showNav = false
             state.changeAppearance(Appearance.Dark)
             state.changeUiScale(95)
             state.changeFollowSystemFontScale(false)
@@ -26,6 +27,7 @@ class DisplayPreferencesTest {
             state.restore()
             assertIs<StartupState.Failed>(state.startup)
             assertTrue(state.chats.isEmpty())
+            assertFalse(state.showNav)
             assertEquals(Appearance.Dark, state.appearance)
             assertEquals(95, state.uiScalePercent)
             assertFalse(state.followSystemFontScale)

@@ -63,18 +63,22 @@ private suspend fun LibraryDao.readBookLinks(data: LibraryData) {
 private suspend fun LibraryDao.readCards(data: LibraryData) {
     for (row in cards()) {
         val id = row.id
-        val savedScripts = row.scripts?.let { Json.parseToJsonElement(it).scripts() }
+        val savedScripts = row.scripts?.let { raw -> StoredList { Json.parseToJsonElement(raw).scripts() } }
         if (id == Role.Assistant.id && row.bio == null) {
             val role = Role.Assistant
             data.roles.add(savedScripts?.let { role.copy(scripts = it) } ?: role)
             continue
         }
-        val openings = Json.parseToJsonElement(row.openings.orEmpty()).jsonArray.map { it.jsonPrimitive.content }
+        val openings = row.openings.orEmpty().let { raw ->
+            StoredList { Json.parseToJsonElement(raw).jsonArray.map { it.jsonPrimitive.content } }
+        }
         val ids = Json.parseToJsonElement(row.openingIds.orEmpty()).jsonArray.map { it.jsonPrimitive.int }
         val original = row.original.orEmpty().ifEmpty { null }
-        val scripts = savedScripts ?: original?.let {
-            val root = Json.parseToJsonElement(it.removePrefix("\uFEFF")).jsonObject
-            ((root["data"] as? JsonObject) ?: root).scriptList()
+        val scripts = savedScripts ?: original?.let { raw ->
+            StoredList {
+                val root = Json.parseToJsonElement(raw.removePrefix("\uFEFF")).jsonObject
+                ((root["data"] as? JsonObject) ?: root).scriptList()
+            }
         }.orEmpty()
         data.roles.add(Role(
             id = id, title = row.title, bio = row.bio.orEmpty(), personality = row.personality.orEmpty(),
@@ -90,8 +94,8 @@ private suspend fun LibraryDao.readCards(data: LibraryData) {
 private suspend fun LibraryDao.addItem(item: LibraryItem) =
     addMissingLibrary(LibraryRow(item.id, item.kind.name, item.title))
 
-// 保留原始数据，首次读取条目时才解析规则并排序。编辑版可直接从行数得到条目数。
-internal class StoredEntries(private val count: Int? = null, load: () -> List<WorldEntry>) : AbstractList<WorldEntry>() {
+// 首次访问时解析。已知条目数的世界书可直接读取 size。
+internal class StoredList<T>(private val count: Int? = null, load: () -> List<T>) : AbstractList<T>() {
     private val content = lazy(load)
     val parsed get() = content.isInitialized()
     override val size get() = count ?: content.value.size
@@ -103,11 +107,11 @@ private suspend fun LibraryDao.readBooks(data: LibraryData) {
     for (row in worldBooks()) {
         val id = row.id
         val raw = row.original.orEmpty()
-        val imported = StoredEntries { readWorldBook(id, row.title, raw).entries }
+        val imported = StoredList { readWorldBook(id, row.title, raw).entries }
         val original = WorldBook(id, row.title, imported, raw)
         data.worldBooks[id] = if (!row.edited) original else {
             val rows = entries[id].orEmpty()
-            val edited = StoredEntries(rows.size) {
+            val edited = StoredList(rows.size) {
                 val saved = decodeEntries(rows, row.rules)
                 if (row.original == null) saved else original.restoreLockedEntries(saved)
             }

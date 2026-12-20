@@ -64,6 +64,12 @@ internal class DataBackup(private val open: () -> InputStream) {
                     merge.finish()
                     val prefs = settings().preferences().associate { it.name to it.enabled }
                     val saved = restore(readBuiltInPlugins(), prefs, StartupTimer())
+                    // 导入时在事务内解析，损坏的预设或角色卡随整次导入回滚。
+                    saved.library.settings.values.forEach { it.value }
+                    saved.library.roles.forEach { role ->
+                        role.openings.size
+                        role.scripts.size
+                    }
                     require(saved.chats.all { chat -> chat.paths.any { it.id == chat.selectedBranchId } })
                     ChatStore.Display(prefs) to saved
                 }

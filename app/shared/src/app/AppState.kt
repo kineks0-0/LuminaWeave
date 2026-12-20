@@ -252,6 +252,7 @@ internal class AppState(
                 }
                 store?.display?.await()?.let { display ->
                     applyDisplay(display)
+                    startup = StartupState.DisplayReady
                     store.startup.mark("display-applied")
                 }
             }
@@ -266,8 +267,14 @@ internal class AppState(
                 return
             }
             applySaved(saved, store)
-            // 正则校验可能启动 QuickJS，先在后台准备当前会话，再让酒馆和首屏读取。
-            withContext(Dispatchers.Default) { currentOrNull?.scripts }
+            // 角色脚本和正则互不依赖，酒馆会话需要两者都准备好。
+            currentOrNull?.let { chat ->
+                withContext(Dispatchers.Default) {
+                    if (chat.tavernFrontend != null) launch { chat.role.tavernHelper }
+                    chat.scripts
+                    tavern.session?.input
+                }
+            }
             store.startup.mark("scripts-ready")
             tavern.start(viewModelScope)
             startup = StartupState.Ready
@@ -281,6 +288,7 @@ internal class AppState(
     }
 
     private fun applyDisplay(display: ChatStore.Display) {
+        navigation = display.showNav
         appearance = Appearance.entries.getOrNull(display.appearance) ?: Appearance.System
         uiScalePercent = display.uiScalePercent.takeIf { it in UiScaleSteps } ?: 100
         followSystemFontScale = display.followSystemFontScale
@@ -348,7 +356,6 @@ internal class AppState(
                     requestLog = { requestLog }, features = plugins::features
                 )
             })
-            navigation = saved.showNav
             if (panel != Panel.DataTransfer) panel = null
         }
         plugins.restore(saved)
@@ -745,7 +752,7 @@ internal class AppState(
     }
 
     fun updatePreset(preset: PromptPreset, settings: PromptSettings) {
-        library.settings[preset.id] = settings
+        library.settings[preset.id] = lazyOf(settings)
         store?.savePreset(preset, settings)
     }
 
