@@ -44,13 +44,14 @@ internal fun ReasoningHeader(
     streaming: Boolean,
     started: TimeMark? = null,
     onToggle: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    floating: Boolean = false
 ) {
     Row(
         modifier
-            .fillMaxWidth()
             .clickable(onClick = onToggle)
-            .heightIn(min = TouchTarget),
+            .heightIn(min = if (floating) 40.dp else TouchTarget)
+            .padding(horizontal = if (floating) 14.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ThinkingTitle(label, streaming)
@@ -75,6 +76,7 @@ internal fun ReasoningSection(
     onToggle: () -> Unit,
     seconds: Long? = null,
     started: TimeMark? = null,
+    headerPinned: Boolean = false,
     onPositioned: ((LayoutCoordinates) -> Unit)? = null
 ) {
     val label = when (seconds) {
@@ -88,7 +90,8 @@ internal fun ReasoningSection(
             .padding(horizontal = 4.dp)
             .let { if (onPositioned != null) it.onGloballyPositioned(onPositioned) else it }
     ) {
-        ReasoningHeader(label, expanded, streaming = seconds == null, started = started, onToggle = onToggle)
+        if (headerPinned) Spacer(Modifier.height(TouchTarget))
+        else ReasoningHeader(label, expanded, streaming = seconds == null, started = started, onToggle = onToggle)
         Expandable(expanded) {
             val body = if (seconds == null) Modifier.streamingHeight() else Modifier
             Text(text, body.padding(bottom = RowPadding), style = SummaryTextStyle, color = Muted)

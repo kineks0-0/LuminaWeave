@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -162,6 +163,15 @@ internal fun Transcript(
             .onGloballyPositioned { if (it.isAttached) rootTop = it.positionInRoot().y }
             .nestedScroll(nestedScroll)
     ) {
+        // 流式思考展开且内容顶部滚出视口上方时，显示吸顶折叠头。
+        val showStickyHeader by remember(awaiting, receiving, pendingReasoningExpanded, headerHeightPx, topPx) {
+            derivedStateOf {
+                if (!awaiting || !receiving || !pendingReasoningExpanded || !pendingVisible) return@derivedStateOf false
+                val top = pendingTopInRoot - rootTop
+                val bottom = pendingBottomInRoot - rootTop
+                top < topPx && bottom > topPx + headerHeightPx * 0.5f
+            }
+        }
         LazyColumn(
             Modifier.fillMaxSize(), state = scroll,
             contentPadding = PaddingValues(TranscriptInset, top + 22.dp, TranscriptInset, bottom + 22.dp)
@@ -239,6 +249,7 @@ internal fun Transcript(
                         ReasoningSection(
                             text = thought,
                             expanded = pendingReasoningExpanded,
+                            headerPinned = showStickyHeader,
                             onToggle = togglePendingReasoning,
                             seconds = null,
                             started = chat.reasoningStart,
@@ -266,21 +277,22 @@ internal fun Transcript(
 
         if (!receiving) PreloadTavernPages(chat, scroll, display, messages)
 
-        // 流式思考展开且内容顶部滚出视口上方时，显示吸顶折叠头。
-        val showStickyHeader by remember(awaiting, receiving, pendingReasoningExpanded, headerHeightPx, topPx) {
-            derivedStateOf {
-                if (!awaiting || !receiving || !pendingReasoningExpanded || !pendingVisible) return@derivedStateOf false
-                val top = pendingTopInRoot - rootTop
-                val bottom = pendingBottomInRoot - rootTop
-                top < topPx && bottom > topPx + headerHeightPx * 0.5f
-            }
-        }
         if (showStickyHeader) {
-            StickyReasoningHeader(
-                chat,
-                onCollapse = togglePendingReasoning,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = top)
-            )
+            val surface = PageSurface
+            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(
+                0f to surface.copy(alpha = .64f), .72f to surface.copy(alpha = .56f),
+                1f to surface.copy(alpha = 0f)
+            )).padding(start = 14.dp, top = top, bottom = 12.dp)) {
+                ReasoningHeader(
+                    label = "正在思考…",
+                    started = chat.reasoningStart,
+                    expanded = true,
+                    streaming = true,
+                    floating = true,
+                    onToggle = togglePendingReasoning,
+                    modifier = Modifier.shadow(ComposerElevation, CircleShape).background(ComposerSurface, CircleShape)
+                )
+            }
         }
 
         val showJump by remember(scroll, jumpThresholdPx) {
@@ -302,21 +314,6 @@ internal fun Transcript(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = bottom + Spacing.Lg.size)
         )
-    }
-}
-
-@Composable
-private fun StickyReasoningHeader(chat: Conversation, onCollapse: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().background(PageSurface)) {
-        ReasoningHeader(
-            label = "正在思考…",
-            started = chat.reasoningStart,
-            expanded = true,
-            streaming = true,
-            onToggle = onCollapse,
-            modifier = Modifier.padding(horizontal = TranscriptInset + 4.dp)
-        )
-        HorizontalDivider(thickness = StrokeWidth.Fine, color = Soft)
     }
 }
 

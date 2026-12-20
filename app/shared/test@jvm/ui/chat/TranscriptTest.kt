@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.AppState
@@ -48,6 +49,9 @@ class TranscriptTest {
         val state = sampleState()
         val title = "西岸钟楼最后一位守钟人 · 阿岚"
         state.current.role = Role("harbor", title)
+        val model = ChatModel("m", "s", "magnum-v4-72b", 8192, 1024,
+            Thinking(manual = listOf(Effort.Auto), chat = Effort.Auto))
+        state.configureModel(model.item(""), ChatService("s", "测试", "https://example.invalid", ""), model)
         ImageComposeScene(320, 640) { ChatScreen(state, {}, {}) }.use { scene ->
             var time = 0L
             fun settle() = repeat(4) { scene.render(time++ * 16_666_667L).close() }
@@ -63,6 +67,15 @@ class TranscriptTest {
             val role = labels(title).single().boundsInRoot
             assertTrue(role.left >= buttons("打开会话侧边栏").single().boundsInRoot.right)
             assertTrue(role.right <= buttons("提示词预览").single().boundsInRoot.left)
+            for (name in listOf(title, model.modelId)) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                labels(name).single().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+                assertTrue(layouts.single().getLineEnd(0, visibleEnd = true) > 0, name)
+            }
+            assertTrue(labels("自动").isEmpty())
+            scene.constraints = Constraints(maxWidth = 720, maxHeight = 640)
+            settle()
+            assertTrue(labels("自动").single().boundsInRoot.right <= buttons("提示词预览").single().boundsInRoot.left)
             assertEquals(2, buttons("会话选项").size)
             assertEquals(1, labels("说点什么…").size)
             state.current.draft = "草稿"
@@ -72,6 +85,7 @@ class TranscriptTest {
             state.changeShowChatModel(false)
             settle()
             assertTrue(labels(title).isEmpty())
+            assertTrue(labels("自动").isEmpty())
             assertEquals(1, buttons("会话选项").size)
             assertEquals(48f, buttons("发送").single().boundsInRoot.width)
             assertEquals("草稿", buttons("消息输入框").single().config[SemanticsProperties.EditableText].text)
@@ -794,12 +808,19 @@ class TranscriptTest {
                 assertContentEquals(before, readingFrame(), "reasoning shifted on frame $frame")
                 delay(2)
             }
-            val sticky = thinkingHeaders().firstOrNull { it.positionInRoot.y <= 2f }
+            val sticky = thinkingHeaders().firstOrNull { it.positionInRoot.y in 0f..2f }
             assertNotNull(sticky, "expected sticky thinking header when scrolled mid-reasoning")
-            sticky.config[SemanticsActions.OnClick].action!!()
+            assertTrue(sticky.boundsInRoot.left > 0f && sticky.boundsInRoot.right < 360f)
+            assertEquals(1, thinkingHeaders().size)
+            val outside = Offset(310f, sticky.boundsInRoot.center.y)
+            scene.sendPointerEvent(PointerEventType.Press, outside, type = PointerType.Touch)
+            scene.sendPointerEvent(PointerEventType.Release, outside, type = PointerType.Touch)
+            settle()
+            assertTrue(bodyVisible("深度推理第 1 步"))
+            thinkingHeaders().single().config[SemanticsActions.OnClick].action!!()
             settle(24)
             assertFalse(bodyVisible("深度推理第 1 步"))
-            assertTrue(thinkingHeaders().none { it.positionInRoot.y <= 2f })
+            assertTrue(thinkingHeaders().none { it.positionInRoot.y in 0f..2f })
 
             turn1Reply.complete(Unit)
             withTimeout(3000) { while (chat.active.awaitingFirstChunk) delay(2) }

@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.chat
 
 import io.github.kineks0_0.luminaweave.ui.settings.TokenPrompt
+import io.github.kineks0_0.luminaweave.ui.settings.chatLabel
 import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.platform.FileKind
@@ -22,6 +23,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
@@ -150,25 +154,48 @@ private fun ChatHeader(
     Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(openDrawer, pill, enabled = ready) { Glyph(AppIcons.Menu, "打开会话侧边栏", 26) }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (state.showChatRole || state.showChatModel) {
+                val model = state.library.name(state.library.models[chat.id]) ?: state.modelName
+                val level = chat.memory.chatModel?.thinking?.chatLabel.orEmpty()
+                val both = state.showChatRole && state.showChatModel
+                val available = if (both) (maxWidth - 1.dp).coerceAtLeast(0.dp) else maxWidth
+                val measure = rememberTextMeasurer()
+                val density = LocalDensity.current
+                fun width(text: String, style: TextStyle) = with(density) {
+                    measure.measure(text, style, maxLines = 1).size.width.toDp()
+                }
+                val roleWidth = if (state.showChatRole) width(chat.role.title, FeatureTitleStyle) else 0.dp
+                val modelWidth = if (state.showChatModel) width(model, SectionTextStyle) else 0.dp
+                val badge = if (state.showChatModel && level.isNotEmpty()) width(level, NoteTextStyle) + 18.dp else 0.dp
+                val sides = if (both) 4 else 2
+                val spare = available - roleWidth - modelWidth
+                val showLevel = badge > 0.dp && spare >= badge + 6.dp * sides
+                val inset = ((spare - if (showLevel) badge else 0.dp) / sides).coerceIn(6.dp, 16.dp)
+                // 短名称只占实际宽度，两个长名称各自保留一半空间。
+                val roleLimit = if (both) maxOf(available / 2, available - modelWidth - inset * 2) else available
                 Row(pill, verticalAlignment = Alignment.CenterVertically) {
                     if (state.showChatRole) {
-                        Box(Modifier.weight(1f, fill = false).heightIn(min = TouchTarget)
+                        Box(Modifier.widthIn(max = roleLimit).heightIn(min = TouchTarget)
                             .clickable(enabled = ready, onClickLabel = "角色详情") {
                                 focus.clearFocus()
                                 state.show(chat.role)
-                            }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                            }.padding(horizontal = inset), contentAlignment = Alignment.Center) {
                             Text(chat.role.title, style = FeatureTitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (state.showChatRole && state.showChatModel) VerticalDivider(Modifier.height(18.dp))
+                    if (both) VerticalDivider(Modifier.height(18.dp))
                     if (state.showChatModel) {
-                        Box(Modifier.weight(1f, fill = false).heightIn(min = TouchTarget)
-                            .clickable(enabled = ready) { panel(Panel.Model) }.padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.Center) {
-                            Text(state.library.name(state.library.models[chat.id]) ?: state.modelName,
-                                style = SectionTextStyle, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.heightIn(min = TouchTarget)
+                            .clickable(enabled = ready) { panel(Panel.Model) }.padding(horizontal = inset),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(model, Modifier.weight(1f, fill = false), style = SectionTextStyle,
+                                color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (showLevel) {
+                                Text(level, Modifier.padding(start = 6.dp).background(Soft, CircleShape)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    style = NoteTextStyle, color = Muted, maxLines = 1)
+                            }
                         }
                     }
                 }
