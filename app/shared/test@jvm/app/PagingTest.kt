@@ -1,0 +1,128 @@
+package io.github.kineks0_0.luminaweave.app
+
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.use
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import io.github.kineks0_0.luminaweave.data.local.preloadTavernHistory
+import io.github.kineks0_0.luminaweave.domain.library.Kind
+import kotlinx.coroutines.flow.first
+import kotlin.test.*
+import kotlin.time.TimeSource
+
+class PagingTest {
+    @Test
+    fun jumpingToAnOlderMessageKeepsItsPositionWhenPrepending() {
+        val chat = AppState(false).current
+        chat.active.messages.addAll((1..150).map { ChatMessage(it, it - 1, true, "消息-$it") })
+        ImageComposeScene(360, 640) {
+            Transcript(chat, {}, {}, {}, {}, initialMessageId = 80)
+        }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(12) {
+                scene.render(time).close()
+                time += 16_666_667L
+            }
+            fun visible() = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
+            settle()
+            assertTrue("消息-80" in visible(), visible().toString())
+            scene.sendPointerEvent(PointerEventType.Scroll, Offset(180f, 320f), scrollDelta = Offset(0f, -5f))
+            settle()
+            assertTrue(visible().any { it.startsWith("消息-7") }, visible().toString())
+        }
+    }
+
+    @Test
+    fun singleBranchKeepsAbsolutePositionsAndFollowsOutOfOrderParents() = withDatabase { path ->
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("INSERT INTO chat VALUES(100,'Lan','顺序','',100,1,0,'Saved'),(101,'Lan','导入','',99,1,0,'Saved')")
+            db.execSQL("INSERT INTO branch VALUES(100,1,125,'',0,1,-1,0),(101,1,3,'',0,1,-1,0)")
+            db.execSQL("""WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<125)
+                INSERT INTO message(chat,id,parent,fromUser,body,interrupted)
+                SELECT 100,n,n-1,n%2,'消息'||n,0 FROM seq""")
+            db.execSQL("""INSERT INTO message(chat,id,parent,fromUser,body,interrupted)
+                VALUES(101,2,0,1,'甲',0),(101,1,2,0,'乙',0),(101,3,1,1,'丙',0)""")
+        }
+        reopen(path) { state ->
+            val path = state.current.messages
+            assertEquals((1..125).toList(), path.map { it.id })
+            assertEquals((76..125).toList(), path.filter { it.page?.loaded == true }.map { it.id })
+            path[74].page!!.preload()
+            assertEquals("消息75", path[74].text)
+            assertEquals(100, path.count { it.page?.loaded == true })
+            state.open(state.chats.single { it.id == 101 })
+            assertEquals(listOf("甲", "乙", "丙"), state.current.messages.map { it.text })
+        }
+    }
+
+    @Test
+    fun pagesReadOnlyTheirBodiesAndKeepBranchPositions() = withDatabase { path ->
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("INSERT INTO chat VALUES(100,'Lan','长会话','',100,1,0,'Saved')")
+            db.execSQL("INSERT INTO branch VALUES(100,1,10000,'草稿',0,1,-1,0),(100,2,10001,'',0,2,-1,0)")
+            db.execSQL("""WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<10000)
+                INSERT INTO message(chat,id,parent,fromUser,body,interrupted)
+                SELECT 100,n,n-1,n%2,n||printf('%01024d',0),0 FROM seq""")
+            db.execSQL("INSERT INTO message(chat,id,parent,fromUser,body,interrupted) VALUES(100,10001,9900,0,'分支',0)")
+            db.execSQL("INSERT INTO message_extension VALUES(100,9900,'test',0,'旧扩展')")
+        }
+        val start = TimeSource.Monotonic.markNow()
+        reopen(path) { state ->
+            val chat = state.current
+            val messages = chat.messages
+            assertEquals(10000, messages.size)
+            assertEquals(50, messages.count { it.page?.loaded == true })
+            assertFalse(chat.branches.last().messages.last().page!!.loaded)
+            val plan = chat.promptPlan(input = "下一句")
+            assertEquals(messages.takeLast(plan.input.settings.historyLimit), plan.input.history)
+            assertTrue(plan.input.history.size > 50)
+            val before = TimeSource.Monotonic.markNow()
+            messages[9949].page!!.preload()
+            println("10k restore ${before - start}, previous page ${before.elapsedNow()}")
+            assertEquals(100, messages.count { it.page?.loaded == true })
+            val prompt = plan.compose().parts
+            assertEquals("旧扩展", messages[9899].extension("test"))
+            assertEquals(prompt, chat.promptPlan(input = "下一句").compose().parts)
+            preloadTavernHistory(chat.storyPath)
+            assertTrue(messages.all { it.page?.loaded == true })
+            assertFalse(chat.branches.last().messages.last().page!!.loaded)
+            assertTrue(messages.first().text.startsWith("1"))
+            assertSame(messages[9899], chat.branches.last().messages[9899])
+            chat.select(chat.branches.last(), 9900)
+            state.open(state.chats.last())
+            assertNull(chat.sessionPreview)
+            assertTrue(messages.none { it.page?.loaded == true })
+            state.open(chat)
+            assertEquals(9900, chat.messages.size)
+            assertTrue(chat.messages.last().text.startsWith("9900"))
+            assertEquals("草稿", chat.branches.first().draft)
+        }
+    }
+
+    @Test
+    fun searchesPastFirstPageAndOrdersTies() = withDatabase { path ->
+        BundledSQLiteDriver().open(path).use { db ->
+            for (i in 100..200) {
+                db.execSQL("INSERT INTO chat VALUES($i,'Lan','会话$i','',900,1,0,'Saved')")
+                db.execSQL("INSERT INTO branch VALUES($i,1,0,'',0,1,-1,0)")
+                db.execSQL("INSERT INTO library VALUES('book$i','Book','书$i')")
+            }
+        }
+        reopen(path) { state ->
+            val page = state.sessionPage("", "Lan", 30)!!.first()
+            assertEquals((200 downTo 171).toList(), page.map { it.id })
+            assertEquals(100, state.sessionPage("会话100", null, 30)!!.first().single().id)
+            assertTrue(state.sessionPage("会话100", "Nan", 30)!!.first().isEmpty())
+            assertEquals("book200", state.shelfPage(Kind.Book, "书200", null, 30)!!.first().single().id)
+            val chat = state.chats.single { it.id == 100 }
+            state.open(chat)
+            assertEquals(100, state.sessionPage("", null, 30)!!.first().first().id)
+        }
+    }
+}

@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun PersonaShelf(
-    main: Persona?, others: List<Persona>, edit: (Persona) -> Unit, menu: @Composable (LibraryItem) -> Unit
+    main: Persona?, others: List<Persona>, previews: Map<String, String?>, edit: (Persona) -> Unit, menu: @Composable (LibraryItem) -> Unit
 ) {
     if (main == null && others.isEmpty()) {
         Text("暂无身份", Modifier.padding(vertical = RowPadding), color = Muted)
@@ -46,7 +46,7 @@ internal fun PersonaShelf(
                 }
                 Column(Modifier.fillMaxWidth().clickable { edit(main) }) {
                     LibraryCover(main.name, main.avatar, Modifier.fillMaxWidth().aspectRatio(2.5f).clip(RoundedCornerShape(CoverRadius)))
-                    PersonaName(main, Modifier.padding(top = 8.dp))
+                    PersonaName(main, previews[main.id], Modifier.padding(top = 8.dp))
                 }
             }
         }
@@ -62,7 +62,7 @@ internal fun PersonaShelf(
                     Modifier.fillMaxWidth().aspectRatio(1.4f).clip(RoundedCornerShape(GridCardRadius)))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!grid) LibraryCover(profile.name, profile.avatar, Modifier.size(64.dp).clip(CircleShape))
-                    PersonaName(profile, Modifier.weight(1f).padding(start = if (grid) 4.dp else IconGap), !grid)
+                    PersonaName(profile, previews[profile.id], Modifier.weight(1f).padding(start = if (grid) 4.dp else IconGap), !grid)
                     menu(profile.item)
                 }
             }
@@ -71,10 +71,11 @@ internal fun PersonaShelf(
 }
 
 @Composable
-private fun PersonaName(profile: Persona, modifier: Modifier, showBio: Boolean = true) {
+private fun PersonaName(profile: Persona, preview: String?, modifier: Modifier, showBio: Boolean = true) {
     Column(modifier) {
         Text(profile.name, style = RowTextStyle, fontWeight = Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (showBio && profile.bio.isNotBlank()) Text(profile.bio, color = Muted, maxLines = 2,
+        val bio = preview ?: profile.bioPreview
+        if (showBio && bio.isNotBlank()) Text(bio, color = Muted, maxLines = 2,
             overflow = TextOverflow.Ellipsis, fontSize = SectionTextStyle.fontSize)
     }
 }

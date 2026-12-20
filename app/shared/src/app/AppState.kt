@@ -23,6 +23,7 @@ import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.HistoryPageSize
 import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.MessageEvents
@@ -94,6 +95,13 @@ internal class AppState(
     var exportingChat by mutableStateOf<Conversation?>(null)
     var renamingChat by mutableStateOf<Conversation?>(null)
     var deletingChat by mutableStateOf<Conversation?>(null)
+    val persistent get() = store != null
+    suspend fun shelfPage(kind: Kind, query: String, preferred: String?, limit: Int) =
+        store?.writer?.awaitResult { library().shelf(kind.name, query, preferred, limit) }
+
+    suspend fun sessionPage(query: String, role: String?, limit: Int) =
+        store?.writer?.awaitResult { conversations().sessions(query, role, limit) }
+
     val sessions by derivedStateOf { chats.filter { it.status == ChatStatus.Saved } }
     private var choosingRole by mutableStateOf(false)
     val currentOrNull get() = chats.firstOrNull()?.takeUnless { choosingRole || it.status == ChatStatus.Hidden }
@@ -272,7 +280,11 @@ internal class AppState(
                 withContext(Dispatchers.Default) {
                     if (chat.tavernFrontend != null) launch { chat.role.tavernHelper }
                     chat.scripts
-                    tavern.session?.input
+                    if (chat.tavernEnabled) preloadTavernHistory(chat.storyPath)
+                    tavern.session?.let { session ->
+                        session.input
+                        session.needsWorker
+                    }
                 }
             }
             store.startup.mark("scripts-ready")
@@ -391,17 +403,32 @@ internal class AppState(
     }
 
     suspend fun loadHistory(chat: Conversation): Boolean {
-        if (chat.historyLoaded) return true
-        val history = store?.history(chat.id, chat.role) ?: return false
+        if (chat.historyLoaded) {
+            chat.messages.lastOrNull()?.page?.preload()
+            return true
+        }
+        val history = store?.history(chat.id, chat.role, chat.active.id, chat.historyPosition) ?: return false
         chat.restoreHistory(history.paths, history.lastRequest)
         return true
     }
 
     suspend fun open(chat: Conversation) {
-        if (loadHistory(chat) && chat in chats) selectChat(chat)
+        if (!loadHistory(chat) || chat !in chats) return
+        withContext(Dispatchers.Default) {
+            if (chat.tavernFrontend != null) launch { chat.role.tavernHelper }
+            chat.scripts
+            if (chat.branches.size > 1) chat.tree
+            if (chat.messages.size <= HistoryPageSize) chat.role.openings.size
+            if (chat.tavernEnabled) {
+                preloadTavernHistory(chat.storyPath)
+                chat.story
+            }
+        }
+        if (chat in chats) selectChat(chat)
     }
 
     private fun selectChat(chat: Conversation) {
+        currentOrNull?.takeIf { it !== chat }?.releasePages()
         if (choosingRole) {
             choosingRole = false
             store?.preference("choosingRole", false)
@@ -451,8 +478,8 @@ internal class AppState(
             }
             for (role in roles) {
                 library.remove(role.item, replacement?.item, chats)
-                if (filter == role) filter = null
-                if (roleDetail == role) roleDetail = library.roles.firstOrNull() ?: Role.Assistant
+                if (filter?.id == role.id) filter = null
+                if (roleDetail.id == role.id) roleDetail = library.roles.firstOrNull() ?: Role.Assistant
             }
             deletingChat = null
             deleting = null

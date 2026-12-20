@@ -63,7 +63,7 @@ internal class DataBackup(private val open: () -> InputStream) {
                     }
                     merge.finish()
                     val prefs = settings().preferences().associate { it.name to it.enabled }
-                    val saved = restore(readBuiltInPlugins(), prefs, StartupTimer())
+                    val saved = restore(readBuiltInPlugins(), prefs, StartupTimer(), importing = true)
                     // 导入时在事务内解析，损坏的预设或角色卡随整次导入回滚。
                     saved.library.settings.values.forEach { it.value }
                     saved.library.roles.forEach { role ->

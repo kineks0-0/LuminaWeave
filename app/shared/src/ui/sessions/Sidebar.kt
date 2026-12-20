@@ -33,6 +33,7 @@ internal fun Sidebar(state: AppState, drawer: DrawerState, close: () -> Unit) {
     val role = state.library.roles.firstOrNull { it.id == filter?.id }
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = drawer.isOpen && role != null) { filter = null }
+    val page = sessionPage(state, "", role?.id, recent = role == null)
     LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp)) {
         if (role == null) {
             item {
@@ -91,12 +92,12 @@ internal fun Sidebar(state: AppState, drawer: DrawerState, close: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
             }
         }
-        val sessions = if (role == null) state.sessions.take(8) else state.sessions.filter { it.role == role }
-        items(sessions, key = { it.id }) { chat ->
-            ChatRow(state, chat, showPortrait = role == null) {
+        items(page.rows, key = { it.first.id }) { (chat, preview) ->
+            ChatRow(state, chat, showPortrait = role == null, preview = preview) {
                 state.requestOpen(chat)
                 close()
             }
         }
+        if (page.more) item { LaunchedEffect(page.rows.size) { page.next() } }
     }
 }

@@ -1,5 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.library
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +30,15 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 @Composable
 internal fun RolePanel(state: AppState, closeDrawer: () -> Unit) {
     val role = state.roleDetail
+    var loaded by remember(role) { mutableStateOf(false) }
+    LaunchedEffect(role) {
+        withContext(Dispatchers.Default) {
+            role.bio
+            role.openings.size
+            role.scripts.size
+        }
+        loaded = true
+    }
     val roles = if (state.tab == Tab.Library) state.matchingRoles else emptyList()
     val index = roles.indexOf(role)
     var selected by remember(role.id, role.openings, role.defaultOpening) { mutableIntStateOf(role.defaultOpening) }
@@ -50,6 +61,7 @@ internal fun RolePanel(state: AppState, closeDrawer: () -> Unit) {
                     Glyph(AppIcons.ChevronRight, "下一个角色", tint = LocalContentColor.current)
                 }
             }
+            if (!loaded) return@Column
             if (role.bio.isNotBlank()) Text(role.bio, Modifier.fillMaxWidth(), color = Muted, textAlign = TextAlign.Center,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = ExcerptTextStyle.lineHeight)
             TextButton({ state.togglePin(role) }, Modifier.align(Alignment.CenterHorizontally)) {
@@ -61,7 +73,7 @@ internal fun RolePanel(state: AppState, closeDrawer: () -> Unit) {
                     Text("开场白", Modifier.weight(1f), style = LocalTextStyle.current.merge(SubheadingStyle))
                     if (role.openings.size > 1) OpeningPicker(role.openings, selected, { selected = it })
                 }
-                Text(role.greeting(selected, persona).ifBlank { "无开场白" },
+                Text(remember(role, selected, persona) { role.greeting(selected, persona).ifBlank { "无开场白" } },
                     Modifier.padding(top = 8.dp, bottom = 16.dp), style = LocalTextStyle.current.merge(ReadingTextStyle))
             }
             HorizontalDivider()
@@ -86,7 +98,7 @@ internal fun RolePanel(state: AppState, closeDrawer: () -> Unit) {
                 }
             }
         }
-        Box(Modifier.padding(vertical = RowPadding)) {
+        if (loaded) Box(Modifier.padding(vertical = RowPadding)) {
             Action("新建会话") {
                 state.start(role, selected)
                 closeDrawer()

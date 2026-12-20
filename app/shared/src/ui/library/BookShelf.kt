@@ -22,6 +22,7 @@ import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import io.github.kineks0_0.luminaweave.platform.rememberJsonSaver
 import io.github.kineks0_0.luminaweave.data.local.exportJson
+import io.github.kineks0_0.luminaweave.data.local.StoredList
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,10 +44,10 @@ internal fun BookShelf(
                 Column(Modifier.weight(1f).padding(start = IconGap)) {
                     Text(item.title, style = RowTextStyle, fontWeight = Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val scope = if (row.global) " · 全局" else ""
-                    val count by produceState<Int?>(null, row) {
-                        value = withContext(Dispatchers.Default) { row.book?.entries?.size ?: 0 }
-                    }
-                    Text("${count ?: "…"} 个条目 · ${row.owners} 个角色$scope",
+                    val entries = row.book?.entries
+                    val count = if (entries is StoredList) entries.knownSize else entries?.size
+                    val prefix = count?.let { "$it 个条目 · " }.orEmpty()
+                    Text("$prefix${row.owners} 个角色$scope",
                         Modifier.padding(top = 6.dp), color = Muted, fontSize = SectionTextStyle.fontSize)
                 }
                 menu(item)
@@ -95,6 +96,11 @@ internal fun BookPage(state: AppState, id: String) {
     val library = state.library
     val item = library.items.firstOrNull { it.id == id } ?: return
     val book = library.book(item)
+    val ready by produceState(false, book) {
+        withContext(Dispatchers.IO) { book.entries.firstOrNull() }
+        value = true
+    }
+    if (!ready) return
     var editing by remember { mutableStateOf(false) }
     var search by remember(id) { mutableStateOf(false) }
     var query by remember(id) { mutableStateOf("") }
@@ -132,9 +138,11 @@ internal fun BookPage(state: AppState, id: String) {
             Glyph(AppIcons.ChevronRight, size = 18)
         }
         if (search) SearchRow("搜索名称、正文或关键词", query, { query = it })
-        val results = book.entries.withIndex().filter { (_, entry) ->
-            query.isBlank() || entry.title.contains(query, true) || entry.text.contains(query, true) ||
-                entry.keys.any { it.contains(query, true) } || entry.secondaryKeys.any { it.contains(query, true) }
+        val results = remember(book, query) {
+            book.entries.withIndex().filter { (_, entry) ->
+                query.isBlank() || entry.title.contains(query, true) || entry.text.contains(query, true) ||
+                    entry.keys.any { it.contains(query, true) } || entry.secondaryKeys.any { it.contains(query, true) }
+            }
         }
         if (results.isEmpty()) Text(if (query.isBlank()) "暂无条目" else "没有找到条目", color = Muted)
         LazyColumn(state = scroll) {

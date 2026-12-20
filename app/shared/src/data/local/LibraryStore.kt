@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.data.local
 
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.character.RoleText
 import io.github.kineks0_0.luminaweave.domain.library.ChatBooks
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
@@ -16,15 +17,19 @@ import io.github.kineks0_0.luminaweave.domain.worldbook.KeyCondition
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
 import kotlinx.serialization.json.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 
-internal suspend fun LibraryDao.readLibrary(seed: Boolean): LibraryData {
+private fun <T> stored(read: suspend () -> T) = lazy { runBlocking(Dispatchers.IO) { read() } }
+
+internal suspend fun LibraryDao.readLibrary(seed: Boolean, eagerCards: Boolean, currentRole: String?): LibraryData {
     val data = LibraryData()
     for (row in libraryItems()) data.items.add(LibraryItem(row.id, Kind.valueOf(row.kind), row.title))
     if (seed && data.items.isEmpty()) {
         data.seed()
         data.items.forEach { addItem(it) }
     } else {
-        readCards(data)
+        readCards(data, eagerCards, currentRole)
         readProfiles(data)
         readBooks(data)
         readBookLinks(data)
@@ -60,33 +65,38 @@ private suspend fun LibraryDao.readBookLinks(data: LibraryData) {
     }
 }
 
-private suspend fun LibraryDao.readCards(data: LibraryData) {
+private suspend fun LibraryDao.readCards(data: LibraryData, eager: Boolean, currentRole: String?) {
     for (row in cards()) {
         val id = row.id
-        val savedScripts = row.scripts?.let { raw -> StoredList { Json.parseToJsonElement(raw).scripts() } }
-        if (id == Role.Assistant.id && row.bio == null) {
+        if (id == Role.Assistant.id && !row.hasCard) {
+            val raw = scripts(id)
             val role = Role.Assistant
-            data.roles.add(savedScripts?.let { role.copy(scripts = it) } ?: role)
+            data.roles.add(if (raw == null) role else role.copy(scripts = StoredList { Json.parseToJsonElement(raw).scripts() }))
             continue
         }
-        val openings = row.openings.orEmpty().let { raw ->
-            StoredList { Json.parseToJsonElement(raw).jsonArray.map { it.jsonPrimitive.content } }
-        }
+        val card = if (eager || id == currentRole || row.openingIds == "[]") lazyOf(card(id)) else stored { card(id) }
         val ids = Json.parseToJsonElement(row.openingIds.orEmpty()).jsonArray.map { it.jsonPrimitive.int }
-        val original = row.original.orEmpty().ifEmpty { null }
-        val scripts = savedScripts ?: original?.let { raw ->
-            StoredList {
-                val root = Json.parseToJsonElement(raw.removePrefix("\uFEFF")).jsonObject
-                ((root["data"] as? JsonObject) ?: root).scriptList()
+        val openings = StoredList {
+            Json.parseToJsonElement(card.value.openings).jsonArray.map { it.jsonPrimitive.content }
+        }
+        val scripts = if (eager || id == currentRole) lazyOf(scripts(id)) else stored { scripts(id) }
+        val rules = StoredList {
+            scripts.value?.let { Json.parseToJsonElement(it).scripts() } ?: run {
+                val raw = card.value.original
+                if (raw.isEmpty()) emptyList() else {
+                    val root = Json.parseToJsonElement(raw.removePrefix("\uFEFF")).jsonObject
+                    ((root["data"] as? JsonObject) ?: root).scriptList()
+                }
             }
-        }.orEmpty()
+        }
         data.roles.add(Role(
-            id = id, title = row.title, bio = row.bio.orEmpty(), personality = row.personality.orEmpty(),
-            scenario = row.scenario.orEmpty(), examples = row.examples.orEmpty(),
-            openings = openings, openingIds = ids.ifEmpty { openings.indices.toList() },
-            defaultOpening = row.chosen ?: 0,
+            id = id, title = row.title, openings = openings,
+            openingIds = ids.ifEmpty { openings.indices.toList() }, defaultOpening = row.chosen ?: 0,
             avatar = if (row.hasAvatar == true) LibraryImage.Stored(id, ::characterAvatar) else null,
-            originalJson = original, scripts = scripts
+            scripts = rules, detail = lazy {
+                val content = card.value
+                RoleText(content.bio, content.personality, content.scenario, content.examples, content.original.ifEmpty { null })
+            }
         ))
     }
 }
@@ -98,22 +108,21 @@ private suspend fun LibraryDao.addItem(item: LibraryItem) =
 internal class StoredList<T>(private val count: Int? = null, load: () -> List<T>) : AbstractList<T>() {
     private val content = lazy(load)
     val parsed get() = content.isInitialized()
+    val knownSize get() = count ?: if (parsed) content.value.size else null
     override val size get() = count ?: content.value.size
     override fun get(index: Int) = content.value[index]
 }
 
 private suspend fun LibraryDao.readBooks(data: LibraryData) {
-    val entries = allEntries().groupBy { it.book }
     for (row in worldBooks()) {
         val id = row.id
-        val raw = row.original.orEmpty()
-        val imported = StoredList { readWorldBook(id, row.title, raw).entries }
+        val raw = stored { bookOriginal(id).orEmpty() }
+        val imported = StoredList { readWorldBook(id, row.title, raw.value).entries }
         val original = WorldBook(id, row.title, imported, raw)
         data.worldBooks[id] = if (!row.edited) original else {
-            val rows = entries[id].orEmpty()
-            val edited = StoredList(rows.size) {
-                val saved = decodeEntries(rows, row.rules)
-                if (row.original == null) saved else original.restoreLockedEntries(saved)
+            val edited = StoredList(row.entryCount) {
+                val saved = runBlocking(Dispatchers.IO) { decodeEntries(entries(id), rules(id)) }
+                if (raw.value.isEmpty()) saved else original.restoreLockedEntries(saved)
             }
             original.copy(entries = edited, cover = if (row.hasCover) LibraryImage.Stored(id, ::bookCover) else null)
         }
@@ -149,8 +158,9 @@ private suspend fun LibraryDao.writeEntries(id: String, entries: List<WorldEntry
 private suspend fun LibraryDao.readProfiles(data: LibraryData) {
     for (row in profiles()) {
         val id = row.id
-        data.profiles[id] = if (row.bio == null) Persona(id, row.title)
-            else Persona(id, row.title, row.bio, if (row.hasAvatar == true) LibraryImage.Stored(id, ::personaAvatar) else null)
+        data.profiles[id] = if (!row.hasProfile) Persona(id, row.title)
+            else Persona(id, row.title, "", if (row.hasAvatar == true) LibraryImage.Stored(id, ::personaAvatar) else null,
+                stored { personaBio(id).orEmpty() })
     }
 }
 

@@ -117,6 +117,7 @@ internal fun ExportChatDialog(state: AppState) {
                     val content = withContext(Dispatchers.Default) {
                         if (asJson) chat.chatJson(card) else chat.chatText()
                     }
+                    if (chat !== state.currentOrNull) chat.releasePages()
                     val name = chat.title.replace('/', '_').replace('\\', '_')
                     if (asJson) saveJson(name, content) else saveText(name, content)
                 } else failed = true

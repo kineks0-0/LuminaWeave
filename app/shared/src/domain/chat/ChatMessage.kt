@@ -7,18 +7,46 @@ import java.util.Locale
 // FurryBar 不含时区，保留消息产生时的本地时间。
 internal fun messageTime() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date())
 
+internal const val HistoryPageSize = 50
+
+internal data class MessageBody(val text: String, val extensions: Map<String, MessageExtension>)
+
+internal interface MessagePage {
+    val loaded: Boolean
+    fun body(id: Int): MessageBody
+    suspend fun preload()
+    fun release()
+}
+
 /** 消息 ID 在会话内唯一。多个分支共享同一段历史时，沿用相同的消息 ID。 */
 internal data class ChatMessage(
     val id: Int,
     val parentId: Int,
     val fromUser: Boolean,
-    val text: String,
-    val interrupted: Boolean = false,
-    val contentRevision: Int = 0,
-    val extensions: Map<String, MessageExtension> = emptyMap(),
-    val senderId: String? = null,
-    val sentAt: String? = null
+    private val content: MessageBody?,
+    val interrupted: Boolean,
+    val contentRevision: Int,
+    val page: MessagePage?,
+    val senderId: String?,
+    val sentAt: String?
 ) {
+    constructor(
+        id: Int, parentId: Int, fromUser: Boolean, text: String,
+        interrupted: Boolean = false, contentRevision: Int = 0,
+        extensions: Map<String, MessageExtension> = emptyMap(), senderId: String? = null, sentAt: String? = null
+    ) : this(id, parentId, fromUser, MessageBody(text, extensions), interrupted, contentRevision, null, senderId, sentAt)
+
+    private val body get() = content ?: checkNotNull(page).body(id)
+    val text get() = body.text
+    val extensions get() = body.extensions
+
+    fun copy(
+        text: String, id: Int = this.id, interrupted: Boolean = this.interrupted,
+        contentRevision: Int = this.contentRevision, extensions: Map<String, MessageExtension> = this.extensions
+    ) = ChatMessage(id, parentId, fromUser, text, interrupted, contentRevision, extensions, senderId, sentAt)
+
+    fun copy(extensions: Map<String, MessageExtension>) = copy(text = text, extensions = extensions)
+
     fun extension(owner: String): String? =
         extensions[owner]?.takeIf { it.basedOnRevision == contentRevision }?.payload
 }

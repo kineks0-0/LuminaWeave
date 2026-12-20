@@ -27,7 +27,10 @@ internal fun PluginLogPage(session: TavernSession?, close: () -> Unit) {
     val entries by PluginLog.entries.collectAsState()
     var query by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
-    val filtered = entries.filter { it.toString().contains(query.trim(), ignoreCase = true) }
+    val filtered = remember(entries, query) {
+        val term = query.trim()
+        if (term.isEmpty()) entries else entries.filter { it.toString().contains(term, ignoreCase = true) }
+    }
     DetailPage("日志查看器", close, actions = {
         Row {
             if (session != null) TextButton({ variables = true }) { Text("变量") }

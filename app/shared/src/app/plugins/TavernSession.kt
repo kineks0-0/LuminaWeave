@@ -124,7 +124,8 @@ internal class TavernSession(
     val needsWorker by derivedStateOf {
         scripts.any { !it.browser } || input?.get("initvars")?.jsonArray?.isNotEmpty() == true ||
             (background ?: chat.storyPath).any {
-                !it.fromUser && (it.text.contains("<UpdateVariable", true) || it.text.contains("<initvar", true))
+                !it.fromUser && '<' in it.text &&
+                    (it.text.contains("<UpdateVariable", true) || it.text.contains("<initvar", true))
             }
     }
 
@@ -137,6 +138,7 @@ internal class TavernSession(
         val initial = changes["initial"]?.jsonObject
         var stat = initial
         val stats = buildMap {
+            if (changes.isEmpty()) return@buildMap
             for ((i, message) in data.getValue("messages").jsonArray.withIndex()) {
                 stat = changes[i.toString()]?.jsonObject ?: stat
                 stat?.let { put(message.jsonObject.getValue("key").jsonPrimitive.content, it) }

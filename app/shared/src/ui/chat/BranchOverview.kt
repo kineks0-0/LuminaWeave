@@ -53,7 +53,11 @@ internal fun BranchOverview(chat: Conversation, close: () -> Unit) {
                             .padding(horizontal = 12.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(message.text, Modifier.weight(1f), style = LocalTextStyle.current.merge(ExcerptTextStyle),
+                        val preview by produceState("", message) {
+                            message.page?.preload()
+                            value = message.text
+                        }
+                        Text(preview, Modifier.weight(1f), style = LocalTextStyle.current.merge(ExcerptTextStyle),
                             color = if (onPath) Ink else Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (selected) Glyph(AppIcons.Check, "当前节点", 20)
                     }

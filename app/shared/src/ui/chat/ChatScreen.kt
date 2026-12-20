@@ -63,6 +63,9 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
         }
         return
     }
+    DisposableEffect(chat) {
+        onDispose { chat.releasePages() }
+    }
     val ready = state.startup == StartupState.Ready
     if (ready && state.panel == null && chat.draft.isNotBlank()) {
         chat.memory.chatModel?.let { TokenPrompt(it) }

@@ -13,23 +13,51 @@ internal fun expandNames(text: String, character: String, user: String?): String
         if (token.groupValues[1].equals("char", ignoreCase = true)) character else user ?: "用户"
     }
 
+internal data class RoleText(
+    val bio: String, val personality: String, val scenario: String, val examples: String, val originalJson: String?
+)
+
 /** id 是会话和资料库共用的稳定引用，改名与修改开场白不会改写已有消息。 */
-internal data class Role(
+internal class Role(
     val id: String,
     val title: String,
-    val bio: String = "",
+    bio: String = "",
     val openings: List<String> = listOf(""),
     val defaultOpening: Int = 0,
-    val personality: String = "",
-    val scenario: String = "",
-    val examples: String = "",
+    personality: String = "",
+    scenario: String = "",
+    examples: String = "",
     val avatar: LibraryImage? = null,
-    val originalJson: String? = null,
+    originalJson: String? = null,
     val openingIds: List<Int> = openings.indices.toList(),
-    val scripts: List<RegexScript> = emptyList()
+    val scripts: List<RegexScript> = emptyList(),
+    detail: Lazy<RoleText>? = null
 ) {
+    val bioPreview = bio.take(120)
+    private val text = detail ?: lazyOf(RoleText(bio, personality, scenario, examples, originalJson))
+    val bio get() = text.value.bio
+    val personality get() = text.value.personality
+    val scenario get() = text.value.scenario
+    val examples get() = text.value.examples
+    val originalJson get() = text.value.originalJson
+
+    override fun equals(other: Any?) = this === other || other is Role && id == other.id &&
+        title == other.title && avatar == other.avatar && defaultOpening == other.defaultOpening &&
+        openingIds == other.openingIds && text.value == other.text.value &&
+        openings == other.openings && scripts == other.scripts
+
+    override fun hashCode() = id.hashCode()
+
+    fun copy(
+        id: String = this.id, title: String = this.title, bio: String = this.bio,
+        openings: List<String> = this.openings, defaultOpening: Int = this.defaultOpening,
+        personality: String = this.personality, scenario: String = this.scenario, examples: String = this.examples,
+        avatar: LibraryImage? = this.avatar, originalJson: String? = this.originalJson,
+        openingIds: List<Int> = this.openingIds, scripts: List<RegexScript> = this.scripts
+    ) = Role(id, title, bio, openings, defaultOpening, personality, scenario, examples, avatar, originalJson, openingIds, scripts)
+
     val opening get() = openings[defaultOpening]
-    val tavernHelper by lazy { readTavernHelper(originalJson) }
+    val tavernHelper by lazy { readTavernHelper(this.originalJson) }
     val tavernScripts get() = tavernHelper.scripts
 
     fun greeting(index: Int, persona: String?): String =

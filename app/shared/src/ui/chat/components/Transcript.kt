@@ -41,6 +41,8 @@ import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.components.motionTween
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import io.github.kineks0_0.luminaweave.domain.chat.HistoryPageSize
 
 private val JumpThreshold = 48.dp
 
@@ -59,14 +61,36 @@ internal fun Transcript(
     val display = remember(chat, chat.active) { MessageDisplay(chat) }
     val measurer = rememberTextMeasurer(cacheSize = 48)
     val requestLog = chat.requestLog()
-    val tree = chat.tree
+    val tree = if (chat.branches.size > 1) chat.tree else null
     val inHistory = chat.inHistory
     // 重组前可能先测量列表，消息快照要与等待占位保持一致。
-    val messages = if (inHistory) chat.messages else chat.active.messages.toList()
+    val path = if (inHistory) chat.messages else chat.active.messages.toList()
+    var first by remember(chat, chat.active, chat.historyPosition, initialMessageId) {
+        val target = initialMessageId?.let { id -> path.indexOfFirst { it.id == id } } ?: -1
+        mutableIntStateOf(if (target >= 0) target else (path.size - HistoryPageSize).coerceAtLeast(0))
+    }
+    val offset = first.coerceAtMost(path.size)
+    val messages = path.subList(offset, path.size)
+    var ready by remember(chat, chat.active, chat.historyPosition, initialMessageId) {
+        mutableStateOf(messages.take(HistoryPageSize).none { it.page?.loaded == false })
+    }
+    if (!ready) {
+        LaunchedEffect(chat, chat.active, chat.historyPosition, initialMessageId) {
+            messages.take(HistoryPageSize).mapNotNull { it.page }.distinct().forEach { it.preload() }
+            ready = true
+        }
+        return
+    }
     val receiving = chat.generatingBranch == chat.active && !inHistory
     val awaiting = chat.active.awaitingFirstChunk && !inHistory
     val bottomIndex = messages.size + if (awaiting) 1 else 0
     val scroll = rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex)
+    if (offset > 0) LaunchedEffect(chat, chat.active, chat.historyPosition, offset) {
+        snapshotFlow { scroll.layoutInfo.visibleItemsInfo.firstOrNull()?.index }.first { it != null && it <= 5 }
+        val start = (offset - HistoryPageSize).coerceAtLeast(0)
+        path.subList(start, offset).mapNotNull { it.page }.distinct().forEach { it.preload() }
+        first = start
+    }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val availableHeight = remember(scroll) { derivedStateOf { scroll.layoutInfo.viewportSize.height } }
@@ -140,10 +164,10 @@ internal fun Transcript(
             itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
                 val depth = messages.lastIndex - index
                 val streaming = depth == 0 && receiving && !message.fromUser
-                val options = tree.siblings(message)
+                val options = tree?.siblings(message).orEmpty()
                 val hasSiblings = options.size > 1
                 val openingPicker = chooseOpening != null && message.parentId == 0 && chat.openings.size > 1 &&
-                    options.count { it.target.opening == chat.active.opening } == 1
+                    (tree == null || options.count { it.target.opening == chat.active.opening } == 1)
                 val divider = !openingPicker && hasSiblings && message.fromUser && message.id != options.first().message.id
                 val expand: () -> Unit = {
                     if (hasSiblings) expanded = if (expanded == message.id) null else message.id
@@ -194,7 +218,7 @@ internal fun Transcript(
                         BranchPicker(chat, options, message, expand)
                         if (expanded == message.id) BranchChoices(chat, message, options, overview) { expanded = null }
                     }
-                    val at = index + 1
+                    val at = offset + index + 1
                     val records = summaries[at].orEmpty()
                     for (record in records) MemoryEntry(record, availableHeight, records.size > 1)
                     if (compression?.at == at) CompressionStatus(chat, compression, retryCompression)
@@ -235,7 +259,7 @@ internal fun Transcript(
             item(key = "transcript_end") { Spacer(Modifier) }
         }
 
-        if (!receiving) PreloadTavernPages(chat, scroll, display)
+        if (!receiving) PreloadTavernPages(chat, scroll, display, messages)
 
         // 流式思考展开且内容顶部滚出视口上方时，显示吸顶折叠头。
         val showStickyHeader by remember(awaiting, receiving, pendingReasoningExpanded, headerHeightPx) {

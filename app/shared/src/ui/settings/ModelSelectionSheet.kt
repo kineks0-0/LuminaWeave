@@ -59,8 +59,11 @@ internal fun ModelSelectionSheet(
     var manual by remember { mutableStateOf(false) }
     val ids = remember(options, initial, selected) { (options.available + initial + selected).distinct() }
     val term = query.trim()
-    val matches = ids.filter { it.contains(term, ignoreCase = true) && (!onlySelected || it in selected) }
-    val selectable = matches.filterNot { it in existing }
+    val matches = remember(ids, term, onlySelected, selected) {
+        if (term.isEmpty() && !onlySelected) ids
+        else ids.filter { it.contains(term, ignoreCase = true) && (!onlySelected || it in selected) }
+    }
+    val selectable = remember(matches, existing) { matches.filterNot { it in existing } }
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = PanelSurface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = SheetInset).padding(bottom = RowPadding)) {

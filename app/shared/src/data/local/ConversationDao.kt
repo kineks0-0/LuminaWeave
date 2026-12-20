@@ -10,11 +10,30 @@ internal interface ConversationDao {
     @Query("SELECT * FROM request_scope WHERE chat=:chat")
     suspend fun requestScope(chat: Int): RequestScopeRow?
 
+    @Query("""SELECT c.id, substr(m.body, 1, 120) AS preview
+        FROM chat c LEFT JOIN library l ON l.id=c.role
+        LEFT JOIN branch b ON b.chat=c.id AND b.id=c.active
+        LEFT JOIN message m ON m.chat=c.id AND m.id=CASE WHEN c.node=0 THEN b.tip ELSE c.node END
+        WHERE c.status='Saved' AND (:role IS NULL OR c.role=:role)
+        AND (:query='' OR instr(lower(c.title), lower(:query))>0 OR instr(lower(l.title), lower(:query))>0)
+        ORDER BY c.recent DESC, c.id DESC LIMIT :limit""")
+    fun sessions(query: String, role: String?, limit: Int): kotlinx.coroutines.flow.Flow<List<SessionPreview>>
+
     @Query("""SELECT c.*, substr(m.body, 1, 120) AS preview
         FROM chat c LEFT JOIN branch b ON b.chat=c.id AND b.id=c.active
         LEFT JOIN message m ON m.chat=c.id AND m.id=CASE WHEN c.node=0 THEN b.tip ELSE c.node END
-        ORDER BY c.status='Hidden', c.recent DESC""")
+            AND c.id IN (SELECT id FROM chat ORDER BY status='Hidden', recent DESC, id DESC LIMIT 30)
+        ORDER BY c.status='Hidden', c.recent DESC, c.id DESC""")
     suspend fun chats(): List<ChatPreview>
+
+    @Query("SELECT id,parent,fromUser,interrupted,revision,sender,sentAt FROM message WHERE chat=:chat ORDER BY id DESC")
+    suspend fun nodes(chat: Int): List<MessageNode>
+
+    @Query("SELECT * FROM message WHERE chat=:chat AND id IN (:ids)")
+    suspend fun page(chat: Int, ids: List<Int>): List<MessageRow>
+
+    @Query("SELECT * FROM message_extension WHERE chat=:chat AND message IN (:ids)")
+    suspend fun pageExtensions(chat: Int, ids: List<Int>): List<MessageExtensionRow>
 
     @Query("SELECT * FROM message_extension WHERE chat=:chat")
     suspend fun extensions(chat: Int): List<MessageExtensionRow>
@@ -134,5 +153,12 @@ internal interface ConversationDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun addMissingMessage(row: MessageRow)
 }
+
+internal class MessageNode(
+    val id: Int, val parent: Int, val fromUser: Boolean, val interrupted: Boolean,
+    val revision: Int, val sender: String?, val sentAt: String?
+)
+
+internal data class SessionPreview(val id: Int, val preview: String?)
 
 internal class ChatPreview(@Embedded val chat: ChatRow, val preview: String?)

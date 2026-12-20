@@ -55,19 +55,20 @@ internal class ChatStore private constructor(internal val writer: StorageWriter)
 }
 
 internal suspend fun ChatDatabase.restore(
-    builtIns: List<PluginPackage>, prefs: Map<String, Int>, startup: StartupTimer
+    builtIns: List<PluginPackage>, prefs: Map<String, Int>, startup: StartupTimer, importing: Boolean = false
 ): ChatStore.Saved {
     val version = settings().legacyVersion()
     if (version != null && version < 13) library().migrateBooks(version)
     val previousVersion = version ?: 15
     val initial = "initialized" !in prefs && library().libraryItems().isEmpty()
     if ("initialized" !in prefs) settings().putPreference(PreferenceRow("initialized", 1))
-    val library = library().readLibrary(initial)
+    val previews = conversations().chats()
+    val library = library().readLibrary(initial, importing || previousVersion < 4, previews.firstOrNull()?.chat?.role)
     startup.mark("library")
     presets().readPresets(library)
     models().readModels(library)
     startup.mark("presets-models")
-    val chats = conversations().readChats(library, previousVersion)
+    val chats = conversations().readChats(previews, library, previousVersion)
     startup.mark("conversations")
     applySettings(library, previousVersion, prefs)
     val updates = settings().updates()?.let {

@@ -20,6 +20,7 @@ import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.data.local.importBook
+import io.github.kineks0_0.luminaweave.data.local.ShelfPreview
 import kotlinx.coroutines.*
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
@@ -41,6 +42,39 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 
 private enum class LibrarySection(val label: String) {
     Character("角色"), Book("世界书"), Persona("我的身份"), Scripts("正则"), Plugins("我的插件")
+}
+
+@Composable
+private fun shelf(state: AppState, section: LibrarySection): Pair<Map<String, String?>?, @Composable (LibraryItem) -> Unit> {
+    val kind = when (section) {
+        LibrarySection.Character -> Kind.Character
+        LibrarySection.Persona -> Kind.Persona
+        LibrarySection.Book -> Kind.Book
+        else -> return null to {}
+    }
+    val query = when (kind) {
+        Kind.Character -> state.roleSearch.trim()
+        Kind.Book -> state.bookSearch.trim()
+        else -> ""
+    }
+    val preferred = if (kind == Kind.Persona) state.library.defaultPersona else null
+    return key(kind, query, preferred) {
+        var limit by remember { mutableIntStateOf(30) }
+        var rows by remember { mutableStateOf<List<ShelfPreview>>(emptyList()) }
+        LaunchedEffect(limit) {
+            state.shelfPage(kind, query, preferred, limit + 1)?.collect { rows = it }
+        }
+        val previews = remember(rows, limit) {
+            if (state.persistent) rows.take(limit).associate { it.id to it.preview } else null
+        }
+        val menu: @Composable (LibraryItem) -> Unit = { item ->
+            if (rows.size > limit && rows[limit - 1].id == item.id) {
+                LaunchedEffect(limit) { limit += 30 }
+            }
+            ItemMenu(state, item)
+        }
+        previews to menu
+    }
 }
 
 @Composable
@@ -82,16 +116,22 @@ internal fun Library(state: AppState) {
             }
         }
         UnderlineTabs(sections.map { it.label }, pager, edgePadding = PageInset)
-        val menu: @Composable (LibraryItem) -> Unit = { ItemMenu(state, it) }
         TabPager(pager, Modifier.fillMaxSize(), retainedPage = LibrarySection.Character.ordinal) { index ->
             val section = sections[index]
+            val (page, menu) = shelf(state, section)
             val inset = if (section == LibrarySection.Character) 0.dp else PageInset
             Column(Modifier.fillMaxSize().padding(horizontal = inset)) {
                 when (section) {
-                    LibrarySection.Character -> CharacterShelf(state.matchingRoles, state.roleSearch, state.roleGrid,
+                    LibrarySection.Character -> CharacterShelf(
+                        page?.let { rows ->
+                            state.library.roles.asSequence().filter { it.id in rows }.take(rows.size).toList()
+                        } ?: state.matchingRoles,
+                        page.orEmpty(), state.roleSearch, state.roleGrid,
                         { state.roleSearch = it }, { state.roleGrid = it }, state::show, menu)
-                    LibrarySection.Persona -> PersonaShelf(state.defaultProfile, state.otherProfiles, { persona = it }, menu)
-                    LibrarySection.Book -> BookShelf(state.matchingBooks, state.bookSearch,
+                    LibrarySection.Persona -> PersonaShelf(state.defaultProfile,
+                        state.otherProfiles.filter { page == null || it.id in page }, page.orEmpty(), { persona = it }, menu)
+                    LibrarySection.Book -> BookShelf(
+                        state.matchingBooks.filter { page == null || it.item.id in page }, state.bookSearch,
                         { state.bookSearch = it }, { state.bookId = it }, menu)
                     LibrarySection.Scripts -> ScriptLibrary(state)
                     LibrarySection.Plugins -> PluginShelf(state)
@@ -127,7 +167,7 @@ internal fun CharacterImportError(state: AppState) {
 
 @Composable
 private fun CharacterShelf(
-    roles: List<Role>, query: String, grid: Boolean, search: (String) -> Unit, setGrid: (Boolean) -> Unit,
+    roles: List<Role>, previews: Map<String, String?>, query: String, grid: Boolean, search: (String) -> Unit, setGrid: (Boolean) -> Unit,
     show: (Role) -> Unit, menu: @Composable (LibraryItem) -> Unit
 ) {
     val listScroll = rememberLazyGridState()
@@ -144,13 +184,13 @@ private fun CharacterShelf(
         return
     }
     FadeThrough(grid, Modifier.fillMaxSize()) { showGrid ->
-        CharacterItems(roles, showGrid, if (showGrid) gridScroll else listScroll, show, menu)
+        CharacterItems(roles, previews, showGrid, if (showGrid) gridScroll else listScroll, show, menu)
     }
 }
 
 @Composable
 private fun CharacterItems(
-    roles: List<Role>, grid: Boolean, scroll: LazyGridState, show: (Role) -> Unit,
+    roles: List<Role>, previews: Map<String, String?>, grid: Boolean, scroll: LazyGridState, show: (Role) -> Unit,
     menu: @Composable (LibraryItem) -> Unit
 ) {
     LazyVerticalGrid(GridCells.Fixed(if (grid) 2 else 1), state = scroll,
@@ -174,7 +214,8 @@ private fun CharacterItems(
                     Portrait(role, Modifier.size(ListPortraitSize).clip(CircleShape))
                     Column(Modifier.weight(1f).padding(start = IconGap)) {
                         Text(role.title, style = RowTextStyle, fontWeight = Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (role.bio.isNotBlank()) Text(role.bio, Modifier.padding(top = 4.dp),
+                        val preview = previews[role.id] ?: role.bioPreview
+                        if (preview.isNotBlank()) Text(preview, Modifier.padding(top = 4.dp),
                             maxLines = 1, overflow = TextOverflow.Ellipsis, color = SecondaryInk, fontSize = ValueTextSize)
                     }
                     menu(role.item)

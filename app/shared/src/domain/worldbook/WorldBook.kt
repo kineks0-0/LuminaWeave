@@ -30,9 +30,18 @@ internal data class WorldBook(
     val id: String,
     val title: String,
     val entries: List<WorldEntry> = emptyList(),
-    val originalJson: String = "",
+    private val original: Lazy<String>,
     val cover: LibraryImage? = null
 ) {
+    constructor(id: String, title: String, entries: List<WorldEntry> = emptyList(),
+                originalJson: String = "", cover: LibraryImage? = null) :
+        this(id, title, entries, lazyOf(originalJson), cover)
+    val originalJson get() = original.value
+    override fun equals(other: Any?) = this === other || other is WorldBook && id == other.id &&
+        title == other.title && cover == other.cover && entries == other.entries && originalJson == other.originalJson
+    override fun hashCode() = id.hashCode()
+
+
     // 每本书独立排序，同序保留原先的条目顺序，未指定的排在最后。
     val orderedEntries by lazy { entries.sortedBy { it.insertionOrder ?: Double.POSITIVE_INFINITY } }
 }

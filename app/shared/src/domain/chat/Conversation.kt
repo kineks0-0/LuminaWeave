@@ -128,7 +128,14 @@ internal class Conversation(
         private set
     private var pendingPreview by mutableStateOf(pendingPreview)
     val historyLoaded get() = pendingPreview == null
-    val sessionPreview get() = pendingPreview?.ifEmpty { null } ?: messages.lastOrNull()?.text
+    val sessionPreview get() = pendingPreview?.ifEmpty { null }
+        ?: messages.lastOrNull()?.takeUnless { it.page?.loaded == false }?.text?.take(120)
+
+    fun releasePages() {
+        branches.forEach { branch ->
+            branch.messages.forEach { it.page?.release() }
+        }
+    }
 
     fun restoreHistory(paths: List<Branch>, request: RequestSnapshot?) {
         if (historyLoaded) return

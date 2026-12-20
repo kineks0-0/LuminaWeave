@@ -27,6 +27,8 @@ import io.github.kineks0_0.luminaweave.platform.*
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.serialization.json.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 
 @Composable
@@ -50,7 +52,10 @@ internal fun ScriptLibrary(state: AppState) {
         if (roles.isEmpty()) Text("没有找到角色", color = Muted)
         LazyColumn {
             items(roles, key = { it.id }) { role ->
-                PanelRow(AppIcons.User, role.title, "${role.scripts.size} 条") {
+                val count by produceState<Int?>(null, role) {
+                    value = withContext(Dispatchers.IO) { role.scripts.size }
+                }
+                PanelRow(AppIcons.User, role.title, count?.let { "$it 条" }.orEmpty()) {
                     state.scriptOwner = ScriptOwner(ScriptSource.Character, role.id)
                 }
             }

@@ -12,6 +12,14 @@ import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import io.github.kineks0_0.luminaweave.domain.prompt.RequestScope
 import io.github.kineks0_0.luminaweave.domain.prompt.RequestSnapshot
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
+import io.github.kineks0_0.luminaweave.domain.chat.HistoryPageSize
+import io.github.kineks0_0.luminaweave.domain.chat.MessageBody
+import io.github.kineks0_0.luminaweave.domain.chat.MessagePage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
 internal class SavedChat(
@@ -29,10 +37,10 @@ internal class SavedChat(
 
 internal class ConversationHistory(val paths: List<Branch>, val lastRequest: RequestSnapshot?)
 
-internal suspend fun ConversationDao.readChats(library: LibraryData, previousVersion: Int): List<SavedChat> {
+internal suspend fun ConversationDao.readChats(previews: List<ChatPreview>, library: LibraryData, previousVersion: Int): List<SavedChat> {
     val chats = mutableListOf<SavedChat>()
     val branches = allBranches().groupBy { it.chat }
-    for (entry in chats()) {
+    for (entry in previews) {
         val row = entry.chat
         val id = row.id
         val role = library.role(row.role)
@@ -44,7 +52,7 @@ internal suspend fun ConversationDao.readChats(library: LibraryData, previousVer
             role = role,
             title = row.title,
             time = row.time,
-            paths = if (full) readBranches(id, paths, role, library.takeIf { previousVersion < 4 })
+            paths = if (full) readBranches(id, paths, role, library.takeIf { previousVersion < 4 }, row.active, row.node)
                 else paths.map { it.branch(emptyList()) },
             selectedBranchId = row.active,
             node = row.node,
@@ -56,10 +64,104 @@ internal suspend fun ConversationDao.readChats(library: LibraryData, previousVer
     return chats
 }
 
-internal suspend fun ChatStore.history(chatId: Int, role: Role): ConversationHistory? = writer.awaitResult {
+internal suspend fun ChatStore.history(chatId: Int, role: Role, active: Int? = null, node: Int = 0): ConversationHistory? = writer.awaitResult {
     with(conversations()) {
-        ConversationHistory(readBranches(chatId, branches(chatId), role), readLastRequest(chatId))
+        ConversationHistory(readBranches(chatId, branches(chatId), role, active = active, node = node), readLastRequest(chatId))
     }
+}
+
+private class HistoryPage(
+    private val dao: ConversationDao, private val chat: Int, private val ids: List<Int>
+) : MessagePage {
+    @Volatile private var bodies: Map<Int, MessageBody>? = null
+
+    private val loading = Mutex()
+    override val loaded get() = bodies != null
+
+    private suspend fun read(ids: List<Int>): Map<Int, MessageBody> {
+        val extensions = dao.pageExtensions(chat, ids).groupBy { it.message }
+        return dao.page(chat, ids).associate { row ->
+            row.id to MessageBody(row.body, extensions[row.id].orEmpty().associate {
+                it.owner to MessageExtension(it.revision, it.payload)
+            })
+        }
+    }
+
+    private suspend fun load(): Map<Int, MessageBody> = loading.withLock {
+        bodies ?: read(ids).also { bodies = it }
+    }
+
+    suspend fun preloadBatch(pages: List<HistoryPage>) {
+        val data = read(pages.flatMap { it.ids })
+        for (page in pages) page.bodies = data
+    }
+
+    override suspend fun preload() {
+        if (!loaded) withContext(Dispatchers.IO) { load() }
+    }
+
+    suspend fun loadInitial() { load() }
+    override fun release() { bodies = null }
+
+    // 同步的插件与导出接口也可以访问尚未滚动到的节点。
+    override fun body(id: Int): MessageBody {
+        return (bodies ?: runBlocking(Dispatchers.IO) { load() }).getValue(id)
+    }
+}
+
+// 酒馆变量和脚本读取当前路径的完整历史。合并查询，避免同步接口逐页等待。
+internal suspend fun preloadTavernHistory(path: List<ChatMessage>) {
+    val pages = path.mapNotNullTo(linkedSetOf()) { (it.page as? HistoryPage)?.takeUnless { page -> page.loaded } }
+    for (batch in pages.chunked(900 / HistoryPageSize)) batch.first().preloadBatch(batch)
+}
+
+private fun MessageNode.message(page: MessagePage) =
+    ChatMessage(id, parent, fromUser, null, interrupted, revision, page, sender, sentAt)
+
+// 普通单分支按主键倒序即可还原。导入记录的 ID 可能乱序，仍以父节点为准。
+private suspend fun ConversationDao.linearPath(
+    chat: Int, tip: Int, nodes: List<MessageNode>
+): List<ChatMessage>? {
+    var expected = tip
+    for (row in nodes) {
+        if (row.id != expected) return null
+        expected = row.parent
+    }
+    if (expected != 0) return null
+    val path = ArrayList<ChatMessage>(nodes.size)
+    for (start in nodes.indices step HistoryPageSize) {
+        val group = nodes.subList(start, minOf(start + HistoryPageSize, nodes.size))
+        val page = HistoryPage(this, chat, group.map { it.id })
+        if (start == 0) page.loadInitial()
+        for (row in group) path.add(row.message(page))
+    }
+    return path.asReversed()
+}
+
+private suspend fun ConversationDao.indexMessages(
+    chat: Int, rows: List<BranchRow>, active: Int, node: Int, nodes: List<MessageNode>
+): MutableMap<Int, ChatMessage> {
+    val index = nodes.associateBy { it.id }
+    val messages = mutableMapOf<Int, ChatMessage>()
+    val start = if (node == 0) rows.first { it.id == active }.tip else node
+    // 先划分当前路径，分叉共享已索引的父节点。
+    for (tip in listOf(start) + rows.map { it.tip }) {
+        var cursor = tip
+        while (cursor > 0 && cursor !in messages) {
+            val ids = mutableListOf<Int>()
+            while (cursor > 0 && cursor !in messages && ids.size < HistoryPageSize) {
+                ids.add(cursor)
+                cursor = index.getValue(cursor).parent
+            }
+            val page = HistoryPage(this, chat, ids)
+            if (ids.first() == start) page.loadInitial()
+            for (id in ids) {
+                val row = index.getValue(id)
+                messages[id] = row.message(page)
+            }
+        }
+    }
+    return messages
 }
 
 private suspend fun ConversationDao.readMessages(chatId: Int): MutableMap<Int, ChatMessage> {
@@ -91,9 +193,19 @@ private fun BranchRow.branch(path: List<ChatMessage>, opening: Int = this.openin
 
 /** 分支只保存末条消息的 ID。沿父节点回到起点，再反转为阅读顺序，共同历史只读一次。 */
 private suspend fun ConversationDao.readBranches(
-    chatId: Int, rows: List<BranchRow>, role: Role, library: LibraryData? = null
+    chatId: Int, rows: List<BranchRow>, role: Role, library: LibraryData? = null,
+    active: Int? = null, node: Int = 0
 ): List<Branch> {
-    val messages = readMessages(chatId)
+    val messages = if (library == null && active != null) {
+        val nodes = nodes(chatId)
+        if (rows.size == 1 && node == 0) {
+            val row = rows.single()
+            linearPath(chatId, row.tip, nodes)?.let { path ->
+                return withSummaries(chatId, listOf(row.branch(path)))
+            }
+        }
+        indexMessages(chatId, rows, active, node, nodes)
+    } else readMessages(chatId)
     val branches = mutableListOf<Branch>()
     for (row in rows) {
         val path = mutableListOf<ChatMessage>()
@@ -130,6 +242,10 @@ private suspend fun ConversationDao.readBranches(
         }
         branches.add(row.branch(path.asReversed(), opening))
     }
+    return withSummaries(chatId, branches)
+}
+
+private suspend fun ConversationDao.withSummaries(chatId: Int, branches: List<Branch>): List<Branch> {
     val byId = branches.associateBy { it.id }
     for (row in summaries(chatId)) byId.getValue(row.branch).summaries.add(MemorySummary(
         row.version, row.atCount, row.covered,

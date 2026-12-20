@@ -21,7 +21,7 @@ import kotlinx.coroutines.delay
 private data class Neighbor(val key: PageKey, val message: ChatMessage, val page: TavernPage, val source: String)
 
 @Composable
-internal fun PreloadTavernPages(chat: Conversation, scroll: LazyListState, display: MessageDisplay) {
+internal fun PreloadTavernPages(chat: Conversation, scroll: LazyListState, display: MessageDisplay, messages: List<ChatMessage>) {
     val web = LocalTavernWeb.current
     val count = web.performance.preload
     val limits = web.height ?: return
@@ -31,7 +31,6 @@ internal fun PreloadTavernPages(chat: Conversation, scroll: LazyListState, displ
     val density = LocalDensity.current
     val layout = TavernPageSizes.Layout(frontend, limits, density.density, density.fontScale, web.dependencies, web.restrictNetwork, session.active())
     val visible = web.visiblePages.toMap()
-    val messages = chat.messages
     val range by remember(scroll) {
         derivedStateOf {
             val items = scroll.layoutInfo.visibleItemsInfo

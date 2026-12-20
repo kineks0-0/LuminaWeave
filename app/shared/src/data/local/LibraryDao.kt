@@ -22,6 +22,13 @@ internal interface LibraryDao {
     @Query("SELECT cover FROM book_edit WHERE id=:id")
     suspend fun bookCover(id: String): ByteArray?
 
+    @Query("""SELECT l.id, substr(coalesce(c.bio,p.bio),1,120) AS preview FROM library l
+        LEFT JOIN character_card c ON c.id=l.id
+        LEFT JOIN persona p ON p.id=l.id
+        WHERE l.kind=:kind AND (:query='' OR instr(lower(l.title), lower(:query))>0)
+        ORDER BY l.id=:preferred DESC,l.rowid LIMIT :limit""")
+    fun shelf(kind: String, query: String, preferred: String?, limit: Int): kotlinx.coroutines.flow.Flow<List<ShelfPreview>>
+
     @Query("SELECT * FROM library ORDER BY rowid")
     suspend fun libraryItems(): List<LibraryRow>
 
@@ -46,22 +53,27 @@ internal interface LibraryDao {
     @Query("SELECT scripts FROM regex_script WHERE owner=:owner")
     suspend fun scripts(owner: String): String?
 
-    @Query("""SELECT
-        l.id,l.title,c.bio,c.personality,c.scenario,c.examples,c.openings,c.chosen,
-        length(c.avatar)>0 AS hasAvatar,c.original,c.openingIds,r.scripts
+    @Query("""SELECT l.id,l.title,c.id IS NOT NULL AS hasCard,c.chosen,
+        length(c.avatar)>0 AS hasAvatar,c.openingIds
         FROM library l LEFT JOIN character_card c ON c.id=l.id
-        LEFT JOIN regex_script r ON r.owner=l.id WHERE l.kind='Character' ORDER BY l.rowid""")
+        WHERE l.kind='Character' ORDER BY l.rowid""")
     suspend fun cards(): List<CardView>
 
-    @Query("""SELECT l.id,l.title,w.original,b.id IS NOT NULL AS edited,
-        coalesce(length(b.cover),0)>0 AS hasCover,r.rules
-        FROM library l LEFT JOIN world_book w ON w.id=l.id
-        LEFT JOIN book_edit b ON b.id=l.id LEFT JOIN book_rules r ON r.book=l.id
+    @Query("""SELECT bio,personality,scenario,examples,openings,original
+        FROM character_card WHERE id=:id""")
+    suspend fun card(id: String): CardDetail
+
+    @Query("""SELECT l.id,l.title,b.id IS NOT NULL AS edited,coalesce(length(b.cover),0)>0 AS hasCover,
+        CASE WHEN b.id IS NOT NULL THEN (SELECT count(*) FROM book_entry e WHERE e.book=l.id) END AS entryCount
+        FROM library l LEFT JOIN world_book w ON w.id=l.id LEFT JOIN book_edit b ON b.id=l.id
         WHERE w.id IS NOT NULL OR b.id IS NOT NULL""")
     suspend fun worldBooks(): List<WorldBookView>
 
-    @Query("SELECT * FROM book_entry ORDER BY book, position")
-    suspend fun allEntries(): List<BookEntryRow>
+    @Query("SELECT original FROM world_book WHERE id=:id")
+    suspend fun bookOriginal(id: String): String?
+
+    @Query("SELECT bio FROM persona WHERE id=:id")
+    suspend fun personaBio(id: String): String?
 
     @Query("SELECT rules FROM book_rules WHERE book=:book")
     suspend fun rules(book: String): String?
@@ -69,7 +81,7 @@ internal interface LibraryDao {
     @Query("SELECT * FROM book_entry WHERE book=:book ORDER BY position")
     suspend fun entries(book: String): List<BookEntryRow>
 
-    @Query("SELECT l.id,l.title,p.bio,length(p.avatar)>0 AS hasAvatar FROM library l LEFT JOIN persona p ON p.id=l.id WHERE l.kind='Persona'")
+    @Query("SELECT l.id,l.title,p.id IS NOT NULL AS hasProfile,length(p.avatar)>0 AS hasAvatar FROM library l LEFT JOIN persona p ON p.id=l.id WHERE l.kind='Persona'")
     suspend fun profiles(): List<ProfileView>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -212,33 +224,33 @@ internal interface LibraryDao {
     suspend fun legacyBooks(): List<WorldBookRow>
 }
 
+internal data class ShelfPreview(val id: String, val preview: String?)
+
 internal class CardView(
     val id: String,
     val title: String,
-    val bio: String?,
-    val personality: String?,
-    val scenario: String?,
-    val examples: String?,
-    val openings: String?,
+    val hasCard: Boolean,
     val chosen: Int?,
     val hasAvatar: Boolean?,
-    val original: String?,
     val openingIds: String?,
-    val scripts: String?,
+)
+
+internal class CardDetail(
+    val bio: String, val personality: String, val scenario: String, val examples: String,
+    val openings: String, val original: String,
 )
 
 internal class WorldBookView(
     val id: String,
     val title: String,
-    val original: String?,
+    val entryCount: Int?,
     val edited: Boolean,
     val hasCover: Boolean,
-    val rules: String?,
 )
 
 internal class ProfileView(
     val id: String,
     val title: String,
-    val bio: String?,
+    val hasProfile: Boolean,
     val hasAvatar: Boolean?,
 )

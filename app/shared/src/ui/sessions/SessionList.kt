@@ -27,9 +27,35 @@ import io.github.kineks0_0.luminaweave.ui.components.PopupMenu
 import io.github.kineks0_0.luminaweave.ui.components.Portrait
 import io.github.kineks0_0.luminaweave.ui.components.SearchRow
 import io.github.kineks0_0.luminaweave.ui.theme.*
+import io.github.kineks0_0.luminaweave.data.local.SessionPreview
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+
+internal class SessionPage(val rows: List<Pair<Conversation, String?>>, val more: Boolean, val loading: Boolean, val next: () -> Unit)
+
+@Composable
+internal fun sessionPage(state: AppState, query: String, role: String?, recent: Boolean = false): SessionPage =
+    key(query, role, recent) {
+        var limit by remember { mutableIntStateOf(if (recent) 8 else 30) }
+        var page by remember { mutableStateOf<List<SessionPreview>?>(null) }
+        var local by remember { mutableStateOf(!state.persistent) }
+        LaunchedEffect(limit) {
+            state.sessionPage(query, role, limit + 1)?.collect { page = it } ?: run { local = true }
+        }
+        val sessions = state.sessions
+        val byId = remember(sessions, local) { if (local) emptyMap() else sessions.associateBy { it.id } }
+        val rows = remember(page, sessions, limit, local) {
+            if (local) sessions.asSequence().filter {
+                (role == null || it.role.id == role) &&
+                    (it.title.contains(query, true) || it.role.title.contains(query, true))
+            }.take(limit + 1).map { it to null }.toList()
+            else {
+                page.orEmpty().mapNotNull { row -> byId[row.id]?.let { it to row.preview } }
+            }
+        }
+        SessionPage(rows.take(limit), !recent && rows.size > limit, !local && page == null) { limit += 30 }
+    }
 
 @Composable
 internal fun SessionList(state: AppState, scroll: LazyListState) {
@@ -44,16 +70,14 @@ internal fun SessionList(state: AppState, scroll: LazyListState) {
                 if (stacked) RoleFilter(state)
             }
         }
-        val matches = state.sessions.filter {
-            (state.filter == null || state.filter == it.role) &&
-                (it.title.contains(state.search, true) || it.role.title.contains(state.search, true))
-        }
+        val page = sessionPage(state, state.search, state.filter?.id)
         // 选中底色向两侧延伸，行内头像仍与标题和搜索框对齐。
         LazyColumn(state = scroll, contentPadding = ListContentPadding) {
-            if (matches.isEmpty()) item { Text(if (state.sessions.isEmpty()) "暂无会话" else "没有找到会话", Modifier.padding(IconGap), color = Muted) }
-            items(matches, key = { it.id }) { chat ->
-                ChatRow(state, chat, showTime = true) { state.requestOpen(chat) }
+            if (!page.loading && page.rows.isEmpty()) item { Text(if (state.sessions.isEmpty()) "暂无会话" else "没有找到会话", Modifier.padding(IconGap), color = Muted) }
+            items(page.rows, key = { it.first.id }) { (chat, preview) ->
+                ChatRow(state, chat, showTime = true, preview = preview) { state.requestOpen(chat) }
             }
+            if (page.more) item { LaunchedEffect(page.rows.size) { page.next() } }
         }
     }
 }
@@ -78,7 +102,7 @@ private fun RoleFilter(state: AppState, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun ChatRow(state: AppState, chat: Conversation, showPortrait: Boolean = true,
-                    showTime: Boolean = false, open: () -> Unit) {
+                    showTime: Boolean = false, preview: String? = null, open: () -> Unit) {
     var expanded by remember(chat.id) { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(SessionRadius))
@@ -92,9 +116,9 @@ internal fun ChatRow(state: AppState, chat: Conversation, showPortrait: Boolean 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(chat.title, Modifier.weight(1f), fontWeight = Title, style = RowTextStyle,
                     overflow = TextOverflow.Ellipsis, maxLines = 1)
-                if (showTime) Text(recentTime(chat.time), Modifier.padding(start = IconGap), style = NoteTextStyle)
+                if (showTime) Text(remember(chat.time) { recentTime(chat.time) }, Modifier.padding(start = IconGap), style = NoteTextStyle)
             }
-            Text(chat.sessionPreview ?: "暂无消息", Modifier.padding(top = 4.dp),
+            Text(chat.sessionPreview ?: preview ?: "暂无消息", Modifier.padding(top = 4.dp),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, color = SecondaryInk, fontSize = ValueTextSize)
         }
         Box {
