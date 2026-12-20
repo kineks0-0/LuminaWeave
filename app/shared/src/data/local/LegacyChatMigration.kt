@@ -65,6 +65,12 @@ internal fun legacyMigrations() = (1..14).map { version ->
                     (SELECT 1 FROM branch b WHERE b.chat=m.chat AND b.tip=m.id AND b.opening>=0)))""")
         connection.execSQL("INSERT OR REPLACE INTO preference VALUES('initialized',1)")
     }
+} + object : Migration(19, 20) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("""CREATE TABLE IF NOT EXISTS render_cache (
+            chat INTEGER NOT NULL, message INTEGER NOT NULL, stage TEXT NOT NULL,
+            signature TEXT NOT NULL, output TEXT NOT NULL, bytes INTEGER NOT NULL, markdown INTEGER, PRIMARY KEY(chat, message, stage))""")
+    }
 }
 
 // 旧表主键和普通列允许 NULL。按 Room 的约束重建，保留按 rowid 排序的资料与缓存顺序。

@@ -40,6 +40,7 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
 
     override suspend fun edit(chat: Int, message: ChatMessage) = writer.commit {
         // 旧扩展仍保存原版本号，正文和版本一起提交后自动失效。
+        renders().forget(chat, message.id)
         frames().deleteWebFrameByChatAndMessage(chat, message.id)
         conversations().updateMessageBody(message.text, message.contentRevision, chat, message.id)
         for ((owner, data) in message.extensions) {
@@ -77,6 +78,7 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         val draft = branch.draft
         writer.writeTransaction {
             if (restoreDraft) conversations().setStatus(chat, "Draft")
+            renders().forget(chat, user)
             conversations().deleteMessageByChatAndId(chat, user)
             conversations().updateBranchTip(parent, draft, chat, branch.id)
         }
@@ -140,6 +142,7 @@ internal suspend fun ChatStore.deleteSelection(
 
 private suspend fun ChatDatabase.removeChat(id: Int) {
     val dao = conversations()
+    renders().forget(id)
     frames().deleteWebFrameByChat(id)
     dao.deleteMessageExtensionByChat(id)
     dao.deleteMessageByChat(id)

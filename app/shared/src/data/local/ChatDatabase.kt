@@ -13,6 +13,7 @@ import androidx.room.*
         BranchRow::class,
         MessageRow::class,
         WebFrameRow::class,
+        RenderRow::class,
         PreferenceRow::class,
         LibraryRow::class,
         CharacterCardRow::class,
@@ -42,7 +43,7 @@ import androidx.room.*
         ChatSummaryRow::class,
         RequestScopeRow::class,
     ],
-    version = 19
+    version = 20
 )
 @ConstructedBy(ChatDatabaseConstructor::class)
 internal abstract class ChatDatabase : RoomDatabase() {
@@ -51,6 +52,7 @@ internal abstract class ChatDatabase : RoomDatabase() {
     abstract fun presets(): PresetDao
     abstract fun models(): ModelDao
     abstract fun plugins(): PluginDao
+    abstract fun renders(): RenderDao
     abstract fun frames(): WebFrameDao
     abstract fun settings(): SettingsDao
 }

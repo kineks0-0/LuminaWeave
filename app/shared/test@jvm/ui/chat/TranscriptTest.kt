@@ -624,6 +624,65 @@ class TranscriptTest {
     }
 
     @Test
+    fun finishingMarkdownKeepsReadingPosition() = runBlocking {
+        val service = ChatService("s", "测试", "https://example.invalid", "")
+        val model = ChatModel("m", "s", "model", 8192, 1024, Thinking(manual = listOf(Effort.Auto)))
+        val finish = CompletableDeferred<Unit>()
+        val initialLines = (1..170).joinToString("\n\n") { "**第 $it 行**：沿岸路灯渐次亮起。" }
+        val client = object : ChatClient {
+            override suspend fun models(service: ChatService) = emptyList<ListedModel>()
+            override suspend fun stream(
+                service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
+                onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?, onReasoning: ((String) -> Unit)?
+            ): Int? {
+                onSent()
+                onText(initialLines)
+                finish.await()
+                return null
+            }
+        }
+        val state = AppState(false, client = client)
+        state.configureModel(model.item(""), service, model)
+        val chat = state.current
+        ImageComposeScene(360, 640) {
+            CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.Fade) {
+                Transcript(chat, {}, {}, {}, {})
+            }
+        }.use { scene ->
+            var time = 0L
+            suspend fun settle(frames: Int = 10) {
+                repeat(frames) {
+                    scene.render(time).close()
+                    time += 16_666_667L
+                    delay(2)
+                }
+            }
+            fun firstVisible() = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                .filter { !it.boundsInRoot.isEmpty }
+                .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+                .firstOrNull()?.text
+            chat.draft = "长回复"
+            chat.send(this)
+            withTimeout(5000) { while (chat.active.awaitingFirstChunk) delay(2) }
+            settle(32)
+            val bottom = firstVisible()
+            repeat(6) {
+                scene.sendPointerEvent(PointerEventType.Scroll, Offset(180f, 320f), scrollDelta = Offset(0f, -15f))
+                settle(6)
+            }
+            settle(20)
+            val reading = assertNotNull(firstVisible())
+            assertTrue(reading.startsWith("第 ") && reading != bottom)
+            finish.complete(Unit)
+            withTimeout(5000) { while (chat.busy) delay(2) }
+            repeat(70) {
+                settle(1)
+                assertEquals(reading, firstVisible(), "完成后的第 $it 帧")
+            }
+        }
+    }
+
+    @Test
     fun longStreamingReplyKeepsReadingPositionWhenScrolledMidReply() = runBlocking {
         val service = ChatService("s", "测试", "https://example.invalid", "")
         val model = ChatModel("m", "s", "model", 8192, 1024, Thinking(manual = listOf(Effort.Auto)))

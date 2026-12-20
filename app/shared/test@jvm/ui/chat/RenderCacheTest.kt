@@ -1,0 +1,272 @@
+package io.github.kineks0_0.luminaweave.ui.chat
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.*
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.use
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.reopen
+import io.github.kineks0_0.luminaweave.app.withDatabase
+import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
+import io.github.kineks0_0.luminaweave.data.local.signature
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
+import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
+import io.github.kineks0_0.luminaweave.ui.components.*
+import io.github.kineks0_0.luminaweave.ui.theme.ReplyMessageStyle
+import kotlinx.coroutines.*
+import kotlin.test.*
+
+class RenderCacheTest {
+    @Test
+    fun evictsLeastRecentlyUsedAndSkipsOversizedEntries() {
+        val stage = RenderStage<String, String>(4) { key, _ -> key.length }
+        for (key in listOf("aa", "bb", "aa", "cc", "too large")) stage.getOrCompute(key) { key }
+        assertEquals(1, stage.hits)
+        assertEquals("aa", stage["aa"])
+        assertNull(stage["bb"])
+        assertEquals("cc", stage["cc"])
+        assertNull(stage["too large"])
+    }
+
+    @Test
+    fun effectiveRulesSurviveNavigationAndDepthChanges() = runBlocking {
+        val cache = RenderCache()
+        val chat = AppState(false).current
+        val rule = RegexScript(find = "正文", replace = "<div>甲</div>", maxDepth = 2)
+        chat.library.globalScripts = listOf(rule)
+        val message = ChatMessage(1, 0, false, "正文")
+        val frontend = readTavernFrontend()
+        val first = MessageDisplay(chat, cache).entry(message, 0)
+        val pages = first.pages(frontend, first.text.value, "测试")
+        val second = MessageDisplay(chat, cache).entry(message, 2)
+        assertEquals(rule.replace, second.text.value)
+        assertEquals(1, cache.regex.hits)
+        assertSame(pages, second.cached(frontend, second.text.value))
+        chat.library.globalScripts = listOf(rule.copy(find = "正[文]"))
+        assertSame(pages, second.cached(frontend, second.text.value))
+        assertEquals(2, cache.regex.misses)
+        assertNull(second.cached(frontend.copy(script = frontend.script + "\n"), second.text.value))
+        assertEquals("正文", MessageDisplay(chat, cache).entry(message, 3).text.value)
+        chat.library.globalScripts = listOf(rule.copy(replace = "乙"))
+        assertEquals("乙", second.text.value)
+        assertNull(second.cached(frontend, second.text.value))
+        val display = MessageDisplay(chat, cache)
+        val partial = message.copy(text = "正文未完")
+        assertEquals("乙未完", display.entry(partial, 0, streaming = true).text.value)
+        assertEquals(3, cache.regex.misses)
+        assertEquals("乙未完", display.entry(partial, 0).text.value)
+        assertEquals(4, cache.regex.misses)
+    }
+
+    @Test
+    fun firstFrameReusesFormattedTextAndEditsNeverShowOldText() {
+        val cache = RenderCache()
+        var visible by mutableStateOf(true)
+        var text by mutableStateOf("**正文**")
+        ImageComposeScene(360, 640) {
+            CompositionLocalProvider(LocalRenderCache provides cache) {
+                if (visible) MarkdownBody(text, Modifier, ReplyMessageStyle)
+            }
+        }.use { scene ->
+            var time = 0L
+            fun frame(): List<String> {
+                scene.render(time++ * 16_666_667L).close()
+                return scene.texts()
+            }
+            for (i in 1..100) {
+                val shown = frame()
+                assertFalse(text in shown)
+                if ("正文" in shown) break
+                Thread.sleep(10)
+            }
+            assertEquals(listOf("正文"), frame())
+            visible = false
+            frame()
+            visible = true
+            assertEquals(listOf("正文"), frame())
+            assertEquals(1, cache.markdown.hits)
+            text = "**新消息**"
+            assertTrue(frame().none { it == "正文" || it == text })
+        }
+    }
+
+    private fun ImageComposeScene.texts() = semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+        .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
+
+    @Test
+    fun longMessageKeepsHeightAndRendersTheScrolledWindow() = runBlocking {
+        val cache = RenderCache()
+        val text = (1..120).joinToString("\n\n") { "**第${it}段**" + "清风拂面".repeat(20) }
+        lateinit var scroll: androidx.compose.foundation.ScrollState
+        ImageComposeScene(360, 640) {
+            scroll = rememberScrollState()
+            MarkdownBody(text, Modifier.verticalScroll(scroll), ReplyMessageStyle, cache)
+        }.use { scene ->
+            var time = 0L
+            fun frame() = scene.render(time++ * 16_666_667L).close()
+            for (i in 1..100) {
+                frame()
+                if (cache.markdownSizes.misses > 0) break
+                Thread.sleep(10)
+            }
+            repeat(3) { frame() }
+            val height = scroll.maxValue
+            assertTrue(scene.texts().first().startsWith("第1段"))
+            assertTrue(scene.texts().size < 120)
+            scroll.scrollTo(height)
+            repeat(4) { frame() }
+            assertEquals(height, scroll.maxValue)
+            assertTrue(scene.texts().last().startsWith("第120段"))
+            assertTrue(scene.texts().size < 120)
+
+            scroll.scrollTo(height / 2)
+            repeat(3) { frame() }
+            scene.constraints = Constraints(maxWidth = 355, maxHeight = 640)
+            for (i in 1..100) {
+                frame()
+                assertEquals(height / 2, scroll.value)
+                if (cache.markdownSizes.misses > 1) break
+                delay(5)
+            }
+            repeat(3) { frame() }
+            assertEquals(2, cache.markdownSizes.misses)
+            assertEquals(height / 2, scroll.value)
+        }
+    }
+
+    @Test
+    fun headingAndTableDoNotForceSurroundingBlocksToRender() {
+        checkFirstWindow("##")
+        checkFirstWindow(">")
+    }
+
+    private fun checkFirstWindow(prefix: String) {
+        val cache = RenderCache()
+        val text = (1..250).joinToString("\n\n") {
+            if (it == 127) "| 标题 |\n| --- |\n| 表格内容 |" else "$prefix 第${it}段 " + "测试内容".repeat(24)
+        }
+        ImageComposeScene(360, 640) {
+            MarkdownBody(text, Modifier.verticalScroll(rememberScrollState()), ReplyMessageStyle, cache)
+        }.use { scene ->
+            var time = 0L
+            for (i in 1..150) {
+                scene.render(time++ * 16_666_667L).close()
+                val lines = scene.texts()
+                if (lines.isNotEmpty()) {
+                    assertTrue(lines.size < 100, "首次排版节点数 ${lines.size}")
+                    assertTrue(lines.any { "第1段" in it })
+                    return
+                }
+                Thread.sleep(5)
+            }
+            fail("未显示标题")
+        }
+    }
+
+    @Test
+    fun simultaneousMessagesShareParsingAndMeasurement() {
+        val cache = RenderCache()
+        val text = "**重复**" + "正文".repeat(850)
+        ImageComposeScene(360, 640) {
+            Box {
+                repeat(15) { MarkdownBody(text, Modifier, ReplyMessageStyle, cache) }
+            }
+        }.use { scene ->
+            for (i in 1..150) {
+                scene.render(i * 16_666_667L).close()
+                if (scene.texts().size == 15) break
+                Thread.sleep(5)
+            }
+            assertEquals(15, scene.texts().size)
+            assertEquals(1, cache.markdown.misses)
+            assertEquals(1, cache.markdownSizes.misses)
+        }
+    }
+
+    @Test
+    fun preloadingSharesWebDetectionAndCancelledOwnerCanBeReplaced() = runBlocking {
+        val cache = RenderCache()
+        val display = MessageDisplay(AppState(false).current, cache)
+        val frontend = readTavernFrontend()
+        val text = "<div>天气</div>"
+        val results = (1..6).map { index ->
+            async {
+                display.entry(ChatMessage(index, 0, false, text), 0).pages(frontend, text, "测试")
+            }
+        }.awaitAll()
+        assertTrue(results.all { it === results.first() })
+        assertEquals(1, cache.pages.misses)
+        val stage = RenderStage<String, String>(8) { _, value -> value.length }
+        val owner = launch(start = CoroutineStart.UNDISPATCHED) { stage.load("a") { awaitCancellation() } }
+        val follower = async(start = CoroutineStart.UNDISPATCHED) { stage.load("a") { "已接手" } }
+        owner.cancelAndJoin()
+        assertEquals("已接手", withTimeout(2000) { follower.await() })
+    }
+
+    @Test
+    fun upgradeRestartAndEditKeepCacheSeparateFromSource() = withDatabase { path ->
+        BundledSQLiteDriver().open(path).use {
+            it.execSQL("DROP TABLE IF EXISTS render_cache")
+            it.execSQL("PRAGMA user_version=19")
+        }
+        val text = "<div>山路</div>" + "风景".repeat(5000)
+        val rule = RegexScript(find = "山路", replace = "小径")
+        val frontend = readTavernFrontend()
+        var signature = ""
+        reopen(path) { state ->
+            val chat = state.chats.first { it.title == "东岸来信" }
+            state.open(chat)
+            assertTrue(chat.editMessage(chat.messages.last(), text))
+            val message = chat.messages.last()
+            chat.library.globalScripts = listOf(rule)
+            chat.displayText(message, 0) { signature = it.signature(); it.render() }
+            val display = MessageDisplay(chat, RenderCache(state.renderStore)).entry(message, 0)
+            val output = display.text.value
+            assertEquals("<div>小径</div>", display.pages(frontend, output, "测试").single().html)
+            assertTrue(state.storageUsage()!!.renders > 0)
+        }
+        reopen(path) { state ->
+            val chat = state.chats.first { it.title == "东岸来信" }
+            state.open(chat)
+            val message = chat.messages.last()
+            assertEquals(text, message.text)
+            val saved = assertNotNull(message.cachedDisplay(signature))
+            val output = saved.text
+            assertTrue(saved.markdown)
+            assertEquals(text.replace("山路", "小径"), output)
+            val store = assertNotNull(state.renderStore)
+            assertNotNull(store.pages(chat.id, message.id, frontend.signature(output)))
+            assertNull(store.pages(chat.id, message.id, frontend.signature(text)))
+            chat.library.globalScripts = listOf(rule)
+            val cache = RenderCache(store)
+            val restored = MessageDisplay(chat, cache).entry(message, 0)
+            assertEquals(output, restored.text.value)
+            assertEquals("<div>小径</div>", restored.pages(frontend, output, "测试").single().html)
+            for (stage in listOf(cache.regex, cache.detection, cache.pages)) {
+                assertEquals(1, stage.diskHits)
+                assertEquals(0, stage.misses)
+            }
+            assertSame(output, MessageDisplay(chat, cache).entry(message, 1).text.value)
+            assertEquals(1, cache.regex.hits)
+            assertNotNull(restored.cached(frontend, output))
+            assertEquals(1, cache.pages.hits)
+            assertTrue(store.clear())
+            assertEquals(0L, state.storageUsage()!!.renders)
+            assertNull(store.pages(chat.id, message.id, frontend.signature(output)))
+            chat.library.globalScripts = listOf(rule.copy(replace = "街道"))
+            val entry = MessageDisplay(chat, RenderCache(store)).entry(message, 0)
+            assertTrue(entry.text.value.startsWith("<div>街道"))
+            assertTrue(state.storageUsage()!!.renders > 0)
+            assertTrue(chat.editMessage(message, "修改后"))
+            assertEquals(0L, state.storageUsage()!!.renders)
+        }
+    }
+}

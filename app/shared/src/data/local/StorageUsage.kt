@@ -13,6 +13,7 @@ internal data class StorageUsage(
     val roles: Map<String, Long>,
     val images: Map<String, Long>,
     val frames: Long,
+    val renders: Long,
     val downloads: Map<TokenResource, Long>,
     val partial: Long
 ) {
@@ -20,6 +21,7 @@ internal data class StorageUsage(
 }
 
 internal suspend fun ChatStore.usage() = writer.awaitResult {
+    val cached = renders().bytes()
     useWriterConnection { db ->
         val path = db.usePrepared("PRAGMA database_list") { it.step(); it.getText(2) }
         val bytes = listOf("", "-wal", "-shm", "-journal").sumOf { File(path + it).length() }
@@ -43,7 +45,7 @@ internal suspend fun ChatStore.usage() = writer.awaitResult {
         val frames = db.usePrepared("SELECT coalesce(sum(length(picture)+length(CAST(html AS BLOB))),0) FROM web_frame") {
             it.step(); it.getLong(0)
         }
-        StorageUsage(bytes, chats, roles, images, frames, Tokenizers.downloadSizes(), Tokenizers.partialBytes())
+        StorageUsage(bytes, chats, roles, images, frames, cached, Tokenizers.downloadSizes(), Tokenizers.partialBytes())
     }
 }
 

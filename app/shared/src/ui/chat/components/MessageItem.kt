@@ -9,12 +9,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -25,7 +27,6 @@ import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
-import io.github.kineks0_0.luminaweave.ui.components.hasMarkdown
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
 import io.github.kineks0_0.luminaweave.ui.components.Expandable
 import io.github.kineks0_0.luminaweave.ui.components.PopupMenu
@@ -119,7 +120,7 @@ internal fun ColumnScope.MessageItem(
             Modifier.userBubble(message.id)
         } else Modifier.padding(horizontal = 4.dp)
         if (replyContent != null) replyContent() else {
-            val entry = display.entry(message, depth)
+            val entry = display.entry(message, depth, streaming)
             val text = entry.text.value
             val frontend = if (supportsWebPanels && !message.fromUser && !streaming && !message.interrupted &&
                 '<' in text) chat.tavernFrontend else null
@@ -143,6 +144,22 @@ internal fun ColumnScope.MessageItem(
                 }
                 result
             }
+            val markdown = !streaming && pages != null && pages.isEmpty() &&
+                remember(display.cache, text) { display.cache.isMarkdown(text) }
+            // 最终正文就绪前保留同一条流式回复，避免长消息瞬间收缩到占位高度。
+            var finishing by remember(message.id, message.contentRevision) { mutableStateOf(streaming) }
+            val retain = !streaming && finishing && (pages == null || markdown)
+            if (streaming || retain) {
+                StreamingReplyText(
+                    text = text,
+                    messageId = message.id,
+                    progress = remember(message.id) { progress },
+                    modifier = bubble,
+                    onTextLayout = { shortHeight = if (it.lineCount <= 3) it.size.height else null }
+                )
+            }
+            if (streaming) return@Box
+            if (finishing && !retain) SideEffect { finishing = false }
             if (pages == null || pages.isNotEmpty()) {
                 val web = LocalTavernWeb.current
                 val id = if (web.height != null && web.session != null && frontend != null) {
@@ -156,22 +173,15 @@ internal fun ColumnScope.MessageItem(
                     TavernMessage(text, message, pages, source, id, modifier, scrolling = id != null && scroll.isScrollInProgress)
                 }
             } else {
-                if (streaming) {
-                    StreamingReplyText(
-                        text = text,
-                        messageId = message.id,
-                        progress = progress,
-                        modifier = bubble,
-                        onTextLayout = { shortHeight = if (it.lineCount <= 3) it.size.height else null }
-                    )
-                } else if (remember(text) { hasMarkdown(text) }) {
+                if (markdown) {
                     val style = LocalTextStyle.current.merge(if (message.fromUser) UserMessageStyle else ReplyMessageStyle)
                     val limit = with(LocalDensity.current) { style.lineHeight.toPx() * 3 }
-                    MarkdownBody(text, bubble.onSizeChanged { size ->
+                    val body = if (retain) bubble.drawWithContent { }.clearAndSetSemantics { } else bubble
+                    MarkdownBody(text, body.onSizeChanged { size ->
                         shortHeight = size.height.takeIf { it <= limit }
-                    }, style)
+                    }, style, display.cache, onReady = if (retain) ({ finishing = false }) else null)
                 } else if (text.length > MessageBlockSize) {
-                    LongMessage(entry, text, bubble, measurer, if (message.fromUser) UserMessageStyle else ReplyMessageStyle)
+                    LongMessage(display.cache, text, bubble, measurer, if (message.fromUser) UserMessageStyle else ReplyMessageStyle)
                 } else {
                     Text(
                         text, bubble,
@@ -183,7 +193,7 @@ internal fun ColumnScope.MessageItem(
         }
         PopupMenu(menu, { menu = false }) {
             ActionItem("复制", AppIcons.Copy) {
-                clipboard.setText(AnnotatedString(display.entry(message, depth).text.value))
+                clipboard.setText(AnnotatedString(display.entry(message, depth, streaming).text.value))
             }
             ActionItem("编辑", AppIcons.Edit, enabled = !chat.busy) { edit(message, shortHeight) }
             ActionItem("重新生成", AppIcons.Retry, enabled = !chat.busy) { regenerate(message) }

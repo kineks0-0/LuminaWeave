@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.round
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.domain.plugin.WebPreferences
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageStats
+import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
+import io.github.kineks0_0.luminaweave.ui.components.RenderStage
 import io.github.kineks0_0.luminaweave.ui.library.CardSheet
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import java.util.concurrent.ConcurrentHashMap
@@ -146,6 +148,8 @@ internal actual fun WebStatsButton(source: String, fullScreen: Boolean) {
     TextButton({ open = true }) { Text("性能详细") }
     if (open) PageDetails(source, fullScreen) { open = false }
 }
+
+private fun RenderStage<*, *>.summary() = "$hits / $diskHits / $misses · $hitRate% · ${ms(lastNanos)}"
 
 private fun ms(nanos: Long) = if (nanos == 0L) "—" else "%.2f ms".format(nanos / 1e6)
 
@@ -277,6 +281,7 @@ internal actual fun WebMonitor(preferences: WebPreferences, developer: Boolean) 
     val window = remember(context) {
         generateSequence(context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()?.window
     } ?: return
+    val cache = LocalRenderCache.current
     val sample = remember(window) { FrameSample(1e9 / (window.decorView.display?.refreshRate ?: 60f)) }
     DisposableEffect(window) {
         window.addOnFrameMetricsAvailableListener(sample, Handler(Looper.getMainLooper()))
@@ -286,7 +291,7 @@ internal actual fun WebMonitor(preferences: WebPreferences, developer: Boolean) 
     var list by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf("采样中…") }
     var detail by remember { mutableStateOf("") }
-    LaunchedEffect(sample, preferences.interval) {
+    LaunchedEffect(sample, preferences.interval, cache) {
         var measured = WebStats.measurements
         var before = SystemClock.elapsedRealtime()
         var cpu = Process.getElapsedCpuTime()
@@ -311,8 +316,13 @@ internal actual fun WebMonitor(preferences: WebPreferences, developer: Boolean) 
                 "快照命中 ${WebStats.frameHits} · 跳过 ${WebStats.skippedFrames}\n" +
                 "最近截图 ${ms(WebStats.lastSnapshot.draw)} · 压缩 ${ms(WebStats.lastSnapshot.encode)}\n" +
                 "消息处理 ${ms(MessageStats.textNanos)}\n" +
+                (cache?.run {
+                    "内存 / 磁盘 / 计算次数 · 最近计算\n" +
+                        "正则 ${regex.summary()}\n网页识别 ${this.pages.summary()}\n" +
+                        "Markdown 检测 ${detection.summary()}\n解析 ${markdown.summary()}\n"
+                } ?: "") +
                 "长文分段测量 ${ms(MessageStats.blockNanos)}\n" +
-                "长文尺寸命中 ${MessageStats.sizeHits} 次\n" +
+                "长文尺寸命中 ${cache?.plainSizes?.hits ?: 0} 次 · Markdown ${cache?.markdownSizes?.hits ?: 0} 次\n" +
                 "最近获取 ${ms(last?.creation ?: 0)}\n" +
                 "加载提交 ${ms(last?.submitNanos ?: 0)}\n" +
                 "首次可绘制 ${ms(last?.visualNanos ?: 0)}\n" +

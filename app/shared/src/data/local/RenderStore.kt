@@ -1,0 +1,76 @@
+package io.github.kineks0_0.luminaweave.data.local
+
+import androidx.room.*
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
+import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
+import io.github.kineks0_0.luminaweave.domain.regex.scriptsJson
+import java.security.MessageDigest
+import kotlinx.serialization.json.*
+
+@Entity(tableName = "render_cache", primaryKeys = ["chat", "message", "stage"])
+internal class RenderRow(
+    val chat: Int, val message: Int, val stage: String, val signature: String, val output: String, val bytes: Int, val markdown: Boolean?
+)
+
+@Dao
+internal interface RenderDao {
+    @Query("""INSERT OR REPLACE INTO render_cache SELECT chat,id,:stage,:signature,:output,length(CAST(:output AS BLOB)),:markdown FROM message
+        WHERE chat=:chat AND id=:message AND revision=:revision""")
+    suspend fun save(chat: Int, message: Int, revision: Int, stage: String, signature: String, output: String, markdown: Boolean?)
+
+    @Query("""SELECT output FROM render_cache WHERE chat=:chat AND message=:message AND stage='pages'
+        AND signature=:signature""")
+    suspend fun pages(chat: Int, message: Int, signature: String): String?
+
+    @Query("""DELETE FROM render_cache WHERE rowid IN (SELECT id FROM
+        (SELECT rowid AS id, sum(bytes) OVER (ORDER BY rowid DESC) AS total,
+            row_number() OVER (ORDER BY rowid DESC) AS position FROM render_cache)
+        WHERE total > 8388608 OR position > 512)""")
+    suspend fun trim()
+
+    @Query("DELETE FROM render_cache WHERE chat=:chat AND (:message IS NULL OR message=:message)")
+    suspend fun forget(chat: Int, message: Int? = null)
+
+    @Query("DELETE FROM render_cache")
+    suspend fun clear()
+
+    @Query("SELECT coalesce(sum(bytes),0) FROM render_cache")
+    suspend fun bytes(): Long
+}
+
+// 阶段算法变化时调整对应版本。摘要只作缓存索引，避免另存一份原文和脚本。
+private fun signature(text: String, options: JsonArray): String {
+    val digest = MessageDigest.getInstance("MD5")
+    digest.update(options.toString().toByteArray())
+    return digest.digest(text.toByteArray()).toHexString()
+}
+
+internal fun DisplayInput.signature() = signature(text, buildJsonArray {
+    add("regex1")
+    add(target.code)
+    add(character)
+    add(JsonPrimitive(user))
+    add(rules.scriptsJson())
+})
+
+internal fun PluginPackage.signature(text: String) = signature(text, buildJsonArray {
+    add("pages1")
+    add(manifest)
+    add(script)
+})
+
+internal class RenderStore(private val writer: StorageWriter) {
+    suspend fun pages(chat: Int, message: Int, signature: String) =
+        writer.awaitResult { renders().pages(chat, message, signature) }
+
+    fun save(chat: Int, message: ChatMessage, stage: String, signature: String, output: String, markdown: Boolean? = null) {
+        if (output.length > 256_000) return
+        writer.writeTransaction {
+            renders().save(chat, message.id, message.contentRevision, stage, signature, output, markdown)
+            renders().trim()
+        }
+    }
+
+    suspend fun clear() = writer.commit { renders().clear() }
+}

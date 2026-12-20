@@ -1,0 +1,116 @@
+package io.github.kineks0_0.luminaweave.ui.components
+
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.IntSize
+import com.mikepenz.markdown.model.State
+import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
+import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
+import io.github.kineks0_0.luminaweave.data.local.RenderStore
+import io.github.kineks0_0.luminaweave.data.local.signature
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlin.time.TimeSource
+
+internal val LocalRenderCache = staticCompositionLocalOf<RenderCache?> { null }
+
+// 仅由界面线程读写。后台任务完成后回到界面线程提交结果。
+internal class RenderStage<K : Any, V : Any>(
+    private val capacity: Int, private val weight: (K, V) -> Int
+) {
+    private val entries = LinkedHashMap<K, V>(16, .75f, true)
+    private val pending = mutableMapOf<K, CompletableDeferred<V?>>()
+    private var used = 0
+    var hits = 0
+        private set
+    var diskHits = 0
+        private set
+    var misses = 0
+        private set
+    var lastNanos = 0L
+        private set
+    val hitRate get() = (hits + diskHits) * 100L / (hits + diskHits + misses).coerceAtLeast(1)
+
+    operator fun get(key: K): V? = entries[key]?.also { hits++ }
+
+    inline fun getOrCompute(key: K, compute: () -> V): V {
+        get(key)?.let { return it }
+        val start = TimeSource.Monotonic.markNow()
+        return compute().also { store(key, it, start.elapsedNow().inWholeNanoseconds) }
+    }
+
+    // 首个调用方离屏时，仍在等待的组件接手任务。失败不进入缓存。
+    suspend fun load(key: K, compute: suspend () -> V): V {
+        while (true) {
+            get(key)?.let { return it }
+            val running = pending[key] ?: break
+            running.await()?.let { return it }
+            currentCoroutineContext().ensureActive()
+        }
+        val result = CompletableDeferred<V?>()
+        pending[key] = result
+        try {
+            return compute().also { result.complete(it) }
+        } catch (e: CancellationException) {
+            pending.remove(key)
+            result.complete(null)
+            throw e
+        } catch (e: Throwable) {
+            result.completeExceptionally(e)
+            throw e
+        } finally {
+            pending.remove(key, result)
+        }
+    }
+
+    fun store(key: K, value: V, nanos: Long, fromDisk: Boolean = false) {
+        if (fromDisk) diskHits++ else {
+            misses++
+            lastNanos = nanos
+        }
+        val cost = weight(key, value)
+        if (cost > capacity) return
+        entries.put(key, value)?.let { used -= weight(key, it) }
+        used += cost
+        while (used > capacity || entries.size > 256) {
+            val oldest = entries.entries.first()
+            used -= weight(oldest.key, oldest.value)
+            entries.remove(oldest.key)
+        }
+    }
+}
+
+internal data class PageInput(val plugin: PluginPackage, val text: String)
+
+internal class RenderCache(val store: RenderStore? = null) {
+    // 除条数上限外按文本字符数淘汰，语法树单独限制，避免长消息挤掉其他阶段。
+    val regex = RenderStage<DisplayInput, String>(512_000) { input, output -> input.text.length + output.length }
+    val pages = RenderStage<PageInput, List<TavernPage>>(512_000) { input, pages ->
+        input.text.length + pages.sumOf { it.html.length + it.helper.orEmpty().length }
+    }
+    val detection = RenderStage<String, Boolean>(512_000) { text, _ -> text.length }
+    val markdown = RenderStage<String, State>(256_000) { text, _ -> text.length }
+
+    val markdownSizes = RenderStage<LayoutInput, Array<IntSize?>>(512_000) { input, _ -> input.text.length }
+    val plainSizes = RenderStage<LayoutInput, List<IntSize>>(512_000) { input, _ -> input.text.length }
+
+    fun display(input: DisplayInput) = regex.getOrCompute(input) { input.render() }
+
+    fun display(input: DisplayInput, chat: Int, message: ChatMessage): String {
+        if (store == null || input.text.length < 10_000) return display(input)
+        regex[input]?.let { return it }
+        val signature = input.signature()
+        val saved = message.cachedDisplay(signature)
+        if (saved != null) {
+            regex.store(input, saved.text, 0, fromDisk = true)
+            detection.store(saved.text, saved.markdown, 0, fromDisk = true)
+            return saved.text
+        }
+        return display(input).also { store.save(chat, message, "regex", signature, it, isMarkdown(it)) }
+    }
+
+    fun isMarkdown(text: String) = detection.getOrCompute(text) { hasMarkdown(text) }
+}

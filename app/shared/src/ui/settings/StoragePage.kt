@@ -57,6 +57,7 @@ private fun entries(state: AppState, usage: StorageUsage): Map<Group, List<Entry
             Entry(item.id, item.kind.label + " · " + item.title, bytes, source)
         })
         put(Group.Cache, buildList {
+            if (usage.renders > 0) add(Entry("renders", "消息渲染缓存", usage.renders))
             if (usage.frames > 0) add(Entry("frames", "网页快照", usage.frames))
             if (usage.partial > 0) add(Entry("partial", "下载残留", usage.partial))
             for ((key, bytes) in usage.downloads) add(Entry(key.id, key.label, bytes))
@@ -115,7 +116,7 @@ internal fun StoragePage(state: AppState) {
                     if (list.isEmpty() && key == Group.Hidden) continue
                     val bytes = list.sumOf { it.bytes }
                     SettingsLink(key.label, list.size.toString() + " 项 · " + size(bytes)) {
-                        selected = if (key == Group.Cache) setOf("frames", "partial") else emptySet()
+                        selected = if (key == Group.Cache) setOf("frames", "partial", "renders") else emptySet()
                         notice = ""
                         group = key
                     }
@@ -176,11 +177,12 @@ internal fun StoragePage(state: AppState) {
                         Group.Roles -> state.deleteSelection(roles = roles, replacement = replacement)
                         Group.Images -> state.removeImages(state.library.items.filter { it.id in selected })
                         Group.Cache -> {
+                            val renders = "renders" !in selected || state.renderStore?.clear() != false
                             val frames = "frames" !in selected || state.clearFrames()
                             val cleared = "partial" !in selected || Tokenizers.clearPartials()
                             val keys = data.downloads.keys.filter { it.id in selected }
                             for (key in keys) Tokenizers.remove(key)
-                            frames && cleared && keys.all { Tokenizers.state(it) == ResourceState.Missing }
+                            frames && renders && cleared && keys.all { Tokenizers.state(it) == ResourceState.Missing }
                         }
                     }
                     val updated = state.storageUsage()

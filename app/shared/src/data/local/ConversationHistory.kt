@@ -13,6 +13,7 @@ import io.github.kineks0_0.luminaweave.domain.prompt.RequestScope
 import io.github.kineks0_0.luminaweave.domain.prompt.RequestSnapshot
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryPageSize
+import io.github.kineks0_0.luminaweave.domain.chat.CachedDisplay
 import io.github.kineks0_0.luminaweave.domain.chat.MessageBody
 import io.github.kineks0_0.luminaweave.domain.chat.MessagePage
 import kotlinx.coroutines.CoroutineScope
@@ -71,6 +72,10 @@ internal suspend fun ChatStore.history(chatId: Int, role: Role, active: Int? = n
     }
 }
 
+internal class MessagePageRow(
+    val id: Int, val body: String, val signature: String?, val output: String?, val markdown: Boolean?
+)
+
 private class HistoryPage(
     private val dao: ConversationDao, private val chat: Int, private val ids: List<Int>
 ) : MessagePage {
@@ -82,9 +87,11 @@ private class HistoryPage(
     private suspend fun read(ids: List<Int>): Map<Int, MessageBody> {
         val extensions = dao.pageExtensions(chat, ids).groupBy { it.message }
         return dao.page(chat, ids).associate { row ->
+            val display = if (row.signature != null && row.output != null && row.markdown != null)
+                CachedDisplay(row.signature, row.output, row.markdown) else null
             row.id to MessageBody(row.body, extensions[row.id].orEmpty().associate {
                 it.owner to MessageExtension(it.revision, it.payload)
-            })
+            }, display)
         }
     }
 

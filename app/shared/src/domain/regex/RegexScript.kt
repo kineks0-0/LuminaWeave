@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.regex
 
+import io.github.kineks0_0.luminaweave.domain.character.expandNames
 import kotlin.uuid.Uuid
 
 internal enum class ScriptSource(val label: String) {
@@ -127,17 +128,28 @@ internal data class RegexScript(
     }
 }
 
+internal data class DisplayInput(
+    val text: String, val rules: List<RegexScript>, val target: Target, val character: String, val user: String?
+) {
+    fun render() = rules.transformText(text, target) { expandNames(it, character, user) }
+}
+
+internal fun RegexScript.applies(target: Target, depth: Int?, display: Boolean): Boolean {
+    if (!enabled || error != null || (markdownOnly != promptOnly && display != markdownOnly)) return false
+    if (depth != null && (depth < (minDepth ?: 0) || depth > (maxDepth?.takeIf { it >= 0 } ?: Int.MAX_VALUE))) return false
+    return target.code in targets || (target == Target.Reply && Target.Thought.code in targets)
+}
+
 internal fun List<RegexScript>.applyScripts(
     text: String, target: Target, depth: Int?, display: Boolean = false, expand: (String) -> String = { it }
-): String {
+): String = filter { it.applies(target, depth, display) }.transformText(text, target, expand)
+
+private fun List<RegexScript>.transformText(text: String, target: Target, expand: (String) -> String): String {
     var result = text
     for (script in this) {
-        if (!script.enabled || script.error != null) continue
-        if (script.markdownOnly != script.promptOnly && display != script.markdownOnly) continue
-        if (depth != null && (depth < (script.minDepth ?: 0) || depth > (script.maxDepth?.takeIf { it >= 0 } ?: Int.MAX_VALUE))) continue
         if (target.code in script.targets) {
             result = script.transform(result, expand)
-        } else if (target == Target.Reply && Target.Thought.code in script.targets) {
+        } else {
             result = thought.replace(result) {
                 it.groupValues[1] + script.transform(it.groupValues[3], expand) + it.groupValues[4]
             }

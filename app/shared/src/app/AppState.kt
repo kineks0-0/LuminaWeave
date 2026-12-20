@@ -93,6 +93,7 @@ internal class AppState(
         private set
     // 打开会话会将它移到首位，与数据库按最近访问时间恢复的顺序一致。
     val chats = mutableStateListOf<Conversation>()
+    val renderStore = store?.let { RenderStore(it.writer) }
     val events = MessageEvents()
     val plugins = DeveloperPlugins(store, events, chats, viewModelScope)
     val tavern = TavernRuntime(this, store)

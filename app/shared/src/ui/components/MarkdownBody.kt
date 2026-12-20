@@ -1,6 +1,13 @@
 package io.github.kineks0_0.luminaweave.ui.components
 
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
+import com.mikepenz.markdown.model.State as MarkdownState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.time.TimeSource
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -18,6 +25,8 @@ import com.mikepenz.markdown.annotator.DefaultAnnotatorSettings
 import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
 import com.mikepenz.markdown.coil3.Coil3ImageTransformerImpl
 import com.mikepenz.markdown.compose.StreamingMarkdownSuccess
+import com.mikepenz.markdown.compose.MarkdownSuccess
+import io.github.kineks0_0.luminaweave.ui.chat.components.MessageBlockSize
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.compose.elements.MarkdownTable
 import com.mikepenz.markdown.compose.elements.MarkdownTableHeader
@@ -164,19 +173,45 @@ internal fun tableDisplayText(source: String): String {
 }
 
 @Composable
-internal fun MarkdownBody(text: String, modifier: Modifier, style: TextStyle) {
-    val fallback: @Composable (Modifier) -> Unit = { Text(text, it, style = style) }
+internal fun MarkdownBody(
+    text: String, modifier: Modifier, style: TextStyle, cache: RenderCache? = LocalRenderCache.current,
+    onReady: (() -> Unit)? = null
+) {
+    var state by remember(cache, text) { mutableStateOf<MarkdownState?>(cache?.markdown?.get(text)) }
+    val parsed = state
+    if (parsed == null) {
+        Spacer(modifier.height(24.dp))
+        LaunchedEffect(cache, text) {
+            suspend fun parse(): MarkdownState {
+                val start = TimeSource.Monotonic.markNow()
+                val result = withContext(Dispatchers.Default) { parseMarkdown(tableDisplayText(text)) }
+                if (result is MarkdownState.Success) cache?.markdown?.store(text, result, start.elapsedNow().inWholeNanoseconds)
+                return result
+            }
+            state = cache?.markdown?.load(text) { parse() } ?: parse()
+        }
+        return
+    }
     WithImages(text, modifier) { layout, images ->
         Markdown(
-            markdownState = rememberMarkdownState(remember(text) { tableDisplayText(text) }),
+            state = parsed,
             modifier = layout,
             typography = bodyTypography(style),
             colors = markdownColor(text = style.color.takeOrElse { LocalContentColor.current }),
             imageTransformer = images,
             components = components,
             annotator = annotator,
-            loading = fallback,
-            error = fallback
+            success = { document, elements, body ->
+                if (text.length > MessageBlockSize) MarkdownBlocks(document, elements, body, style, cache, onReady)
+                else {
+                    MarkdownSuccess(document, elements, body)
+                    if (onReady != null) SideEffect(onReady)
+                }
+            },
+            error = {
+                Text(text, it, style = style)
+                if (onReady != null) SideEffect(onReady)
+            }
         )
     }
 }

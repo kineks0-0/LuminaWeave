@@ -9,7 +9,12 @@ internal fun messageTime() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT
 
 internal const val HistoryPageSize = 50
 
-internal data class MessageBody(val text: String, val extensions: Map<String, MessageExtension>)
+internal data class CachedDisplay(val signature: String, val text: String, val markdown: Boolean)
+
+internal data class MessageBody(
+    val text: String, val extensions: Map<String, MessageExtension>,
+    val display: CachedDisplay? = null
+)
 
 internal interface MessagePage {
     val loaded: Boolean
@@ -37,6 +42,7 @@ internal data class ChatMessage(
     ) : this(id, parentId, fromUser, MessageBody(text, extensions), interrupted, contentRevision, null, senderId, sentAt)
 
     private val body get() = content ?: checkNotNull(page).body(id)
+    fun cachedDisplay(signature: String) = body.display?.takeIf { it.signature == signature }
     val text get() = body.text
     val extensions get() = body.extensions
 

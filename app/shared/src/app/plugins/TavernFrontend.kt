@@ -1,6 +1,9 @@
 package io.github.kineks0_0.luminaweave.app.plugins
 
 import com.dokar.quickjs.binding.function
+import io.github.kineks0_0.luminaweave.data.local.RenderStore
+import io.github.kineks0_0.luminaweave.data.local.signature
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
 import kotlinx.coroutines.Dispatchers
@@ -8,14 +11,32 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
 /** 仅传入当前回复的显示文本。页面外的叙述由宿主按原始区间截取。 */
-internal suspend fun PluginPackage.tavernPages(text: String, source: String): List<TavernPage> = withContext(Dispatchers.Default) {
+internal suspend fun PluginPackage.tavernPages(
+    text: String, source: String, store: RenderStore? = null, chat: Int = 0, message: ChatMessage? = null,
+    onDiskHit: () -> Unit = {}
+): List<TavernPage> = withContext(Dispatchers.Default) {
     require(tavernPages)
+    val signature = if (store != null && message != null) signature(text) else null
+    if (store != null && message != null && signature != null) {
+        store.pages(chat, message.id, signature)?.let { saved ->
+            runCatching { decodePages(saved, text) }.getOrNull()?.let {
+                onDiskHit()
+                return@withContext it
+            }
+        }
+    }
     val result = runScript(source, """
         if (typeof pages !== "function") throw new Error("未注册酒馆网页适配回调。")
         JSON.stringify(await pages(displayText()))
     """) { function("displayText") { text } }
+    decodePages(result, text).also {
+        if (store != null && message != null && signature != null) store.save(chat, message, "pages", signature, result)
+    }
+}
+
+private fun decodePages(result: String, text: String): List<TavernPage> {
     var cursor = 0
-    Json.parseToJsonElement(result).jsonArray.map {
+    return Json.parseToJsonElement(result).jsonArray.map {
         val page = it.jsonObject
         val start = page.getValue("start").jsonPrimitive.int
         val end = page.getValue("end").jsonPrimitive.int

@@ -31,11 +31,11 @@ import io.github.kineks0_0.luminaweave.domain.summary.checkBudget
 import io.github.kineks0_0.luminaweave.domain.prompt.ScanOptions
 import io.github.kineks0_0.luminaweave.domain.prompt.BookEvents
 import io.github.kineks0_0.luminaweave.domain.regex.Target
-import io.github.kineks0_0.luminaweave.domain.regex.applyScripts
+import io.github.kineks0_0.luminaweave.domain.regex.applies
+import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptOwner
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
-import io.github.kineks0_0.luminaweave.domain.character.expandNames
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Clock
@@ -474,19 +474,18 @@ internal class Conversation(
         }
     }
 
-    fun displayText(message: ChatMessage, depth: Int): String {
-        val text = story?.text(message) ?: message.text
-        if (scripts.isEmpty()) return text
-        val user = library.name(message.senderId ?: library.persona(this))
-        return scripts.applyScripts(text, if (message.fromUser) Target.User else Target.Reply, depth, display = true) {
-            expandNames(it, role.title, user)
-        }
-    }
+    fun displayText(message: ChatMessage, depth: Int, render: (DisplayInput) -> String = DisplayInput::render): String =
+        display(story?.text(message) ?: message.text, if (message.fromUser) Target.User else Target.Reply,
+            depth, message.senderId, render)
 
-    fun displayReasoning(text: String, depth: Int): String {
+    fun displayReasoning(text: String, depth: Int, render: (DisplayInput) -> String = DisplayInput::render) =
+        display(text, Target.Thought, depth, null, render)
+
+    private fun display(text: String, target: Target, depth: Int, sender: String?, render: (DisplayInput) -> String): String {
         if (text.isEmpty() || scripts.isEmpty()) return text
-        val user = library.name(library.persona(this))
-        return scripts.applyScripts(text, Target.Thought, depth, display = true) { expandNames(it, role.title, user) }
+        val rules = scripts.filter { it.applies(target, depth, display = true) }
+        if (rules.isEmpty()) return text
+        return render(DisplayInput(text, rules, target, role.title, library.name(sender ?: library.persona(this))))
     }
 
     var localPrompt by mutableStateOf<LocalPrompt?>(null)

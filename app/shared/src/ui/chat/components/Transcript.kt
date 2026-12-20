@@ -1,5 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.chat.components
 
+import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
+import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FloatSpringSpec
 import androidx.compose.animation.core.Spring
@@ -60,7 +62,8 @@ internal fun Transcript(
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
     var inline by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf<Int?>(null) }
-    val display = remember(chat, chat.active) { MessageDisplay(chat) }
+    val cache = LocalRenderCache.current ?: remember { RenderCache() }
+    val display = remember(chat, chat.active, cache) { MessageDisplay(chat, cache) }
     val measurer = rememberTextMeasurer(cacheSize = 48)
     val requestLog = chat.requestLog()
     val tree = if (chat.branches.size > 1) chat.tree else null
@@ -197,7 +200,7 @@ internal fun Transcript(
                     } else {
                         val reasoning = remember(message.extensions, message.contentRevision) { message.reasoning() }
                         if (reasoning != null) {
-                            val thought = chat.displayReasoning(reasoning.text, depth)
+                            val thought = chat.displayReasoning(reasoning.text, depth, cache::display)
                             if (thought.isNotBlank()) {
                                 val isExpanded = expandedReasonings[message.id] ?: false
                                 ReasoningSection(
