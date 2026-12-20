@@ -123,15 +123,18 @@ private fun ComposerSample(colors: StyleColors, state: AppState) {
     val compact = state.compactComposer
     Box(Modifier.fillMaxWidth().background(colors.page, RoundedCornerShape(PanelRadius)).padding(10.dp)) {
         Row(Modifier.background(colors.composer, CircleShape).border(1.dp, colors.soft, CircleShape)
-            .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 6.dp),
+            .padding(composerPadding(compact, state.showComposerOptions)),
             verticalAlignment = Alignment.CenterVertically) {
             val ink = colors.composer.foreground()
             if (state.showComposerOptions) Box(Modifier.size(TouchTarget), contentAlignment = Alignment.Center) {
-                Glyph(AppIcons.ChatOptions, size = 25, tint = ink)
+                Glyph(AppIcons.ChatOptions, size = if (compact) 25 else 27, tint = ink)
             }
-            Text("说点什么…", Modifier.weight(1f).padding(horizontal = 8.dp), color = ink.copy(alpha = .62f),
+            Text("说点什么…", Modifier.weight(1f)
+                .padding(start = composerTextStart(compact, state.showComposerOptions), end = 8.dp),
+                color = ink.copy(alpha = .62f),
                 style = RowTextStyle)
-            Box(Modifier.size(if (compact) 38.dp else TouchTarget).background(colors.send, CircleShape),
+            Box(Modifier.size(TouchTarget).padding(if (compact) (TouchTarget - CompactSendSize) / 2 else 0.dp)
+                .background(colors.send, CircleShape),
                 contentAlignment = Alignment.Center) {
                 Glyph(AppIcons.Send, size = 27, tint = colors.sendIcon)
             }

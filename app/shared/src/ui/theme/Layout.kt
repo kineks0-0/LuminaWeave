@@ -37,6 +37,15 @@ internal val GridCardRadius = 15.dp
 internal val RoleCoverRadius = Radius.Xl
 internal val MessageBubbleRadius = 25.dp
 internal val ComposerRadius = Radius.Xxl
+internal val CompactSendSize = 34.dp
+
+internal fun composerPadding(compact: Boolean, showOptions: Boolean) =
+    if (compact) PaddingValues(start = if (showOptions) 5.dp else 8.dp)
+    else PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+
+internal fun composerTextStart(compact: Boolean, showOptions: Boolean) =
+    if (compact && showOptions) 3.dp else 8.dp
+
 internal val CompactCardRadius = Radius.Sm
 internal val PanelRadius = Radius.Md
 internal val PopupMenuRadius = Radius.Lg

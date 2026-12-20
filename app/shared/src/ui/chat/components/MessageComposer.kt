@@ -58,8 +58,10 @@ internal fun MessageComposer(
     var draftLines by remember(chat.active) { mutableIntStateOf(1) }
     val overflow = draftLines > ComposerLines
     var expanded by remember(chat.active) { mutableStateOf(false) }
-    ComposerBar(compact, overflow, { expanded = true }) {
-        if (onOptions != null) IconButton(onOptions, Modifier.optionsOrigin(), enabled = ready) { Glyph(AppIcons.ChatOptions, "会话选项", 25, ComposerInk) }
+    ComposerBar(compact, onOptions != null, overflow, { expanded = true }) {
+        if (onOptions != null) IconButton(onOptions, Modifier.align(Alignment.Bottom).optionsOrigin(), enabled = ready) {
+            Glyph(AppIcons.ChatOptions, "会话选项", if (compact) 25 else 27, ComposerInk)
+        }
         // 分支各有自己的草稿，切换时也要重置输入法的组合文本和光标位置。
         val candidate = key(chat.active) {
             val requester = remember { FocusRequester() }
@@ -88,7 +90,7 @@ internal fun MessageComposer(
                     if (chat.draft != field.text) chat.draft = field.text
                 },
                 modifier = Modifier.weight(1f).focusRequester(requester).onFocusChanged { fieldFocused = it.isFocused }
-                    .padding(horizontal = 8.dp, vertical = 7.dp)
+                    .padding(start = composerTextStart(compact, onOptions != null), end = 8.dp, top = 7.dp, bottom = 7.dp)
                     .sendTextOrigin()
                     .semantics { contentDescription = "消息输入框" }
                     .onPreviewKeyEvent {
@@ -126,7 +128,7 @@ internal fun MessageComposer(
         }
         val press = remember { MutableInteractionSource() }
         Box(
-            Modifier.align(if (overflow) Alignment.Bottom else Alignment.CenterVertically)
+            Modifier.align(Alignment.Bottom)
                 .size(TouchTarget).pressFeedback(press).clip(CircleShape)
                 .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button,
                     interactionSource = press) {
@@ -144,7 +146,7 @@ internal fun MessageComposer(
                 },
             contentAlignment = Alignment.Center
         ) {
-            val button = Modifier.size(if (compact) 38.dp else TouchTarget)
+            val button = Modifier.size(if (compact) CompactSendSize else TouchTarget)
                 .sendButtonOrigin()
                 .background(if (enabled) SendColor else DisabledSendBackground, CircleShape)
             Crossfade(chat.generating, modifier = button, animationSpec = tween(FeedbackMillis)) { generating ->
@@ -160,15 +162,15 @@ internal fun MessageComposer(
 
 @Composable
 private fun ComposerBar(
-    compact: Boolean, overflow: Boolean, expand: () -> Unit, content: @Composable RowScope.() -> Unit
+    compact: Boolean, showOptions: Boolean, overflow: Boolean, expand: () -> Unit, content: @Composable RowScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(ComposerRadius)
+    val shape = RoundedCornerShape(if (compact) TouchTarget / 2 else ComposerRadius)
     Box(
         Modifier.padding(horizontal = 13.dp, vertical = 8.dp).fillMaxWidth()
             .sendBarOrigin()
             .shadow(ComposerElevation, shape, ambientColor = ComposerAmbientShadow, spotColor = ComposerSpotShadow)
             .background(ComposerSurface, shape).border(ComposerBorder, ComposerOutline, shape)
-            .padding(horizontal = 8.dp, vertical = if (compact) 0.dp else 6.dp)
+            .padding(composerPadding(compact, showOptions))
     ) {
         if (overflow) {
             IconButton(expand, Modifier.align(Alignment.TopEnd)) {

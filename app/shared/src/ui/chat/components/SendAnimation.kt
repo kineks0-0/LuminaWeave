@@ -182,7 +182,7 @@ internal fun Modifier.userBubble(id: Int): Modifier {
                         }
                         entry.options?.let {
                             val icon = 25.dp.toPx()
-                            translate(it.x - start.left - icon / 2, top + (bounds.height - icon) / 2) {
+                            translate(it.x - start.left - icon / 2, size.height - (start.bottom - it.y) - icon / 2) {
                                 with(options) { draw(Size(icon, icon), alpha, optionsTint) }
                             }
                         }
