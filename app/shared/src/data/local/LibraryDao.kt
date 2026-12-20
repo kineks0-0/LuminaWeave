@@ -4,6 +4,15 @@ import androidx.room.*
 
 @Dao
 internal interface LibraryDao {
+    @Query("UPDATE character_card SET avatar=X'' WHERE id=:id")
+    suspend fun removeAvatar(id: String)
+
+    @Query("UPDATE persona SET avatar=X'' WHERE id=:id")
+    suspend fun removePersonaAvatar(id: String)
+
+    @Query("UPDATE book_edit SET cover=X'' WHERE id=:id")
+    suspend fun removeCover(id: String)
+
     @Query("SELECT avatar FROM character_card WHERE id=:id")
     suspend fun characterAvatar(id: String): ByteArray?
 

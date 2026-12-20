@@ -50,6 +50,18 @@ internal object Tokenizers {
     private fun file(key: TokenResource) = File(directory, "${key.id}.json")
     fun state(key: TokenResource) = states[key] ?: ResourceState.Missing
 
+    fun downloadSizes() = TokenResource.entries.filter { state(it) == ResourceState.Ready }
+        .associateWith { file(it).length() }
+
+    private fun partials(): List<File> {
+        val dir = directory ?: return emptyList()
+        return TokenResource.entries.filter { state(it) != ResourceState.Downloading }
+            .map { File(dir, "${it.id}.part") }.filter { it.isFile }
+    }
+
+    fun partialBytes() = partials().sumOf { it.length() }
+    fun clearPartials() = partials().all { it.delete() }
+
     fun percent(key: TokenResource) = progress[key] ?: 0
 
     suspend fun firstUse(key: TokenResource): Boolean = withContext(Dispatchers.IO) {

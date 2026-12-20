@@ -5,6 +5,7 @@ import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
+import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
@@ -157,6 +158,23 @@ class StorageManagementTest {
             assertTrue(state.deleteSelection(hidden))
         }
         reopen(path) { state -> assertTrue(state.chats.none { it.status == ChatStatus.Hidden }) }
+    }
+
+    @Test
+    fun imageRemovalAndVacuumKeepCard() = withEmptyDatabase { path ->
+        reopen(path) { state ->
+            val image = LibraryImage.Bytes(ByteArray(1024 * 1024))
+            val role = Role.Lan.copy(avatar = image)
+            assertTrue(state.saveCharacter(CharacterDraft(role), false))
+            val before = assertNotNull(state.storageUsage())
+            assertEquals(image.data.size.toLong(), before.images[role.id])
+            assertTrue(state.removeImages(listOf(role.item)))
+            assertTrue(state.reclaimSpace())
+            val after = assertNotNull(state.storageUsage())
+            assertTrue(after.database < before.database)
+            assertTrue(after.images.isEmpty())
+        }
+        reopen(path) { state -> assertNull(state.library.role(Role.Lan.id).avatar) }
     }
 
     @Test

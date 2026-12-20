@@ -13,6 +13,8 @@ internal suspend fun WebFrameDao.readSizes(): Map<WebFrameKey, WebFrameSize> {
     return frames
 }
 
+internal suspend fun ChatStore.deleteFrames() = writer.commit { frames().deleteWebFrame() }
+
 internal fun ChatStore.clearWebFrames() = writer.enqueue { frames().deleteWebFrame() }
 
 internal suspend fun ChatStore.webFrame(key: WebFrameKey, html: String): ByteArray? = writer.awaitResult {

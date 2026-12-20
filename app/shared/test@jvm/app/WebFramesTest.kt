@@ -4,6 +4,8 @@ import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.plugin.*
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -133,6 +135,36 @@ class WebFramesTest {
             assertContentEquals(bytes, frames.read(frame, html))
             assertNull(frames.read(frame.copy(index = 1), html))
             assertEquals(2 to 6L, frames.usage.value)
+        }
+    }
+
+    @Test
+    fun failedClearKeepsStoredFrameAndCancelsPendingCapture() = withDatabase { path ->
+        val size = WebFrameSize(320, 220, 350, "layout")
+        reopen(path) { state ->
+            val frames = state.tavern.frames
+            frames.save(frame, size, html) { bytes }
+            assertContentEquals(bytes, frames.read(frame, html))
+        }
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("""CREATE TRIGGER keep_frame BEFORE DELETE ON web_frame
+                BEGIN SELECT RAISE(ABORT, 'keep frame'); END""")
+        }
+        reopen(path) { state ->
+            val frames = state.tavern.frames
+            val pending = assertNotNull(frames.save(frame.copy(index = 1), size, html,
+                prepare = { kotlinx.coroutines.awaitCancellation() }) { bytes })
+            assertFalse(state.clearFrames())
+            assertTrue(pending.isCancelled)
+            assertEquals(setOf(frame), frames.sizes.keys)
+            assertEquals(1 to 3L, frames.usage.value)
+            assertContentEquals(bytes, frames.read(frame, html))
+        }
+        BundledSQLiteDriver().open(path).use { it.execSQL("DROP TRIGGER keep_frame") }
+        reopen(path) { state ->
+            assertTrue(state.clearFrames())
+            assertEquals(0 to 0L, state.tavern.frames.usage.value)
+            assertNull(state.tavern.frames.read(frame, html))
         }
     }
 

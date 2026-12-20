@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.data.local.ChatStore
 import io.github.kineks0_0.luminaweave.data.local.clearWebFrames
+import io.github.kineks0_0.luminaweave.data.local.deleteFrames
+import io.github.kineks0_0.luminaweave.data.local.readSizes
 import io.github.kineks0_0.luminaweave.data.local.saveWebFrame
 import io.github.kineks0_0.luminaweave.data.local.webFrame
 import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameKey
@@ -41,6 +43,27 @@ internal class WebFrames(private val state: AppState, private val store: ChatSto
     }
 
     fun forget(chat: Int? = null, message: Int? = null) {
+        forgetSizes(chat, message)
+        if (chat == null) store?.clearWebFrames()
+    }
+
+    suspend fun clear(): Boolean {
+        pending.values.forEach { it.cancel() }
+        pending.clear()
+        if (store != null && !store.deleteFrames()) {
+            // 未完成的截图可能占用了已有快照的位置，按实际落盘结果恢复。
+            store.writer.awaitResult { frames().readSizes() }?.let {
+                sizes.clear()
+                restore(it)
+            }
+            return false
+        }
+        sizes.clear()
+        updateUsage()
+        return true
+    }
+
+    private fun forgetSizes(chat: Int?, message: Int?) {
         for (key in sizes.keys.toList()) {
             if ((chat == null || chat == key.chat) && (message == null || message == key.message)) {
                 pending.remove(key)?.cancel()
@@ -48,7 +71,6 @@ internal class WebFrames(private val state: AppState, private val store: ChatSto
             }
         }
         updateUsage()
-        if (chat == null) store?.clearWebFrames()
     }
 
     fun save(

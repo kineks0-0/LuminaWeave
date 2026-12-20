@@ -455,6 +455,33 @@ internal class AppState(
         }
     }
 
+    suspend fun storageUsage() = store?.usage()
+
+    suspend fun clearFrames() = tavern.frames.clear()
+
+    suspend fun reclaimSpace() = store?.reclaim() == true
+
+    suspend fun removeImages(items: List<LibraryItem>): Boolean {
+        if (saving) return false
+        saving = true
+        try {
+            if (store?.removeImages(items) == false) return false
+            for (item in items) when (item.kind) {
+                Kind.Character -> {
+                    val role = library.role(item.id).copy(avatar = null)
+                    library.saveRole(role)
+                    syncRole(role)
+                }
+                Kind.Persona -> library.profiles[item.id] = library.profiles.getValue(item.id).copy(avatar = null)
+                Kind.Book -> library.worldBooks[item.id] = library.book(item).copy(cover = null)
+                Kind.Model -> Unit
+            }
+            return true
+        } finally {
+            saving = false
+        }
+    }
+
     private fun forgetReferences(chatId: Int) {
         plugins.forget(chatId)
         tavern.pageSizes.forget(chatId)
