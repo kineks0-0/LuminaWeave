@@ -31,7 +31,7 @@ internal suspend fun ModelDao.readModels(data: LibraryData) {
                 enabled = row.enabled ?: levels.isNotEmpty())
         }
         data.configs[row.id] = ChatModel(row.id, service, model, row.capacity, row.maxOutput, thinking,
-            row.maxInput, row.outputLimit, row.estimated == true)
+            row.maxInput, row.outputLimit, row.estimated == true, row.tokenizer)
     }
 }
 
@@ -71,7 +71,7 @@ internal fun ChatStore.configureModels(chat: Int?, selectedId: String, setDefaul
         for ((item, model) in models) {
             library().putLibrary(LibraryRow(item.id, item.kind.name, item.title))
             if (model == null) continue
-            dao.putModelConfig(ModelConfigRow(model.id, model.serviceId, model.modelId, model.capacity, model.maxOutput))
+            dao.putModelConfig(ModelConfigRow(model.id, model.serviceId, model.modelId, model.capacity, model.maxOutput, model.tokenizer))
             dao.putModelLimits(ModelLimitsRow(model.id, model.maxInput, model.outputLimit, model.estimated))
             dao.saveThinking(model.id, model.thinking)
         }

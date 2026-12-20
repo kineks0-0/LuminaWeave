@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.chat.panels
 
+import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -25,10 +26,10 @@ internal fun UsagePanel(state: AppState, go: (Panel?) -> Unit) {
     val chat = state.current
     val model = chat.memory.chatModel ?: return
     val parts = chat.preview.parts
-    val usage by produceState<List<Int>?>(null, parts, model) {
+    val usage by produceState<List<Int>?>(null, parts, model, Tokenizers.revision) {
         value = withContext(Dispatchers.Default) {
-            val fixed = countInput(model.modelId, emptyList()).total
-            parts.map { countInput(model.modelId, listOf(it)).total - fixed } + fixed
+            val fixed = countInput(model, emptyList()).total
+            parts.map { countInput(model, listOf(it)).total - fixed } + fixed
         }
     }
     val counts = usage ?: return

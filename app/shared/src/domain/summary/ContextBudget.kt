@@ -18,9 +18,9 @@ internal fun PromptInput.checkBudget(
     parts: List<PromptPart>, model: ChatModel, summaryModel: ChatModel, uncovered: Int, manualKeep: Int? = null
 ): ContextBudget {
     val limit = model.inputLimit
-    val tokens = countInput(model.modelId, parts)
+    val tokens = countInput(model, parts)
     val current = parts.filter { it.purpose == PromptPurpose.Turn }
-    val oversized = tokens.total > limit && current.isNotEmpty() && countInput(model.modelId, current).total > limit
+    val oversized = tokens.total > limit && current.isNotEmpty() && countInput(model, current).total > limit
     val available = uncovered - if (sent == null) 0 else 1
     val auto = available >= settings.historyLimit || tokens.total >= limit
     if (!settings.history || oversized || available <= 0 || (manualKeep == null && !auto)) {
@@ -28,8 +28,8 @@ internal fun PromptInput.checkBudget(
     }
 
     val fixed = parts.filterNot { it.dialogue || it.purpose == PromptPurpose.Summary } + current
-    val overhead = countInput(model.modelId, emptyList()).total
-    var space = limit - countInput(model.modelId, fixed).total - summaryModel.maxOutput
+    val overhead = countInput(model, emptyList()).total
+    var space = limit - countInput(model, fixed).total - summaryModel.maxOutput
     val target = settings.retentionTarget(manualKeep ?: settings.keepRecent)
     var kept = 0
     val rendered = if (scripts.isEmpty() && story == null) null
@@ -38,7 +38,7 @@ internal fun PromptInput.checkBudget(
         if (kept >= target) break
         val part = if (rendered == null) PromptPart(if (message.fromUser) "user" else "assistant", message.text)
             else rendered["消息 ${message.id}"]
-        if (part != null) space -= countInput(model.modelId, listOf(part)).total - overhead
+        if (part != null) space -= countInput(model, listOf(part)).total - overhead
         if (space < 0) break
         kept++
     }

@@ -19,7 +19,7 @@ dependencies:
   - ai.koog:prompt-executor-openai-client:1.4.0
   - ai.koog:http-client-ktor:1.4.0
   - io.ktor:ktor-client-okhttp:3.3.3
-  - com.knuddels:jtokkit:1.1.0
+  - io.github.tspstudio:kotensor:1.2.0
   - io.github.dokar3:quickjs-kt:1.1.3
 
   - org.webjars.npm:zod:4.6.5

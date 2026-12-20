@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave
 
+import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
@@ -47,6 +48,7 @@ fun LuminaApp(
     DisposableEffect(images) { onDispose { images.shutdown() } }
     val createStore = chatStoreFactory()
     val state = viewModel {
+        databasePath?.let { Tokenizers.configure(java.io.File(it).resolveSibling("tokenizers")) }
         AppState(showWelcome, databasePath?.let(createStore)).also { app ->
             app.viewModelScope.launch { app.restore() }
         }

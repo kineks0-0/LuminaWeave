@@ -13,10 +13,6 @@ settings:
     applicationId: io.github.kineks0_0.luminaweave
     versionName: "0.1.2"
     versionCode: 3
-    resourcePackaging:
-      excludes:
-        - com/knuddels/jtokkit/p50k_base.tiktoken
-        - com/knuddels/jtokkit/r50k_base.tiktoken
     signing:
       enabled: true
       propertiesFile: ../key.properties

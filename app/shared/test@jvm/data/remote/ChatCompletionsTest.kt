@@ -22,7 +22,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.Effort
 import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
-import io.github.kineks0_0.luminaweave.domain.llm.TokenCount
+import io.github.kineks0_0.luminaweave.domain.llm.tokenResource
 import io.github.kineks0_0.luminaweave.domain.llm.countInput
 import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
@@ -51,8 +51,15 @@ class ChatCompletionsTest {
         assertNull(serviceUrl("http://example.org/v1"))
         val parts = listOf(PromptPart("system", "你是港城的信使阿岚。"), PromptPart("user", "你在哪里？"),
             PromptPart("assistant", "我在码头。"), PromptPart("user", "去哪里？"))
-        assertEquals(TokenCount(41, "o200k_base"), countInput("gpt-4o", parts))
-        assertEquals(TokenCount(48, "cl100k_base"), countInput("gpt-4", parts))
+        assertEquals("o200k_base", tokenResource("openai/gpt-4o-mini")?.id)
+        assertEquals("cl100k_base", tokenResource("gpt-4")?.id)
+        assertEquals("deepseek-v4", tokenResource("deepseek-flash")?.id)
+        assertEquals("qwen3.5", tokenResource("Qwen/Qwen3.5-9B")?.id)
+        assertEquals("qwen3", tokenResource("custom", "qwen3")?.id)
+        assertNull(tokenResource("gpt-4", "estimate"))
+        assertNull(tokenResource("DeepSeek-R1-Distill-Qwen-7B"))
+        assertEquals(countInput("custom", parts), countInput("gpt-4o", parts))
+        assertNull(countInput("gpt-4", parts).encoding)
         assertNull(countInput("custom", parts).encoding)
     }
 

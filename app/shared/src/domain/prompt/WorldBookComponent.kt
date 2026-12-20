@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.prompt
 
+import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.llm.countInput
 import io.github.kineks0_0.luminaweave.domain.regex.Target
@@ -13,7 +14,7 @@ internal const val BookEvents = "host:worldBook"
 
 internal data class ScanOptions(
     val path: List<ChatMessage> = emptyList(), val chat: Int = 0,
-    val recursion: Int = 0, val budget: Int = 0, val model: String = "", val afterRegex: Boolean = false
+    val recursion: Int = 0, val budget: Int = 0, val model: ChatModel? = null, val afterRegex: Boolean = false
 ) {
     // 只记录真正收到回复的轮次。分叉沿用共同前缀，预览和重新生成不推进计数。
     val turns by lazy { path.count { !it.fromUser && it.parentId != 0 } }

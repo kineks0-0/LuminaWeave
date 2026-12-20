@@ -120,7 +120,7 @@ internal suspend fun DeveloperPlugins.previewRequest(
     }
     val result = plan.evaluate(chat)
     val model = chat.memory.chatModel
-    val tokens = withContext(Dispatchers.Default) { countInput(model?.modelId.orEmpty(), result.parts) }
+    val tokens = withContext(Dispatchers.Default) { countInput(model, result.parts) }
     checkAccess(plugin, chat)
     check(chat.active.id == branch) { "分支已切换，请重新预览。" }
     return PluginPreview(plugin, chat, branch, plan, result, tokens, model, model?.let { chat.library.services[it.serviceId] })

@@ -1,5 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.chat
 
+import io.github.kineks0_0.luminaweave.ui.settings.TokenPrompt
+import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,6 +40,9 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 @Composable
 internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () -> Unit) {
     val chat = state.current
+    if (state.panel == null && chat.draft.isNotBlank()) {
+        chat.memory.chatModel?.let { TokenPrompt(it) }
+    }
     val focus = LocalFocusManager.current
     var focusRequest by remember(chat.active) { mutableIntStateOf(0) }
     val editInComposer: (ChatMessage) -> Unit = { if (chat.rewindToEdit(it)) focusRequest++ }
@@ -196,9 +201,10 @@ private fun BudgetHint(chat: Conversation, usage: () -> Unit) {
     val summaryModel = chat.memory.model
     val draft = if (model != null && chat.draft.isNotBlank() && !chat.busy) chat.draftPlan else null
     val remaining = chat.messages.size - (chat.summary?.covered ?: 0)
-    val budget by produceState<ContextBudget?>(null, draft, model, summaryModel, remaining) {
+    val budget by produceState<ContextBudget?>(null, draft, model, summaryModel, remaining, Tokenizers.revision) {
         value = null
         if (draft != null && model != null && summaryModel != null) {
+            kotlinx.coroutines.delay(300)
             value = withContext(Dispatchers.Default) {
                 draft.input.checkBudget(draft.compose().parts, model, summaryModel, remaining)
             }

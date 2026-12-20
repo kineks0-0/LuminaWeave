@@ -89,16 +89,16 @@ internal class SummaryTask(val input: SummaryInput, val model: ChatModel) {
         if (input.instructions.isEmpty()) throw ChatFailure("请在压缩记忆预设中启用至少一条提示词")
         if (progress.message == 0 && progress.offset == 0 && input.snapshot.isNotEmpty()) {
             val request = input.snapshot + input.instructions
-            if (countInput(model.modelId, request).total <= model.inputLimit) {
+            if (countInput(model, request).total <= model.inputLimit) {
                 return Batch(request, Cursor(input.messages.size, 0))
             }
         }
         // 快照不可用或整轮放不下时，只按基础摘要和待压缩原文分批。
         val parts = mutableListOf<PromptPart>()
         if (summary.isNotEmpty()) parts.add(PromptPart("user", "已有摘要\n$summary"))
-        var space = model.inputLimit - countInput(model.modelId, parts + input.instructions).total
-        val envelope = countInput(model.modelId, emptyList()).total
-        fun cost(part: PromptPart) = countInput(model.modelId, listOf(part)).total - envelope
+        var space = model.inputLimit - countInput(model, parts + input.instructions).total
+        val envelope = countInput(model, emptyList()).total
+        fun cost(part: PromptPart) = countInput(model, listOf(part)).total - envelope
 
         var cursor = progress
         while (cursor.message < input.messages.size) {

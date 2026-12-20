@@ -69,6 +69,7 @@ internal fun Settings(state: AppState) {
             Spacer(Modifier.width(IconGap))
             Glyph(AppIcons.Retry, size = IconSizes.Medium)
         }
+        TokenResourceSettings()
         HorizontalDivider()
         StepperSetting("自动重试次数", library.retries.toString(), library.retries > 0) { delta ->
             state.retryCount(library.retries + delta)

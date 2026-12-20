@@ -50,6 +50,10 @@ internal fun legacyMigrations() = (1..14).map { version ->
     override fun migrate(connection: SQLiteConnection) {
         connection.execSQL("ALTER TABLE message ADD COLUMN sentAt TEXT")
     }
+} + object : Migration(17, 18) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE model_config ADD COLUMN tokenizer TEXT")
+    }
 }
 
 // 旧表主键和普通列允许 NULL。按 Room 的约束重建，保留按 rowid 排序的资料与缓存顺序。

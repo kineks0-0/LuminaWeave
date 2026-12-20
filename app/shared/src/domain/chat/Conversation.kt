@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.domain.chat
 
 import androidx.compose.runtime.*
+import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.character.streamSimulatedReply
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
@@ -458,11 +459,14 @@ internal class Conversation(
             library.profiles.toMap(), bookSources = uses.associate { it.id to it.label }, scanDepth = library.scanDepth,
             summary = summary?.part, scripts = scripts, story = snapshot,
             scan = ScanOptions(path.toList(), id, library.recursionSteps, library.bookBudget,
-                memory.chatModel?.modelId.orEmpty(), chatFeatures.scanAfterRegex))
+                memory.chatModel, chatFeatures.scanAfterRegex))
     }
 
     // 普通预览与发送共用当前草稿的最终消息。调试明细仅由预览页持有。
-    val draftPlan by derivedStateOf { promptPlan() }
+    val draftPlan by derivedStateOf {
+        Tokenizers.revision
+        promptPlan()
+    }
     val preview by derivedStateOf { draftPlan.compose() }
 
     fun buildPrompt(path: List<ChatMessage> = messages, input: String = draft.trim()): List<PromptPart> =
@@ -573,7 +577,7 @@ internal class Conversation(
                 }
                 val finalParts = result.parts
                 val tokens = if (finalParts === parts) budget.tokens else withContext(Dispatchers.Default) {
-                    countInput(model.modelId, finalParts)
+                    countInput(model, finalParts)
                 }
                 if (changed()) return@launch
                 if (tokens.total > model.inputLimit) {

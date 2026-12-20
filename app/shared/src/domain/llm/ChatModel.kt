@@ -50,7 +50,8 @@ internal data class ChatModel(
     val thinking: Thinking = Thinking(),
     val maxInput: Int? = null,
     val outputLimit: Int? = null,
-    val estimated: Boolean = false
+    val estimated: Boolean = false,
+    val tokenizer: String? = null
 ) {
     val inputLimit get() = inputBudget(capacity, maxOutput, maxInput)
 

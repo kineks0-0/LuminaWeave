@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.chat.panels
 
+import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -111,8 +112,8 @@ internal fun PromptPreview(chat: Conversation, developer: Boolean, initialTarget
                     }
                 }
                 if (!history && config != null) {
-                    val tokens by produceState<TokenCount?>(null, config, parts) {
-                        value = withContext(Dispatchers.Default) { countInput(config.modelId, parts) }
+                    val tokens by produceState<TokenCount?>(null, config, parts, Tokenizers.revision) {
+                        value = withContext(Dispatchers.Default) { countInput(config, parts) }
                     }
                     tokens?.let {
                         val unit = chat.library.tokenUnit

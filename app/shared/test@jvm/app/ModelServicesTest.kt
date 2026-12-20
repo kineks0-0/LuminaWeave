@@ -25,6 +25,13 @@ class ModelServicesTest {
         configureModel(model.item(displayName), service, model)
 
     @Test
+    fun tokenizerChoiceSurvivesReopen() = withDatabase { path ->
+        val custom = chat.copy(tokenizer = "qwen3")
+        reopen(path) { it.add(custom) }
+        reopen(path) { assertEquals(custom, it.library.configs[custom.id]) }
+    }
+
+    @Test
     fun pickingChatModelUpdatesDefaultAndKeepsEarlierChats() = withDatabase { path ->
         reopen(path) { state ->
             state.add(chat)

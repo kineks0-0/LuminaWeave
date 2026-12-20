@@ -41,6 +41,7 @@ internal fun ModelEditor(
     var capacity by remember(id) { mutableStateOf(initial?.capacity?.toString()) }
     var output by remember(id) { mutableStateOf(initial?.takeIf { draft.edited }?.maxOutput?.toString()) }
     var useLatest by remember(id) { mutableStateOf(false) }
+    var tokenizer by remember(id) { mutableStateOf(initial?.tokenizer) }
     var thinking by remember(id) { mutableStateOf(initial?.thinking) }
     val settings = thinking ?: info.initialThinking()
     val automatic = info.capacity ?: EstimatedCapacity
@@ -97,11 +98,12 @@ internal fun ModelEditor(
         }
         TextButton({ output = null; useLatest = true }, enabled = total > 1 && output != null) { Text("恢复推荐") }
     }
+    if (id.isNotEmpty()) TokenizerField(id, tokenizer) { tokenizer = it }
     if (id.isNotEmpty()) ThinkingSettings(settings) { thinking = it }
     PrimaryButton({
         val service = source.service ?: return@PrimaryButton
         val config = ChatModel(model?.id ?: Uuid.random().toString(), service.id, id, total, reserved, settings,
-            maxInput = maxInput, outputLimit = ceiling, estimated = estimated)
+            maxInput = maxInput, outputLimit = ceiling, estimated = estimated, tokenizer = tokenizer)
         save(ModelDraft(config, displayName.trim(), edited = true))
     }, Modifier.fillMaxWidth().heightIn(min = ItemHeight), enabled = source.enabled && id.isNotEmpty() && !duplicate && valid) {
         Text(saveLabel, fontSize = RowTextStyle.fontSize, fontWeight = Title)
