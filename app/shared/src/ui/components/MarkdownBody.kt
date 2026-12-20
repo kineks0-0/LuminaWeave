@@ -1,0 +1,231 @@
+package io.github.kineks0_0.luminaweave.ui.components
+
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.takeOrElse
+import coil3.compose.LocalPlatformContext
+import coil3.compose.rememberAsyncImagePainter
+import coil3.request.ImageRequest
+import coil3.size.Scale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import com.mikepenz.markdown.annotator.DefaultAnnotatorSettings
+import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
+import com.mikepenz.markdown.coil3.Coil3ImageTransformerImpl
+import com.mikepenz.markdown.compose.StreamingMarkdownSuccess
+import com.mikepenz.markdown.compose.components.markdownComponents
+import com.mikepenz.markdown.compose.elements.MarkdownTable
+import com.mikepenz.markdown.compose.elements.MarkdownTableHeader
+import com.mikepenz.markdown.compose.elements.MarkdownTableRow
+import com.mikepenz.markdown.m3.Markdown
+import com.mikepenz.markdown.m3.markdownColor
+import com.mikepenz.markdown.m3.markdownTypography
+import com.mikepenz.markdown.model.*
+import io.github.kineks0_0.luminaweave.ui.theme.*
+import org.intellij.markdown.MarkdownElementTypes
+import org.intellij.markdown.MarkdownTokenTypes
+import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.flavours.gfm.GFMElementTypes
+import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
+import org.intellij.markdown.flavours.gfm.GFMTokenTypes
+import org.intellij.markdown.parser.CancellationToken
+import org.intellij.markdown.parser.MarkdownParser
+
+internal val LocalMarkdownImages = compositionLocalOf { true }
+
+private class RemoteImages(private val width: Int) : ImageTransformer by Coil3ImageTransformerImpl {
+    @Composable
+    override fun transform(link: String): ImageData? {
+        if (!link.startsWith("https://", true) && !link.startsWith("http://", true)) return null
+        val context = LocalPlatformContext.current
+        val request = remember(context, link, width) {
+            ImageRequest.Builder(context).data(link).size(width).scale(Scale.FIT).build()
+        }
+        return ImageData(rememberAsyncImagePainter(request))
+    }
+}
+
+private val components = markdownComponents(
+    table = { model ->
+        MarkdownTable(
+            model.content, model.node, model.typography.table,
+            headerBlock = { text, node, width, style ->
+                MarkdownTableHeader(text, node, width, style, maxLines = Int.MAX_VALUE)
+            },
+            rowBlock = { text, node, width, style ->
+                MarkdownTableRow(text, node, width, style, maxLines = Int.MAX_VALUE)
+            }
+        )
+    },
+    custom = { type, model ->
+        // 未交给酒馆前端的 HTML 块仍按原文显示。
+        if (type == MarkdownElementTypes.HTML_BLOCK) {
+            Text(model.content.substring(model.node.startOffset, model.node.endOffset), style = model.typography.text)
+        }
+    }
+)
+
+private val noImages = NoOpImageTransformerImpl()
+private val annotator = markdownAnnotator(markdownAnnotatorConfig(eolAsNewLine = true))
+
+// 常见标点不应让纯文本跳过长消息的分段绘制。
+private val markdownBlock = Regex("""(?m)^(?:\t| {4}| {0,3}(?:>|#{1,6}(?:\s|$)|(?:[-+*]|\d{1,9}[.)])[ \t]|---+[ \t]*$|=+[ \t]*$))""")
+private val markdownInline = Regex("""[*_`\[|]|~~|<[^>\n]+>|(?i:https?://|www\.)|\\[\p{Punct}]""")
+
+internal fun hasMarkdown(text: String) =
+    markdownBlock.containsMatchIn(text) || markdownInline.containsMatchIn(text)
+
+private val excerptSettings = DefaultAnnotatorSettings(
+    TextLinkStyles(), SpanStyle(fontFamily = FontFamily.Monospace), annotator, highlightSpanStyle = SpanStyle()
+)
+
+internal fun markdownExcerpt(text: String): String {
+    if (!hasMarkdown(text)) return text
+    val lines = mutableListOf<String>()
+    fun visit(node: ASTNode) {
+        if (lines.size >= 2) return
+        when (node.type) {
+            MarkdownElementTypes.PARAGRAPH, MarkdownTokenTypes.ATX_CONTENT,
+            MarkdownTokenTypes.SETEXT_CONTENT, GFMTokenTypes.CELL -> {
+                val line = text.buildMarkdownAnnotatedString(node, TextStyle.Default, excerptSettings).text.trim()
+                if (line.isNotEmpty()) lines.add(line)
+            }
+            MarkdownTokenTypes.CODE_FENCE_CONTENT, MarkdownTokenTypes.CODE_LINE ->
+                lines.add(text.substring(node.startOffset, node.endOffset))
+            else -> node.children.forEach { visit(it) }
+        }
+    }
+    val parser = MarkdownParser(GFMFlavourDescriptor(), cancellationToken = CancellationToken.NonCancellable)
+    visit(parser.buildMarkdownTreeFromString(text as CharSequence))
+    return lines.joinToString("\n").ifEmpty { text }
+}
+
+@Composable
+private fun bodyTypography(style: TextStyle) = markdownTypography(
+    text = style, paragraph = style, list = style, ordered = style, bullet = style, quote = style,
+    h1 = PageTitleStyle, h2 = RoleNameStyle, h3 = DetailTitleStyle,
+    h4 = SubheadingStyle, h5 = SubheadingStyle, h6 = SubheadingStyle,
+    code = style.copy(fontFamily = FontFamily.Monospace)
+)
+
+@Composable
+private fun WithImages(text: String, modifier: Modifier, content: @Composable (Modifier, ImageTransformer) -> Unit) {
+    if ("![" !in text || !LocalMarkdownImages.current) {
+        content(modifier, noImages)
+        return
+    }
+    BoxWithConstraints(modifier) {
+        val width = constraints.maxWidth
+        content(Modifier, remember(width) { RemoteImages(width) })
+    }
+}
+
+private val tableSeparator = Regex("""\|(?:[ \t]*:?-+:?[ \t]*\|)+""")
+private val nextSeparator = Regex("""(?:[ \t\r]*\n)+ {0,3}${tableSeparator.pattern}[ \t\r]*(?:\n|$)""")
+private val blankBeforeRow = Regex("""\n[ \t\r]*\n {0,3}\|""")
+
+// 部分模型在表格行间插入空行。用等长空格替换多余换行，保留逐字动画的原文下标。
+internal fun tableDisplayText(source: String): String {
+    if ('|' !in source || !blankBeforeRow.containsMatchIn(source)) return source
+    val result = StringBuilder(source)
+    var previousEnd = -1
+    var inTable = false
+    var fence: String? = null
+    var start = 0
+    while (start < source.length) {
+        val end = source.indexOf('\n', start).let { if (it < 0) source.length else it }
+        val line = source.substring(start, end).trim()
+        when {
+            fence != null -> if (line.startsWith(fence) && line.all { it == line.first() }) fence = null
+            line.isEmpty() -> Unit
+            line.startsWith('|') && line.endsWith('|') && !source.startsWith("    ", start) -> {
+                if (inTable && start > previousEnd + 1 && nextSeparator.matchesAt(source, end)) {
+                    inTable = false
+                } else if (previousEnd >= 0 && (inTable || tableSeparator.matches(line))) {
+                    inTable = true
+                    for (i in previousEnd until start - 1) result[i] = ' '
+                }
+                previousEnd = end
+            }
+            else -> {
+                previousEnd = -1
+                inTable = false
+                if (line.startsWith("```") || line.startsWith("~~~")) fence = line.takeWhile { it == line.first() }
+            }
+        }
+        start = end + 1
+    }
+    return result.toString()
+}
+
+@Composable
+internal fun MarkdownBody(text: String, modifier: Modifier, style: TextStyle) {
+    val fallback: @Composable (Modifier) -> Unit = { Text(text, it, style = style) }
+    WithImages(text, modifier) { layout, images ->
+        Markdown(
+            markdownState = rememberMarkdownState(remember(text) { tableDisplayText(text) }),
+            modifier = layout,
+            typography = bodyTypography(style),
+            colors = markdownColor(text = style.color.takeOrElse { LocalContentColor.current }),
+            imageTransformer = images,
+            components = components,
+            annotator = annotator,
+            loading = fallback,
+            error = fallback
+        )
+    }
+}
+
+// 表格行后的换行可能属于行间空白，等下一行完成再决定是否保留。
+internal fun streamingInput(complete: String): String {
+    if ('|' !in complete) return complete
+    val end = complete.indexOfLast { !it.isWhitespace() }
+    val input = if (end >= 0 && complete[end] == '|') complete.substring(0, end + 1) else complete
+    return tableDisplayText(input)
+}
+
+// 按可见的完整行追加，逐字动画继续使用整条消息的字符位置。
+@Composable
+internal fun StreamingMarkdownPrefix(text: String, visible: Int, style: TextStyle): Int {
+    val lastBreak = text.lastIndexOf('\n', visible - 1)
+    if (lastBreak < 0 || !remember(text) { hasMarkdown(text) }) return 0
+    val complete = remember(text, lastBreak) { text.substring(0, lastBreak + 1) }
+    val input = remember(complete) { streamingInput(complete) }
+    var revision by remember { mutableIntStateOf(0) }
+    val stream = key(revision) { rememberStreamingMarkdownState() }
+    val snapshot by key(stream) { stream.snapshot.collectAsState() }
+    if (stream.content.length > visible || !remember(input, stream) { input.startsWith(stream.content) }) {
+        // 显示正则可能替换前文，追加式解析器需要从新文本开始。
+        SideEffect { revision++ }
+        return 0
+    }
+    if (input.length > stream.content.length) {
+        LaunchedEffect(stream, input) { stream.append(input.substring(stream.content.length)) }
+    }
+    // 解析器会把整张表留在末尾等待更多行。表头和分隔行确认后，已写完的行可以先排版。
+    val prefix = remember(snapshot) {
+        snapshot.stableAst + snapshot.unstableAstTail.takeWhile {
+            it.type == GFMElementTypes.TABLE || it.type == MarkdownTokenTypes.EOL
+        }
+    }
+    if (prefix.isEmpty()) return 0
+    WithImages(input, Modifier) { layout, images ->
+        Markdown(
+            streamingMarkdownState = stream,
+            modifier = layout,
+            typography = bodyTypography(style),
+            colors = markdownColor(text = style.color.takeOrElse { LocalContentColor.current }),
+            imageTransformer = images,
+            components = components,
+            annotator = annotator
+        ) { _, components, modifier ->
+            StreamingMarkdownSuccess(stream, StreamingMarkdownState.Snapshot(prefix, emptyList()), components, modifier)
+        }
+    }
+    return prefix.last().endOffset
+}

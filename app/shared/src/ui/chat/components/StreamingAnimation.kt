@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import io.github.kineks0_0.luminaweave.app.StreamingAnimation
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
+import io.github.kineks0_0.luminaweave.ui.components.StreamingMarkdownPrefix
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.PI
 import kotlin.math.sin
@@ -134,7 +135,7 @@ internal fun StreamingReplyText(
 
     Column(modifier.streamingHeight()) {
         // 仅在换行处固定已经写完的段落，渐显和光标更新只排版末段。
-        var start = 0
+        var start = key(messageId) { StreamingMarkdownPrefix(text, paced.length, baseStyle) }
         while (paced.length - start > StreamBlockSize) {
             val end = paced.indexOf('\n', start + StreamBlockSize)
             if (end < 0) break

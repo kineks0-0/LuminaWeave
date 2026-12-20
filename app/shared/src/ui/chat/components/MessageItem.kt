@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -25,6 +26,8 @@ import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
+import io.github.kineks0_0.luminaweave.ui.components.hasMarkdown
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
 import io.github.kineks0_0.luminaweave.ui.components.Expandable
 import io.github.kineks0_0.luminaweave.ui.components.PopupMenu
@@ -164,6 +167,12 @@ internal fun ColumnScope.MessageItem(
                         modifier = bubble,
                         onTextLayout = { shortHeight = if (it.lineCount <= 3) it.size.height else null }
                     )
+                } else if (remember(text) { hasMarkdown(text) }) {
+                    val style = LocalTextStyle.current.merge(if (message.fromUser) UserMessageStyle else ReplyMessageStyle)
+                    val limit = with(LocalDensity.current) { style.lineHeight.toPx() * 3 }
+                    MarkdownBody(text, bubble.onSizeChanged { size ->
+                        shortHeight = size.height.takeIf { it <= limit }
+                    }, style)
                 } else if (text.length > MessageBlockSize) {
                     LongMessage(entry, text, bubble, measurer, if (message.fromUser) UserMessageStyle else ReplyMessageStyle)
                 } else {

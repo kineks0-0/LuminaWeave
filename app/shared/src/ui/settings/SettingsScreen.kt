@@ -360,6 +360,7 @@ private fun DisplaySettings(state: AppState) {
         StepperSetting("整体缩放", "${scale / 100f}×", scale > UiScaleSteps.first, scale < UiScaleSteps.last) { delta ->
             state.changeUiScale(scale + delta * UiScaleSteps.step)
         }
+        SwitchRow("自动加载 Markdown 图片", state.markdownImages, state::changeMarkdownImages)
         SwitchRow("跟随系统字体缩放", state.followSystemFontScale, state::changeFollowSystemFontScale)
     }
 }

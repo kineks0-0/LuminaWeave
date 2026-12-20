@@ -209,6 +209,14 @@ internal class AppState(
         uiScalePercent = percent
         store?.preference("uiScalePercent", percent)
     }
+    var markdownImages by mutableStateOf(true)
+        private set
+
+    fun changeMarkdownImages(enabled: Boolean) {
+        markdownImages = enabled
+        store?.preference("markdownImages", enabled)
+    }
+
     var followSystemFontScale by mutableStateOf(true)
         private set
     fun changeFollowSystemFontScale(enabled: Boolean) {
@@ -335,6 +343,7 @@ internal class AppState(
         appearance = Appearance.entries.getOrNull(display.appearance) ?: Appearance.System
         uiScalePercent = display.uiScalePercent.takeIf { it in UiScaleSteps } ?: 100
         followSystemFontScale = display.followSystemFontScale
+        markdownImages = display.markdownImages
     }
 
     var pendingBackup by mutableStateOf<DataBackup?>(null)

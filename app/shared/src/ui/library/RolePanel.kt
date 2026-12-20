@@ -18,6 +18,8 @@ import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptOwner
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
 import io.github.kineks0_0.luminaweave.ui.sessions.ImportChatButton
+import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
+import io.github.kineks0_0.luminaweave.ui.components.markdownExcerpt
 import io.github.kineks0_0.luminaweave.ui.components.DetailPage
 import io.github.kineks0_0.luminaweave.ui.components.Action
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
@@ -62,7 +64,7 @@ internal fun RolePanel(state: AppState, closeDrawer: () -> Unit) {
                 }
             }
             if (!loaded) return@Column
-            if (role.bio.isNotBlank()) Text(role.bio, Modifier.fillMaxWidth(), color = Muted, textAlign = TextAlign.Center,
+            if (role.bio.isNotBlank()) Text(remember(role.bio) { markdownExcerpt(role.bio) }, Modifier.fillMaxWidth(), color = Muted, textAlign = TextAlign.Center,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = ExcerptTextStyle.lineHeight)
             TextButton({ state.togglePin(role) }, Modifier.align(Alignment.CenterHorizontally)) {
                 Glyph(AppIcons.Pin, size = 16)
@@ -73,17 +75,22 @@ internal fun RolePanel(state: AppState, closeDrawer: () -> Unit) {
                     Text("开场白", Modifier.weight(1f), style = LocalTextStyle.current.merge(SubheadingStyle))
                     if (role.openings.size > 1) OpeningPicker(role.openings, selected, { selected = it })
                 }
-                Text(remember(role, selected, persona) { role.greeting(selected, persona).ifBlank { "无开场白" } },
+                MarkdownBody(remember(role, selected, persona) { role.greeting(selected, persona).ifBlank { "无开场白" } },
                     Modifier.padding(top = 8.dp, bottom = 16.dp), style = LocalTextStyle.current.merge(ReadingTextStyle))
             }
             HorizontalDivider()
             SettingHeader(expanded) { expanded = !expanded }
             Expandable(expanded) {
-                for ((label, value) in listOf("描述" to role.bio, "性格" to role.personality,
+                val body = Modifier.padding(top = 6.dp, bottom = 16.dp)
+                if (role.bio.isNotBlank()) {
+                    Text("描述", fontWeight = Title)
+                    MarkdownBody(role.bio, body, LocalTextStyle.current.merge(SummaryTextStyle))
+                }
+                for ((label, value) in listOf("性格" to role.personality,
                         "场景" to role.scenario, "示例对话" to role.examples)) {
                     if (value.isNotBlank()) {
                         Text(label, fontWeight = Title)
-                        Text(value, Modifier.padding(top = 6.dp, bottom = 16.dp), lineHeight = SummaryTextStyle.lineHeight)
+                        Text(value, body, lineHeight = SummaryTextStyle.lineHeight)
                     }
                 }
             }

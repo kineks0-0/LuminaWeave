@@ -31,6 +31,7 @@ import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernWeb
 import io.github.kineks0_0.luminaweave.ui.plugins.PageKey
 import io.github.kineks0_0.luminaweave.ui.plugins.pageSize
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
+import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.plugins.WebPanel
 import io.github.kineks0_0.luminaweave.ui.theme.*
@@ -48,7 +49,7 @@ internal fun TavernMessage(
         var start = 0
         for ((index, page) in pages.withIndex()) {
             val before = text.substring(start, page.range.first).trim()
-            if (before.isNotEmpty()) Text(before, style = ReplyMessageStyle)
+            if (before.isNotEmpty()) MarkdownBody(before, Modifier, LocalTextStyle.current.merge(ReplyMessageStyle))
             val inline = replyKey != null
             if (inline) {
                 val id = replyKey.copy(index = index, pageCount = pages.size, revision = message.contentRevision)
@@ -67,7 +68,7 @@ internal fun TavernMessage(
             start = page.range.last + 1
         }
         val after = text.substring(start).trim()
-        if (after.isNotEmpty()) Text(after, style = ReplyMessageStyle)
+        if (after.isNotEmpty()) MarkdownBody(after, Modifier, LocalTextStyle.current.merge(ReplyMessageStyle))
     }
     if (raw || opened != null) TavernPageDialog(opened, message, "$source · 第 ${pages.indexOf(opened) + 1} 页") {
         opened = null

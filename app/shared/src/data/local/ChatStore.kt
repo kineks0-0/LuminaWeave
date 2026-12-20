@@ -41,6 +41,7 @@ internal class ChatStore private constructor(internal val writer: StorageWriter)
         val showComposerOptions = prefs["showComposerOptions"] != 0
         val appearance = prefs["appearance"] ?: 0
         val uiScalePercent = prefs["uiScalePercent"] ?: 100
+        val markdownImages = prefs["markdownImages"] != 0
         val followSystemFontScale = prefs["followSystemFontScale"] != 0
     }
 

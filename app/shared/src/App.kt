@@ -26,6 +26,7 @@ import coil3.compose.LocalPlatformContext
 import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
 import io.github.kineks0_0.luminaweave.data.local.chatStoreFactory
 import io.github.kineks0_0.luminaweave.ui.AppContent
+import io.github.kineks0_0.luminaweave.ui.components.LocalMarkdownImages
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalSmoothStreaming
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingAnimation
@@ -81,6 +82,7 @@ fun LuminaApp(
     // 按缩放前的窗口宽度选布局，避免调整应用缩放时跨档。
     BoxWithConstraints {
         CompositionLocalProvider(LocalDensity provides density, LocalCompactLayout provides (maxWidth < 420.dp),
+            LocalMarkdownImages provides state.markdownImages,
             LocalLibraryImages provides images, LocalStreamingAnimation provides state.streamingAnimation,
             LocalSmoothStreaming provides state.smoothStreaming, LocalStreamingFollow provides state.streamingFollow) {
             AppContent(state, dark, recoveryActions, onWelcomeClosed)
