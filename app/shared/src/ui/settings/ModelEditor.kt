@@ -37,7 +37,9 @@ internal fun ModelEditor(
     val id = modelId.trim()
     val duplicate = id in existing
     val initial = model?.takeIf { id == it.modelId }
-    val info = remember(id, source.options) { source.options.details(id) }
+    val info = remember(id, source.options) { source.options.details(id, initial?.modalities) }
+    var editedTypes by remember(id) { mutableStateOf(initial?.modalities) }
+    val types = if (source.options.imagesOnly) info.modalities else editedTypes ?: info.modalities
     var capacity by remember(id) { mutableStateOf(initial?.capacity?.toString()) }
     var output by remember(id) { mutableStateOf(initial?.takeIf { draft.edited }?.maxOutput?.toString()) }
     var useLatest by remember(id) { mutableStateOf(false) }
@@ -66,6 +68,7 @@ internal fun ModelEditor(
     if (choosing) ChooseModels(source, existing, listOf(id).filter { it.isNotEmpty() }, true, unit,
         { choosing = false }) {
         modelId = it.single()
+        if (modelId == id && draft?.edited != true) editedTypes = null
         useLatest = true
         choosing = false
     }
@@ -76,37 +79,62 @@ internal fun ModelEditor(
     AppTextField(displayName, { displayName = it }, Modifier.fillMaxWidth(), singleLine = true,
         label = { Text("显示名称（可选）") }, placeholder = { Text("默认使用模型 ID") })
 
-    if (total > 1) OutputSlider(total, reserved, ceiling, maxInput, unit) { output = it.toString() }
-    Row(horizontalArrangement = Arrangement.spacedBy(RowPadding)) {
-        AppTextField(capacityText, { capacity = it.filter(Char::isDigit) }, Modifier.weight(1f), singleLine = true,
-            label = { Text("上下文容量") }, isError = total < 2,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-        AppTextField(outputText, { output = it.filter(Char::isDigit) }, Modifier.weight(1f), singleLine = true,
-            label = { Text("最大输出") }, isError = !valid,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+    if (!source.options.imagesOnly) {
+        ModalityRow("输入", types.input) { editedTypes = types.copy(input = it) }
+        ModalityRow("输出", types.output) { editedTypes = types.copy(output = it) }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        val message = when {
-            exceedsMax -> "最大输出不能超过 ${unit.format(ceiling)}"
-            !withinCapacity -> "最大输出须大于 0 且小于上下文容量"
-            estimated -> "估算容量 ${unit.format(total)}"
-            else -> "推荐输出 ${unit.format(recommended)}"
-        }
-        Text(message, Modifier.weight(1f), style = NoteTextStyle, color = if (valid) Muted else MaterialTheme.colorScheme.error)
-        if (capacity != null && total != automatic) {
-            TextButton({ capacity = null; useLatest = true }) { Text("恢复自动") }
-        }
-        TextButton({ output = null; useLatest = true }, enabled = total > 1 && output != null) { Text("恢复推荐") }
+    if (types.draw && !source.options.imagesOnly) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("生图接口", style = RowTextStyle)
+        Text("OpenAI Images", style = SectionTextStyle)
     }
-    if (id.isNotEmpty()) TokenizerField(id, tokenizer) { tokenizer = it }
-    if (id.isNotEmpty()) ThinkingSettings(settings) { thinking = it }
+    if (types.chat) {
+        if (total > 1) OutputSlider(total, reserved, ceiling, maxInput, unit) { output = it.toString() }
+        Row(horizontalArrangement = Arrangement.spacedBy(RowPadding)) {
+            AppTextField(capacityText, { capacity = it.filter(Char::isDigit) }, Modifier.weight(1f), singleLine = true,
+                label = { Text("上下文容量") }, isError = total < 2,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            AppTextField(outputText, { output = it.filter(Char::isDigit) }, Modifier.weight(1f), singleLine = true,
+                label = { Text("最大输出") }, isError = !valid,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val message = when {
+                exceedsMax -> "最大输出不能超过 ${unit.format(ceiling)}"
+                !withinCapacity -> "最大输出须大于 0 且小于上下文容量"
+                estimated -> "估算容量 ${unit.format(total)}"
+                else -> "推荐输出 ${unit.format(recommended)}"
+            }
+            Text(message, Modifier.weight(1f), style = NoteTextStyle, color = if (valid) Muted else MaterialTheme.colorScheme.error)
+            if (capacity != null && total != automatic) {
+                TextButton({ capacity = null; useLatest = true }) { Text("恢复自动") }
+            }
+            TextButton({ output = null; useLatest = true }, enabled = total > 1 && output != null) { Text("恢复推荐") }
+        }
+        if (id.isNotEmpty()) TokenizerField(id, tokenizer) { tokenizer = it }
+        if (id.isNotEmpty()) ThinkingSettings(settings) { thinking = it }
+    }
     PrimaryButton({
         val service = source.service ?: return@PrimaryButton
-        val config = ChatModel(model?.id ?: Uuid.random().toString(), service.id, id, total, reserved, settings,
-            maxInput = maxInput, outputLimit = ceiling, estimated = estimated, tokenizer = tokenizer)
+        val config = ChatModel(model?.id ?: Uuid.random().toString(), service.id, id,
+            if (valid) total else EstimatedCapacity, if (valid) reserved else recommendedOutput(EstimatedCapacity, null),
+            settings, maxInput = maxInput, outputLimit = ceiling, estimated = estimated, tokenizer = tokenizer, modalities = types)
         save(ModelDraft(config, displayName.trim(), edited = true))
-    }, Modifier.fillMaxWidth().heightIn(min = ItemHeight), enabled = source.enabled && id.isNotEmpty() && !duplicate && valid) {
-        Text(saveLabel, fontSize = RowTextStyle.fontSize, fontWeight = Title)
+    }, Modifier.fillMaxWidth().heightIn(min = ItemHeight), enabled = source.enabled && id.isNotEmpty() && !duplicate && (!types.chat || valid)) {
+        Text(if (types.chat) saveLabel else "保存", fontSize = RowTextStyle.fontSize, fontWeight = Title)
+    }
+}
+
+@Composable
+private fun ModalityRow(label: String, selected: Set<Modality>, update: (Set<Modality>) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, Modifier.weight(1f), style = RowTextStyle)
+        for (type in Modality.entries) {
+            val checked = type in selected
+            FilterChip(checked, {
+                if (!checked) update(selected + type)
+                else if (selected.size > 1) update(selected - type)
+            }, label = { Text(type.label) })
+        }
     }
 }
 

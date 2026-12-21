@@ -359,7 +359,7 @@ internal class Conversation(
     private var pendingPrediction: ChatMessage? = null
 
     suspend fun predict(prefix: String, scope: CoroutineScope, allowRequest: Boolean): String {
-        val model = library.configs[library.predictionModel ?: library.models[id]] ?: return ""
+        val model = library.textModel(library.predictionModel ?: library.models[id]) ?: return ""
         val service = library.services[model.serviceId] ?: return ""
         if (service.needsKey) return ""
         val presetId = preset.id
@@ -575,7 +575,7 @@ internal class Conversation(
         if (busy) return
         notice = null
         // 本地模拟回复没有远端模型配置，直接走同一套消息写入流程。
-        val model = library.configs[library.models[id]] ?: return start(null)
+        val model = library.textModel(library.models[id]) ?: return start(null)
         val service = library.services.getValue(model.serviceId)
         if (service.needsKey) {
             notice = "请在模型设置中重新填写 API 密钥"

@@ -1,0 +1,58 @@
+package io.github.kineks0_0.luminaweave.data.local
+
+import androidx.room.*
+import io.github.kineks0_0.luminaweave.platform.decodeServiceKey
+import kotlin.io.encoding.Base64
+import kotlinx.serialization.json.*
+
+@Entity(tableName = "art_record", primaryKeys = ["id"])
+internal data class ArtRecord(
+    val id: String, val kind: String, val owner: String,
+    val image: String = "", val payload: String = ""
+)
+
+@Entity(tableName = "art_image", primaryKeys = ["id"])
+internal class ArtImageRow(val id: String, val bytes: ByteArray)
+
+@Dao
+internal interface ArtDao {
+    @Query("SELECT message FROM message_extension WHERE chat=:chat AND owner=:owner")
+    suspend fun markedMessages(chat: Int, owner: String): List<Int>
+
+    @Query("SELECT * FROM art_record WHERE kind <> 'key' ORDER BY rowid")
+    suspend fun records(): List<ArtRecord>
+
+    @Query("SELECT * FROM art_record WHERE id=:id")
+    suspend fun record(id: String): ArtRecord?
+
+    @Query("SELECT bytes FROM art_image WHERE id=:id")
+    suspend fun image(id: String): ByteArray?
+
+    @Upsert
+    suspend fun put(row: ArtRecord)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putImage(row: ArtImageRow)
+
+    @Query("DELETE FROM art_record WHERE id=:id")
+    suspend fun remove(id: String)
+
+    @Query("DELETE FROM art_record WHERE kind=:kind AND owner=:owner")
+    suspend fun deleteRecords(kind: String, owner: String): Int
+
+    @Query("DELETE FROM art_image WHERE id NOT IN (SELECT image FROM art_record)")
+    suspend fun clearUnusedImages()
+}
+
+internal suspend fun ArtDao.removeOwner(kind: String, owner: String) {
+    if (deleteRecords(kind, owner) > 0) clearUnusedImages()
+}
+
+internal fun ArtRecord?.serviceUrl() = this?.let {
+    Json.parseToJsonElement(payload).jsonObject["url"]?.jsonPrimitive?.contentOrNull
+}.orEmpty()
+
+internal suspend fun ArtDao.legacyKey(url: String): String {
+    val key = record("key")?.takeIf { it.owner == url } ?: return ""
+    return decodeServiceKey(url, Base64.decode(key.payload))
+}

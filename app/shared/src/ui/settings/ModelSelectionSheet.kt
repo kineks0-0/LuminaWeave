@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
+import io.github.kineks0_0.luminaweave.domain.llm.Modalities
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
@@ -95,9 +96,11 @@ internal fun ModelSelectionSheet(
                         val checked = id in selected
                         val added = id in existing
                         val detail = buildList {
-                            info.capacity?.let { add(unit.format(it)) }
-                            if (info.reasoning || info.effort != null) add("推理")
-                            if (info.images) add("图片")
+                            if (info.modalities.chat) {
+                                info.capacity?.let { add(unit.format(it)) }
+                                if (info.reasoning || info.effort != null) add("推理")
+                            }
+                            if (info.modalities != Modalities()) add(info.modalities.label)
                         }.joinToString(" · ")
                         HorizontalDivider()
                         Row(Modifier.fillMaxWidth().toggleable(checked, enabled = !added,

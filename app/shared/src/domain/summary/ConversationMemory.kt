@@ -21,8 +21,8 @@ internal class ConversationMemory(
     private val store: ConversationStore?
 ) {
     private val library = chat.library
-    val chatModel get() = library.configs[library.models[chat.id]]
-    val model get() = library.configs[library.summaryModel] ?: chatModel
+    val chatModel get() = library.textModel(library.models[chat.id])
+    val model get() = library.textModel(library.summaryModel) ?: chatModel
 
     fun compress(
         scope: CoroutineScope, branch: Branch, at: Int, covered: Int, base: MemorySummary?,

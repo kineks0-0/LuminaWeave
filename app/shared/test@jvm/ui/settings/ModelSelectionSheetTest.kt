@@ -6,6 +6,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.ModelDraft
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
 import io.github.kineks0_0.luminaweave.data.remote.ModelCatalog
 import io.github.kineks0_0.luminaweave.domain.llm.*
@@ -47,6 +48,56 @@ class ModelSelectionSheetTest {
             button("删除")()
             settle()
             assertTrue(state.library.services.isEmpty())
+        }
+    }
+
+    @Test
+    fun imageProviderOpensDedicatedConnectionWithImagesEndpoint() {
+        val state = AppState(false)
+        state.openServices()
+        ImageComposeScene(360, 780) { LuminaTheme(false) { ModelServicesPage(state) } }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(24) {
+                Snapshot.sendApplyNotifications()
+                scene.render(time++ * 16_666_667L).close()
+            }
+            fun nodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+            settle()
+            nodes().single { node ->
+                SemanticsActions.OnClick in node.config &&
+                    node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "OpenAI Images" } == true
+            }.config[SemanticsActions.OnClick].action!!()
+            settle()
+            assertTrue(nodes().any {
+                it.config.getOrNull(SemanticsProperties.EditableText)?.text == "https://api.openai.com/v1/images"
+            })
+        }
+    }
+
+    @Test
+    fun dedicatedImageEditorSavesWithoutModalityControls() = runBlocking {
+        val state = AppState(false)
+        val service = ChatService("art", "画图", "https://example.com/v1", "", protocol = ServiceProtocol.Images)
+        val source = ModelSources(state, this).get(service, ModelCatalog("https://example.com\tpaint\t\t\t\t\ttext,image\timage"))
+        val draft = ModelDraft(ChatModel("img", service.id, "paint", 8192, 512))
+        var saved: ModelDraft? = null
+        ImageComposeScene(360, 780) {
+            LuminaTheme(false) {
+                androidx.compose.foundation.layout.Column {
+                    ModelEditor(draft, source, emptySet(), state.library.tokenUnit, "保存") { saved = it }
+                }
+            }
+        }.use { scene ->
+            repeat(4) { scene.render(it * 16_666_667L).close() }
+            val nodes = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+            val labels = nodes.flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
+            assertTrue(labels.none { it in setOf("输入", "输出", "支持参考图和图生图", "上下文容量") })
+            nodes.single { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "保存" } == true
+            }.config[SemanticsActions.OnClick].action!!()
+            val types = assertNotNull(saved).model.modalities
+            assertTrue(types.edit)
+            assertEquals(setOf(Modality.Image), types.output)
         }
     }
 

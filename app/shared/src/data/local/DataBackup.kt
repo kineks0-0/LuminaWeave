@@ -241,10 +241,10 @@ private class BackupMerge(
                             stmt.bindInt(index, chats.getValue(row.text(key).toInt()))
                         key == "chat" && table in bindings -> {
                             val slot = row.text(key).toInt()
-                            require(slot == 0 || table == "model_use" && slot in -3..-1)
+                            require(slot == 0 || table == "model_use" && slot in -4..-1)
                             stmt.bindInt(index, slot)
                         }
-                        table == "model_config" && key == "tokenizer" && key !in row -> stmt.bindNull(index)
+                        table == "model_config" && key in setOf("tokenizer", "modalities") && key !in row -> stmt.bindNull(index)
                         row.getValue(key) == JsonNull -> stmt.bindNull(index)
                         key in blobs -> stmt.bindBlob(index, Base64.decode(row.text(key)))
                         else -> stmt.bindText(index, row.text(key))

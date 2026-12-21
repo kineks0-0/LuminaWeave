@@ -2,6 +2,15 @@ package io.github.kineks0_0.luminaweave.data.local
 
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
+import io.github.kineks0_0.luminaweave.domain.library.ImageModel
+import io.github.kineks0_0.luminaweave.domain.library.item
+import io.github.kineks0_0.luminaweave.domain.llm.Modalities
+import io.github.kineks0_0.luminaweave.domain.llm.Modality
+import io.github.kineks0_0.luminaweave.domain.llm.EstimatedCapacity
+import io.github.kineks0_0.luminaweave.domain.llm.recommendedOutput
+import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
+import kotlin.uuid.Uuid
+import kotlinx.serialization.json.*
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.Effort
@@ -31,8 +40,47 @@ internal suspend fun ModelDao.readModels(data: LibraryData) {
                 enabled = row.enabled ?: levels.isNotEmpty())
         }
         data.configs[row.id] = ChatModel(row.id, service, model, row.capacity, row.maxOutput, thinking,
-            row.maxInput, row.outputLimit, row.estimated == true, row.tokenizer)
+            row.maxInput, row.outputLimit, row.estimated == true, row.tokenizer, Modalities.decode(row.modalities))
     }
+    for (slot in data.invalidModelUses()) {
+        data.models.remove(slot)
+        deleteModelUseByChat(slot)
+    }
+}
+
+private fun ChatModel.row() = ModelConfigRow(id, serviceId, modelId, capacity, maxOutput, tokenizer, modalities.encode())
+
+// 旧版独立配置和旧备份在恢复事务中只转换一次，沿用已有服务时保留其聊天协议和密钥。
+internal suspend fun ChatDatabase.migrateImageModel(data: LibraryData) {
+    val legacy = art().record("service") ?: return
+    val fields = Json.parseToJsonElement(legacy.payload).jsonObject
+    val name = fields["model"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return
+    val serviceId = fields["service"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    val service = if (serviceId.isNotEmpty()) data.services[serviceId] ?: return else {
+        val original = legacy.serviceUrl()
+        val url = serviceUrl(original) ?: return
+        val key = art().legacyKey(original)
+        data.services.values.firstOrNull { it.url == url && it.key == key && !it.needsKey }
+            ?: ChatService(Uuid.random().toString(), "生图服务", url, key, protocol = ServiceProtocol.Images).also {
+                data.services[it.id] = it
+                models().saveService(it)
+            }
+    }
+    val previous = data.configs.values.find { it.serviceId == service.id && it.modelId == name }
+    val types = Modalities(setOf(Modality.Text, Modality.Image), previous?.modalities?.output.orEmpty() + Modality.Image)
+    val model = if (previous != null) previous.copy(modalities = types.copy(input = types.input + previous.modalities.input))
+    else ChatModel(Uuid.random().toString(), service.id, name, EstimatedCapacity,
+        recommendedOutput(EstimatedCapacity, null), estimated = true, modalities = types).also {
+        val item = it.item(name)
+        data.items.add(item)
+        library().putLibrary(LibraryRow(item.id, item.kind.name, item.title))
+    }
+    data.configs[model.id] = model
+    models().putModelConfig(model.row())
+    data.models[ImageModel] = model.id
+    models().putModelUse(ModelUseRow(ImageModel, model.id))
+    art().remove("service")
+    art().remove("key")
 }
 
 private suspend fun ModelDao.saveService(service: ChatService) {
@@ -46,7 +94,7 @@ private suspend fun ModelDao.saveThinking(id: String, settings: Thinking) {
         settings.chat?.value, settings.compression?.value, settings.organization?.value, settings.title.value, settings.enabled))
 }
 
-internal fun ChatStore.assignMemoryModel(slot: Int, id: String?) {
+internal fun ChatStore.assignTaskModel(slot: Int, id: String?) {
     if (id == null) writer.enqueue { models().deleteModelUseByChat(slot) }
     else writer.enqueue { models().putModelUse(ModelUseRow(slot, id)) }
 }
@@ -65,7 +113,7 @@ internal suspend fun ChatStore.saveCatalog(data: String) = writer.commit {
     models().putModelCatalog(ModelCatalogRow(1, data))
 }
 
-internal fun ChatStore.configureModels(chat: Int?, selectedId: String, setDefault: Boolean, service: ChatService?,
+internal fun ChatStore.configureModels(assignments: Map<Int, String?>, service: ChatService?,
                     models: List<Pair<LibraryItem, ChatModel?>>) {
     writer.writeTransaction {
         val dao = models()
@@ -73,11 +121,12 @@ internal fun ChatStore.configureModels(chat: Int?, selectedId: String, setDefaul
         for ((item, model) in models) {
             library().putLibrary(LibraryRow(item.id, item.kind.name, item.title))
             if (model == null) continue
-            dao.putModelConfig(ModelConfigRow(model.id, model.serviceId, model.modelId, model.capacity, model.maxOutput, model.tokenizer))
+            dao.putModelConfig(model.row())
             dao.putModelLimits(ModelLimitsRow(model.id, model.maxInput, model.outputLimit, model.estimated))
             dao.saveThinking(model.id, model.thinking)
         }
-        if (chat != null) dao.putModelUse(ModelUseRow(chat, selectedId))
-        if (setDefault) dao.putModelUse(ModelUseRow(0, selectedId))
+        for ((slot, id) in assignments) {
+            if (id == null) dao.deleteModelUseByChat(slot) else dao.putModelUse(ModelUseRow(slot, id))
+        }
     }
 }

@@ -5,12 +5,14 @@ import kotlin.uuid.Uuid
 
 internal enum class ServiceProtocol(val label: String, val path: String) {
     ChatCompletions("OpenAI Chat Completions", "chat/completions"),
-    Responses("OpenAI Responses", "responses");
+    Responses("OpenAI Responses", "responses"),
+    Images("OpenAI Images", "images");
 
     // Koog 的 Responses 适配器将系统指令编码为 developer 消息。
     fun inputRole(role: String) = if (this == Responses && role == "system") "developer" else role
 
     companion object {
+        val chatProtocols = listOf(ChatCompletions, Responses)
         fun forEndpoint(endpoint: String?) = entries.firstOrNull { endpoint?.endsWith("/${it.path}") == true }
     }
 }
@@ -40,13 +42,27 @@ internal class ChatService(
     val protocol: ServiceProtocol = ServiceProtocol.ChatCompletions
 ) {
     val needsKey get() = (requiresKey || preset != null) && key.isBlank()
-    val endpoint get() = "$url/${protocol.path}"
+    val imageEndpoint get() = "${url.trimEnd('/').withoutImagePath()}/images"
+    val endpoint get() = if (protocol == ServiceProtocol.Images) imageEndpoint else "$url/${protocol.path}"
+
+    companion object {
+        fun openAIImages() = ChatService(Uuid.random().toString(), ServiceProtocol.Images.label,
+            "https://api.openai.com/v1", "", requiresKey = true, protocol = ServiceProtocol.Images)
+    }
+}
+
+private val imagePaths = listOf("/images/generations", "/images/edits", "/images/models", "/images")
+
+internal fun String.withoutImagePath(): String {
+    val path = substringAfter("://").substringAfter('/', "")
+    val suffix = imagePaths.firstOrNull { "/$path".endsWith(it) } ?: return this
+    return removeSuffix(suffix)
 }
 
 /** 保留厂商的官方路径。自定义服务只填主机时补上 /v1。 */
 internal fun serviceUrl(input: String): String? {
     val raw = input.trim().trimEnd('/')
-    val base = raw.removeSuffix("/chat/completions").removeSuffix("/responses")
+    val base = raw.withoutImagePath().removeSuffix("/chat/completions").removeSuffix("/responses")
     if (ServicePreset.forUrl(base) != null) return base
     if (base.any { it.isWhitespace() || it in "?#\\" }) return null
     val url = runCatching { Url(base) }.getOrNull() ?: return null

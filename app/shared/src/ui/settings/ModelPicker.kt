@@ -10,6 +10,7 @@ import io.github.kineks0_0.luminaweave.domain.library.demoModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
+import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.ui.theme.AppIcons
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.SectionTextStyle
@@ -29,7 +30,7 @@ internal fun ModelPicker(state: AppState, go: (Panel?) -> Unit) {
     }
     if (state.library.services.isNotEmpty()) GroupDivider()
     for (service in state.library.services.values) {
-        if (!state.library.hasModels(service.id)) {
+        if (service.protocol != ServiceProtocol.Images && !state.library.hasModels(service.id)) {
             PanelRow(service.icon, "为「${service.name}」添加模型") { state.editService(service) }
         }
     }
@@ -51,12 +52,15 @@ internal fun ModelPicker(state: AppState, go: (Panel?) -> Unit) {
 
 @Composable
 internal fun ConfiguredModels(
-    library: LibraryData, selected: String?, chatPicker: Boolean = false, choose: (ChatService, ChatModel) -> Unit
+    library: LibraryData, selected: String?, chatPicker: Boolean = false,
+    accepts: (ChatModel) -> Boolean = { it.modalities.chat }, choose: (ChatService, ChatModel) -> Unit
 ) {
     for (service in library.services.values) {
+        val models = library.configs.values.filter { it.serviceId == service.id && accepts(it) }
+        if (models.isEmpty()) continue
         Text(service.name, style = SectionTextStyle)
         val icon = service.icon
-        for (model in library.configs.values.filter { it.serviceId == service.id }) {
+        for (model in models) {
             val title = library.name(model.id) ?: model.modelId
             PanelRow(modelIcon(model.modelId, icon), title, if (chatPicker) model.thinking.chatLabel else "",
                 selected = model.id == selected, showChevron = !chatPicker) {

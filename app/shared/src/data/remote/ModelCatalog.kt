@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.data.remote
 
 import io.github.kineks0_0.luminaweave.domain.llm.ListedModel
+import io.github.kineks0_0.luminaweave.domain.llm.Modality
 import io.github.kineks0_0.luminaweave.resources.Res
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,6 +29,10 @@ private val endpoints = mapOf(
 
 private fun String.catalogKey() = trimEnd('/').removeSuffix("/v1")
 
+internal fun JsonElement?.modelModalities() = (this as? JsonArray)?.let { values ->
+    Modality.parse(values.mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
+}
+
 internal class ModelCatalog(data: String) {
     private val providers = mutableMapOf<String, MutableMap<String, ListedModel>>()
 
@@ -35,8 +40,12 @@ internal class ModelCatalog(data: String) {
         for (line in data.lineSequence()) {
             if (line.isBlank()) continue
             val fields = line.split('\t')
-            val model = ListedModel(fields[1], fields[2].toInt(), maxInput = fields[3].toIntOrNull(),
-                outputLimit = fields[4].toIntOrNull(), reasoning = 'r' in fields[5], images = 'i' in fields[5])
+            // 旧版目录只有推理和识图标志。
+            val legacy = if ('i' in fields[5]) setOf(Modality.Text, Modality.Image) else null
+            val model = ListedModel(fields[1], fields[2].toIntOrNull(), maxInput = fields[3].toIntOrNull(),
+                outputLimit = fields[4].toIntOrNull(), reasoning = 'r' in fields[5],
+                input = fields.getOrNull(6)?.let { Modality.parse(it.split(',')) } ?: legacy,
+                output = fields.getOrNull(7)?.let { Modality.parse(it.split(',')) })
             providers.getOrPut(fields[0]) { mutableMapOf() }[model.id] = model
         }
         require(providers.isNotEmpty())
@@ -62,18 +71,20 @@ private object ProviderRows : JsonTransformingSerializer<String>(String.serializ
         val key = url.catalogKey()
         for ((id, value) in provider["models"]?.jsonObject.orEmpty()) {
             val model = value.jsonObject
-            val limits = model["limit"] as? JsonObject ?: continue
-            val capacity = limits["context"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 } ?: continue
+            val limits = (model["limit"] as? JsonObject).orEmpty()
+            val capacity = limits["context"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 }
             val modalities = model["modalities"] as? JsonObject
-            val output = modalities?.get("output") as? JsonArray
-            if (output != null && JsonPrimitive("text") !in output) continue
-            append(key).append('\t').append(id).append('\t').append(capacity).append('\t')
+            val input = modalities?.get("input").modelModalities()
+            val output = modalities?.get("output").modelModalities()
+            if (output == null && (modalities?.get("output") as? JsonArray)?.isNotEmpty() == true) continue
+            if (capacity == null && input == null && output == null) continue
+            append(key).append('\t').append(id).append('\t').append(capacity?.toString().orEmpty()).append('\t')
             limits["input"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 }?.let { append(it) }
             append('\t')
             limits["output"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 }?.let { append(it) }
             append("\tt")
             if (model["reasoning"] == JsonPrimitive(true)) append('r')
-            if ((modalities?.get("input") as? JsonArray)?.contains(JsonPrimitive("image")) == true) append('i')
+            for (types in listOf(input, output)) append('\t').append(types.orEmpty().joinToString(",") { it.name.lowercase() })
             appendLine()
         }
     }

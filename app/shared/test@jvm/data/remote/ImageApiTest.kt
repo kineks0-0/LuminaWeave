@@ -1,0 +1,126 @@
+package io.github.kineks0_0.luminaweave.data.remote
+
+import com.sun.net.httpserver.HttpServer
+import io.github.kineks0_0.luminaweave.app.ModelOptions
+import io.github.kineks0_0.luminaweave.data.local.CharacterExport
+import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.llm.ChatService
+import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
+import io.github.kineks0_0.luminaweave.domain.llm.ListedModel
+import io.github.kineks0_0.luminaweave.domain.llm.Modality
+import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
+import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
+import io.github.kineks0_0.luminaweave.platform.portraitPng
+import kotlinx.coroutines.runBlocking
+import java.net.InetSocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.io.encoding.Base64
+import kotlin.test.*
+
+class ImageApiTest {
+    @Test
+    fun imageModelDiscoveryUsesOperationsAndFallsBackOnlyForMissingRoutes() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val calls = CopyOnWriteArrayList<String>()
+        server.createContext("/") { request ->
+            val path = request.requestURI.path
+            calls.add(path)
+            val dedicated = path.endsWith("/images/models")
+            val status = if (dedicated) path.split('/')[1].toInt() else 200
+            val body = when {
+                status != 200 -> """{"error":"unavailable"}"""
+                dedicated -> """{"data":[{"id":"draw","operations":["generate"]},{"id":"edit","operations":["edit"]},
+                    {"id":"both","operations":["generate","edit"]},{"id":"other"}]}"""
+                else -> """{"data":[{"id":"chat"},{"id":"vision","input_modalities":["text","image"]},
+                    {"id":"paint","output_modalities":["image"]},{"id":"known"}]}"""
+            }
+            request.responseHeaders.add("Content-Type", "application/json")
+            request.sendResponseHeaders(status, 0)
+            request.responseBody.use { it.write(body.toByteArray()) }
+        }
+        server.start()
+        try {
+            suspend fun options(status: Int): ModelOptions {
+                calls.clear()
+                val service = ChatService("art", "Images", "http://127.0.0.1:${server.address.port}/$status/v1/images/",
+                    "key", protocol = ServiceProtocol.Images)
+                val listed = ChatCompletions.models(service).associateBy { it.id }
+                val catalog = mapOf("known" to ListedModel("known", output = setOf(Modality.Image)))
+                return ModelOptions(null, catalog, listed, imagesOnly = true)
+            }
+            val images = options(200)
+            assertEquals(listOf("/200/v1/images/models"), calls.toList())
+            assertEquals(listOf("both", "draw", "edit", "other"), images.available)
+            assertTrue(images.details("draw").modalities.run { draw && !edit })
+            assertTrue(images.details("edit").modalities.run { !draw && edit })
+            assertTrue(images.details("both").modalities.run { draw && edit })
+            for (status in listOf(404, 405)) {
+                assertEquals(listOf("known", "paint"), options(status).available)
+                assertEquals(listOf("/$status/v1/images/models", "/$status/v1/models"), calls.toList())
+            }
+            for (status in listOf(401, 403, 429, 500)) {
+                assertFailsWith<ChatFailure> { options(status) }
+                assertEquals(listOf("/$status/v1/images/models"), calls.toList())
+            }
+        } finally { server.stop(0) }
+    }
+
+    @Test
+    fun imageServiceNormalizesTheEndpointOnce() {
+        val base = "https://proxy.example.org/prefix/v1"
+        for (suffix in listOf("", "/", "/images", "/images/", "/images/models", "/images/generations", "/images/edits/")) {
+            assertEquals(base, serviceUrl(base + suffix))
+            val service = ChatService("i", "Images", base + suffix, "", protocol = ServiceProtocol.Images)
+            assertEquals("$base/images", service.endpoint)
+        }
+        assertEquals("https://api.openai.com/v1/images", ChatService.openAIImages().endpoint)
+        assertEquals("https://images/v1", serviceUrl("https://images"))
+    }
+
+    @Test
+    fun generationEditsAndDownloadUseTheCorrectBodiesAndCredentials() = runBlocking {
+        val image = portraitPng(null, "雨")
+        val card = CharacterExport(Role("port", "港城")).png()
+        val calls = CopyOnWriteArrayList<Triple<String, String?, String>>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val base = "http://127.0.0.1:${server.address.port}"
+        val endpoint = ImageEndpoint(ChatService("local", "local", "$base/v1", "secret"), "art-model")
+        server.createContext("/") { request ->
+            val path = request.requestURI.path
+            val body = request.requestBody.readBytes().decodeToString()
+            calls.add(Triple(path, request.requestHeaders.getFirst("Authorization"), body))
+            val bytes = if ("invalid" in body) """{"data":[{"b64_json":"YWJj"}]}""".encodeToByteArray()
+            else when (path) {
+                "/image" -> image
+                "/v1/images/edits" -> """{"data":[{"url":"$base/image"}]}""".encodeToByteArray()
+                else -> """{"data":[{"b64_json":"${Base64.encode(image)}"}]}""".encodeToByteArray()
+            }
+            request.sendResponseHeaders(if ("reject" in body) 400 else 200, bytes.size.toLong())
+            request.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            assertContentEquals(image, ImageApi.generate(endpoint, "雨景", emptyList()))
+            assertContentEquals(image, ImageApi.generate(endpoint, "改图", listOf(card)))
+            assertContentEquals(image, ImageApi.generate(endpoint, "双图", listOf(card, image)))
+            assertEquals("/v1/images/generations", calls[0].first)
+            assertEquals("Bearer secret", calls[0].second)
+            assertContains(calls[0].third, "art-model")
+            assertEquals("/v1/images/edits", calls[1].first)
+            assertContains(calls[1].third, "image0.png")
+            assertFalse(calls[1].third.contains("tEXtchara"))
+            assertNull(calls[2].second)
+            assertContains(calls[3].third, "image1.png")
+            assertContains(calls[3].third, "image[]")
+            assertFailsWith<IllegalStateException> { ImageApi.generate(endpoint, "reject", emptyList()) }
+            assertFailsWith<IllegalStateException> { ImageApi.generate(endpoint, "invalid", emptyList()) }
+            val dedicated = ImageEndpoint(ChatService("art", "Images", "$base/v1/images/", "images-key",
+                protocol = ServiceProtocol.Images), "model")
+            assertContentEquals(image, ImageApi.generate(dedicated, "雪景", emptyList()))
+            assertContentEquals(image, ImageApi.generate(dedicated, "下雪", listOf(card)))
+            assertEquals(listOf("/v1/images/generations", "/v1/images/edits", "/image"), calls.drop(7).map { it.first })
+            assertEquals("Bearer images-key", calls[7].second)
+            assertNull(calls.last().second)
+        } finally { server.stop(0) }
+    }
+}

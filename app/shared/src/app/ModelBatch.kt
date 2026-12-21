@@ -11,13 +11,22 @@ internal data class ModelDraft(val model: ChatModel, val displayName: String = "
 internal class ModelOptions(
     private val preset: ServicePreset?,
     private val catalog: Map<String, ListedModel>,
-    private val listed: Map<String, ListedModel>
+    private val listed: Map<String, ListedModel>,
+    val imagesOnly: Boolean = false
 ) {
-    val available get() = listed.keys.ifEmpty { preset?.models.orEmpty().map { it.id } }
+    val available get() = if (imagesOnly) listed.keys.filter { id ->
+        Modality.Image in (listed[id]?.output ?: catalog[id]?.output).orEmpty()
+    } else listed.keys.ifEmpty { preset?.models?.map { it.id } ?: catalog.keys }
 
-    fun details(id: String): ListedModel {
+    fun details(id: String, saved: Modalities? = null): ListedModel {
         val official = preset?.models?.find { it.id == id }?.copy(outputLimit = preset.maxOutput)
         val info = (listed[id] ?: ListedModel(id)).withDefaults(catalog[id]).withDefaults(official)
+        if (imagesOnly) {
+            val declared = listed[id]?.input ?: saved?.takeIf { it.supportsImage() }?.input ?: info.input
+            val defaults = setOf(Modality.Text, Modality.Image)
+            val input = declared?.intersect(defaults)?.ifEmpty { null } ?: defaults
+            return ListedModel(id, input = input, output = setOf(Modality.Image))
+        }
         return if (info.capacity != null) info else info.copy(capacity = knownCapacity(id))
     }
 }
@@ -28,6 +37,9 @@ internal class ModelBatch(private val serviceId: String) {
         private set
     var selected by mutableStateOf<String?>(null)
         private set
+
+    val chatChoice get() = rows.firstOrNull { it.model.id == selected && it.model.modalities.chat }
+        ?: rows.firstOrNull { it.model.modalities.chat }
 
     fun select(row: ModelDraft) { selected = row.model.id }
 
@@ -40,7 +52,7 @@ internal class ModelBatch(private val serviceId: String) {
             val capacity = info.capacity ?: EstimatedCapacity
             ModelDraft(ChatModel(draft?.model?.id ?: Uuid.random().toString(), serviceId, id, capacity,
                 recommendedOutput(capacity, info.outputLimit), info.initialThinking(), info.maxInput,
-                info.outputLimit, estimated = info.capacity == null))
+                info.outputLimit, estimated = info.capacity == null, modalities = info.modalities))
         }
         if (rows.none { it.model.id == selected }) selected = rows.firstOrNull()?.model?.id
     }

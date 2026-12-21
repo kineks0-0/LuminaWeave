@@ -38,6 +38,7 @@ import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
 import io.github.kineks0_0.luminaweave.domain.library.SummaryModel
 import io.github.kineks0_0.luminaweave.domain.library.PredictionModel
+import io.github.kineks0_0.luminaweave.domain.library.ImageModel
 import io.github.kineks0_0.luminaweave.domain.library.OrganizationModel
 import io.github.kineks0_0.luminaweave.domain.library.demoModel
 import io.github.kineks0_0.luminaweave.domain.llm.RequestLog
@@ -107,6 +108,7 @@ internal class AppState(
     val renderStore = store?.let { RenderStore(it.writer) }
     val events = MessageEvents()
     val plugins = DeveloperPlugins(store, events, chats, viewModelScope)
+    val imageTasks = ImageTasks(this)
     val tavern = TavernRuntime(this, store)
     val updates = UpdateChecker(store)
     private var nextChatId = 1
@@ -790,7 +792,6 @@ internal class AppState(
         panel == Panel.Model || (tab == Tab.Settings && panel == Panel.Service)
 
     fun configureModels(service: ChatService?, entries: List<Pair<LibraryItem, ChatModel?>>, selectedId: String) {
-        val chatId = if (tab == Tab.Settings) null else current.id
         val setDefault = setsDefaultModel
         if (service != null) library.services[service.id] = service
         for ((item, model) in entries) {
@@ -798,12 +799,22 @@ internal class AppState(
             val index = library.items.indexOfFirst { it.id == item.id }
             if (index < 0) library.items.add(item) else library.items[index] = item
         }
-        if (setDefault) library.models[0] = selectedId
-        if (chatId != null) {
-            library.models[chatId] = selectedId
-            current.notice = null
+        val assignments = mutableMapOf<Int, String?>()
+        for (slot in library.invalidModelUses()) assignments[slot] = null
+        if (selectedId == demoModel.id || library.textModel(selectedId) != null) {
+            if (setDefault) assignments[0] = selectedId
+            if (tab != Tab.Settings && currentOrNull != null) {
+                assignments[current.id] = selectedId
+                current.notice = null
+            }
         }
-        store?.configureModels(chatId, selectedId, setDefault, service, entries)
+        if (library.imageModel == null) {
+            entries.firstOrNull { it.second?.modalities?.draw == true }?.let { assignments[ImageModel] = it.first.id }
+        }
+        for ((slot, id) in assignments) {
+            if (id == null) library.models.remove(slot) else library.models[slot] = id
+        }
+        store?.configureModels(assignments, service, entries)
         editingService = null
         editingModel = null
     }
@@ -973,15 +984,18 @@ internal class AppState(
         store?.preference("predictionDelay", ms)
     }
 
-    fun selectPredictionModel(id: String?) = selectMemoryModel(PredictionModel, id)
+    fun selectImageModel(id: String) = selectTaskModel(ImageModel, id)
 
-    fun selectSummaryModel(id: String?) = selectMemoryModel(SummaryModel, id)
+    fun selectPredictionModel(id: String?) = selectTaskModel(PredictionModel, id)
 
-    fun selectOrganizationModel(id: String?) = selectMemoryModel(OrganizationModel, id)
+    fun selectSummaryModel(id: String?) = selectTaskModel(SummaryModel, id)
 
-    private fun selectMemoryModel(slot: Int, id: String?) {
+    fun selectOrganizationModel(id: String?) = selectTaskModel(OrganizationModel, id)
+
+    private fun selectTaskModel(slot: Int, id: String?) {
+        if (id != null && !library.supportsTask(slot, id)) return
         if (id == null) library.models.remove(slot) else library.models[slot] = id
-        store?.assignMemoryModel(slot, id)
+        store?.assignTaskModel(slot, id)
     }
 
     fun retryCompression(useChat: Boolean = false) {

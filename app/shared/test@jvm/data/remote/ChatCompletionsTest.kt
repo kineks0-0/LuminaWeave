@@ -14,6 +14,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.DiagnosticsOwner
 import io.github.kineks0_0.luminaweave.domain.chat.generateTitle
 import io.github.kineks0_0.luminaweave.domain.chat.reasoning
 import io.github.kineks0_0.luminaweave.domain.llm.Thinking
+import io.github.kineks0_0.luminaweave.domain.llm.Modality
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
@@ -77,7 +78,7 @@ class ChatCompletionsTest {
             val body = """{"data":[{"id":"test","context_length":12345},{"id":"other","max_tokens":500},
                 {"id":"hosted","context_length":128000,"max_input_tokens":44000,
                 "top_provider":{"context_length":64000,"max_completion_tokens":8192},
-                "architecture":{"input_modalities":["text","image"]}},
+                "architecture":{"input_modalities":["text","image"],"output_modalities":["image","audio"]}},
                 {"id":"deepseek-flash","context_window":1048576,"max_output_tokens":393216,
                 "effort":{"supported_levels":["low","high","max"],"default_level":"high"}}]}"""
             exchange.responseHeaders.add("Content-Type", "application/json")
@@ -196,7 +197,7 @@ class ChatCompletionsTest {
 
     @Test
     fun truncatedSummaryKeepsPreviousVersionAndPendingTurn() = localServer { local, config ->
-        for (protocol in ServiceProtocol.entries) {
+        for (protocol in ServiceProtocol.chatProtocols) {
             val service = ChatService(local.id, local.name, local.url, local.key, protocol = protocol)
             val state = AppState(false)
             val chat = state.current
@@ -300,7 +301,9 @@ class ChatCompletionsTest {
         assertEquals(64000, model.capacity)
         assertEquals(44000, model.maxInput)
         assertEquals(8192, model.outputLimit)
-        assertTrue(model.images)
+        assertTrue(model.modalities.edit)
+        assertFalse(model.modalities.chat)
+        assertContains(model.modalities.output, Modality.Audio)
     }
 
     @Test
@@ -459,7 +462,7 @@ class ChatCompletionsTest {
     @Test
     fun disabledModelOmitsReasoningParametersOnBothProtocols() = localServer { local, config ->
         val settings = Thinking(manual = listOf(Effort.High), enabled = false)
-        for (protocol in ServiceProtocol.entries) {
+        for (protocol in ServiceProtocol.chatProtocols) {
             val service = ChatService(local.id, local.name, local.url, local.key, protocol = protocol)
             ChatCompletions.stream(service, config.copy(thinking = settings), listOf(PromptPart("user", "测试")),
                 0, {}, {}, Effort.High)
@@ -538,7 +541,7 @@ class ChatCompletionsTest {
 
     @Test
     fun bothProtocolsKeepTheTurnBeforeCustomUserAndAssistantPrompts() = localServer { local, config ->
-        for (protocol in ServiceProtocol.entries) {
+        for (protocol in ServiceProtocol.chatProtocols) {
             val service = ChatService(local.id, local.name, local.url, local.key, protocol = protocol)
             val state = AppState(false)
             state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service, config)

@@ -14,7 +14,9 @@ import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
 import io.github.kineks0_0.luminaweave.domain.library.demoModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
+import io.github.kineks0_0.luminaweave.domain.llm.Modalities
 import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
+import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
@@ -177,8 +179,12 @@ private fun ServiceGroup(state: AppState, group: ModelGroup, add: (ChatService) 
                     Text(item.title, Modifier.weight(1f), style = RowTextStyle)
                     ItemMenu(state, item)
                 }
-            } else SettingsLink(item.title, icon = state.library.modelIcon(item.id)) {
-                edit(Editor(ServiceMode.Model, service, item))
+            } else {
+                val types = state.library.configs[item.id]?.modalities
+                val label = types?.takeUnless { it == Modalities() }?.label.orEmpty()
+                SettingsLink(item.title, label, state.library.modelIcon(item.id)) {
+                    edit(Editor(ServiceMode.Model, service, item))
+                }
             }
         }
         if (service != null) {
@@ -202,7 +208,12 @@ private fun ProviderPicker(back: () -> Unit, choose: (ChatService?) -> Unit) {
             for (preset in matches) SettingsLink(preset.name, icon = serviceIcon(preset.name, preset.baseUrl)) {
                 choose(preset.newService())
             }
-            if (matches.isNotEmpty()) GroupDivider()
+            val images = ServiceProtocol.Images.label
+            val showImages = images.contains(query.trim(), ignoreCase = true) || "生图".contains(query.trim())
+            if (showImages) SettingsLink(images, "/v1/images", icon = chatCompletionsIcon) {
+                choose(ChatService.openAIImages())
+            }
+            if (matches.isNotEmpty() || showImages) GroupDivider()
             SettingsLink("自定义服务", "OpenAI 兼容", icon = chatCompletionsIcon) { choose(null) }
         }
     }

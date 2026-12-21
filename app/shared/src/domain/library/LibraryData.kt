@@ -21,6 +21,7 @@ import io.github.kineks0_0.luminaweave.domain.prompt.PromptSettings
 internal const val SummaryModel = -1
 internal const val OrganizationModel = -2
 internal const val PredictionModel = -3
+internal const val ImageModel = -4
 
 internal enum class PredictionTiming(val label: String) {
     Reply("仅回复后"), Session("回复后、切换会话时"), Active("回复后、切换会话、聚焦或清空时")
@@ -62,6 +63,13 @@ internal class LibraryData {
     val predictionModel get() = models[PredictionModel]
     val defaultPersona get() = personas[PersonaUse(0)]
     val defaultModel get() = models[0]
+    val imageModel get() = configs[models[ImageModel]]?.takeIf { it.modalities.supportsImage() }
+    fun textModel(id: String?) = configs[id]?.takeIf { it.modalities.chat }
+    fun supportsTask(slot: Int, id: String): Boolean {
+        val types = configs[id]?.modalities
+        return if (slot == ImageModel) types?.supportsImage() == true else types?.chat != false
+    }
+    fun invalidModelUses() = models.filterNot { (slot, id) -> supportsTask(slot, id) }.keys
     val summaryModel get() = models[SummaryModel]
     val organizationModel get() = models[OrganizationModel]
 
@@ -150,6 +158,7 @@ internal class LibraryData {
                 0 -> "聊天模型"
                 SummaryModel -> "记忆压缩模型"
                 PredictionModel -> "输入预测模型"
+                ImageModel -> "生图模型"
                 OrganizationModel -> "记忆整理模型"
                 else -> chats.first { it.id == id }.title
             }

@@ -71,6 +71,27 @@ internal fun legacyMigrations() = (1..14).map { version ->
             chat INTEGER NOT NULL, message INTEGER NOT NULL, stage TEXT NOT NULL,
             signature TEXT NOT NULL, output TEXT NOT NULL, bytes INTEGER NOT NULL, markdown INTEGER, PRIMARY KEY(chat, message, stage))""")
     }
+} + object : Migration(20, 21) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("""CREATE TABLE IF NOT EXISTS art_record (
+            id TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL, owner TEXT NOT NULL,
+            image TEXT NOT NULL, payload TEXT NOT NULL)""")
+        connection.execSQL("CREATE TABLE IF NOT EXISTS art_image (id TEXT NOT NULL PRIMARY KEY, bytes BLOB NOT NULL)")
+    }
+} + object : Migration(21, 22) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("""CREATE TABLE IF NOT EXISTS memory_operation (
+            chat INTEGER NOT NULL, sequence INTEGER NOT NULL, message INTEGER NOT NULL, revision INTEGER NOT NULL,
+            fact TEXT NOT NULL, content TEXT, time INTEGER NOT NULL, PRIMARY KEY(chat, sequence))""")
+        connection.execSQL("""CREATE TABLE IF NOT EXISTS native_data (
+            chat INTEGER NOT NULL, plugin TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL,
+            PRIMARY KEY(chat, plugin, name))""")
+    }
+} + object : Migration(22, 23) {
+    override fun migrate(connection: SQLiteConnection) {
+        val exists = connection.prepare("SELECT 1 FROM pragma_table_info('model_config') WHERE name='modalities'").use { it.step() }
+        if (!exists) connection.execSQL("ALTER TABLE model_config ADD COLUMN modalities TEXT")
+    }
 }
 
 // 旧表主键和普通列允许 NULL。按 Room 的约束重建，保留按 rowid 排序的资料与缓存顺序。

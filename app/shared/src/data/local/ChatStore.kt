@@ -74,6 +74,7 @@ internal suspend fun ChatDatabase.restore(
     startup.mark("library")
     presets().readPresets(library)
     models().readModels(library)
+    migrateImageModel(library)
     startup.mark("presets-models")
     val chats = conversations().readChats(previews, library, previousVersion)
     startup.mark("conversations")

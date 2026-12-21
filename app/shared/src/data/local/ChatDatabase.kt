@@ -4,6 +4,10 @@ import androidx.room.*
 
 @Database(
     entities = [
+        MemoryRow::class,
+        NativeRow::class,
+        ArtRecord::class,
+        ArtImageRow::class,
         TavernScopeRow::class,
         PluginViewRow::class,
         DeveloperPluginRow::class,
@@ -43,10 +47,11 @@ import androidx.room.*
         ChatSummaryRow::class,
         RequestScopeRow::class,
     ],
-    version = 20
+    version = 23
 )
 @ConstructedBy(ChatDatabaseConstructor::class)
 internal abstract class ChatDatabase : RoomDatabase() {
+    abstract fun art(): ArtDao
     abstract fun conversations(): ConversationDao
     abstract fun library(): LibraryDao
     abstract fun presets(): PresetDao

@@ -1,5 +1,39 @@
 package io.github.kineks0_0.luminaweave.domain.llm
 
+internal enum class Modality(val label: String) {
+    Text("文本"), Image("图片"), Audio("音频");
+
+    companion object {
+        fun parse(values: Iterable<String>) = entries.filterTo(linkedSetOf()) { it.name.lowercase() in values }
+            .takeIf { it.isNotEmpty() }
+    }
+}
+
+internal data class Modalities(
+    val input: Set<Modality> = setOf(Modality.Text),
+    val output: Set<Modality> = setOf(Modality.Text)
+) {
+    val chat get() = Modality.Text in input && Modality.Text in output
+    val draw get() = Modality.Text in input && Modality.Image in output
+    val edit get() = Modality.Image in input && Modality.Image in output
+    fun supportsImage(withImages: Boolean? = null) = when (withImages) {
+        true -> edit
+        false -> draw
+        null -> draw || edit
+    }
+    val label get() = input.joinToString("、") { it.label } + " → " + output.joinToString("、") { it.label }
+
+    fun encode() = listOf(input, output).joinToString(">") { set -> set.joinToString(",") { it.name.lowercase() } }
+
+    companion object {
+        fun decode(value: String?): Modalities {
+            if (value == null) return Modalities()
+            val (input, output) = value.split('>')
+            return Modalities(requireNotNull(Modality.parse(input.split(','))), requireNotNull(Modality.parse(output.split(','))))
+        }
+    }
+}
+
 internal data class ListedModel(
     val id: String,
     val capacity: Int? = null,
@@ -7,8 +41,10 @@ internal data class ListedModel(
     val maxInput: Int? = null,
     val outputLimit: Int? = null,
     val reasoning: Boolean = false,
-    val images: Boolean = false
+    val input: Set<Modality>? = null,
+    val output: Set<Modality>? = null
 ) {
+    val modalities get() = Modalities(input ?: setOf(Modality.Text), output ?: setOf(Modality.Text))
     fun initialThinking() = Thinking(effort, enabled = reasoning || effort != null)
 
     fun withDefaults(other: ListedModel?) = if (other == null) this else copy(
@@ -17,7 +53,8 @@ internal data class ListedModel(
         maxInput = maxInput ?: other.maxInput,
         outputLimit = outputLimit ?: other.outputLimit,
         reasoning = reasoning || other.reasoning,
-        images = images || other.images
+        input = input ?: other.input,
+        output = output ?: other.output
     )
 }
 
@@ -51,7 +88,8 @@ internal data class ChatModel(
     val maxInput: Int? = null,
     val outputLimit: Int? = null,
     val estimated: Boolean = false,
-    val tokenizer: String? = null
+    val tokenizer: String? = null,
+    val modalities: Modalities = Modalities()
 ) {
     val inputLimit get() = inputBudget(capacity, maxOutput, maxInput)
 

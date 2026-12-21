@@ -34,6 +34,7 @@ import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.domain.plugin.WebRestore
 import io.github.kineks0_0.luminaweave.domain.plugin.WebPreset
 import io.github.kineks0_0.luminaweave.domain.plugin.WebPerformance
+import io.github.kineks0_0.luminaweave.ui.art.ImageServiceLink
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.library.CardSheet
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
@@ -58,6 +59,7 @@ private fun SettingsItems(state: AppState, scroll: ScrollState) {
         ModelSetting(state, "聊天模型", library.defaultModel, Panel.Model)
         ModelSetting(state, "记忆压缩模型", library.summaryModel, Panel.SummaryModel)
         ModelSetting(state, "记忆整理模型", library.organizationModel, Panel.OrganizationModel)
+        ImageServiceLink(state)
         SettingsLink("输入预测", if (library.predictReply || library.predictSuffix) "已启用" else "未启用") {
             state.panel = Panel.Prediction
         }

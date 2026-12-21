@@ -24,8 +24,10 @@ import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.Effort
 import io.github.kineks0_0.luminaweave.domain.llm.EffortSupport
 import io.github.kineks0_0.luminaweave.domain.llm.ListedModel
+import io.github.kineks0_0.luminaweave.domain.llm.Modality
 import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
+import io.github.kineks0_0.luminaweave.domain.llm.withoutImagePath
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
@@ -131,8 +133,9 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
 
     private fun HttpClient.koogClient(service: ChatService): KtorKoogHttpClient {
         val headers = if (service.key.isBlank()) emptyMap() else mapOf("Authorization" to "Bearer ${service.key}")
+        val base = if (service.protocol == ServiceProtocol.Images) service.url.trimEnd('/').withoutImagePath() else service.url
         return KtorKoogHttpClient.Factory(this).create(
-            clientName = "LuminaWeave", baseUrl = service.url, headers = headers,
+            clientName = "LuminaWeave", baseUrl = base, headers = headers,
             connectTimeoutMillis = 15_000, socketTimeoutMillis = 120_000,
             json = Json { ignoreUnknownKeys = true }
         )
@@ -140,12 +143,32 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
 
     override suspend fun models(service: ChatService): List<ListedModel> = withContext(Dispatchers.IO) {
         try {
-            val body = transport().use { client ->
-                client.koogClient(service).use { it.get("models", String::class) }
+            val (body, imageList) = transport().use { client ->
+                client.koogClient(service).use fetch@{ api ->
+                    if (service.protocol == ServiceProtocol.Images) {
+                        try {
+                            return@fetch api.get("images/models", String::class) to true
+                        } catch (e: KoogHttpClientException) {
+                            if (e.statusCode != 404 && e.statusCode != 405) throw e
+                        }
+                    }
+                    api.get("models", String::class) to false
+                }
             }
             Json.parseToJsonElement(body).jsonObject.getValue("data").jsonArray.mapNotNull {
                 val row = it.jsonObject
                 val id = row["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                fun modalities(direction: String) = row["${direction}_modalities"].modelModalities()
+                    ?: (row["architecture"] as? JsonObject)?.get("${direction}_modalities").modelModalities()
+                    ?: (row["modalities"] as? JsonObject)?.get(direction).modelModalities()
+                if (imageList) {
+                    val operations = row["operations"] as? JsonArray
+                    val input = if (operations == null) modalities("input") else buildSet {
+                        if (JsonPrimitive("generate") in operations) add(Modality.Text)
+                        if (JsonPrimitive("edit") in operations) add(Modality.Image)
+                    }.ifEmpty { return@mapNotNull null }
+                    return@mapNotNull ListedModel(id, input = input, output = modalities("output") ?: setOf(Modality.Image))
+                }
                 val provider = row["top_provider"] as? JsonObject
                 fun limit(value: JsonElement?) = (value as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
                 val capacity = limit(provider?.get("context_length")) ?: limit(row["context_window"]) ?: limit(row["context_length"])
@@ -159,12 +182,11 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
                     val default = Effort.from((info?.get("default_level") as? JsonPrimitive)?.content) ?: preset?.default
                     EffortSupport(options.distinct(), default?.takeIf { it in options })
                 }
-                val modalities = row["input_modalities"] ?: (row["architecture"] as? JsonObject)?.get("input_modalities")
                 ListedModel(id, capacity, support, maxInput = limit(row["max_input_tokens"]),
                     outputLimit = limit(row["max_output_tokens"]) ?: limit(provider?.get("max_completion_tokens"))
                         ?: limit(row["max_completion_tokens"]),
                     reasoning = support != null || row["reasoning"] == JsonPrimitive(true),
-                    images = (modalities as? JsonArray)?.contains(JsonPrimitive("image")) == true)
+                    input = modalities("input"), output = modalities("output"))
             }.distinctBy { it.id }.sortedBy { it.id }
         } catch (e: Exception) {
             ensureActive()
@@ -182,6 +204,7 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
         effort: Effort?,
         onReasoning: ((String) -> Unit)?
     ): Int? {
+        if (service.protocol == ServiceProtocol.Images) throw ChatFailure("OpenAI Images 服务不支持聊天")
         val responses = service.protocol == ServiceProtocol.Responses
         val endpoint = if (responses) LLMCapability.OpenAIEndpoint.Responses else LLMCapability.OpenAIEndpoint.Completions
         val capabilities = buildList {

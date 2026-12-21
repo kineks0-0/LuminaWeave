@@ -48,7 +48,13 @@ internal fun ServiceForm(
     val showConnection = mode != ServiceMode.Model || service?.needsKey == true
     var name by remember { mutableStateOf(service?.name.orEmpty()) }
     var protocol by remember { mutableStateOf(service?.protocol ?: ServiceProtocol.ChatCompletions) }
-    var address by remember { mutableStateOf(service?.url.orEmpty()) }
+    var address by remember {
+        mutableStateOf(if (service?.protocol == ServiceProtocol.Images) service.imageEndpoint else service?.url.orEmpty())
+    }
+    val imagesOnly = protocol == ServiceProtocol.Images
+    val canUseImages = service == null || state.library.configs.values.none {
+        it.serviceId == service.id && it.modalities.output != setOf(Modality.Image)
+    }
     var key by remember { mutableStateOf(service?.key.orEmpty()) }
     val serviceId = remember { service?.id ?: Uuid.random().toString() }
     val url = serviceUrl(address)
@@ -64,22 +70,22 @@ internal fun ServiceForm(
     Column(verticalArrangement = Arrangement.spacedBy(RowPadding)) {
         if (mode == ServiceMode.Picker) PanelTitle(if (model == null) "添加模型服务" else "编辑模型")
         if (showConnection) {
-            if (mode == ServiceMode.Connection) {
-                MenuSetting("协议", protocol.label) {
-                    for (option in ServiceProtocol.entries) {
-                        Option(option.label, option == protocol) { protocol = option }
-                    }
+            MenuSetting("接口协议", protocol.label) {
+                for (option in if (canUseImages) ServiceProtocol.entries else ServiceProtocol.chatProtocols) {
+                    Option(option.label, option == protocol) { protocol = option }
                 }
-            } else Text(protocol.label, style = SectionTextStyle)
+            }
             AppTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
                 leadingIcon = { Glyph(provider, tint = Color.Unspecified) },
                 label = { Text("服务名称") }, placeholder = { Text("默认使用主机名") })
             AppTextField(address, {
                 // 地址变化后需重新填写密钥，避免把原服务的密钥发给新地址。
                 if (it != address) key = ""
+                val trimmed = it.trim().trimEnd('/')
+                if (canUseImages && trimmed != trimmed.withoutImagePath()) protocol = ServiceProtocol.Images
                 address = it
             }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("服务地址") },
-                placeholder = { Text("https://api.example.com/v1") }, isError = address.isNotBlank() && url == null,
+                placeholder = { Text(if (imagesOnly) "https://api.example.com/v1/images" else "https://api.example.com/v1") }, isError = address.isNotBlank() && url == null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
             if (address.isNotBlank() && url == null) Text("请输入 HTTPS 地址，本机可用 HTTP", color = MaterialTheme.colorScheme.error)
             AppTextField(key, { key = it }, Modifier.fillMaxWidth(), singleLine = true,
@@ -88,7 +94,7 @@ internal fun ServiceForm(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
             if (!encryptsServiceKeys) Text("桌面调试版会将密钥明文保存在本地数据库中", style = NoteTextStyle)
             if (service != null && state.library.configs.values.count { it.serviceId == service.id } > 1) {
-                Text("同一服务的模型共用协议、地址和密钥", style = NoteTextStyle)
+                Text("同一服务的模型共用地址和密钥", style = NoteTextStyle)
             }
             if (mode == ServiceMode.Connection) {
                 PrimaryButton({
@@ -109,7 +115,7 @@ internal fun ServiceForm(
             .mapTo(mutableSetOf()) { it.modelId }
         val source = remember(url, key, protocol, catalog) { sources.get(target, catalog) }
         if (model == null) {
-            val batch = remember(url) { ModelBatch(serviceId) }
+            val batch = remember(url, imagesOnly) { ModelBatch(serviceId) }
             if (!showConnection && target != null) Text(target.name, style = SectionTextStyle)
             ModelBatchFields(state, target, source, batch, existing, mode == ServiceMode.NewService, done)
         } else {
@@ -154,7 +160,10 @@ internal class ModelSource(
     val batchList by lazy { ModelListState() }
     private val details = service?.let { catalog.models(it.url) }.orEmpty()
     val enabled get() = service != null && !service.needsKey
-    var options by mutableStateOf(ModelOptions(service?.preset, details, emptyMap()))
+    private fun modelOptions(listed: Map<String, ListedModel>) =
+        ModelOptions(service?.preset, details, listed, imagesOnly = service?.protocol == ServiceProtocol.Images)
+
+    var options by mutableStateOf(modelOptions(emptyMap()))
         private set
     var loading by mutableStateOf(false)
         private set
@@ -174,11 +183,10 @@ internal class ModelSource(
     private suspend fun fetch(target: ChatService) {
         try {
             val models = state.listModels(target)
-            if (models.isEmpty()) error = "没有可用模型，可手动填写 ID"
-            else {
-                options = ModelOptions(target.preset, details, models.associateBy { it.id })
-                fetched = true
-            }
+            if (models.isNotEmpty() || options.imagesOnly) options = modelOptions(models.associateBy { it.id })
+            if (options.imagesOnly && options.available.isEmpty()) error = "未识别到生图模型，可手动填写 ID"
+            else if (models.isEmpty()) error = "没有可用模型，可手动填写 ID"
+            else fetched = true
         } catch (e: ChatFailure) {
             error = e.hint + "，可手动填写 ID"
         } finally {
@@ -201,7 +209,7 @@ internal fun ChooseModels(
 }
 
 internal fun ModelBatch.save(state: AppState, service: ChatService) {
-    val id = selected ?: return
+    val id = chatChoice?.model?.id ?: selected ?: return
     state.configureModels(service, rows.map { it.model.item(it.displayName) to it.model }, id)
 }
 
@@ -234,7 +242,9 @@ private fun ModelBatchFields(
                     Column(Modifier.weight(1f)) {
                         Text(row.title, style = RowTextStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         val capacity = if (model.estimated) "估算" else "上下文"
-                        Text("$capacity ${unit.format(model.capacity)} · 输出 ${unit.format(model.maxOutput)}", style = NoteTextStyle)
+                        val detail = if (model.modalities == Modalities())
+                            "$capacity ${unit.format(model.capacity)} · 输出 ${unit.format(model.maxOutput)}" else model.modalities.label
+                        Text(detail, style = NoteTextStyle)
                     }
                     Glyph(AppIcons.ChevronRight, size = 18, tint = Muted)
                 }
@@ -242,11 +252,11 @@ private fun ModelBatchFields(
             }
         }
     }
-    val selected = rows.firstOrNull { it.model.id == batch.selected }
+    val selected = batch.chatChoice
     val select = selected != null && (state.tab != Tab.Settings || state.setsDefaultModel)
-    if (select && rows.size > 1 && selected != null) {
-        MenuSetting(if (state.setsDefaultModel) "默认模型" else "本次选用", selected.title) {
-            for (row in rows) Option(row.title, row == selected) { batch.select(row) }
+    if (select && rows.size > 1) {
+        MenuSetting(if (state.setsDefaultModel) "默认聊天模型" else "本次选用", selected.title) {
+            for (row in rows.filter { it.model.modalities.chat }) Option(row.title, row == selected) { batch.select(row) }
         }
     }
     PrimaryButton({

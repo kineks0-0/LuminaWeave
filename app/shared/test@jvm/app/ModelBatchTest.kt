@@ -116,11 +116,12 @@ class ModelBatchTest {
         assertEquals(128000, catalog.models("https://api.openai.com/v1")["gpt-4o"]?.capacity)
         assertEquals(393216, catalog.models("https://api.deepseek.com/v1")["deepseek-v4-pro"]?.outputLimit)
         assertTrue(catalog.models(service.url).isEmpty())
+        assertTrue(catalog.models("https://api.openai.com/v1").getValue("gpt-image-2").modalities.edit)
         val info = ModelOptions(null, catalog.models("https://api.openai.com/v1"),
             mapOf("gpt-4o" to ListedModel("gpt-4o", 120000))).details("gpt-4o")
         assertEquals(120000, info.capacity)
         assertEquals(16384, info.outputLimit)
-        assertTrue(info.images)
+        assertContains(info.modalities.input, Modality.Image)
     }
 
     @Test
@@ -145,7 +146,7 @@ class ModelBatchTest {
             assertEquals(8000, models["A"]?.outputLimit)
             assertEquals(85000, models["A"]?.maxInput)
             assertTrue(models.getValue("A").reasoning)
-            assertTrue(models.getValue("p/A:free").images)
+            assertContains(models.getValue("p/A:free").modalities.input, Modality.Image)
             assertEquals(16384, state.current.memory.chatModel?.maxOutput)
         }
     }
