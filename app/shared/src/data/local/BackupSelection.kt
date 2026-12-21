@@ -5,6 +5,8 @@ import io.github.kineks0_0.luminaweave.domain.display.StylePrefix
 // 分类 → 条目 ID → 显示名。同名条目仍能独立选择。
 internal typealias BackupSelection = Map<BackupGroup, Map<String, String>>
 
+internal fun serviceOption(id: String) = "service:$id"
+
 internal val preferenceModules = mapOf(
     "prediction" to "输入预测", "display" to "外观与显示", "streaming" to "流式输出", "requests" to "自动重试",
     "books" to "世界书扫描", "tavern" to "酒馆兼容", "developer" to "开发者选项", "updates" to "更新偏好"
@@ -55,7 +57,7 @@ internal class BackupFilter(private val selection: BackupSelection) {
             BackupGroup.Books -> field(if (table in listOf("library", "world_book", "book_edit")) "id" else "book") in ids
             BackupGroup.Presets -> field("preset") in ids
             BackupGroup.Models -> when (table) {
-                "service" -> field("id") in services
+                "service" -> field("id").let { it in services || serviceOption(it) in ids }
                 "model_config" -> (field("id") in ids).also { if (it) services.add(field("service")) }
                 "library" -> field("id") in ids
                 else -> field("model") in ids

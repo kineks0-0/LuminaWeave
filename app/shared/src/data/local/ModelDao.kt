@@ -51,8 +51,8 @@ internal interface ModelDao {
     @Query("DELETE FROM model_config WHERE id=:id")
     suspend fun deleteModelConfigById(id: String)
 
-    @Query("DELETE FROM service WHERE id NOT IN (SELECT service FROM model_config)")
-    suspend fun deleteUnusedServices()
+    @Query("DELETE FROM service WHERE id=:id")
+    suspend fun deleteService(id: String)
 
     @Insert
     suspend fun insertModelUse(row: ModelUseRow)

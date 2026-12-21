@@ -28,6 +28,11 @@ internal fun ModelPicker(state: AppState, go: (Panel?) -> Unit) {
         }
     }
     if (state.library.services.isNotEmpty()) GroupDivider()
+    for (service in state.library.services.values) {
+        if (!state.library.hasModels(service.id)) {
+            PanelRow(service.icon, "为「${service.name}」添加模型") { state.editService(service) }
+        }
+    }
     for (preset in ServicePreset.entries) {
         if (state.library.services.values.none { it.preset == preset }) {
             PanelRow(serviceIcon(preset.name, preset.baseUrl), "添加 ${preset.name} 服务") {

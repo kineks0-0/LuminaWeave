@@ -265,7 +265,6 @@ internal suspend fun ChatDatabase.removeItem(item: LibraryItem, replacement: Lib
             models().deleteModelThinkingByModel(item.id)
             models().deleteModelLimitsByModel(item.id)
             models().deleteModelConfigById(item.id)
-            models().deleteUnusedServices()
         }
     }
     dao.deleteLibraryById(item.id)

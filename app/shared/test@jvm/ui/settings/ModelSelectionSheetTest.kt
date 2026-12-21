@@ -1,6 +1,8 @@
 package io.github.kineks0_0.luminaweave.ui.settings
 
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
+import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.AppState
@@ -13,6 +15,41 @@ import kotlinx.coroutines.yield
 import kotlin.test.*
 
 class ModelSelectionSheetTest {
+    @Test
+    fun emptyServiceOffersModelsAndRequiresConfirmationToDelete() {
+        val state = AppState(false)
+        val service = ChatService("example", "Example", "https://example.com/v1", "fixture")
+        state.updateService(service)
+        state.openServices(service.id)
+        ImageComposeScene(360, 780) { LuminaTheme(false) { ModelServicesPage(state) } }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(24) {
+                Snapshot.sendApplyNotifications()
+                scene.render(time++ * 16_666_667L).close()
+            }
+            fun button(label: String) = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+                .single { node ->
+                    SemanticsActions.OnClick in node.config &&
+                        (node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true ||
+                            node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true)
+                }.config[SemanticsActions.OnClick].action!!
+            settle()
+            assertNotNull(button("添加模型"))
+            button("编辑Example连接")()
+            settle()
+            button("删除服务")()
+            settle()
+            button("取消")()
+            settle()
+            assertSame(service, state.library.services[service.id])
+            button("删除服务")()
+            settle()
+            button("删除")()
+            settle()
+            assertTrue(state.library.services.isEmpty())
+        }
+    }
+
     @Test
     fun firstLoadExpandsTheSheetAndRefreshKeepsRowsVisible() = runBlocking {
         var response = CompletableDeferred<List<ListedModel>>()

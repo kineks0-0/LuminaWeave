@@ -17,6 +17,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
+import kotlinx.coroutines.launch
 
 internal class ModelGroup(val service: ChatService?, val models: List<LibraryItem>) {
     val id get() = service?.id ?: demoModel.id
@@ -27,7 +28,9 @@ internal class ModelGroup(val service: ChatService?, val models: List<LibraryIte
 // 首页计数和管理页使用同一份分组。匹配服务名时展示全组，否则只展示匹配的模型。
 internal fun LibraryData.modelGroups(query: String = ""): List<ModelGroup> {
     val term = query.trim()
-    return items.filter { it.kind == Kind.Model }.groupBy { configs[it.id]?.serviceId }.mapNotNull { (id, items) ->
+    val grouped = items.filter { it.kind == Kind.Model }.groupBy { configs[it.id]?.serviceId }
+    return (grouped.keys + services.keys).mapNotNull { id ->
+        val items = grouped[id].orEmpty()
         val group = ModelGroup(services[id], items)
         if (group.name.contains(term, ignoreCase = true)) group else {
             val matches = items.filter {
@@ -107,6 +110,10 @@ internal fun ModelServicesPage(state: AppState) {
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                     Text("删除模型")
                 }
+                val service = current.service
+                if (current.mode == ServiceMode.Connection && service != null && !state.library.hasModels(service.id)) {
+                    DeleteService(state, service) { editor = null }
+                }
             }
         }
     }
@@ -124,6 +131,34 @@ internal fun ModelServicesPage(state: AppState) {
             batchService = null
         }
     }
+}
+
+@Composable
+private fun DeleteService(state: AppState, service: ChatService, done: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    val colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+    TextButton({ confirm = true }, Modifier.fillMaxWidth().heightIn(min = TouchTarget), colors = colors) {
+        Text("删除服务")
+    }
+    if (!confirm) return
+    val scope = rememberCoroutineScope()
+    val cancel = { if (!state.saving) confirm = false }
+    PanelDialog(
+        onDismissRequest = cancel,
+        title = { Text("删除「${service.name}」？", fontWeight = Title) },
+        text = { Text(if (state.storageFailed) "保存失败，服务未删除" else "将删除此服务的连接配置和 API 密钥。") },
+        dismissButton = { TextButton(cancel, enabled = !state.saving) { Text("取消") } },
+        confirmButton = {
+            TextButton({
+                scope.launch {
+                    if (state.deleteService(service.id)) {
+                        confirm = false
+                        done()
+                    }
+                }
+            }, enabled = !state.saving && !state.storageFailed, colors = colors) { Text("删除") }
+        }
+    )
 }
 
 @Composable

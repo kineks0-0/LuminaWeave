@@ -111,7 +111,7 @@ internal fun ServiceForm(
         if (model == null) {
             val batch = remember(url) { ModelBatch(serviceId) }
             if (!showConnection && target != null) Text(target.name, style = SectionTextStyle)
-            ModelBatchFields(state, target, source, batch, existing, done)
+            ModelBatchFields(state, target, source, batch, existing, mode == ServiceMode.NewService, done)
         } else {
             val title = state.library.name(model.id).takeUnless { it == model.modelId }
             val initial = ModelDraft(model, title.orEmpty(), edited = true)
@@ -208,7 +208,7 @@ internal fun ModelBatch.save(state: AppState, service: ChatService) {
 @Composable
 private fun ModelBatchFields(
     state: AppState, target: ChatService?, source: ModelSource, batch: ModelBatch, existing: Set<String>,
-    done: () -> Unit
+    newService: Boolean, done: () -> Unit
 ) {
     var choosing by remember { mutableStateOf(false) }
     var manual by remember { mutableStateOf(false) }
@@ -243,17 +243,17 @@ private fun ModelBatchFields(
         }
     }
     val selected = rows.firstOrNull { it.model.id == batch.selected }
-    val select = state.tab != Tab.Settings || state.setsDefaultModel
+    val select = selected != null && (state.tab != Tab.Settings || state.setsDefaultModel)
     if (select && rows.size > 1 && selected != null) {
         MenuSetting(if (state.setsDefaultModel) "默认模型" else "本次选用", selected.title) {
             for (row in rows) Option(row.title, row == selected) { batch.select(row) }
         }
     }
     PrimaryButton({
-        if (target == null || selected == null) return@PrimaryButton
-        batch.save(state, target)
+        if (target == null) return@PrimaryButton
+        if (rows.isEmpty()) state.updateService(target) else batch.save(state, target)
         done()
-    }, Modifier.fillMaxWidth().heightIn(min = ItemHeight), enabled = source.enabled && selected != null) {
+    }, Modifier.fillMaxWidth().heightIn(min = ItemHeight), enabled = source.enabled && (newService || rows.isNotEmpty())) {
         Text(if (select) "保存并选用" else "保存", fontSize = RowTextStyle.fontSize, fontWeight = Title)
     }
     if (manual) ManualModels(existing + ids, { manual = false }) {

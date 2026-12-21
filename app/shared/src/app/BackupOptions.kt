@@ -14,8 +14,12 @@ internal fun AppState.backupOptions(): BackupSelection = BackupGroup.entries.ass
             plugins.installed.forEach { put(it.id, it.name) }
             if (plugins.frontendUpdated) put(TavernCompatibility.id, TavernCompatibility.name)
         }
-        else -> library.items.filter { it.kind == group.kind }.associate {
-            it.id to if (it.kind == Kind.Model) library.modelLabel(it.id).orEmpty() else it.title
+        BackupGroup.Models -> buildMap {
+            for (item in library.items) if (item.kind == Kind.Model) put(item.id, library.modelLabel(item.id).orEmpty())
+            for (service in library.services.values) if (!library.hasModels(service.id)) {
+                put(serviceOption(service.id), "${service.name} · 0 个模型")
+            }
         }
+        else -> library.items.filter { it.kind == group.kind }.associate { it.id to it.title }
     }
 }.filterValues { it.isNotEmpty() }

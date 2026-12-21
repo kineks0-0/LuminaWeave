@@ -73,6 +73,23 @@ class DataBackupTest {
     }
 
     @Test
+    fun emptyServiceCanBeBackedUpWithoutCredentials() = withDatabase { path ->
+        lateinit var bytes: ByteArray
+        reopen(path) { state ->
+            state.updateService(ChatService("empty", "Example", "https://example.com/v1", "private-key"))
+            bytes = state.archive(BackupGroup.Models)
+        }
+        val backup = DataBackup { bytes.inputStream() }
+        reopen("$path.new") { state ->
+            assertTrue(state.importData(backup, backup.options))
+            val saved = state.library.services.getValue("empty")
+            assertEquals("Example", saved.name)
+            assertTrue(saved.needsKey)
+            assertTrue(state.library.configs.isEmpty())
+        }
+    }
+
+    @Test
     fun fullBackupSupportsPartialRestoreAndOmitsCredentials() = withDatabase { path ->
         lateinit var bytes: ByteArray
         reopen(path) { state ->

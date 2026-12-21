@@ -756,6 +756,18 @@ internal class AppState(
         store?.updateService(service)
     }
 
+    suspend fun deleteService(id: String): Boolean {
+        if (saving || id !in library.services || library.hasModels(id)) return false
+        saving = true
+        try {
+            if (store?.deleteService(id) == false) return false
+            library.services.remove(id)
+            return true
+        } finally {
+            saving = false
+        }
+    }
+
     fun editService(service: ChatService? = null, model: ChatModel? = null) {
         editingService = service
         editingModel = model

@@ -117,6 +117,29 @@ class ModelServicesTest {
     }
 
     @Test
+    fun emptyServiceSurvivesRestartUntilExplicitlyDeleted() = withDatabase { path ->
+        reopen(path) { state ->
+            state.add(chat)
+            state.updateService(ChatService(service.id, service.name, service.url, "fixture"))
+            assertFalse(state.deleteService(service.id))
+            assertTrue(state.delete(state.library.items.single { it.id == chat.id }))
+            assertTrue(state.library.modelGroups("example").single().models.isEmpty())
+            assertTrue(state.library.modelGroups("flash").isEmpty())
+        }
+        reopen(path) { state ->
+            val saved = assertNotNull(state.library.modelGroups().single().service)
+            assertEquals("fixture", saved.key)
+            assertEquals(service.url, saved.url)
+            state.configureModel(summary.item(""), saved, summary)
+            assertEquals(summary.id, state.library.modelGroups().single().models.single().id)
+            assertTrue(state.delete(state.library.items.single { it.id == summary.id }))
+            assertTrue(state.deleteService(saved.id))
+            assertTrue(state.library.modelGroups().isEmpty())
+        }
+        reopen(path) { state -> assertTrue(state.library.services.isEmpty()) }
+    }
+
+    @Test
     fun memoryModelChoicesAreIndependentAndDeleteWithTheirModel() = withDatabase { path ->
         reopen(path) { state ->
             state.add(chat)

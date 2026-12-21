@@ -770,7 +770,7 @@ class ChatCompletionsTest {
                 assertSame(snapshot, original.lastRequest)
             }
             open { state ->
-                assertFalse(service.id in state.library.services)
+                assertEquals(service.key, state.library.services.getValue(service.id).key)
                 assertTrue(state.library.services.getValue("other").key.isEmpty())
                 val original = state.chats.single { it.role == Role.Assistant }
                 assertTrue(state.loadHistory(original))

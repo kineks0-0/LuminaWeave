@@ -55,6 +55,8 @@ internal fun ChatStore.updateService(service: ChatService) {
     writer.enqueue { models().saveService(service) }
 }
 
+internal suspend fun ChatStore.deleteService(id: String) = writer.commit { models().deleteService(id) }
+
 internal fun ChatStore.updateThinking(id: String, settings: Thinking) {
     writer.enqueue { models().saveThinking(id, settings) }
 }

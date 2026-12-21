@@ -50,6 +50,7 @@ internal class LibraryData {
     val models = mutableStateMapOf<Int, String>()
     val services = mutableStateMapOf<String, ChatService>()
     val configs = mutableStateMapOf<String, ChatModel>()
+    fun hasModels(serviceId: String) = configs.values.any { it.serviceId == serviceId }
     var tokenUnit by mutableStateOf(TokenUnit.K)
     var requestTimeInMs by mutableStateOf(false)
     var retries by mutableIntStateOf(1)
@@ -189,8 +190,7 @@ internal class LibraryData {
             }
             Kind.Model -> {
                 models.filterValues { it == item.id }.keys.forEach { models.remove(it) }
-                val service = configs.remove(item.id)?.serviceId
-                if (service != null && configs.values.none { it.serviceId == service }) services.remove(service)
+                configs.remove(item.id)
             }
         }
         items.remove(item)
