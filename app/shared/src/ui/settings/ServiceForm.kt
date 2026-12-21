@@ -30,6 +30,7 @@ import io.github.kineks0_0.luminaweave.platform.encryptsServiceKeys
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import io.ktor.http.Url
+import io.ktor.http.hostWithPort
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -55,7 +56,7 @@ internal fun ServiceForm(
     val canUseImages = service == null || state.library.configs.values.none {
         it.serviceId == service.id && it.modalities.output != setOf(Modality.Image)
     }
-    var key by remember { mutableStateOf(service?.key.orEmpty()) }
+    var key by remember(service?.id) { mutableStateOf(service?.key.orEmpty()) }
     val serviceId = remember { service?.id ?: Uuid.random().toString() }
     val url = serviceUrl(address)
     val provider = serviceIcon(name, url)
@@ -79,8 +80,6 @@ internal fun ServiceForm(
                 leadingIcon = { Glyph(provider, tint = Color.Unspecified) },
                 label = { Text("服务名称") }, placeholder = { Text("默认使用主机名") })
             AppTextField(address, {
-                // 地址变化后需重新填写密钥，避免把原服务的密钥发给新地址。
-                if (it != address) key = ""
                 val trimmed = it.trim().trimEnd('/')
                 if (canUseImages && trimmed != trimmed.withoutImagePath()) protocol = ServiceProtocol.Images
                 address = it
@@ -92,6 +91,10 @@ internal fun ServiceForm(
                 label = { Text(if (requiresKey) "API 密钥" else "API 密钥（可选）") },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            if (url != null && service != null && key.isNotBlank() && key == service.key &&
+                Url(url).hostWithPort != Url(service.url).hostWithPort) {
+                Text("原密钥将用于新地址，请确认该地址可信", color = MaterialTheme.colorScheme.error, style = NoteTextStyle)
+            }
             if (!encryptsServiceKeys) Text("桌面调试版会将密钥明文保存在本地数据库中", style = NoteTextStyle)
             if (service != null && state.library.configs.values.count { it.serviceId == service.id } > 1) {
                 Text("同一服务的模型共用地址和密钥", style = NoteTextStyle)
