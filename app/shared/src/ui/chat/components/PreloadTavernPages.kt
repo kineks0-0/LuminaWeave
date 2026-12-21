@@ -60,8 +60,8 @@ internal fun PreloadTavernPages(chat: Conversation, scroll: LazyListState, displ
                 return@getOrPut emptyList()
             }
             if (pages.isEmpty()) return@getOrPut emptyList()
-            val reply = session.pageSizes.reply(chat.id, message.id, text, layout, frame = web.frame(message))
-            pages.mapIndexed { i, page -> Neighbor(PageKey(reply, i, pages.size, message.contentRevision), message, page, "$source · 第 ${i + 1} 页") }
+            val reply = session.pageSizes.reply(chat.id, session.branch.id, message, text, layout)
+            pages.mapIndexed { i, page -> Neighbor(PageKey(reply, i, pages.size, web.preview.enabled), message, page, "$source · 第 ${i + 1} 页") }
         }
         // 先查视口边缘回复中的其余网页，再看相邻的一轮对话。
         for (next in listOf(forward, !forward)) {

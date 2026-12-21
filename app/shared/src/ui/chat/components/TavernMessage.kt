@@ -48,14 +48,25 @@ internal fun TavernMessage(
     val style = LocalTextStyle.current.merge(LocalStyles.current.message(false))
     val paragraph = if (ChatStyles.reply.enabled && !ChatStyles.wrapReply) Modifier.replyBubble() else Modifier
     val actionColor = if (ChatStyles.wrapReply) LocalStyles.current.background(false).foreground() else Ink
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        var start = 0
+    val parts = remember(text, pages) {
+        (0..pages.size).map { i ->
+            val start = if (i == 0) 0 else pages[i - 1].range.last + 1
+            text.substring(start, pages.getOrNull(i)?.range?.first ?: text.length).trim()
+        }
+    }
+    // 识别完成后，正文片段仍在异步排版。保留整条回复高度直到所有片段就绪。
+    val pending = remember(parts) { parts.indices.filter { parts[it].isNotEmpty() }.toMutableStateList() }
+    val body = if (replyKey == null) modifier else modifier.pageSize(replyKey, ready = pending.isEmpty())
+    @Composable fun part(index: Int) {
+        if (parts[index].isNotEmpty()) MarkdownBody(parts[index], paragraph, style,
+            onReady = if (replyKey != null && index in pending) ({ pending.remove(index) }) else null)
+    }
+    Column(body, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((index, page) in pages.withIndex()) {
-            val before = text.substring(start, page.range.first).trim()
-            if (before.isNotEmpty()) MarkdownBody(before, paragraph, style)
+            part(index)
             val inline = replyKey != null
             if (inline) {
-                val id = replyKey.copy(index = index, pageCount = pages.size, revision = message.contentRevision)
+                val id = replyKey.copy(index = index, pageCount = pages.size)
                 InlinePage(id, pages, message, "$source · 第 ${index + 1} 页", scrolling)
             }
             FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
@@ -68,10 +79,8 @@ internal fun TavernMessage(
                 WebStatsButton("$source · 第 ${index + 1} 页", fullScreen = false)
                 if (index == 0) TextButton({ raw = true }) { Text("查看原文", color = actionColor) }
             }
-            start = page.range.last + 1
         }
-        val after = text.substring(start).trim()
-        if (after.isNotEmpty()) MarkdownBody(after, paragraph, style)
+        part(pages.size)
     }
     if (raw || opened != null) TavernPageDialog(opened, message, "$source · 第 ${pages.indexOf(opened) + 1} 页") {
         opened = null

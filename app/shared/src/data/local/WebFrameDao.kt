@@ -4,7 +4,7 @@ import androidx.room.*
 
 @Dao
 internal interface WebFrameDao {
-    @Query("""SELECT chat,branch,message,revision,page,width,height,replyHeight,layout,length(picture) AS bytes FROM
+    @Query("""SELECT chat,branch,message,revision,page,width,height,layout,length(picture) AS bytes FROM
         web_frame ORDER BY rowid""")
     suspend fun frameSizes(): List<FrameSizeView>
 
@@ -24,8 +24,9 @@ internal interface WebFrameDao {
     @Query("DELETE FROM web_frame WHERE rowid IN (SELECT rowid FROM web_frame ORDER BY rowid DESC LIMIT -1 OFFSET :limit)")
     suspend fun trimFrames(limit: Int)
 
+    // 保留旧表的 replyHeight 列，回复尺寸由渲染缓存管理。
     @Query("""INSERT OR REPLACE INTO web_frame SELECT
-        chat,:branch,id,revision,:page,:width,:height,:replyHeight,:layout,:html,:picture FROM message WHERE
+        chat,:branch,id,revision,:page,:width,:height,0,:layout,:html,:picture FROM message WHERE
         chat=:chat AND id=:message AND revision=:revision AND NOT EXISTS (SELECT 1 FROM preference WHERE
         name='webPreview' AND enabled=0)""")
     suspend fun insertWebFrame(
@@ -33,7 +34,6 @@ internal interface WebFrameDao {
         page: Int,
         width: Int,
         height: Int,
-        replyHeight: Int,
         layout: String,
         html: String,
         picture: ByteArray,
@@ -51,7 +51,6 @@ internal class FrameSizeView(
     val page: Int,
     val width: Int,
     val height: Int,
-    val replyHeight: Int,
     val layout: String,
     val bytes: Int,
 )

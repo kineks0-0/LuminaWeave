@@ -24,21 +24,22 @@ import kotlinx.coroutines.CancellationException
 
 internal expect val supportsWebPanels: Boolean
 
-internal data class PageKey(val reply: TavernPageSizes.Reply, val index: Int? = null, val pageCount: Int = 1, val revision: Int = 0) {
+internal data class PageKey(val reply: TavernPageSizes.Reply, val index: Int? = null, val pageCount: Int = 1, val preview: Boolean = false) {
+    val revision get() = reply.frame.revision
     val fromEnd get() = pageCount - requireNotNull(index)
-    val frame get() = index?.let { reply.frame?.copy(index = it) }
+    val frame get() = if (preview && index != null) reply.frame.copy(index = index) else null
 }
 
 internal fun Modifier.pageSize(key: PageKey, ready: Boolean) = layout { measurable, constraints ->
     val cached = if (ready) null else key.reply.height(key.index, constraints.maxWidth)
         ?: if (key.index != null) 200.dp.roundToPx() else null
-    val bounds = if (cached != null) {
+    val bounds = if (cached != null && key.index != null) {
         val height = constraints.constrainHeight(cached)
         constraints.copy(minHeight = height, maxHeight = height)
     } else constraints
     val child = measurable.measure(bounds)
     if (ready) key.reply.record(key.index, IntSize(child.width, child.height))
-    layout(child.width, child.height) { child.place(0, 0) }
+    layout(child.width, constraints.constrainHeight(cached ?: child.height)) { child.place(0, 0) }
 }
 
 internal data class TavernWebSettings(
@@ -49,10 +50,6 @@ internal data class TavernWebSettings(
     val keepLatestLimit: Int? = null
 ) {
     val visiblePages = mutableStateMapOf<Pair<Int, Int>, List<TavernPage>>()
-
-    fun frame(message: ChatMessage) = if (preview.enabled && session != null) {
-        WebFrameKey(session.chat.id, session.branch.id, message.id, message.contentRevision, 0)
-    } else null
 }
 
 @Composable

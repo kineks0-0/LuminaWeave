@@ -76,7 +76,15 @@ internal suspend fun ChatStore.history(chatId: Int, role: Role, active: Int? = n
 internal class MessagePageRow(
     val id: Int, val body: String, val signature: String?, val output: String?, val markdown: Boolean?,
     val layout: String?, val height: String?
-)
+) {
+    fun cachedHeight(): CachedHeight? {
+        if (layout == null || height == null) return null
+        height.toIntOrNull()?.let { return CachedHeight(layout, it) }
+        // 首项是整条回复高度，内嵌网页按出现顺序追加各页高度。
+        val values = height.split(',').map { it.toIntOrNull() ?: return null }
+        return CachedHeight(layout, values.first(), values.drop(1))
+    }
+}
 
 private class HistoryPage(
     private val dao: ConversationDao, private val chat: Int, private val ids: List<Int>
@@ -91,10 +99,9 @@ private class HistoryPage(
         return dao.page(chat, ids).associate { row ->
             val display = if (row.signature != null && row.output != null && row.markdown != null)
                 CachedDisplay(row.signature, row.output, row.markdown) else null
-            val height = if (row.layout != null) row.height?.toIntOrNull()?.let { CachedHeight(row.layout, it) } else null
             row.id to MessageBody(row.body, extensions[row.id].orEmpty().associate {
                 it.owner to MessageExtension(it.revision, it.payload)
-            }, display, height)
+            }, display, row.cachedHeight())
         }
     }
 

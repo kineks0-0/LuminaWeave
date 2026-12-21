@@ -6,6 +6,7 @@ import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -50,7 +51,7 @@ class WebFramesTest {
             state.changeWebPreferences(WebPreferences(preview = WebPreview(enabled = true)))
             val frames = state.tavern.frames
             val ready = CompletableDeferred<Unit>()
-            val size = WebFrameSize(320, 220, 350, "layout")
+            val size = WebFrameSize(320, 220, "layout")
             frames.save(frame, size, html, prepare = { ready.await() }) { bytes }
             assertEquals(size, frames.sizes[frame])
             val picture = async(start = CoroutineStart.UNDISPATCHED) { frames.read(frame, html) }
@@ -63,18 +64,15 @@ class WebFramesTest {
     @Test
     fun restoreSizeBeforeDecodingAndDiscardOnEdit() = withDatabase { path ->
         val layout = TavernPageSizes.Layout(readTavernFrontend(), 64..460, 1f, 1f)
-        val size = WebFrameSize(320, 220, 350, layout.profile)
+        val size = WebFrameSize(320, 220, layout.profile)
         reopen(path) { state ->
             assertTrue(state.webPreferences.preview.enabled)
             state.tavern.frames.save(frame, size, html) { bytes }
             assertContentEquals(bytes, state.tavern.frames.read(frame, html))
         }
         reopen(path) { state ->
-            val reply = state.tavern.pageSizes.reply(3, 2, html, layout, frame = frame)
-            assertEquals(220, reply.height(0, 320))
-            assertEquals(350, reply.height(null, 320))
-            assertNull(reply.height(0, 480))
             val frames = state.tavern.frames
+            assertEquals(size.copy(bytes = bytes.size), frames.sizes[frame])
             assertContentEquals(bytes, frames.read(frame, html))
             assertNull(frames.read(frame.copy(branch = 2), html))
             assertNull(frames.read(frame.copy(index = 1), html))
@@ -84,6 +82,47 @@ class WebFramesTest {
             assertTrue(chat.editMessage(chat.messages.last(), "修改正文"))
             assertFalse(frame in frames.sizes)
             assertNull(frames.read(frame, html))
+        }
+    }
+
+    @Test
+    fun mixedReplyRestoresMeasuredHeightsWithoutPictures() = withDatabase { path ->
+        val layout = TavernPageSizes.Layout(readTavernFrontend(), 64..460, 1f, 1f)
+        val text = "$html 正文 $html"
+        reopen(path) { state ->
+            state.changeWebPreferences(WebPreferences(preview = WebPreview(enabled = false)))
+            val chat = state.chats.single { it.id == frame.chat }
+            state.open(chat)
+            assertTrue(chat.editMessage(chat.messages.last(), text))
+            val reply = state.tavern.pageSizes.reply(chat.id, chat.active.id, chat.messages.last(), text, layout)
+            reply.record(0, IntSize(320, 140))
+            reply.record(1, IntSize(320, 270))
+            reply.transition(1, 50)
+            reply.record(null, IntSize(320, 450))
+        }
+        reopen(path) { state ->
+            assertFalse(state.webPreferences.preview.enabled)
+            assertTrue(state.tavern.frames.sizes.isEmpty())
+            val chat = state.chats.single { it.id == frame.chat }
+            state.open(chat)
+            val message = chat.messages.last()
+            val sizes = state.tavern.pageSizes
+            val branch = chat.active.id
+            val pending = sizes.reply(chat.id, branch, message, text, layout, recognized = false)
+            assertEquals(500, pending.height(null, 320))
+            val reply = sizes.reply(chat.id, branch, message, text, layout)
+            assertEquals(140, reply.height(0, 320))
+            assertEquals(270, reply.height(1, 320))
+            assertNull(reply.height(0, 480))
+            assertNull(sizes.reply(chat.id, branch + 1, message, text, layout).height(0, 320))
+            assertNull(sizes.reply(chat.id, branch, message, text + "!", layout).height(0, 320))
+            assertNull(sizes.reply(chat.id, branch, message, text, layout.copy(fontScale = 2f)).height(0, 320))
+            assertTrue(state.renderStore!!.clear())
+        }
+        reopen(path) { state ->
+            val chat = state.chats.single { it.id == frame.chat }
+            state.open(chat)
+            assertNull(chat.messages.last().cachedHeight)
         }
     }
 
@@ -99,7 +138,7 @@ class WebFramesTest {
             state.events.edited(chat.id + 1, message, message)
             assertTrue(edits.isEmpty())
             val waiting = CompletableDeferred<Unit>()
-            val job = assertNotNull(frames.save(frame, WebFrameSize(320, 220, 350, "layout"), html,
+            val job = assertNotNull(frames.save(frame, WebFrameSize(320, 220, "layout"), html,
                 prepare = { waiting.await() }) { bytes })
             assertTrue(chat.editMessage(message, "更新网页"))
             job.join()
@@ -119,7 +158,7 @@ class WebFramesTest {
             val frames = state.tavern.frames
             repeat(3) { index ->
                 val key = frame.copy(index = index)
-                frames.save(key, WebFrameSize(320, 200, 600, "layout"), html) { bytes }
+                frames.save(key, WebFrameSize(320, 200, "layout"), html) { bytes }
                 assertContentEquals(bytes, frames.read(key, html))
             }
             assertEquals(3 to 9L, frames.usage.value)
@@ -131,7 +170,7 @@ class WebFramesTest {
             val frames = state.tavern.frames
             assertEquals(2, state.webPreferences.preview.capacity)
             assertEquals(2 to 6L, frames.usage.value)
-            frames.save(frame, WebFrameSize(320, 220, 650, "layout"), html) { bytes }
+            frames.save(frame, WebFrameSize(320, 220, "layout"), html) { bytes }
             assertContentEquals(bytes, frames.read(frame, html))
             assertNull(frames.read(frame.copy(index = 1), html))
             assertEquals(2 to 6L, frames.usage.value)
@@ -140,7 +179,7 @@ class WebFramesTest {
 
     @Test
     fun failedClearKeepsStoredFrameAndCancelsPendingCapture() = withDatabase { path ->
-        val size = WebFrameSize(320, 220, 350, "layout")
+        val size = WebFrameSize(320, 220, "layout")
         reopen(path) { state ->
             val frames = state.tavern.frames
             frames.save(frame, size, html) { bytes }
@@ -175,7 +214,7 @@ class WebFramesTest {
             val enabled = WebPreferences(preview = WebPreview(enabled = true))
             repeat(2) { round ->
                 state.changeWebPreferences(enabled)
-                frames.save(frame, WebFrameSize(360, 300, 410, "layout"), html) { bytes }
+                frames.save(frame, WebFrameSize(360, 300, "layout"), html) { bytes }
                 assertContentEquals(bytes, frames.read(frame, html))
                 if (round == 0) state.changeWebPreferences(WebPreferences(preview = WebPreview(enabled = false)))
                 else assertTrue(state.deleteChat(state.chats.single { it.id == frame.chat }))

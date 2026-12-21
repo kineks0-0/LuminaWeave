@@ -71,7 +71,7 @@ internal fun captureFrame(
         WebStats.skippedFrames++
         return done()
     }
-    val size = WebFrameSize(width, height, id.reply.height(null, width) ?: 0, id.reply.profile)
+    val size = WebFrameSize(width, height, id.reply.profile)
     val scale = minOf(1f, 960f / width, 1440f / height)
     val metrics = stats.snapshot
     var buffer: Bitmap? = null

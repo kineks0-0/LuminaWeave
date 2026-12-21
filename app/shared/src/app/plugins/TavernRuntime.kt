@@ -16,7 +16,7 @@ import kotlinx.coroutines.sync.withLock
 /** 会话脚本的生命周期跟随角色和分支。翻页、滚动和 WebView 回收都不重新启动脚本。 */
 internal class TavernRuntime(private val state: AppState, private val store: ChatStore?) {
     val frames = WebFrames(state, store)
-    val pageSizes = TavernPageSizes(state.events, frames)
+    val pageSizes = TavernPageSizes(state.events, state.renderStore)
     val scopes = mutableStateMapOf<String, JsonObject>()
 
     suspend fun save(changes: Map<String, JsonObject>): Boolean {

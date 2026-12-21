@@ -172,13 +172,18 @@ internal fun ColumnScope.MessageItem(
                 val id = if (web.height != null && web.session != null && frontend != null) {
                     val density = LocalDensity.current
                     val layout = TavernPageSizes.Layout(frontend, web.height, density.density, density.fontScale, web.dependencies, web.restrictNetwork, web.session.active(), ChatStyles.webLayout())
-                    PageKey(web.session.pageSizes.reply(chat.id, message.id, text, layout, recognized = pages != null, frame = web.frame(message)))
+                    PageKey(web.session.pageSizes.reply(chat.id, web.session.branch.id, message, text, layout,
+                        recognized = pages != null), preview = web.preview.enabled)
                 } else null
-                val webBody = Modifier.webReply()
-                val modifier = if (id == null) webBody else webBody.fillMaxWidth().pageSize(id, ready = pages != null)
-                if (pages == null && height?.available == true) Spacer(bubble.messageHeight(height, ready = false).height(32.dp))
-                else if (pages == null) Spacer(modifier.height(32.dp))
-                else key(message.id, message.contentRevision, text) {
+                val modifier = if (id == null) Modifier.webReply() else Modifier.webReply().fillMaxWidth()
+                if (pages == null) {
+                    val placeholder = when {
+                        height?.available == true -> bubble.messageHeight(height, ready = false)
+                        id != null -> modifier.pageSize(id, ready = false)
+                        else -> modifier
+                    }
+                    Spacer(placeholder.height(32.dp))
+                } else key(message.id, message.contentRevision, text) {
                     TavernMessage(text, message, pages, source, id, modifier, scrolling = id != null && scroll.isScrollInProgress)
                 }
             } else {

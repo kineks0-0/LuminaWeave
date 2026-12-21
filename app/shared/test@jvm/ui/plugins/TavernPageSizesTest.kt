@@ -19,16 +19,17 @@ import kotlin.test.*
 class TavernPageSizesTest {
     private val state = AppState(false)
     private val sizes = state.tavern.pageSizes
+    private val message = ChatMessage(2, 1, false, "网页")
     private val layout = TavernPageSizes.Layout(runBlocking { readTavernFrontend() }, 64..460, 1f, 1f)
 
     @Test
     fun separatesChatsRepliesAndPages() {
-        val reply = sizes.reply(1, 2, "网页", layout)
+        val reply = sizes.reply(1, 1, message, "网页", layout)
         reply.record(null, IntSize(320, 710))
         reply.record(0, IntSize(320, 260))
         reply.record(1, IntSize(320, 380))
-        assertNull(sizes.reply(2, 2, "网页", layout).height(0, 320))
-        val restored = sizes.reply(1, 2, "网页", layout, recognized = false)
+        assertNull(sizes.reply(2, 1, message, "网页", layout).height(0, 320))
+        val restored = sizes.reply(1, 1, message, "网页", layout, recognized = false)
         assertEquals(710, restored.height(null, 320))
         assertEquals(260, restored.height(0, 320))
         assertEquals(380, restored.height(1, 320))
@@ -37,17 +38,17 @@ class TavernPageSizesTest {
 
     @Test
     fun displayTextAndLayoutChangesReplaceAllMeasurements() {
-        val pending = sizes.reply(1, 2, "a < b", layout, recognized = false)
-        assertNotSame(pending, sizes.reply(1, 2, "a < b", layout))
+        val pending = sizes.reply(1, 1, message, "a < b", layout, recognized = false)
+        assertNotSame(pending, sizes.reply(1, 1, message, "a < b", layout))
         val changes = listOf(layout.copy(limits = 120..310), layout.copy(fontScale = 1.2f),
             layout.copy(density = 2f), layout.copy(frontend = layout.frontend.copy(script = "updated")))
         for (next in changes) {
-            val reply = sizes.reply(1, 2, "网页", layout)
+            val reply = sizes.reply(1, 1, message, "网页", layout)
             reply.record(0, IntSize(320, 380))
-            assertNull(sizes.reply(1, 2, "网页", next).height(0, 320))
-            assertNull(sizes.reply(1, 2, "网页", layout).height(0, 320))
+            assertNull(sizes.reply(1, 1, message, "网页", next).height(0, 320))
+            assertNull(sizes.reply(1, 1, message, "网页", layout).height(0, 320))
         }
-        assertNotSame(sizes.reply(1, 2, "原文", layout), sizes.reply(1, 2, "正则替换", layout))
+        assertNotSame(sizes.reply(1, 1, message, "原文", layout), sizes.reply(1, 1, message, "正则替换", layout))
     }
 
     @Test
@@ -55,7 +56,7 @@ class TavernPageSizesTest {
         val chat = state.current
         val message = ChatMessage(1, 0, false, "网页")
         chat.active.messages.add(message)
-        fun reply() = sizes.reply(chat.id, message.id, message.text, layout)
+        fun reply() = sizes.reply(chat.id, chat.active.id, message, message.text, layout)
         val initial = reply()
         assertTrue(chat.editMessage(message, "已编辑"))
         val edited = reply()
@@ -66,7 +67,7 @@ class TavernPageSizesTest {
 
     @Test
     fun loadingPreservesHeightUntilReadyAndAllowsLaterResizing() {
-        val key = PageKey(sizes.reply(1, 1, "网页", layout), 0)
+        val key = PageKey(sizes.reply(1, 1, message, "网页", layout), 0)
         val ready = mutableStateOf(true)
         val height = mutableStateOf(370)
         val limit = mutableStateOf(460)
@@ -100,7 +101,7 @@ class TavernPageSizesTest {
 
     @Test
     fun transitionKeepsTargetSizesAndCanReverseOrSnap() {
-        val reply = PageKey(sizes.reply(1, 1, "网页", layout))
+        val reply = PageKey(sizes.reply(1, 1, message, "网页", layout))
         val page = reply.copy(index = 0)
         val ready = mutableStateOf(false)
         val height = mutableStateOf(400)

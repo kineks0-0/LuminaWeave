@@ -1,12 +1,15 @@
 package io.github.kineks0_0.luminaweave.app.plugins
 
 import androidx.compose.ui.unit.IntSize
+import io.github.kineks0_0.luminaweave.data.local.RenderStore
+import io.github.kineks0_0.luminaweave.data.local.signature
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.MessageEvents
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameKey
 
-internal class TavernPageSizes(events: MessageEvents, private val frames: WebFrames? = null) {
+internal class TavernPageSizes(events: MessageEvents, private val store: RenderStore? = null) {
     private var currentLayout: Layout? = null
     private val chats = mutableMapOf<Int, MutableMap<Int, Reply>>()
 
@@ -28,33 +31,44 @@ internal class TavernPageSizes(events: MessageEvents, private val frames: WebFra
 
     // 正则和剧情变量都能改变显示文本，正文版本相同也可能需要重新测量。
     fun reply(
-        chat: Int, message: Int, text: String, layout: Layout, recognized: Boolean = true,
-        frame: WebFrameKey? = null
+        chat: Int, branch: Int, message: ChatMessage, text: String, layout: Layout, recognized: Boolean = true
     ): Reply {
         if (layout != currentLayout) {
             chats.clear()
             currentLayout = layout
         }
         val replies = chats.getOrPut(chat) { mutableMapOf() }
-        val old = replies[message]
+        val frame = WebFrameKey(chat, branch, message.id, message.contentRevision, 0)
+        val old = replies[message.id]
         if (old != null && old.text == text && old.frame == frame) return old
-        // 含有 < 的普通文本也会进入识别流程，仅为确认包含网页的回复保留记录。
-        val reply = Reply(message, text, frame, if (frame == null) "" else layout.profile)
-        if (frame != null && frames != null) {
-            for ((key, saved) in frames.sizes) {
-                if (key.chat != chat || key.message != message || key.branch != frame.branch ||
-                    key.revision != frame.revision || saved.layout != reply.profile) continue
-                reply.record(key.index, IntSize(saved.width, saved.height))
-                if (saved.replyHeight > 0) reply.record(null, IntSize(saved.width, saved.replyHeight))
-            }
-        }
-        if (recognized) replies[message] = reply else replies.remove(message)
+        val reply = Reply(message, text, frame, layout, store)
+        if (recognized) replies[message.id] = reply else replies.remove(message.id)
         return reply
     }
 
-    class Reply(val message: Int, val text: String, val frame: WebFrameKey?, val profile: String) {
+    class Reply(
+        private val source: ChatMessage, val text: String, val frame: WebFrameKey,
+        layout: Layout, private val store: RenderStore?
+    ) {
+        val message get() = source.id
+        val profile = layout.profile
+        private val input by lazy {
+            "web1/${frame.branch}/${frame.revision}/$profile/${layout.frontend.signature(text)}/"
+        }
         // 空索引对应整条回复，用于异步识别网页时占位。
         private val sizes = mutableMapOf<Int?, IntSize>()
+        private var dirty = false
+
+        init {
+            val saved = source.cachedHeight
+            if (saved != null && saved.pages.isNotEmpty() && saved.layout.startsWith(input)) {
+                val width = saved.layout.substringAfterLast('/').toInt()
+                sizes[null] = IntSize(width, saved.pixels)
+                saved.pages.forEachIndexed { index, height ->
+                    if (height > 0) sizes[index] = IntSize(width, height)
+                }
+            }
+        }
 
         // 整条回复按各网页的最终高度占位，切走时不保留动画中间值。
         private val remaining = mutableMapOf<Int, Int>()
@@ -66,9 +80,21 @@ internal class TavernPageSizes(events: MessageEvents, private val frames: WebFra
         fun height(index: Int?, width: Int) = sizes[index]?.takeIf { it.width == width }?.height
 
         fun record(index: Int?, size: IntSize) {
-            sizes[index] = if (index == null && remaining.isNotEmpty()) {
+            val target = if (index == null && remaining.isNotEmpty()) {
                 IntSize(size.width, size.height + remaining.values.sum())
             } else size
+            if (sizes[index] != target) {
+                sizes[index] = target
+                dirty = true
+            }
+            // 子页先测量，整条回复测量结束时合并写入，跳过占位和逐帧动画。
+            if (index != null || !dirty || store == null) return
+            val last = sizes.keys.filterNotNull().maxOrNull() ?: return
+            val pages = (0..last).map { height(it, size.width) ?: 0 }
+            if (pages.all { it == 0 }) return
+            store.save(frame.chat, source, "height", input + size.width,
+                pages.joinToString(",", prefix = "${target.height},"))
+            dirty = false
         }
     }
 }
