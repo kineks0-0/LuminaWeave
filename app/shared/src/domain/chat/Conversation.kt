@@ -362,8 +362,13 @@ internal class Conversation(
         val model = library.configs[library.predictionModel ?: library.models[id]] ?: return ""
         val service = library.services[model.serviceId] ?: return ""
         if (service.needsKey) return ""
+        val presetId = preset.id
+        val settings = library.settingsFor(preset)
+        val instructions = (if (prefix.isEmpty()) settings.replyBlocks else settings.suffixBlocks).predictionInstructions()
+        if (instructions.isEmpty()) return ""
         val history = messages.takeLast(6)
-        if (prefix.isNotEmpty()) return client.predictInput(service, model, history, role.title, prefix)
+        val parts = predictionParts(instructions, history, role.title, prefix)
+        if (prefix.isNotEmpty()) return client.predictInput(service, model, parts, prefix)
 
         // 空框候选随分支保留，切走后仍可完成请求。编辑历史或更换模型后重新预测。
         val branch = active
@@ -371,16 +376,18 @@ internal class Conversation(
         val afterReply = pendingPrediction != null && pendingPrediction == history.lastOrNull()
         pendingPrediction = null
         branch.replyPrediction?.let {
-            if (it.model == model && it.context == context) return it.result.await()
+            if (it.model == model && it.context == context && it.presetId == presetId && it.instructions == instructions) {
+                return it.result.await()
+            }
         }
         if (!afterReply && !allowRequest) return ""
         branch.replyPrediction?.result?.cancel()
         val result = scope.async(start = CoroutineStart.LAZY) {
-            val text = client.predictInput(service, model, history, role.title, "")
+            val text = client.predictInput(service, model, parts, "")
             if (text.isBlank() && branch.replyPrediction?.result === coroutineContext.job) branch.replyPrediction = null
             text
         }
-        branch.replyPrediction = ReplyPrediction(model, context, result)
+        branch.replyPrediction = ReplyPrediction(model, presetId, instructions, context, result)
         return result.await()
     }
 

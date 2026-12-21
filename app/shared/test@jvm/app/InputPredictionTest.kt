@@ -11,7 +11,9 @@ import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.domain.library.PredictionTiming
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
-import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.*
+import io.github.kineks0_0.luminaweave.data.local.exportPreset
+import io.github.kineks0_0.luminaweave.data.local.importPreset
 import io.github.kineks0_0.luminaweave.ui.chat.components.ComposerPrediction
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
 import kotlinx.coroutines.*
@@ -38,6 +40,84 @@ class InputPredictionTest {
         p.suffix = "不采纳"
         assertEquals("wo ", p.edit(field("wo").copy(composition = TextRange(0, 2)), field("wo ")).text)
         assertEquals("  ", p.edit(field(" "), field("  ")).text)
+    }
+
+    @Test fun restoreOnlyOnePredictionWithoutOverwritingSharedText() {
+        val defaults = PromptSettings()
+        val shared = defaults.replyBlocks.last().entry!!
+        val edited = defaults.editText(shared.copy(text = "只输出中文"))
+        assertEquals("只输出中文", edited.suffixBlocks.last().text)
+        val custom = edited.attach(PromptText("示例", "去海边"), PresetModule.Reply)
+        val restored = custom.restorePrediction(PresetModule.Reply)
+        assertEquals(defaults.replyBlocks.map { it.text }, restored.replyBlocks.map { it.text })
+        assertEquals(edited.suffixBlocks, restored.suffixBlocks)
+        assertEquals("去海边", restored.unusedTexts.single().text)
+        assertNotEquals(shared.id, restored.replyBlocks.last().entry!!.id)
+        val both = restored.restorePrediction(PresetModule.Suffix)
+        assertEquals(restored.replyBlocks.last().entry, both.suffixBlocks.last().entry)
+        assertTrue(both.unusedTexts.any { it.text == "只输出中文" })
+    }
+
+    @Test fun restoringDefaultsDoesNotLinkAnIdenticalChatPrompt() {
+        val defaults = PromptSettings()
+        val output = defaults.replyBlocks.last().entry!!
+        val chat = PromptText(output.title, output.text)
+        val settings = defaults.attach(chat, PresetModule.Chat).deleteText(output)
+        val restored = settings.restorePrediction(PresetModule.Reply)
+        assertEquals(output, restored.replyBlocks.last().entry)
+        assertEquals(listOf(PresetModule.Chat), restored.uses(chat.id))
+    }
+
+    @Test fun emptyAndDisabledOrdersSurviveRestartAndExport() = withDatabase { path ->
+        val defaults = PromptSettings()
+        val settings = defaults.detach(defaults.replyBlocks.first().entry!!.id, PresetModule.Reply)
+            .detach(defaults.replyBlocks.last().entry!!.id, PresetModule.Reply)
+            .copy(suffixBlocks = defaults.suffixBlocks.reversed().map { it.copy(enabled = false, role = PromptRole.User) })
+        reopen(path) { state -> state.updatePreset(state.current.preset, settings) }
+        reopen(path) { state ->
+            val saved = state.library.settingsFor(state.current.preset)
+            assertEquals(settings, saved)
+            val imported = importPreset(saved.exportPreset("预测")).defaults
+            assertTrue(imported.replyBlocks.isEmpty())
+            assertEquals(settings.suffixBlocks, imported.suffixBlocks)
+            assertEquals(settings.unusedTexts, imported.unusedTexts)
+        }
+    }
+
+    @Test fun predictionUsesCurrentOrderAndDoesNotReuseChangedInstructions() = withDatabase { path ->
+        val requests = mutableListOf<List<PromptPart>>()
+        val client = object : ChatClient {
+            override suspend fun models(service: ChatService) = emptyList<ListedModel>()
+            override suspend fun stream(service: ChatService, model: ChatModel, parts: List<PromptPart>,
+                retries: Int, onSent: () -> Unit, onText: (String) -> Unit,
+                effort: Effort?, onReasoning: ((String) -> Unit)?): Int? {
+                requests.add(parts)
+                onText("候选${requests.size}")
+                return null
+            }
+        }
+        reopen(path, client) { state ->
+            val chat = state.current
+            val model = ChatModel("chat", "service", "test", 16384, 512)
+            state.configureModels(ChatService("service", "测试", "http://localhost", ""),
+                listOf(model.item("聊天") to model), model.id)
+            suspend fun predict(prefix: String = "") = chat.predict(prefix, state.viewModelScope, true)
+            assertEquals("候选1", predict())
+            assertEquals("候选1", predict())
+            state.selectPreset(PromptPreset.Light)
+            assertEquals("候选2", predict())
+            val settings = state.library.settingsFor(chat.preset)
+            val entry = settings.replyBlocks.last().entry!!
+            val edited = settings.editText(entry.copy(text = "只输出中文"))
+            state.updatePreset(chat.preset, edited)
+            assertEquals("候选3", predict())
+            assertEquals("只输出中文", requests.last()[1].text)
+            state.updatePreset(chat.preset, edited.copy(replyBlocks = emptyList()))
+            assertEquals("", predict())
+            assertEquals("候选4", predict("今天"))
+            assertEquals("只输出中文", requests.last()[1].text)
+            assertTrue(requests.last().last().text.endsWith("用户草稿：今天"))
+        }
     }
 
     @Test fun settingsSurviveRestart() = withDatabase { path ->

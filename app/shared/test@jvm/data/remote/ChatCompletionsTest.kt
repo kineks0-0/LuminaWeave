@@ -25,6 +25,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.domain.llm.tokenResource
 import io.github.kineks0_0.luminaweave.domain.llm.countInput
 import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
+import io.github.kineks0_0.luminaweave.domain.prompt.PresetModule
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.prompt.LocalPrompt
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
@@ -543,8 +544,8 @@ class ChatCompletionsTest {
             state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service, config)
             val chat = state.current
             chat.rename("自定义编排")
-            val settings = chat.preset.defaults.attach(PromptText("要求", "写一句"), false, PromptRole.User)
-                .attach(PromptText("示范", "雨停了"), false, PromptRole.Assistant)
+            val settings = chat.preset.defaults.attach(PromptText("要求", "写一句"), PresetModule.Chat, PromptRole.User)
+                .attach(PromptText("示范", "雨停了"), PresetModule.Chat, PromptRole.Assistant)
             state.updatePreset(chat.preset, settings.move(settings.blocks.lastIndex, settings.blocks.lastIndex - 2))
             chat.draft = "到站了吗"
             val preview = chat.preview.parts

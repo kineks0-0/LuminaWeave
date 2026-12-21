@@ -27,13 +27,13 @@ class PromptPresetTest {
     @Test
     fun modulesShareTextButKeepSeparateRolesAndIndependentCopies() = withDatabase { path ->
         val text = PromptText("时态", "使用现在时。")
-        val shared = standard.defaults.attach(text, false, PromptRole.Assistant).attach(text, true)
-        assertSame(shared, shared.attach(text, false))
+        val shared = standard.defaults.attach(text, PresetModule.Chat, PromptRole.Assistant).attach(text, PresetModule.Compression)
+        assertSame(shared, shared.attach(text, PresetModule.Chat))
         assertEquals(BlockType.Turn, shared.blocks.last().type)
         val index = shared.blocks.indexOfFirst { it.entry == text }
-        val edited = shared.replaceBlock(index, shared.blocks[index].copy(entry = text.copy(text = "使用过去时。")), false)
-        val copied = PromptPreset.Light.defaults.copyText(edited.texts.single(), false, edited)
-        assertNotEquals(text.id, copied.texts.single().id)
+        val edited = shared.replaceBlock(index, shared.blocks[index].copy(entry = text.copy(text = "使用过去时。")), PresetModule.Chat)
+        val copied = PromptPreset.Light.defaults.copyText(edited.texts.single { it.id == text.id }, PresetModule.Chat, edited)
+        assertNotEquals(text.id, copied.blocks.single { it.entry != null }.entry!!.id)
         assertEquals(PromptRole.Assistant, copied.blocks.single { it.entry != null }.role)
         reopen(path) { state ->
             state.updatePreset(standard, edited)
@@ -49,16 +49,16 @@ class PromptPresetTest {
             val chat = state.current.buildPrompt(input = "现在呢")
             assertEquals("assistant", chat.single { it.text == "使用过去时。" }.role)
             assertEquals("user", saved.compression.instructions().single { it.text == "使用过去时。" }.role)
-            val detached = saved.detach(text.id, false).detach(text.id, true)
-            assertEquals("使用过去时。", detached.texts.single().text)
+            val detached = saved.detach(text.id, PresetModule.Chat).detach(text.id, PresetModule.Compression)
+            assertEquals("使用过去时。", detached.unusedTexts.single().text)
             state.updatePreset(standard, detached)
         }
         reopen(path) { state ->
             val detached = state.library.settingsFor(standard)
-            val restored = detached.attach(text, false)
-            assertEquals("使用过去时。", restored.texts.single().text)
+            val restored = detached.attach(text, PresetModule.Chat)
+            assertEquals("使用过去时。", restored.texts.single { it.id == text.id }.text)
             assertTrue(restored.unusedTexts.isEmpty())
-            assertTrue(restored.deleteText(text).texts.isEmpty())
+            assertTrue(restored.deleteText(text).texts.none { it.id == text.id })
             assertEquals(copied, state.library.settingsFor(PromptPreset.Light))
         }
     }
@@ -66,9 +66,9 @@ class PromptPresetTest {
     @Test
     fun togglesAndRolesAreLocalToEachModuleAndDeletingRemovesBothReferences() {
         val entry = PromptText("格式", "分段")
-        val shared = standard.defaults.attach(entry, false).attach(entry, true, PromptRole.Assistant)
+        val shared = standard.defaults.attach(entry, PresetModule.Chat).attach(entry, PresetModule.Compression, PromptRole.Assistant)
         val index = shared.blocks.indexOfFirst { it.entry == entry }
-        val disabled = shared.replaceBlock(index, shared.blocks[index].copy(enabled = false), false)
+        val disabled = shared.replaceBlock(index, shared.blocks[index].copy(enabled = false), PresetModule.Chat)
         assertTrue(PromptPlan(role, null, emptyList(), "输入", emptyList(), disabled).compose().parts.none { it.text == entry.text })
         assertEquals("assistant", disabled.compression.instructions().last().role)
         assertEquals(standard.defaults, disabled.deleteText(entry))
@@ -77,10 +77,10 @@ class PromptPresetTest {
     @Test
     fun movableTurnStaysUniqueOnRetryAndCustomRolesDoNotTriggerBooks() {
         val text = PromptText("提示", "码头")
-        val settings = standard.defaults.attach(text, false, PromptRole.User)
+        val settings = standard.defaults.attach(text, PresetModule.Chat, PromptRole.User)
         val moved = settings.move(settings.blocks.lastIndex, 0)
         val order = listOf(PromptBlock(BlockType.Turn, enabled = false)) + moved.blocks
-        val normalized = moved.withBlocks(order, false)
+        val normalized = moved.withBlocks(order, PresetModule.Chat)
         assertEquals(moved, normalized)
         val path = listOf(ChatMessage(1, 0, true, "重试"))
         val parts = PromptPlan(role, null, path, "", listOf(book), normalized).compose().parts
@@ -111,7 +111,7 @@ class PromptPresetTest {
         }
         reopen(path) { state ->
             val settings = state.library.settingsFor(standard)
-            assertEquals(2, settings.texts.size)
+            assertEquals(standard.defaults.texts.size + 2, settings.texts.size)
             assertEquals(BlockType.Turn, settings.blocks.last().type)
             assertEquals("system", state.current.buildPrompt(input = "继续").first().role)
             assertEquals("user", settings.compression.instructions().single().role)
@@ -211,7 +211,7 @@ class PromptPresetTest {
             PromptBlock(BlockType.Text, enabled = false, title = "备用", text = "列出地名。")
         ))
         reopen(path) { state ->
-            val edited = standard.defaults.copy(compression = custom).move(1, 0, compressing = true)
+            val edited = standard.defaults.copy(compression = custom).move(1, 0, PresetModule.Compression)
             state.updatePreset(standard, edited)
             val copy = state.copyPreset(standard, "记事")
             state.selectPreset(copy)

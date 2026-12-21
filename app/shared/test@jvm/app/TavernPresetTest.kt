@@ -105,7 +105,7 @@ class TavernPresetTest {
         assertEquals(2, preset.defaults.scripts.size)
         val entry = PromptText("姓名", "{{user}}")
         val settings = PromptSettings(worldBooks = false, historyLimit = 12)
-            .attach(entry, false, PromptRole.Assistant).attach(entry, true, PromptRole.User)
+            .attach(entry, PresetModule.Chat, PromptRole.Assistant).attach(entry, PresetModule.Compression, PromptRole.User)
             .copy(scriptOverrides = preset.defaults.scripts, keepRecent = 4)
         val arranged = settings.move(settings.blocks.lastIndex, 1)
         val copy = importPreset(arranged.exportPreset("本地")).defaults

@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.ui.settings
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -24,6 +25,7 @@ import io.github.kineks0_0.luminaweave.app.UiScaleSteps
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.domain.library.PredictionTiming
+import io.github.kineks0_0.luminaweave.domain.prompt.PresetModule
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.demoModel
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
@@ -110,6 +112,27 @@ private fun SettingsItems(state: AppState, scroll: ScrollState) {
 }
 
 @Composable
+private fun PredictionNotice(state: AppState, module: PresetModule) {
+    val preset = state.currentOrNull?.preset ?: state.library.preset(0)
+    val settings = state.library.settingsFor(preset)
+    val blocks = settings.order(module)
+    if (blocks.any { it.enabled && it.text.isNotBlank() }) return
+    val canEnable = blocks.any { it.text.isNotBlank() }
+    Surface(shape = RoundedCornerShape(CompactCardRadius), color = MaterialTheme.colorScheme.primary.copy(alpha = .09f)) {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
+            Text(if (canEnable) "「${preset.title}」预设的${module.label}提示词已全部停用。"
+                else "「${preset.title}」预设尚未配置${module.label}提示词。", style = SectionTextStyle)
+            Row {
+                if (canEnable) TextButton({
+                    state.updatePreset(preset, settings.withBlocks(blocks.map { it.copy(enabled = true) }, module))
+                }) { Text("启用提示词") }
+                TextButton({ state.updatePreset(preset, settings.restorePrediction(module)) }) { Text("恢复默认") }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun PredictionSettings(state: AppState) {
     val library = state.library
     PanelTitle("输入预测")
@@ -117,6 +140,7 @@ internal fun PredictionSettings(state: AppState) {
     HorizontalDivider()
     SwitchRow("空框预测 · 单空格填入", library.predictReply, state::predictReply)
     if (library.predictReply) {
+        PredictionNotice(state, PresetModule.Reply)
         MenuSetting("空框发送", if (library.sendCandidate) "发送候选" else "继续") {
             Option("发送候选", library.sendCandidate) { state.changeSendCandidate(true) }
             Option("继续", !library.sendCandidate) { state.changeSendCandidate(false) }
@@ -129,6 +153,7 @@ internal fun PredictionSettings(state: AppState) {
     }
     SwitchRow("输入后预测 · 双空格补全", library.predictSuffix, state::predictSuffix)
     if (library.predictSuffix) {
+        PredictionNotice(state, PresetModule.Suffix)
         NumberSetting("停顿时间", library.predictionDelay, 0, "毫秒", state::predictionDelay)
     }
     Text("预测会额外调用模型，输入后预测会将未发送的草稿提交给模型。", style = NoteTextStyle)

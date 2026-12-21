@@ -142,8 +142,8 @@ class SummaryIntegrationTest {
     fun movedTurnAndCustomRolesSurviveRestartAndPartialCompression() = withDatabase { path ->
         reopen(path, client) { state ->
             val chat = state.setup()
-            val settings = chat.preset.defaults.attach(PromptText("提示", "固定要求"), false, PromptRole.User)
-                .attach(PromptText("范例", "示例回复"), false, PromptRole.Assistant)
+            val settings = chat.preset.defaults.attach(PromptText("提示", "固定要求"), PresetModule.Chat, PromptRole.User)
+                .attach(PromptText("范例", "示例回复"), PresetModule.Chat, PromptRole.Assistant)
             state.updatePreset(chat.preset, settings.move(settings.blocks.lastIndex, 0))
             exchange(chat, "前文")
             exchange(chat, "留在近期")

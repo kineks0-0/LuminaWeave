@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.domain.prompt.BlockType
+import io.github.kineks0_0.luminaweave.domain.prompt.PresetModule
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptBlock
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptSettings
@@ -47,10 +48,6 @@ internal fun PresetPicker(state: AppState, go: (Panel?) -> Unit) {
     }
 }
 
-private enum class PresetModule(val label: String) {
-    Chat("主聊天"), Compression("记忆压缩")
-}
-
 @Composable
 internal fun PresetPage(state: AppState) {
     val library = state.library
@@ -58,18 +55,19 @@ internal fun PresetPage(state: AppState) {
     val preset = library.presets.firstOrNull { it.id == presetId } ?: PromptPreset.Standard
     val settings = library.settingsFor(preset)
     val unsupported = remember(settings.tavernSource) { settings.tavernSource?.let(::unsupportedMarkers).orEmpty() }
-    val modules = PresetModule.entries
+    var prediction by remember { mutableStateOf(PresetModule.Reply) }
+    val modules = listOf(PresetModule.Chat, PresetModule.Compression, prediction)
     val pager = rememberTabPagerState(modules.size)
     val scope = rememberCoroutineScope()
     val scrolls = remember(preset.id) { modules.map { ScrollState(0) } }
-    val compressionSelected = modules[pager.currentPage] == PresetModule.Compression
+    val selected = modules[pager.currentPage]
     var sorting by remember(preset.id) { mutableStateOf(false) }
     var editing by remember(preset.id) { mutableStateOf<Int?>(null) }
     var scripts by remember(preset.id) { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
-    var previous by remember(preset.id, pager.settledPage) { mutableStateOf<PromptSettings?>(null) }
-    var undone by remember(preset.id, pager.settledPage) { mutableStateOf(false) }
+    var previous by remember(preset.id, pager.settledPage, prediction) { mutableStateOf<PromptSettings?>(null) }
+    var undone by remember(preset.id, pager.settledPage, prediction) { mutableStateOf(false) }
     val idle = !sorting
     fun update(value: PromptSettings) {
         if (value == settings) return
@@ -91,9 +89,9 @@ internal fun PresetPage(state: AppState) {
         val agentWeight = .65f
         SegmentedTabs(pager.currentPage, modules.size + agentWeight,
             Modifier.padding(horizontal = PageInset, vertical = Spacing.Sm.size), pager) {
-            for (module in modules) {
-                SegmentTab(module.label, pager.currentPage == module.ordinal, enabled = idle) {
-                    scope.launch { pager.selectTab(module.ordinal) }
+            for ((index, module) in modules.withIndex()) {
+                SegmentTab(if (module.prediction) "输入预测" else module.label, pager.currentPage == index, enabled = idle) {
+                    scope.launch { pager.selectTab(index) }
                 }
             }
             SegmentTab("Agent", selected = false, enabled = false, weight = agentWeight) {}
@@ -104,17 +102,24 @@ internal fun PresetPage(state: AppState) {
         }
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
             TabPager(pager, Modifier.fillMaxSize(), userScrollEnabled = idle) { page ->
-                val compressing = modules[page] == PresetModule.Compression
-                val blocks = settings.order(compressing)
+                val module = modules[page]
+                val compressing = module == PresetModule.Compression
+                val blocks = settings.order(module)
                 val label = if (compressing) "追加提示词" else "提示词顺序"
                 val content = Modifier.fillMaxSize().padding(horizontal = PageInset)
                 if (sorting && page == pager.currentPage) Box(content) {
                     PresetSorter(blocks, compressing, settings.worldBooks) { from, to ->
-                        update(settings.move(from, to, compressing))
+                        update(settings.move(from, to, module))
                     }
                 } else Column(content.verticalScroll(scrolls[page])) {
-                    PresetRules(settings, compressing, idle, ::update)
-                    if (!compressing) PanelRow(AppIcons.Document, "预设正则", "${settings.scripts.size} 条") { scripts = true }
+                    if (module.prediction) {
+                        SegmentedTabs(if (module == PresetModule.Reply) 0 else 1, 2f) {
+                            for (mode in listOf(PresetModule.Reply, PresetModule.Suffix)) {
+                                SegmentTab(mode.label, mode == module, enabled = idle) { prediction = mode }
+                            }
+                        }
+                    } else PresetRules(settings, compressing, idle, ::update)
+                    if (module == PresetModule.Chat) PanelRow(AppIcons.Document, "预设正则", "${settings.scripts.size} 条") { scripts = true }
                     Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(label, Modifier.weight(1f), style = LocalTextStyle.current.merge(SubheadingStyle))
                         TextButton({ editing = blocks.size }, enabled = idle) { Text("添加") }
@@ -127,11 +132,11 @@ internal fun PresetPage(state: AppState) {
                         HorizontalDivider()
                         key(preset.id, block.entry?.id ?: block.type) {
                             PresetRow(block, compressing, settings.worldBooks, { editing = index }) {
-                                update(settings.replaceBlock(index, block.copy(enabled = it), compressing))
+                                update(settings.replaceBlock(index, block.copy(enabled = it), module))
                             }
                         }
                     }
-                    if (!compressing) for (marker in unsupported) {
+                    if (module == PresetModule.Chat) for (marker in unsupported) {
                         HorizontalDivider()
                         UnsupportedRow(marker.title, "暂不支持预设占位符：${marker.id}", marker.enabled)
                     }
@@ -153,7 +158,7 @@ internal fun PresetPage(state: AppState) {
                     undone = result == SnackbarResult.ActionPerformed
                     if (saved != null && undone) {
                         state.updatePreset(preset, saved)
-                        if (sorting && saved.order(compressionSelected).size < 2) sorting = false
+                        if (sorting && saved.order(selected).size < 2) sorting = false
                     }
                 }
             }
@@ -166,14 +171,14 @@ internal fun PresetPage(state: AppState) {
         selecting = false
     }
     editing?.let { index ->
-        PresetEditor(library, preset, index, compressionSelected, { editing = null }, ::update)
+        PresetEditor(library, preset, index, selected, { editing = null }, ::update)
     }
     DetailOverlay(Unit.takeIf { scripts }) {
         DetailPage("预设正则", { scripts = false }) {
             ScriptShelf(preset.title, settings.scripts) { update(settings.copy(scriptOverrides = it)) }
         }
     }
-    DetailOverlay(settings.takeIf { preview }) { PresetPreview(it, compressionSelected) { preview = false } }
+    DetailOverlay(settings.takeIf { preview }) { PresetPreview(it, selected) { preview = false } }
 }
 
 internal fun PromptBlock.label(compressing: Boolean) = when (type) {

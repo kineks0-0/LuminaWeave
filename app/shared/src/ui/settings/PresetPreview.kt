@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.character.expandNames
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.predictionInstructions
+import io.github.kineks0_0.luminaweave.domain.chat.predictionParts
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.domain.summary.asCompressionPart
@@ -42,6 +44,10 @@ internal object PresetExample {
     private val dialogue = listOf(
         ChatMessage(1, 0, true, "我们在哪里见？", senderId = user.id),
         ChatMessage(2, 1, false, "七点，钟楼下。")
+    )
+
+    fun prediction(settings: PromptSettings, module: PresetModule) = predictionParts(
+        settings.order(module).predictionInstructions(), dialogue, role.title, if (module == PresetModule.Reply) "" else "船票"
     )
 
     fun chat(settings: PromptSettings, history: List<ChatMessage> = dialogue) =
@@ -78,9 +84,11 @@ internal object PresetExample {
 }
 
 @Composable
-internal fun PresetPreview(settings: PromptSettings, compressing: Boolean, close: () -> Unit) {
+internal fun PresetPreview(settings: PromptSettings, module: PresetModule, close: () -> Unit) {
+    val compressing = module == PresetModule.Compression
     val memory = remember(settings, compressing) { if (compressing) PresetExample.compression(settings) else null }
-    val parts = remember(settings, memory) {
+    val parts = remember(settings, memory, module) {
+        if (module.prediction) return@remember PresetExample.prediction(settings, module)
         if (memory == null) PresetExample.chat(settings) else {
             // 示例历史折叠成一行，保留历史组件在主请求中的真实位置。
             val first = memory.snapshot.indexOfFirst { it.dialogue }
@@ -98,7 +106,11 @@ internal fun PresetPreview(settings: PromptSettings, compressing: Boolean, close
     var expanded by remember { mutableStateOf(false) }
     var modelInput by remember(compressing) { mutableStateOf(false) }
     val hasSnapshot = memory != null && memory.snapshot.isNotEmpty()
-    DetailPage(if (compressing) "记忆压缩 · 示例预览" else "主聊天 · 示例预览", close) {
+    DetailPage("${module.label} · 示例预览", close) {
+        if (module.prediction && parts.isEmpty()) {
+            Text("请启用至少一条预测提示词。", color = Muted)
+            return@DetailPage
+        }
         if (memory != null && (memory.covered == 0 || memory.instructions.isEmpty())) {
             Text(if (memory.covered == 0) "聊天历史已关闭，当前预设不触发压缩。" else "请启用至少一条压缩提示词。", color = Muted)
             return@DetailPage

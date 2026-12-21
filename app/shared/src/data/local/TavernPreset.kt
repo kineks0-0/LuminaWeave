@@ -107,18 +107,17 @@ internal fun importPreset(raw: String): PromptPreset {
             blocks.add(index, PromptBlock(type))
         }
     }
+    val texts = (blocks.mapNotNull { it.entry } + unused).associateBy { it.id }
     val memory = (local?.get("compression") as? JsonObject)?.let { data ->
-        val texts = (blocks.mapNotNull { it.entry } + unused).associateBy { it.id }
         runCatching { readCompression(data, texts) }.getOrNull()
     } ?: CompressionPreset()
-    val shared = memory.blocks.mapNotNull { it.entry?.id }.toSet()
     return PromptPreset(id, title, PromptSettings(
         blocks, historyLimit = local?.string("historyLimit")?.toIntOrNull()?.takeIf { it > 0 } ?: 100,
         worldBooks = local?.string("worldBooks") != "false",
         keepRecent = local?.string("keepRecent")?.toIntOrNull()?.takeIf { it >= 0 } ?: 20,
-        compression = memory, unusedTexts = unused.filterNot { it.id in shared },
+        compression = memory,
         scriptOverrides = root.presetScripts(), tavernSource = source
-    ))
+    ).readPredictions(local, texts))
 }
 
 private fun JsonObject?.updated(edit: JsonObjectBuilder.() -> Unit) = buildJsonObject {
@@ -177,7 +176,7 @@ internal fun PromptSettings.exportPreset(title: String): String {
     // 导入的 main 是可编辑片段，本地的主提示词可以与它共存。
     val main = if ("main" !in rows) "main" else "luminaweave-main"
     val markerKeys = (if (active == null) markers.keys else slots.keys).groupBy { markers[it] }
-    for ((index, block) in order(false).withIndex()) {
+    for ((index, block) in order(PresetModule.Chat).withIndex()) {
         val keys = when (block.type) {
             BlockType.Text -> listOf(requireNotNull(block.entry).identifier)
             BlockType.Main -> if (block.text.isEmpty() && main !in slots) emptyList() else listOf(main)
@@ -250,6 +249,7 @@ internal fun PromptSettings.exportPreset(title: String): String {
             put("worldBooks", worldBooks)
             put("keepRecent", keepRecent)
             put("compression", compression.toJsonObject())
+            writePredictions(this@exportPreset)
             putJsonObject("textIds") {
                 for (entry in texts) if (!entry.id.startsWith("st:")) put(entry.identifier, entry.id)
             }

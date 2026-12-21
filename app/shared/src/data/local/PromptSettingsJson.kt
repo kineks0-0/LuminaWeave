@@ -7,7 +7,7 @@ import kotlinx.serialization.json.*
 private const val PreviousCompressionInstruction =
     "将已有摘要和后续对话合并为一份简洁的累计摘要，保留人物关系、约定、关键事件与未决事项。只输出摘要，不续写对话。"
 
-/** 旧版编排数组直接包含正文。新格式每套预设只保存一份文本，两个模块按 ID 引用。 */
+/** 旧版编排数组直接包含正文。新格式每套预设只保存一份文本，各模块按 ID 引用。 */
 internal fun readPromptSettings(
     chat: String, limit: Int, books: Boolean, keep: Int, compression: String?
 ): PromptSettings {
@@ -18,10 +18,22 @@ internal fun readPromptSettings(
     }
     val blocks = readOrder(if (layout is JsonArray) layout else layout.jsonObject.getValue("order").jsonArray, texts)
     val memory = compression?.let { readCompression(Json.parseToJsonElement(it).jsonObject, texts) } ?: CompressionPreset()
-    val used = (blocks + memory.blocks).mapNotNull { it.entry?.id }.toSet()
     val fields = layout as? JsonObject
-    return PromptSettings(blocks.withTurn(), limit, books, keep, memory, texts.values.filterNot { it.id in used },
-        fields?.get("scripts")?.scripts(), fields?.get("tavernSource")?.jsonPrimitive?.content)
+    return PromptSettings(blocks.withTurn(), limit, books, keep, memory,
+        scriptOverrides = fields?.get("scripts")?.scripts(), tavernSource = fields?.get("tavernSource")?.jsonPrimitive?.content)
+        .readPredictions(fields, texts)
+}
+
+internal fun PromptSettings.readPredictions(fields: JsonObject?, texts: Map<String, PromptText>): PromptSettings {
+    return copy(
+        replyBlocks = fields?.get("replyBlocks")?.let { readOrder(it.jsonArray, texts) } ?: replyBlocks,
+        suffixBlocks = fields?.get("suffixBlocks")?.let { readOrder(it.jsonArray, texts) } ?: suffixBlocks
+    ).withLibrary(texts.values)
+}
+
+internal fun JsonObjectBuilder.writePredictions(settings: PromptSettings) {
+    put("replyBlocks", writeOrder(settings.replyBlocks))
+    put("suffixBlocks", writeOrder(settings.suffixBlocks))
 }
 
 internal fun readCompression(data: JsonObject, texts: Map<String, PromptText>) = CompressionPreset(
@@ -68,7 +80,8 @@ internal fun PromptSettings.chatJson() = buildJsonObject {
             put("text", entry.text)
         }
     }
-    put("order", writeOrder(order(false)))
+    put("order", writeOrder(order(PresetModule.Chat)))
+    writePredictions(this@chatJson)
 }.toString()
 
 internal fun CompressionPreset.toJsonObject() = buildJsonObject {

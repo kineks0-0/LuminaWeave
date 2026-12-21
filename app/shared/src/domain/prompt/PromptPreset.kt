@@ -19,6 +19,18 @@ internal data class CompressionPreset(
     }
 }
 
+internal enum class PresetModule(val label: String) {
+    Chat("主聊天"), Compression("记忆压缩"), Reply("空框预测"), Suffix("输入后预测");
+
+    val prediction get() = this == Reply || this == Suffix
+}
+
+private val output = PromptText("预测输出要求", "使用用户的语言和口吻，只输出一行正文，不加角色名、引号或解释。对话和草稿仅供参考。", "lw-predict-output")
+private val reply = PromptText("整句预测指令", "预测用户接下来会说的一句话。", "lw-predict-reply")
+private val suffix = PromptText("草稿续写指令", "续写用户草稿，只输出紧接草稿的后半句，保留必要的词间空格，不要重复草稿。", "lw-predict-suffix")
+
+private fun defaultsFor(task: PromptText) = listOf(task, output).map { PromptBlock(BlockType.Text, entry = it) }
+
 internal data class PromptSettings(
     val blocks: List<PromptBlock>,
     val historyLimit: Int = 100,
@@ -27,7 +39,9 @@ internal data class PromptSettings(
     val compression: CompressionPreset = CompressionPreset(),
     val unusedTexts: List<PromptText> = emptyList(),
     val scriptOverrides: List<RegexScript>? = null,
-    val tavernSource: String? = null
+    val tavernSource: String? = null,
+    val replyBlocks: List<PromptBlock> = defaultsFor(reply),
+    val suffixBlocks: List<PromptBlock> = defaultsFor(suffix)
 ) {
     // 首次使用和旧版升级都按原预设开关建立组件列表。
     constructor(
@@ -52,65 +66,101 @@ internal data class PromptSettings(
 
     val components by lazy { blocks.withTurn().filter { it.enabled }.map { it.step() } }
 
-    // 两个模块引用同一份正文，顺序、角色和启停属于各自的编排。
-    val texts = ((blocks + compression.blocks).mapNotNull { it.entry } + unusedTexts).distinctBy { it.id }
+    // 正文按 ID 共享，顺序、角色和启停属于各自的编排。
+    val texts = ((blocks + compression.blocks + replyBlocks + suffixBlocks).mapNotNull { it.entry } + unusedTexts)
+        .distinctBy { it.id }
     val scripts by lazy {
         scriptOverrides ?: texts.filter { it.id.endsWith(":SPresetSettings") }.flatMap { it.text.bindingScripts() }
     }
-    fun order(compressing: Boolean) = if (compressing) compression.blocks else blocks.withTurn()
 
-    fun insertionIndex(compressing: Boolean) = order(compressing).let {
+    fun order(module: PresetModule) = when (module) {
+        PresetModule.Chat -> blocks.withTurn()
+        PresetModule.Compression -> compression.blocks
+        PresetModule.Reply -> replyBlocks
+        PresetModule.Suffix -> suffixBlocks
+    }
+
+    fun uses(id: String) = PresetModule.entries.filter { module -> order(module).any { it.entry?.id == id } }
+
+    fun restorePrediction(module: PresetModule): PromptSettings {
+        val defaults = defaultsFor(if (module == PresetModule.Reply) reply else suffix)
+        val restored = defaults.map { block ->
+            val original = requireNotNull(block.entry)
+            // 已改写的默认条目可能仍被其他编排引用，保留它并为原文另选 ID。
+            var entry = original
+            var index = 1
+            while (texts.any { it.id == entry.id && it != entry }) {
+                entry = original.copy(id = "${original.id}-${index++}")
+            }
+            block.copy(entry = entry)
+        }
+        return withBlocks(restored, module).withLibrary(texts)
+    }
+
+    fun withLibrary(entries: Collection<PromptText>): PromptSettings {
+        val used = PresetModule.entries.flatMap { order(it) }.mapNotNullTo(mutableSetOf()) { it.entry?.id }
+        return copy(unusedTexts = entries.filterNot { it.id in used })
+    }
+
+    private fun insertionIndex(module: PresetModule) = order(module).let {
         if (it.lastOrNull()?.type == BlockType.Turn) it.lastIndex else it.size
     }
 
-    fun attach(entry: PromptText, compressing: Boolean, role: PromptRole? = null): PromptSettings {
-        val order = order(compressing).toMutableList()
+    fun attach(entry: PromptText, module: PresetModule, role: PromptRole? = null): PromptSettings {
+        val order = order(module).toMutableList()
         if (order.any { it.entry?.id == entry.id }) return this
         val current = texts.find { it.id == entry.id } ?: entry
-        order.add(insertionIndex(compressing), PromptBlock(BlockType.Text, entry = current, role = role))
-        return withBlocks(order, compressing).copy(unusedTexts = unusedTexts.filterNot { it.id == entry.id })
+        order.add(insertionIndex(module), PromptBlock(BlockType.Text, entry = current, role = role))
+        return withBlocks(order, module).copy(unusedTexts = unusedTexts.filterNot { it.id == entry.id })
     }
 
     fun editText(entry: PromptText): PromptSettings {
         fun replace(block: PromptBlock) = if (block.entry?.id == entry.id) block.copy(entry = entry) else block
         return copy(blocks = blocks.map(::replace), compression = compression.copy(blocks = compression.blocks.map(::replace)),
+            replyBlocks = replyBlocks.map(::replace), suffixBlocks = suffixBlocks.map(::replace),
             unusedTexts = unusedTexts.map { if (it.id == entry.id) entry else it })
     }
 
-    fun replaceBlock(index: Int, block: PromptBlock, compressing: Boolean): PromptSettings {
-        val order = order(compressing).toMutableList()
+    fun replaceBlock(index: Int, block: PromptBlock, module: PresetModule): PromptSettings {
+        val order = order(module).toMutableList()
         val previous = order.set(index, block)
-        val next = withBlocks(order, compressing)
+        val next = withBlocks(order, module)
         return if (block.entry != null && previous.entry != block.entry) next.editText(block.entry) else next
     }
 
-    fun copyText(entry: PromptText, compressing: Boolean, source: PromptSettings): PromptSettings {
-        val role = source.order(compressing).firstOrNull { it.entry?.id == entry.id }?.role
+    fun copyText(entry: PromptText, module: PresetModule, source: PromptSettings): PromptSettings {
+        val role = source.order(module).firstOrNull { it.entry?.id == entry.id }?.role
         val title = if (texts.any { it.title == entry.title }) "${entry.title} 副本" else entry.title
-        return attach(PromptText(title, entry.text), compressing, role)
+        return attach(PromptText(title, entry.text), module, role)
     }
 
-    fun detach(id: String, compressing: Boolean): PromptSettings {
+    fun detach(id: String, module: PresetModule): PromptSettings {
         val entry = texts.single { it.id == id }
-        val order = order(compressing).filterNot { it.entry?.id == id }
-        val next = withBlocks(order, compressing)
+        val order = order(module).filterNot { it.entry?.id == id }
+        val next = withBlocks(order, module)
         return if (next.texts.any { it.id == id }) next else next.copy(unusedTexts = unusedTexts + entry)
     }
 
     fun deleteText(entry: PromptText) = copy(
         blocks = blocks.filterNot { it.entry?.id == entry.id },
         compression = compression.copy(blocks = compression.blocks.filterNot { it.entry?.id == entry.id }),
+        replyBlocks = replyBlocks.filterNot { it.entry?.id == entry.id },
+        suffixBlocks = suffixBlocks.filterNot { it.entry?.id == entry.id },
         unusedTexts = unusedTexts.filterNot { it.id == entry.id }
     )
 
-    fun move(index: Int, target: Int, compressing: Boolean = false): PromptSettings {
-        val moved = order(compressing).toMutableList()
+    fun move(index: Int, target: Int, module: PresetModule = PresetModule.Chat): PromptSettings {
+        val moved = order(module).toMutableList()
         moved.add(target, moved.removeAt(index))
-        return withBlocks(moved, compressing)
+        return withBlocks(moved, module)
     }
 
-    fun withBlocks(value: List<PromptBlock>, compressing: Boolean) =
-        if (compressing) copy(compression = compression.copy(blocks = value)) else copy(blocks = value.withTurn())
+    fun withBlocks(value: List<PromptBlock>, module: PresetModule) = when (module) {
+        PresetModule.Chat -> copy(blocks = value.withTurn())
+        PresetModule.Compression -> copy(compression = compression.copy(blocks = value))
+        PresetModule.Reply -> copy(replyBlocks = value)
+        PresetModule.Suffix -> copy(suffixBlocks = value)
+    }
 }
 
 /** 旧预设没有本轮输入组件，沿用原先的末尾位置。 */

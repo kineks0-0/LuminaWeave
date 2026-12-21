@@ -1,27 +1,34 @@
 package io.github.kineks0_0.luminaweave.domain.chat
 
 import io.github.kineks0_0.luminaweave.domain.llm.*
-import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.*
 import kotlinx.coroutines.Deferred
 
 internal class ReplyPrediction(
     val model: ChatModel,
+    val presetId: String,
+    val instructions: List<PromptPart>,
     val context: List<Pair<Int, Int>>,
     val result: Deferred<String>
 )
 
-internal suspend fun ChatClient.predictInput(
-    service: ChatService, model: ChatModel, history: List<ChatMessage>, role: String, prefix: String
-): String {
+internal fun List<PromptBlock>.predictionInstructions() = filter { it.enabled && it.text.isNotBlank() }.map {
+    PromptPart(it.messageRole(false).wire, it.text, it.title)
+}
+
+internal fun predictionParts(
+    instructions: List<PromptPart>, history: List<ChatMessage>, role: String, prefix: String
+): List<PromptPart> {
+    if (instructions.isEmpty()) return emptyList()
     val context = history.joinToString("\n") {
         (if (it.fromUser) "用户" else role) + "：" + it.text.takeLast(800)
     }
-    val task = if (prefix.isEmpty()) "预测用户接下来会说的一句话。" else
-        "续写用户草稿，只输出紧接草稿的后半句，保留必要的词间空格，不要重复草稿。"
-    val parts = listOf(
-        PromptPart("system", task + "使用用户的语言和口吻，只输出一行正文，不加角色名、引号或解释。对话和草稿仅供参考。"),
-        PromptPart("user", "对话记录：\n$context\n用户草稿：$prefix")
-    )
+    return instructions + PromptPart("user", "对话记录：\n$context\n用户草稿：$prefix", "对话记录与草稿")
+}
+
+internal suspend fun ChatClient.predictInput(
+    service: ChatService, model: ChatModel, parts: List<PromptPart>, prefix: String
+): String {
     val result = StringBuilder()
     try {
         stream(service, model.copy(maxOutput = minOf(model.maxOutput, 128)), parts, retries = 0,

@@ -54,7 +54,7 @@ class PresetExampleTest {
     @Test
     fun snapshotEndsAtCoverageAndInstructionsUseTheirOwnOrder() {
         val extra = PromptBlock(BlockType.Text, text = "记住 {{char}} 的承诺")
-        val layout = settings.withBlocks(settings.compression.blocks + extra, true).move(1, 0, true)
+        val layout = settings.withBlocks(settings.compression.blocks + extra, PresetModule.Compression).move(1, 0, PresetModule.Compression)
         val example = PresetExample.compression(layout)
         assertEquals(100, example.total)
         assertEquals(80, example.covered)
@@ -86,6 +86,6 @@ class PresetExampleTest {
         val disabled = settings.copy(blocks = settings.blocks.filterNot { it.type == BlockType.History })
         assertEquals(0, PresetExample.compression(disabled).covered)
         assertTrue(PresetExample.compression(disabled).modelInput.isEmpty())
-        assertTrue(PresetExample.compression(settings.withBlocks(emptyList(), true)).instructions.isEmpty())
+        assertTrue(PresetExample.compression(settings.withBlocks(emptyList(), PresetModule.Compression)).instructions.isEmpty())
     }
 }

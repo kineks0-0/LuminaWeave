@@ -9,6 +9,53 @@ import kotlin.test.*
 
 class PresetPageTest {
     @Test
+    fun predictionNoticesRecoverOnlyTheSelectedOrder() {
+        val app = AppState(showWelcome = false)
+        val preset = app.current.preset
+        val defaults = preset.defaults
+        val disabled = defaults.replyBlocks.reversed().map { it.copy(enabled = false) }
+        app.updatePreset(preset, defaults.copy(replyBlocks = disabled, suffixBlocks = emptyList()))
+        app.predictReply(true)
+        app.predictSuffix(true)
+        ImageComposeScene(360, 780) { PredictionSettings(app) }.use { scene ->
+            var time = 0L
+            fun buttons(label: String): List<SemanticsNode> {
+                repeat(4) { scene.render(time).close(); time += 16_666_667L }
+                return scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }.filter {
+                    it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true
+                }
+            }
+            assertEquals(2, buttons("恢复默认").size)
+            buttons("启用提示词").single().config[SemanticsActions.OnClick].action!!()
+            assertEquals(defaults.replyBlocks.reversed(), app.library.settingsFor(preset).replyBlocks)
+            assertTrue(app.library.settingsFor(preset).suffixBlocks.isEmpty())
+            buttons("恢复默认").single().config[SemanticsActions.OnClick].action!!()
+            assertTrue(buttons("恢复默认").isEmpty())
+            assertEquals(defaults.suffixBlocks, app.library.settingsFor(preset).suffixBlocks)
+            assertTrue(app.library.predictReply && app.library.predictSuffix)
+        }
+    }
+
+    @Test
+    fun bothPredictionOrdersHaveTheirOwnEditor() {
+        val app = AppState(showWelcome = false)
+        ImageComposeScene(360, 780) { PresetPage(app) }.use { scene ->
+            var frame = 0L
+            fun node(label: String): SemanticsNode {
+                repeat(32) { scene.render(frame++ * 16_666_667L).close() }
+                return scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }.single {
+                    it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true
+                }
+            }
+            node("输入预测").config[SemanticsActions.OnClick].action!!()
+            node("整句预测指令")
+            node("输入后预测").config[SemanticsActions.OnClick].action!!()
+            node("草稿续写指令")
+            node("预测输出要求")
+        }
+    }
+
+    @Test
     fun changingDefaultKeepsTheEditorAndPendingUndo() {
         val app = AppState(showWelcome = false)
         ImageComposeScene(360, 780) { PresetPage(app) }.use { scene ->

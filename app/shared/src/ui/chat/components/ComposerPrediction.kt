@@ -51,14 +51,17 @@ internal fun rememberPrediction(
     val library = chat.library
     val empty = field.text.isEmpty()
     val timing = library.predictionTiming
-    val enabled = ready && chat.historyLoaded && !chat.busy && field.atEnd && when {
+    val preset = chat.preset
+    val settings = library.settingsFor(preset)
+    val blocks = if (empty) settings.replyBlocks else settings.suffixBlocks
+    val enabled = blocks.any { it.enabled && it.text.isNotBlank() } && ready && chat.historyLoaded && !chat.busy && field.atEnd && when {
         empty -> library.predictReply && !chat.active.awaitingFirstChunk
         else -> library.predictSuffix && focused && field.text.isNotBlank()
     }
     val last = if (enabled) chat.messages.lastOrNull() else null
     val model = library.predictionModel ?: library.models[chat.id]
-    val prediction = remember(enabled, empty, last, model, chat.historyPosition) { ComposerPrediction() }
-    var wasEmpty by remember(chat.active, chat.historyPosition, ready, timing, model) {
+    val prediction = remember(enabled, empty, last, model, chat.historyPosition, preset.id, blocks) { ComposerPrediction() }
+    var wasEmpty by remember(chat.active, chat.historyPosition, ready, timing, model, preset.id, settings.replyBlocks) {
         mutableStateOf<Boolean?>(null)
     }
     val proactive = empty && timing == PredictionTiming.Active

@@ -17,7 +17,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable
 internal fun PromptLibrary(
-    library: LibraryData, preset: PromptPreset, compressing: Boolean,
+    library: LibraryData, preset: PromptPreset, module: PresetModule,
     update: (PromptSettings) -> Unit, close: () -> Unit
 ) {
     val settings = library.settingsFor(preset)
@@ -25,7 +25,6 @@ internal fun PromptLibrary(
     var editing by remember { mutableStateOf<PromptText?>(null) }
     val local = source == preset
     val entries = library.settingsFor(source).texts
-    val module = if (compressing) "记忆压缩" else "主聊天"
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             MenuTitle(source.title, "选择来源预设", SubheadingStyle) {
@@ -33,7 +32,7 @@ internal fun PromptLibrary(
                     Option(choice.title, choice == source) { source = choice }
                 }
             }
-            Text(if (local) module else "复制到「${preset.title}」", style = NoteTextStyle,
+            Text(if (local) module.label else "复制到「${preset.title}」", style = NoteTextStyle,
                 modifier = Modifier.widthIn(max = 160.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (local) IconButton({ editing = PromptText("", "") }) { Glyph(AppIcons.Plus, "新建到提示词库") }
         }
@@ -44,10 +43,10 @@ internal fun PromptLibrary(
             items(entries, key = { it.id }) { entry ->
                 HorizontalDivider()
                 PromptTextRow(entry.title, entry.text, edit = if (local) ({ editing = entry }) else null) {
-                    val added = local && settings.order(compressing).any { it.entry?.id == entry.id }
+                    val added = local && settings.order(module).any { it.entry?.id == entry.id }
                     TextButton({
-                        update(if (local) settings.attach(entry, compressing)
-                            else settings.copyText(entry, compressing, library.settingsFor(source)))
+                        update(if (local) settings.attach(entry, module)
+                            else settings.copyText(entry, module, library.settingsFor(source)))
                         close()
                     }, enabled = !added) {
                         Text(when { added -> "已添加"; local -> "添加"; else -> "复制并添加" })
@@ -65,10 +64,7 @@ internal fun PromptLibrary(
 private fun LibraryEditor(settings: PromptSettings, entry: PromptText, close: () -> Unit, save: (PromptSettings) -> Unit) {
     val creating = settings.texts.none { it.id == entry.id }
     var deleting by remember { mutableStateOf(false) }
-    val uses = buildList {
-        if (settings.blocks.any { it.entry?.id == entry.id }) add("主聊天")
-        if (settings.compression.blocks.any { it.entry?.id == entry.id }) add("记忆压缩")
-    }.joinToString("和")
+    val uses = settings.uses(entry.id).joinToString("、") { it.label }
     if (deleting) {
         PanelDialog(onDismissRequest = { deleting = false },
             title = { Text("删除「${entry.title}」？") },

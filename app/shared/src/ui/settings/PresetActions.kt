@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.prompt.BlockType
+import io.github.kineks0_0.luminaweave.domain.prompt.PresetModule
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptBlock
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptRole
@@ -219,23 +220,20 @@ internal fun PromptTextRow(
 
 @Composable
 internal fun PresetEditor(
-    library: LibraryData, preset: PromptPreset, index: Int, compressing: Boolean, close: () -> Unit, update: (PromptSettings) -> Unit
+    library: LibraryData, preset: PromptPreset, index: Int, module: PresetModule, close: () -> Unit, update: (PromptSettings) -> Unit
 ) {
     val settings = library.settingsFor(preset)
-    val original = settings.order(compressing).getOrNull(index)
+    val compressing = module == PresetModule.Compression
+    val original = settings.order(module).getOrNull(index)
     val entry = original?.entry
     val main = original?.type == BlockType.Main
-    val shared = entry != null && settings.order(!compressing).any { it.entry?.id == entry.id }
+    val shared = entry?.let { settings.uses(it.id) - module }.orEmpty()
     val title = when {
         main -> original.label(compressing)
         original == null -> "添加提示词"
         else -> "编辑提示词"
     }
-    val bodyLabel = when {
-        !shared -> "正文"
-        compressing -> "与主聊天共用正文"
-        else -> "与记忆压缩共用正文"
-    }
+    val bodyLabel = if (shared.isEmpty()) "正文" else "与${shared.joinToString("、") { it.label }}共用正文"
     val role = when {
         main -> null
         original != null -> original.messageRole(compressing)
@@ -243,20 +241,20 @@ internal fun PresetEditor(
         else -> PromptRole.System
     }
     val browse: (@Composable () -> Unit)? = if (original == null) {
-        { PromptLibrary(library, preset, compressing, update, close) }
+        { PromptLibrary(library, preset, module, update, close) }
     } else null
     PromptEditorSheet(title, close, if (main) null else entry?.title.orEmpty(), original?.text.orEmpty(),
         initialRole = role, bodyLabel = bodyLabel, allowEmpty = main && !compressing, browse = browse, action = {
             if (entry != null) TextButton({
-                update(settings.detach(entry.id, compressing))
+                update(settings.detach(entry.id, module))
                 close()
             }) { Text("从编排移除") }
         }) { name, text, selected ->
         val label = name.ifEmpty { BlockType.Text.label }
         update(when {
-            original == null -> settings.attach(PromptText(label, text), compressing, selected)
-            entry == null -> settings.replaceBlock(index, original.copy(mainText = text), compressing)
-            else -> settings.replaceBlock(index, original.copy(entry = entry.copy(title = label, text = text), role = selected), compressing)
+            original == null -> settings.attach(PromptText(label, text), module, selected)
+            entry == null -> settings.replaceBlock(index, original.copy(mainText = text), module)
+            else -> settings.replaceBlock(index, original.copy(entry = entry.copy(title = label, text = text), role = selected), module)
         })
         close()
     }
