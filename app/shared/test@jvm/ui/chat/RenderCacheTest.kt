@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.ui.chat
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -12,6 +13,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.use
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -108,13 +110,16 @@ class RenderCacheTest {
         .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
 
     @Test
-    fun onlyMatchingTextAndLayoutReuseHeight() {
+    fun onlyMatchingTextAndLayoutReuseSize() {
         val cache = RenderCache()
         val message = ChatMessage(1, 0, false, "**原文**")
         ImageComposeScene(360, 640) {
             val original = rememberMessageHeight(cache, 1, message, message.text, ReplyMessageStyle)
-            original.record(320, 120)
-            assertEquals(120, rememberMessageHeight(cache, 1, message, message.text, ReplyMessageStyle).get(320))
+            original.record(320, 180, 120)
+            original.record(320, 200, 120)
+            val size = assertNotNull(rememberMessageHeight(cache, 1, message, message.text, ReplyMessageStyle).get(320))
+            assertEquals(200, size.width)
+            assertEquals(120, size.pixels)
             assertNull(original.get(300))
             assertNull(rememberMessageHeight(cache, 1, message, "**替换后**", ReplyMessageStyle).get(320))
             assertNull(rememberMessageHeight(cache, 1, message, message.text, ReplyMessageStyle.copy(fontSize = 24.sp)).get(320))
@@ -122,10 +127,11 @@ class RenderCacheTest {
     }
 
     @Test
-    fun markdownHeightSurvivesRestartThroughParsingAndMeasurement() = withDatabase { path ->
-        for (paragraphs in listOf(3, 80)) {
-            val text = (1..paragraphs).joinToString("\n\n") { "**第${it}段**" + "山路".repeat(15) }
-            var expected = 0
+    fun markdownSizeSurvivesRestartThroughParsingAndMeasurement() = withDatabase { path ->
+        for (paragraphs in listOf(1, 3, 80)) {
+            val text = if (paragraphs == 1) "**第1段**" else
+                (1..paragraphs).joinToString("\n\n") { "**第${it}段**" + "山路".repeat(15) }
+            var expected = IntSize.Zero
             repeat(2) { pass ->
                 reopen(path) { state ->
                     val chat = state.chats.first { it.title == "东岸来信" }
@@ -134,25 +140,25 @@ class RenderCacheTest {
                     val message = chat.messages.last()
                     val cache = RenderCache(state.renderStore)
                     val display = MessageDisplay(chat, cache)
-                    var height = 0
+                    var size = IntSize.Zero
                     ImageComposeScene(360, 640) {
-                        Column(Modifier.verticalScroll(rememberScrollState()).onSizeChanged { height = it.height }) {
+                        Column(Modifier.verticalScroll(rememberScrollState()).wrapContentWidth().onSizeChanged { size = it }) {
                             MessageItem(chat, message, 0, false, rememberLazyListState(), { _, _ -> }, {}, {}, {},
                                 null, display, rememberTextMeasurer(), remember { mutableIntStateOf(0) })
                         }
                     }.use { scene ->
                         for (frame in 0..120) {
                             scene.render(frame * 16_666_667L).close()
-                            if (pass == 1) assertEquals(expected, height, "段落数 $paragraphs，第 $frame 帧")
+                            if (pass == 1) assertEquals(expected, size, "段落数 $paragraphs，第 $frame 帧")
                             if (scene.texts().any { "第1段" in it }) break
                             Thread.sleep(5)
                         }
                         assertTrue(scene.texts().any { "第1段" in it })
-                        assertTrue(height > 100)
-                        expected = height
+                        if (paragraphs == 1) assertTrue(size.width in 1 until 360) else assertTrue(size.height > 100)
+                        expected = size
                     }
                     if (pass == 1) {
-                        assertNotNull(message.cachedHeight)
+                        assertNotNull(message.cachedHeight?.width)
                         assertEquals(0, cache.heights.misses)
                         assertTrue(chat.editMessage(message, "已修改"))
                         assertNull(chat.messages.last().cachedHeight)

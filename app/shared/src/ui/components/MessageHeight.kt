@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import io.github.kineks0_0.luminaweave.data.local.signature
 import io.github.kineks0_0.luminaweave.domain.chat.CachedHeight
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
@@ -46,25 +47,27 @@ internal class MessageHeight(
     private var saved = cache.heights[key] ?: message.cachedHeight
 
     val available get() = saved?.layout?.startsWith("$profile/") == true
-    fun get(width: Int) = saved?.takeIf { it.layout == "$profile/$width" }?.pixels
+    fun get(maxWidth: Int) = saved?.takeIf { it.layout == "$profile/$maxWidth" }
 
-    fun record(width: Int, height: Int) {
-        if (height <= 0 || height == get(width)) return
-        val value = CachedHeight("$profile/$width", height)
+    fun record(maxWidth: Int, width: Int, height: Int) {
+        if (height <= 0) return
+        val value = CachedHeight("$profile/$maxWidth", height, width = width)
+        if (value == saved) return
         saved = value
         cache.heights.store(key, value, 0)
-        cache.store?.save(chat, message, "height", value.layout, height.toString())
+        cache.store?.save(chat, message, "height", value.layout, "${width}x$height")
     }
 }
 
-// 在气泡内测量，宽度已扣除内边距。仅加载中使用旧值，正文始终按实际内容排版。
+// 用气泡内的可用宽度校验缓存，加载时按正文实测宽高占位。
 internal fun Modifier.messageHeight(size: MessageHeight?, ready: Boolean): Modifier {
     if (size == null) return this
     return layout { measurable, constraints ->
         val child = measurable.measure(constraints)
-        val width = constraints.maxWidth
-        if (ready) size.record(width, child.height)
-        val height = if (ready) child.height else size.get(width) ?: child.height
-        layout(child.width, constraints.constrainHeight(height)) { child.place(0, 0) }
+        if (ready) size.record(constraints.maxWidth, child.width, child.height)
+        val cached = if (ready) null else size.get(constraints.maxWidth)
+        val width = constraints.constrainWidth(cached?.width ?: child.width)
+        val height = constraints.constrainHeight(cached?.pixels ?: child.height)
+        layout(width, height) { child.place(0, 0) }
     }
 }

@@ -164,7 +164,7 @@ internal fun ColumnScope.MessageItem(
             if (streaming) return@Box
             if (finishing && !retain) SideEffect { finishing = false }
             val style = LocalTextStyle.current.merge(messageStyle)
-            val height = if (markdown || pages == null) {
+            val height = if (markdown || frontend != null && pages.isNullOrEmpty()) {
                 rememberMessageHeight(display.cache, chat.id, message, text, style)
             } else null
             if (pages == null || pages.isNotEmpty()) {
@@ -186,21 +186,23 @@ internal fun ColumnScope.MessageItem(
                 } else key(message.id, message.contentRevision, text) {
                     TavernMessage(text, message, pages, source, id, modifier, scrolling = id != null && scroll.isScrollInProgress)
                 }
+            } else if (markdown) {
+                val limit = with(LocalDensity.current) { style.lineHeight.toPx() * 3 }
+                val body = if (retain) Modifier.drawWithContent { }.clearAndSetSemantics { }.then(bubble) else bubble
+                MarkdownBody(text, body.onSizeChanged { size ->
+                    shortHeight = size.height.takeIf { it <= limit }
+                }, style, display.cache, height, onReady = if (retain) ({ finishing = false }) else null)
             } else {
-                if (markdown) {
-                    val limit = with(LocalDensity.current) { style.lineHeight.toPx() * 3 }
-                    val body = if (retain) Modifier.drawWithContent { }.clearAndSetSemantics { }.then(bubble) else bubble
-                    MarkdownBody(text, body.onSizeChanged { size ->
-                        shortHeight = size.height.takeIf { it <= limit }
-                    }, style, display.cache, height, onReady = if (retain) ({ finishing = false }) else null)
-                } else if (text.length > MessageBlockSize) {
-                    LongMessage(display.cache, text, bubble, measurer, messageStyle)
+                // 网页识别也可能返回纯文本，下次识别期间沿用本次尺寸。
+                val body = bubble.messageHeight(height, ready = true)
+                if (text.length > MessageBlockSize) {
+                    LongMessage(display.cache, text, body, measurer, messageStyle)
                 } else if (LocalParagraphGap.current > 0 && "\n\n" in text) {
                     val limit = with(LocalDensity.current) { messageStyle.lineHeight.toPx() * 3 }
-                    ParagraphText(text, bubble.onSizeChanged { size -> shortHeight = size.height.takeIf { it <= limit } }, messageStyle)
+                    ParagraphText(text, body.onSizeChanged { size -> shortHeight = size.height.takeIf { it <= limit } }, messageStyle)
                 } else {
                     Text(
-                        text, bubble,
+                        text, body,
                         style = style,
                         onTextLayout = { shortHeight = if (it.lineCount <= 3) it.size.height else null }
                     )

@@ -79,7 +79,11 @@ internal class MessagePageRow(
 ) {
     fun cachedHeight(): CachedHeight? {
         if (layout == null || height == null) return null
-        height.toIntOrNull()?.let { return CachedHeight(layout, it) }
+        // 正文保存宽x高，旧记录只有高度。
+        if (',' !in height) {
+            val pixels = height.substringAfter('x').toIntOrNull() ?: return null
+            return CachedHeight(layout, pixels, width = height.substringBefore('x', "").toIntOrNull())
+        }
         // 首项是整条回复高度，内嵌网页按出现顺序追加各页高度。
         val values = height.split(',').map { it.toIntOrNull() ?: return null }
         return CachedHeight(layout, values.first(), values.drop(1))

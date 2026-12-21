@@ -385,7 +385,7 @@ flowchart TD
 - **复用计算**　相同输入同时请求网页识别或 Markdown 解析时，后续请求等待已有任务。任务失败时不缓存失败结果。
 - **复用布局**　[长文本](../app/shared/src/ui/chat/components/LongMessage.kt)按换行分段，先测量各段尺寸以确定占用空间，绘制时跳过不可见段落。宽度或文字样式变化后，按新条件获取排版尺寸。
 - **持久化缓存**　[RenderStore](../app/shared/src/data/local/RenderStore.kt) 可持久化长消息的显示处理结果和网页识别结果。读取时核对该阶段的输入，写入时核对消息版本。例如，修改适配脚本后，即使正文相同，也要重新识别网页。
-- **高度占位**　[Markdown 高度](../app/shared/src/ui/components/MessageHeight.kt)和 Android 内嵌网页的[混排高度](../app/shared/src/app/plugins/TavernPageSizes.kt)共用消息渲染缓存的 `height` 阶段。混排回复在测量后合并保存整条回复与各页的高度，动画期间记录目标高度。下次读取正文时一并取回尺寸，分支、正文版本、显示文本、适配脚本、排版参数和宽度匹配时，先按整条回复占位，识别后按各页高度布局。正文片段排版完成后再更新整条回复的高度。关闭或清理网页快照不影响这些记录。
+- **尺寸占位**　[正文尺寸](../app/shared/src/ui/components/MessageHeight.kt)和 Android 内嵌网页的[混排高度](../app/shared/src/app/plugins/TavernPageSizes.kt)共用消息渲染缓存的 `height` 阶段。显示文本、排版参数和气泡内可用宽度匹配时，网页识别和 Markdown 排版期间按正文上次的实测宽高占位。内嵌网页铺满可用宽度，混排回复合并保存整条回复与各页的高度，动画期间记录目标高度。复用混排记录时还会核对分支、正文版本和适配脚本。识别前按整条回复占位，识别后按各页高度布局，正文片段排版完成后再更新总高度。关闭或清理网页快照不影响这些记录。
 
 ### 流式输出与滚动跟随
 
