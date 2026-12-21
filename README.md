@@ -7,16 +7,16 @@
 <p align="center">轻量、可扩展的 AIRP 客户端 · <strong>早期开发阶段</strong></p>
 
 <p align="center">
+  <a href="https://github.com/kineks0-0/LuminaWeave/releases/latest"><strong>下载 Android 版</strong></a> ·
   <a href="#快速开始">快速开始</a> ·
-  <a href="#酒馆兼容与前端卡">酒馆兼容与前端卡</a> ·
-  <a href="app/samples/README.md">插件开发</a> ·
-  <a href="#从源码运行">从源码运行</a>
+  <a href="docs/guide/README.md">使用指南</a> ·
+  <a href="#开发指南">开发指南</a>
 </p>
 
-- **轻量**　直连模型服务，聊天记录和角色资料保存在本地，无需额外部署服务器。
-- **开箱即用**　自动生成会话标题，按需在后台压缩记忆，支持快速切换角色、会话、分支和模型。
-- **可扩展**　通过插件自定义界面、编排提示词或发起独立的模型请求。酒馆兼容也由内置插件实现。
-- **性能优化**　长消息分段渲染，前端卡缓存网页高度和快照，减少滚动卡顿和布局跳动。
+- **轻量**　基于 KMP 构建，按需加载资源，降低运行开销。数据本地存储，无需额外部署服务器。
+- **开箱即用**　快速接入模型服务，导入角色卡即可开始对话。支持导入酒馆预设与世界书，提供自动记忆管理，无需繁琐配置。
+- **可扩展**　支持通过插件自定义界面、扩展交互、编排提示词与独立调用模型。酒馆兼容、角色书架、剧情阅读等功能均通过内置插件实现。
+- **性能优化**　针对长对话、流式输出与复杂前端卡，采用长消息分段渲染、平滑滚动、WebView 复用与快照缓存等优化手段，减少渲染开销，提升阅读与交互流畅度。
 
 ## 界面预览
 
@@ -30,70 +30,75 @@
 
 ## 主要功能
 
+### 插件与酒馆生态
+
+- **插件扩展**　支持安装第三方插件，自定义界面与交互逻辑，扩展提示词编排、模型调用与消息处理能力。
+- **酒馆预设**　支持导入 SillyTavern 预设，自定义提示词内容、注入位置与排列顺序，预览模型输入。
+- **酒馆兼容**　支持前端卡渲染、部分酒馆助手接口、MVU 变量管理与网页交互。
+- **世界书与正则**　自定义世界书触发规则与注入方式，通过正则表达式处理消息内容和显示效果。
+
+### 角色与对话
+
 - **角色与身份**　导入 PNG 或 JSON 角色卡，切换开场白，为不同会话设置身份。
 - **会话与分支**　从历史消息创建新分支，在「分支总览」中查看和切换不同剧情。
+- **输入预测**　根据对话上下文提供回复建议，输入时可智能补全，支持单独配置预测模型。
+- **后台生成**　Android 端支持切换应用或锁屏后继续生成回复，无需停留在聊天界面等待。
 - **记忆管理**　查看、编辑或重新生成摘要，手动压缩时可指定保留最近多少条消息原文。
-- **提示词编排**　内置「标准」和「精简」两套预设，支持调整提示词顺序、世界书触发规则和正则替换，预览模型输入。
+
+### 数据管理
+
+- **聊天记录**　支持以 LuminaWeave 自有 JSON 格式导出和导入会话，也可导入 FurryBar TXT 聊天记录。暂不支持导入 SillyTavern 聊天记录（WIP）。
+- **数据备份**　按需选择会话、角色、预设等数据，导出为 ZIP 备份或从备份中恢复。
 
 ## 快速开始
 
-1. 在「AI 助手」会话中点「选择服务商」，添加 DeepSeek 或自定义服务。
-2. 按需填写接口地址和 API 密钥，选择模型或输入模型 ID，保存后即可聊天。
-3. 在「资料库 → 角色」中新建角色或导入角色卡。
+1. **下载安装**　前往 [GitHub Releases](https://github.com/kineks0-0/LuminaWeave/releases/latest) 下载 APK，优先选择 `arm64-v8a`，不确定时选择 `universal`。
+2. **配置模型**　在「AI 助手」中选择服务商，填写 API 密钥并选择模型。
+3. **开始对话**　直接与 AI 助手聊天，或前往「资料库 → 角色」导入角色卡。
 
-自定义服务支持 OpenAI Chat Completions 和 Responses 协议。插件安装与网页权限设置见[使用指南](docs/README.md)。
+> 需自备模型服务，支持 OpenAI Chat Completions 与 Responses 协议。更多操作见[使用指南](docs/guide/README.md)。
 
 ## 酒馆兼容与前端卡
 
-支持导入 SillyTavern V2、V3 角色卡。Android 端可在对话中显示前端卡的网页样式、状态栏和交互选项，也可点按打开网页。
+支持 SillyTavern V2、V3 角色卡，兼容酒馆预设、世界书与正则脚本。
 
-从「设置 → 酒馆兼容」或「资料库 → 我的插件 → 酒馆兼容」启用。插件支持部分[酒馆助手接口](app/samples/README.md#酒馆助手)和 MVU 变量读写，依赖其他扩展的前端卡可能无法完整运行。
+在「设置 → 酒馆兼容」中启用内置插件，即可体验以下功能：
 
-### 长消息与网页性能
+- **前端卡渲染**　支持 HTML、CSS 与 JavaScript，实现动态状态栏、交互界面与剧情选项。
+- **酒馆助手**　兼容部分 TavernHelper API，支持消息读取、变量操作与事件监听。
+- **MVU 变量**　支持变量初始化、更新与状态管理，兼容部分 Zod 校验脚本。
 
-长回复只绘制可见部分，回看时复用排版尺寸、正则处理和网页识别结果。网页回收后默认保留原高度和最后一帧画面，滑回时先显示快照。
+> 当前仅 Android 端支持内嵌网页，部分依赖第三方扩展的角色卡可能无法完整运行。
 
-在「酒馆兼容 → 网页性能」中可设置网页恢复时机、WebView 预热、实例复用和离屏保留数量。
+[示例角色卡](app/samples/tavern-page.json) · [兼容接口说明](app/samples/README.md#酒馆助手) · [网页权限设置](docs/guide/tavern.md#酒馆网页权限)
 
-## 从源码运行
+## 开发指南
 
-Android 与桌面端共用 Kotlin Multiplatform 和 Compose 代码。桌面端用于开发调试，不支持内嵌酒馆网页，API 密钥会以明文保存在本地数据库中。
+LuminaWeave 基于 Kotlin Multiplatform 与 Compose Multiplatform 构建，Android 与桌面端共享核心业务逻辑和界面代码。
 
-在 IntelliJ IDEA 中打开 `app/`，或从仓库根目录按需执行下列命令。Android 启动脚本需要 Python 3、Android SDK 和可从命令行调用的 `adb`。Windows 使用 `py` 和 `kotlin.bat`。
+- **客户端开发**　[技术架构](docs/architecture.md) · [工程结构与构建](app/README.md)
+- **插件开发**　[开发指南](app/samples/README.md) · [示例插件](app/samples/) · [TypeScript 类型声明](app/samples/lumina.d.ts)
 
-```sh
-cd app
+> 项目仍处于早期开发阶段，插件 API 尚未稳定。桌面端目前主要用于开发调试。
 
-# Android 调试版，自动构建、安装并启动
-python3 scripts/run-android.py
+## 参与贡献
 
-# 桌面端
-./kotlin run -m desktopApp
+欢迎[反馈问题](https://github.com/kineks0-0/LuminaWeave/issues/new?template=bug.yml)、[提出建议](https://github.com/kineks0-0/LuminaWeave/issues/new?template=feature.yml)，也欢迎提交 Pull Request！
 
-# 单独构建与测试
-./kotlin build -m androidApp -p android
-./kotlin build -m desktopApp -p jvm
-./kotlin test -m shared -p jvm
-```
+> 提交反馈前，请移除 API 密钥、私人对话及其他敏感信息。
 
-连接多台设备时，用 `adb devices` 查看序列号，再运行 `python3 scripts/run-android.py -s <序列号>`。
+## 致谢
 
-构建产物位于 `app/build/`。项目结构见[客户端工程说明](app/README.md)。
+LuminaWeave 的诞生离不开以下开源项目及其社区的长期积累与贡献。
 
-### Android Release 签名
+- **[SillyTavern](https://github.com/SillyTavern/SillyTavern)** — 为角色扮演、提示词编排与角色卡生态奠定了基础。
+- **[酒馆助手（Tavern Helper）](https://github.com/N0VI028/JS-Slash-Runner)** — 为前端卡交互与脚本扩展提供了丰富的可能性。
+- **[MVU](https://github.com/MagicalAstrogy/MagVarUpdate)** — 为变量管理与动态剧情交互提供了设计思路与技术参考。
 
-将[签名配置模板](app/key.properties.example)复制为 `app/key.properties`，填好后在 `app/` 下运行构建命令。未提供该文件时会生成未签名的 APK。
-
-```sh
-./kotlin build -m androidApp -p android -v release
-```
-
-## 插件开发
-
-插件系统处于**早期开发阶段**，API 尚未稳定。
-
-[插件开发指南](app/samples/README.md) · [TypeScript 类型声明](app/samples/lumina.d.ts)
+感谢所有为酒馆生态贡献角色卡、预设、脚本与工具的创作者。
 
 ## 许可证
 
-[MIT 许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
+LuminaWeave 采用 [MIT 许可证](LICENSE) 开源。
+
+项目使用的第三方组件与资源遵循各自的许可协议，详见[第三方声明](THIRD_PARTY_NOTICES.md)。

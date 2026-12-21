@@ -1,38 +1,18 @@
 # LuminaWeave 插件 SDK 1
 
-在「资料库 → 我的插件」安装可信来源的 ZIP，无需开启开发者模式。每个 ZIP 根目录只放 `manifest.json` 与清单声明的 JS 文件（支持可选 `modules` 列表按顺序前置加载，最后执行 `entry`）。安装包上限 3 MiB，清单上限 64 KiB，脚本总上限 2 MiB。编辑器可加载 [lumina.d.ts](lumina.d.ts)，打包时只带运行文件。
+## 插件开发概述
 
-角色书架和剧情阅读随应用提供，默认关闭。启用后，可在角色书架详情中选择「设为应用首页」，或在目标会话的「会话插件」中开启剧情阅读并选择显示方式。停用保留配置。外部插件需使用自己的 ID，不能覆盖内建插件。
+插件可以监听消息事件、自定义界面、参与提示词编排，也可以单独调用模型。普通插件用 JavaScript 编写，通过宿主提供的 `host` 注册回调。
 
-在「设置 → 开发者模式 → 日志查看器」查看插件和网页的运行记录。可按插件名、消息编号或级别筛选并复制。关闭开发者模式时清空记录。脚本可以使用 `console.log`、`console.warn` 和 `console.error` 调试，请勿输出凭据或完整聊天内容。
+> 插件形态和 API 仍在探索中。开发时可参考当前的 [TypeScript 类型声明](lumina.d.ts)和[插件架构](../../docs/architecture.md#插件系统)。
 
-## 酒馆网页适配包
+[快速开始](#快速开始) · [插件结构](#插件结构) · [接口与能力](#接口与能力) · [示例插件](#示例插件) · [酒馆兼容](#酒馆兼容)
 
-[内置酒馆兼容](../shared/composeResources/files/plugins/luminaweave.tavern)按运行时、酒馆助手、MVU 与网页识别分层组织，可在 `app/` 目录运行 `./scripts/pack-plugins.sh` 按清单打包成 ZIP，从「我的插件」更新。仅这个内置插件允许更新网页适配脚本。保留清单中的 ID、名称和权限，修改版本号。只声明 `message.read` 的旧包仍可识别网页。安装时会试运行示例，更新失败继续使用原版。点插件名称可从底部抽屉调整全局开关和网页设置，或恢复内置版。开关对所有会话生效，剧情变量仍按会话和分支保存。
+## 快速开始
 
-`host.onTavernPages` 接收当前回复经过变量和显示正则处理后的字符串，按出现顺序返回 `{start, end, html}` 数组。起止位置使用 JavaScript 字符串索引，包含起点、不包含终点。页面之间的正文由应用显示。例如输入「出发。<div>船票</div>抵达。」应返回一个覆盖整个 div 的片段。
+### 第一个插件
 
-### 酒馆助手
-
-Android 在酒馆网页的脚本前加载随应用提供的 jQuery、Lodash、js-yaml（同时提供 `YAML.parse`/`YAML.stringify`）、fast-json-patch、Zod（`z`/`Zod`）、Tailwind CSS 与轻量 `toastr`。内置适配包在网页片段的 `helper` 中提供初始化函数源码，参数为当前分支快照、页面所在消息的内部 ID 和动作回调，返回接收后续快照的函数。助手需要 `message.read`、`extension.write` 和 `draft.fill`。开启「限制酒馆网页访问对话」会关闭助手，jQuery 仍能离线使用。
-
-网页可通过 `TavernHelper` 或同名全局函数调用以下接口。
-
-- `initializeGlobal(name, value)` 发布当前网页的对象，`waitGlobalInitialized(name)` 可在发布前或发布后调用。`Mvu.getMvuData`、`Mvu.replaceMvuData` 和 `Mvu.getCurrentMvuData`、`Mvu.replaceCurrentMvuData` 直接使用现有聊天与楼层变量。网页可通过 `Mvu.events.VARIABLE_UPDATE_ENDED` 监听楼层数据更新。
-- `errorCatched(fn)` 包装同步或异步回调，向网页控制台记录异常并继续抛出原错误。开启开发者模式后可在日志查看器查看。
-- `getChatMessages` 支持从 0 开始的楼层号、负数、区间和角色筛选。`getCurrentMessageId` 返回网页所在楼层，`getLastMessageId` 返回当前路径最后一层。`SillyTavern` 直接展开并同时通过 `getContext()` 提供名字、消息、变量、扩展设置和事件；另提供版本查询、角色/人设/世界书读取与 `builtin` 辅助接口。
-- `getVariables`、`replaceVariables`、`updateVariablesWith`、`insertOrAssignVariables`、`insertVariables` 和 `deleteVariable` 支持多作用域深合并与路径删除。聊天变量可用 `{{getvar::名称}}` 读入后续提示词。`eventOn`、`eventOnce` 和 `eventOnButton` 可订阅 `tavern_events`、`iframe_events` 与按钮事件。
-- 点击时可用 `triggerSlash('/send …')` 或 `createChatMessages([{role: 'user', message: '…'}])` 填写空草稿。向 `#send_textarea` 写入内容并点击 `#send_but` 也会填写草稿。宿主不会替用户发送消息或触发生成。
-
-角色世界书中标题含 `[initvar]` 的条目（或开场白中的 `<initvar>`）提供初始 `stat_data`。条目可关闭提示词注入，整本书在会话中停用后不再读取。引擎按当前分支的角色消息重放 `<UpdateVariable>` 内的旧版命令与 `<JSONPatch>`/`<Json_patch>`，并支持卡片脚本、MVU 事件回调与 `registerMvuSchema` Zod 校验。
-
-正则替换模板中的 `<script>` 保留 `$$`，选择器 `$` 和 `$$` 可在同一页使用。`$1`、`$2` 等捕获组照常替换。
-
-导入[雾港领航员](tavern-page.json)并启用酒馆兼容，点「登船」后，状态栏应显示目的地，输入框应出现带航程的草稿。
-
-## 第一个插件
-
-下面的插件只用输入框中的查询，不读取聊天历史。在空目录中分别保存两个文件。
+「校对一句话」只将校对指令和用户输入的句子发送给模型，不读取聊天历史。在空目录中创建以下两个文件。
 
 `manifest.json`
 
@@ -62,9 +42,40 @@ host.onCompose(() => ({
 host.onResult(({ text }) => text.trim())
 ```
 
-在该目录运行 `zip -j proofread.zip manifest.json main.js`。在「资料库 → 我的插件」安装并启用。进入「会话选项 → 会话插件」，启用「校对一句话」，输入待校对的句子。预览中应有一条系统指令和一条用户输入。点击「发送插件请求」才会调用模型，关闭面板清除结果。
+### 打包与试用
 
-## 接口与边界
+在这两个文件所在的目录运行打包命令。
+
+```sh
+zip -j proofread.zip manifest.json main.js
+```
+
+1. 在「资料库 → 我的插件」中安装 `proofread.zip` 并启用，无需开启开发者模式。
+2. 打开「会话选项 → 会话插件」，启用「校对一句话」。
+3. 输入待校对的句子，点击「预览校对」。预览中应只有一条系统指令和一条用户输入。
+4. 点击「发送插件请求」才会调用当前聊天模型，可能产生费用。关闭面板后结果会清除。
+
+## 插件结构
+
+ZIP 根目录只放 `manifest.json` 和清单声明的 JavaScript 文件。安装包上限为 3 MiB，清单上限为 64 KiB，脚本总上限为 2 MiB。
+
+| 清单字段 | 用途 |
+| --- | --- |
+| `id`、`name`、`version`、`sdk` | 插件标识、显示名称、版本和 SDK 版本。外部插件使用自己的 ID，不能覆盖内置插件。 |
+| `modules`、`entry` | 按顺序加载可选的前置脚本，最后执行入口脚本。 |
+| `scope` | 选择应用级 `application`、会话级 `session` 或两者兼有的 `both`。 |
+| `declarations` | 声明需要的能力及用途。 |
+| `sessionEvents`、`views`、`prompt`、`requests` | 按需配置会话事件、界面、主聊天提示词和插件请求入口。 |
+
+### 安装与调试
+
+只安装可信来源的插件。确认安装后，应用使用固定样例试运行脚本。新装插件默认停用，同 ID 更新保留开关和会话选择。启用后可直接使用已声明且应用支持的能力，无需逐项授权。`host.hasPermission` 可查询某项能力是否可用。每次脚本执行限时 1 秒，异步等待上限 2 秒，QuickJS 内存限制 16 MiB。
+
+在「设置 → 开发者选项」开启开发者模式，进入「日志查看器」按插件名、消息编号或级别筛选日志。关闭开发者模式会清空日志。可用 `console.log`、`console.warn` 和 `console.error` 调试，请勿记录凭据或完整聊天内容。
+
+## 接口与能力
+
+### 接口与边界
 
 | 注册入口 | 作用范围与数据 | 示例 |
 | --- | --- | --- |
@@ -75,8 +86,53 @@ host.onResult(({ text }) => text.trim())
 | `prompt.scanAfterRegex` | 在会话中启用并声明 `prompt.compose` 后，主聊天世界书按提示词正则处理后的消息扫描。无需声明界面或读取正文，局部书目仍使用原文。 | `"prompt": {"scanAfterRegex": true}` |
 | `onCompose`、`onResult` | 用 `requests` 声明按钮。`prompt.compose` 允许组合，派生另需 `message.read`，显式发送另需 `model.request`。结果回调只接收入口 ID 与本次回答。 | [港城地图](harbor-map/main.js) |
 
-- **能力和生命周期。** 确认安装后，应用使用固定样例试运行脚本。新装插件默认停用，同 ID 更新保留开关和会话选择。启用后可直接使用已声明且应用支持的能力，无需逐项授权。`host.hasPermission` 可查询某项能力是否可用。每次脚本执行限时 1 秒，异步等待上限 2 秒，QuickJS 内存限制 16 MiB。
-- **界面。** `views` 可声明 `home`、`reply`、`chat`。以 `body` 提供原生组件树，返回 `null` 可跳过渲染。首页与会话内容区可附加离线 HTML。Web 页面用 `lumina://action/0` 引用当前布局的第一个动作。首页可打开角色，回复和会话可在声明 `draft.fill` 后填入空草稿。模型文本应按纯文本展示。
-- **编排。** `base: "chat"` 可用一次 `{ type: "base" }` 展开主组合并去除原回复格式，用 `recent` 限制历史。`base: "empty"` 仅使用插件声明的组件。宿主在末尾追加查询一次，发送前核对插件状态、能力、模型、分支、预算和预览内容。
-- **局部规则。** 在 `onCompose` 返回值中加入 `regex_scripts`，按列表顺序处理本次组合。作用位置 1、2、5、6 分别对应用户输入、角色回复、世界书、思考标签。局部 `worldBook` 的主关键词支持 `/dock/i`，条目可用 `use_regex: false` 强制字面匹配，或用 `matchWholeWords: true` 限制整词。独立请求不继承全局、预设或角色正则，派生请求在这些规则之后执行插件规则。
-- **兼容范围。** 主脚本使用 QuickJS。Web 页面内的 JS 与主脚本分开运行。Desktop 使用原生布局。编辑事件目前只支持标题扩展。一个插件在每条消息上共用一份扩展，需要独立保存时间线和结构化对白时使用不同插件 ID。
+### 界面与交互
+
+`views` 可声明 `home`、`reply`、`chat`。以 `body` 提供原生组件树，返回 `null` 可跳过渲染。首页与会话内容区可附加离线 HTML。Web 页面用 `lumina://action/0` 引用当前布局的第一个动作。首页可打开角色，回复和会话可在声明 `draft.fill` 后填入空草稿。模型文本应按纯文本展示。
+
+主脚本使用 QuickJS。Web 页面内的 JS 与主脚本分开运行。桌面端 使用原生布局。编辑事件目前只支持标题扩展。一个插件在每条消息上共用一份扩展，需要独立保存时间线和结构化对白时使用不同插件 ID。
+
+### 提示词与模型请求
+
+`base: "chat"` 可用一次 `{ type: "base" }` 展开主组合并去除原回复格式，用 `recent` 限制历史。`base: "empty"` 仅使用插件声明的组件。宿主在末尾追加查询一次，发送前核对插件状态、能力、模型、分支、预算和预览内容。
+
+在 `onCompose` 返回值中加入 `regex_scripts`，按列表顺序处理本次组合。作用位置 1、2、5、6 分别对应用户输入、角色回复、世界书、思考标签。局部 `worldBook` 的主关键词支持 `/dock/i`，条目可用 `use_regex: false` 强制字面匹配，或用 `matchWholeWords: true` 限制整词。独立请求不继承全局、预设或角色正则，派生请求在这些规则之后执行插件规则。
+
+## 示例插件
+
+| 示例 | 适合了解 |
+| --- | --- |
+| [剧情时间线](timeline/) | 监听消息编辑，提取首行并保存标题。 |
+| [会话时间线](timeline-session/) | 在启用或手动刷新时补齐待更新的标题。 |
+| [Kotlin/JS 时间线](timeline-kotlin/) | 用 Kotlin 声明宿主接口。打包前需将源码编译为 `main.js`。 |
+| [港城地图](harbor-map/) | 通过局部世界书对比独立请求与派生请求。 |
+| [角色书架](../shared/composeResources/files/plugins/luminaweave.role-shelf/) | 用角色列表构建首页，点击封面打开角色。 |
+| [剧情阅读](../shared/composeResources/files/plugins/luminaweave.visual-novel/) | 组合提示词、结构化回复与交互按钮。 |
+
+三个时间线示例共用 `example.timeline`，安装另一版本会更新同一插件。角色书架和剧情阅读随应用提供，默认关闭。启用后，可在角色书架详情中选择「设为应用首页」，或在「会话插件」中选择剧情阅读的显示方式。停用后保留配置。
+
+## 酒馆兼容
+
+### 酒馆网页适配包
+
+[内置酒馆兼容](../shared/composeResources/files/plugins/luminaweave.tavern)按运行时、酒馆助手、MVU 与网页识别分层组织，可在 `app/` 目录运行 `./scripts/pack-plugins.sh` 按清单打包成 ZIP，从「我的插件」更新。仅这个内置插件允许更新网页适配脚本。保留清单中的 ID、名称和权限，修改版本号。只声明 `message.read` 的旧包仍可识别网页。安装时会试运行示例，更新失败继续使用原版。点插件名称可从底部抽屉调整全局开关和网页设置，或恢复内置版。开关对所有会话生效，剧情变量仍按会话和分支保存。
+
+`host.onTavernPages` 接收当前回复经过变量和显示正则处理后的字符串，按出现顺序返回 `{start, end, html}` 数组。起止位置使用 JavaScript 字符串索引，包含起点、不包含终点。页面之间的正文由应用显示。例如输入`出发。<div>船票</div>抵达。`应返回一个覆盖整个 div 的片段。
+
+### 酒馆助手
+
+Android 在酒馆网页的脚本前加载随应用提供的 jQuery、Lodash、js-yaml（同时提供 `YAML.parse`/`YAML.stringify`）、fast-json-patch、Zod（`z`/`Zod`）、Tailwind CSS 与轻量 `toastr`。内置适配包在网页片段的 `helper` 中提供初始化函数源码，参数为当前分支快照、页面所在消息的内部 ID 和动作回调，返回接收后续快照的函数。助手需要 `message.read`、`extension.write` 和 `draft.fill`。开启「限制酒馆网页访问对话」会关闭助手，jQuery 仍能离线使用。
+
+网页可通过 `TavernHelper` 或同名全局函数调用以下接口。
+
+- `initializeGlobal(name, value)` 发布当前网页的对象，`waitGlobalInitialized(name)` 可在发布前或发布后调用。`Mvu.getMvuData`、`Mvu.replaceMvuData` 和 `Mvu.getCurrentMvuData`、`Mvu.replaceCurrentMvuData` 直接使用现有聊天与楼层变量。网页可通过 `Mvu.events.VARIABLE_UPDATE_ENDED` 监听楼层数据更新。
+- `errorCatched(fn)` 包装同步或异步回调，向网页控制台记录异常并继续抛出原错误。开启开发者模式后可在日志查看器查看。
+- `getChatMessages` 支持从 0 开始的楼层号、负数、区间和角色筛选。`getCurrentMessageId` 返回网页所在楼层，`getLastMessageId` 返回当前路径最后一层。`SillyTavern` 直接展开并同时通过 `getContext()` 提供名字、消息、变量、扩展设置和事件。另提供版本查询、角色/人设/世界书读取与 `builtin` 辅助接口。
+- `getVariables`、`replaceVariables`、`updateVariablesWith`、`insertOrAssignVariables`、`insertVariables` 和 `deleteVariable` 支持多作用域深合并与路径删除。聊天变量可用 `{{getvar::名称}}` 读入后续提示词。`eventOn`、`eventOnce` 和 `eventOnButton` 可订阅 `tavern_events`、`iframe_events` 与按钮事件。
+- 点击时可用 `triggerSlash('/send …')` 或 `createChatMessages([{role: 'user', message: '…'}])` 填写空草稿。向 `#send_textarea` 写入内容并点击 `#send_but` 也会填写草稿。宿主不会替用户发送消息或触发生成。
+
+角色世界书中标题含 `[initvar]` 的条目（或开场白中的 `<initvar>`）提供初始 `stat_data`。条目可关闭提示词注入，整本书在会话中停用后不再读取。引擎按当前分支的角色消息重放 `<UpdateVariable>` 内的旧版命令与 `<JSONPatch>`/`<Json_patch>`，并支持卡片脚本、MVU 事件回调与 `registerMvuSchema` Zod 校验。
+
+正则替换模板中的 `<script>` 保留 `$$`，选择器 `$` 和 `$$` 可在同一页使用。`$1`、`$2` 等捕获组照常替换。
+
+导入[雾港领航员](tavern-page.json)并启用酒馆兼容，点「登船」后，状态栏应显示目的地，输入框应出现带航程的草稿。
