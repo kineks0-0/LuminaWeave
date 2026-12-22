@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.ui.art
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.use
 import androidx.compose.ui.geometry.Rect
@@ -38,6 +39,29 @@ class WallpaperTest {
         val square = IntSize(100, 100)
         assertEquals(Color.Red, image.edgeColor(square, true))
         assertEquals(Color.Blue, image.edgeColor(square, false))
+    }
+
+    @Test
+    fun previewBlurFadesAlongBothGradients() {
+        val edge = EdgeGradient(Color.Red.toArgb(), opacity = 0f)
+        ImageComposeScene(100, 200) {
+            WallpaperPreview(Wallpaper(null, WallpaperStyle(top = edge, bottom = edge))) {
+                Box(Modifier.fillMaxSize().background(Color.Black).drawBehind {
+                    drawRect(Color.White, size = size.copy(width = size.width / 2))
+                })
+            }
+        }.use { scene ->
+            scene.render(0L).use { frame ->
+                val pixels = frame.toComposeImageBitmap().toPixelMap()
+                for (y in listOf(0, 199)) {
+                    val middle = if (y == 0) 10 else 189
+                    assertEquals(pixels[51, y].green, pixels[51, y].red)
+                    assertTrue(pixels[51, y].green > pixels[51, middle].green)
+                    assertTrue(pixels[51, middle].green > .09f)
+                }
+                assertEquals(Color.Black, pixels[51, 100])
+            }
+        }
     }
 
     @Test
@@ -126,6 +150,7 @@ class WallpaperTest {
             toggle("渐变与应用范围")
             assertEquals(2, nodes("100%").size)
             toggle("顶栏渐变")
+            assertEquals(1, nodes("模糊").size)
             assertEquals(1, nodes("自定义颜色").size)
             toggle("输入框渐变")
             assertTrue(nodes("自定义颜色").isEmpty())
@@ -199,6 +224,15 @@ class WallpaperTest {
         assertEquals(WallpaperStyle(.6f, EdgeGradient(), EdgeGradient()), changed.style)
         assertEquals(Wallpaper(null, WallpaperStyle(.6f)), wall.withPicture(null))
         assertEquals(Wallpaper(null, WallpaperStyle(.6f)), changed.withPicture(null))
+    }
+
+    @Test
+    fun blurIsSavedIndependentlyOfGradientColors() {
+        val style = WallpaperStyle(topBlur = .6f, bottomBlur = 0f)
+        assertEquals(style, WallpaperStyle.read(style.payload()))
+        val transparent = style.copy(top = EdgeGradient(opacity = 0f))
+        assertEquals(transparent, WallpaperStyle.read(transparent.payload()))
+        assertEquals(1f, WallpaperStyle.read("""{"shade":0.35,"top":{"opacity":0}}""").topBlur)
     }
 
     @Test

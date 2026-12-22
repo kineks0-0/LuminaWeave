@@ -7,7 +7,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -69,7 +76,68 @@ internal fun WallpaperLayer(wall: Wallpaper, sampled: (Pair<Color, Color>) -> Un
     }
 }
 
-internal data class ChatBarColors(val top: Color, val bottom: Color)
+internal class BarSource(val layer: GraphicsLayer) {
+    var origin by mutableStateOf(Offset.Zero)
+
+    fun capture() = Modifier.onGloballyPositioned { origin = it.positionInRoot() }.drawWithContent {
+        layer.record { this@drawWithContent.drawContent() }
+        drawLayer(layer)
+    }
+}
+
+@Composable
+internal fun rememberBarSource(): BarSource? {
+    if (!BlurEffect(1f, 1f).isSupported()) return null
+    val layer = rememberGraphicsLayer()
+    return remember(layer) { BarSource(layer) }
+}
+
+@Composable
+internal fun Modifier.barBackdrop(
+    top: Boolean, bars: ChatBarColors, source: BarSource?, preview: Boolean = false
+): Modifier {
+    val color = if (top) bars.top else bars.bottom
+    val blur = if (top) bars.topBlur else bars.bottomBlur
+    fun brush(tint: Color): Brush {
+        if (!preview) return barGradient(top, tint)
+        val edge = tint.copy(alpha = tint.alpha * .45f)
+        val clear = tint.copy(alpha = 0f)
+        return Brush.verticalGradient(if (top) listOf(edge, clear) else listOf(clear, edge))
+    }
+    val gradient = brush(color)
+    if (source == null || blur == 0f) return background(gradient)
+    val mask = brush(Color.Black.copy(alpha = blur))
+    val surface = PageSurface
+    val blurred = rememberGraphicsLayer()
+    val masked = rememberGraphicsLayer()
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    return onGloballyPositioned { origin = it.positionInRoot() }.drawWithContent {
+        val radius = 12.dp.toPx()
+        blurred.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+        blurred.record {
+            fun paint(input: BarSource) {
+                val offset = input.origin - origin
+                translate(offset.x, offset.y) { drawLayer(input.layer) }
+            }
+            drawRect(surface)
+            bars.wallpaper?.let { paint(it) }
+            paint(source)
+        }
+        masked.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+        masked.record {
+            drawLayer(blurred)
+            drawRect(mask, blendMode = BlendMode.DstIn)
+        }
+        // 复用模糊层，将混合权重从 a 提高到 1 - (1 - a)²，保留透明边界。
+        repeat(2) { drawLayer(masked) }
+        drawRect(gradient)
+        drawContent()
+    }
+}
+
+internal data class ChatBarColors(
+    val top: Color, val bottom: Color, val topBlur: Float, val bottomBlur: Float, val wallpaper: BarSource? = null
+)
 
 internal val LocalChatBars = compositionLocalOf<ChatBarColors?> { null }
 
@@ -88,7 +156,8 @@ internal fun chatBarColors(
         if (edge == null) return surface
         return (edge.color?.let { Color(it) } ?: sample ?: surface).copy(alpha = edge.opacity)
     }
-    return ChatBarColors(tint(style?.top, samples?.first), tint(style?.bottom, samples?.second))
+    return ChatBarColors(tint(style?.top, samples?.first), tint(style?.bottom, samples?.second),
+        style?.topBlur ?: 1f, style?.bottomBlur ?: 1f)
 }
 
 private fun Color.topEdge() = copy(alpha = .94f * alpha)
@@ -99,7 +168,7 @@ internal fun lightStatusIcons(top: Color, sample: Color?, shade: Float, surface:
     return status.contrast(Color.White) > status.contrast(Color.Black)
 }
 
-internal fun barGradient(top: Boolean, color: Color): Brush {
+private fun barGradient(top: Boolean, color: Color): Brush {
     val clear = color.copy(alpha = 0f)
     return if (top) Brush.verticalGradient(
         0f to color.topEdge(), .68f to color.copy(alpha = .72f * color.alpha), 1f to clear
@@ -111,17 +180,16 @@ internal fun barGradient(top: Boolean, color: Color): Brush {
 @Composable
 internal fun WallpaperPreview(wall: Wallpaper, content: @Composable () -> Unit = {}) = LuminaTheme(wallpaperColors(wall.style)) {
     var samples by remember(wall.picture) { mutableStateOf<Pair<Color, Color>?>(null) }
-    Box(Modifier.fillMaxWidth().heightIn(min = 156.dp).background(PageSurface)) {
-        Box(Modifier.matchParentSize()) { WallpaperLayer(wall) { samples = it } }
-        content()
+    Box(Modifier.fillMaxWidth().background(PageSurface)) {
+        val source = rememberBarSource()
+        Box(Modifier.fillMaxWidth().heightIn(min = 156.dp).then(source?.capture() ?: Modifier)) {
+            Box(Modifier.matchParentSize()) { WallpaperLayer(wall) { samples = it } }
+            content()
+        }
         val bars = chatBarColors(wall.style, samples)
         val edge = Modifier.fillMaxWidth().height(20.dp)
-        Spacer(edge.align(Alignment.TopCenter).background(Brush.verticalGradient(
-            0f to bars.top.copy(alpha = bars.top.alpha * .45f), 1f to bars.top.copy(alpha = 0f)
-        )))
-        Spacer(edge.align(Alignment.BottomCenter).background(Brush.verticalGradient(
-            0f to bars.bottom.copy(alpha = 0f), 1f to bars.bottom.copy(alpha = bars.bottom.alpha * .45f)
-        )))
+        Spacer(edge.align(Alignment.TopCenter).barBackdrop(true, bars, source, preview = true))
+        Spacer(edge.align(Alignment.BottomCenter).barBackdrop(false, bars, source, preview = true))
     }
 }
 
@@ -202,6 +270,16 @@ private fun GradientEditor(wall: Wallpaper, top: Boolean, edge: EdgeGradient?, u
         SegmentTab("自动", mode == 1, enabled = wall.picture != null) { color(null) }
         SegmentTab("手动", mode == 2) { color(edge?.color ?: Color.Black.toArgb()) }
     }
+    val surface = wallpaperColors(style).page
+    GradientSlider("不透明度", edge?.opacity ?: 1f) {
+        val current = edge ?: EdgeGradient(surface.toArgb())
+        update(changed(current.copy(opacity = it)))
+    }
+    if (BlurEffect(1f, 1f).isSupported()) {
+        GradientSlider("模糊", if (top) style.topBlur else style.bottomBlur) {
+            update(if (top) style.copy(topBlur = it) else style.copy(bottomBlur = it))
+        }
+    }
     val rgb = edge?.color
     if (rgb != null) {
         var picking by remember { mutableStateOf(false) }
@@ -220,11 +298,14 @@ private fun GradientEditor(wall: Wallpaper, top: Boolean, edge: EdgeGradient?, u
             WallpaperPreview(wall.copy(style = changed(edge.copy(color = it))))
         }
     }
-    if (edge != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("不透明度", style = RowTextStyle)
-        Slider(edge.opacity, { update(changed(edge.copy(opacity = it))) },
-            Modifier.weight(1f).semantics { contentDescription = "渐变不透明度" })
-        Text("${(edge.opacity * 100).roundToInt()}%", Modifier.widthIn(min = 44.dp), style = NoteTextStyle)
+}
+
+@Composable
+private fun GradientSlider(label: String, value: Float, update: (Float) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.widthIn(min = 64.dp), style = RowTextStyle)
+        Slider(value, update, Modifier.weight(1f).semantics { contentDescription = "渐变$label" })
+        Text("${(value * 100).roundToInt()}%", Modifier.widthIn(min = 44.dp), style = NoteTextStyle)
     }
 }
 

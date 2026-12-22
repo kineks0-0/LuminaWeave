@@ -35,7 +35,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
-import io.github.kineks0_0.luminaweave.ui.art.barGradient
+import io.github.kineks0_0.luminaweave.ui.art.chatBarColors
+import io.github.kineks0_0.luminaweave.ui.art.barBackdrop
+import io.github.kineks0_0.luminaweave.ui.art.rememberBarSource
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalFocusManager
@@ -119,19 +121,20 @@ private fun ChatBody(
         focus.clearFocus()
         state.panel = next
     }
-    val barColors = LocalChatBars.current
+    val barColors = LocalChatBars.current ?: chatBarColors(null, null)
+    val source = rememberBarSource()
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            val backdrop = Modifier.background(barGradient(true, barColors?.top ?: PageSurface))
+            val backdrop = Modifier.barBackdrop(true, barColors, source)
             Column(backdrop.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
                 ChatHeader(state, chat, ready, openDrawer, ::panel)
                 if (ready) key(chat.id, chat.active.id) { StoryStatus(chat.storyVariables) }
             }
         },
         bottomBar = {
-            val backdrop = Modifier.background(barGradient(false, barColors?.bottom ?: PageSurface))
+            val backdrop = Modifier.barBackdrop(false, barColors, source)
             Column(backdrop.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
                 val budget = if (ready) rememberDraftBudget(chat) else null
                 if (ready) ComposerNotices(chat, budget) { panel(Panel.Usage) }
@@ -149,7 +152,7 @@ private fun ChatBody(
         val top = bars.calculateTopPadding()
         val bottom = bars.calculateBottomPadding()
         val mvu = LocalTavernPanel.current?.takeIf { it.available }
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize().then(source?.capture() ?: Modifier)) {
             if (!ready) return@BoxWithConstraints
             // 从列表进入时，首帧先布局标题和输入框，消息列表在淡入前的下一帧测量。
             val settled = LocalChatSettled.current
