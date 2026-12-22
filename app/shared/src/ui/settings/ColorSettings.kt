@@ -162,7 +162,7 @@ internal fun PaintRow(
 }
 
 @Composable
-private fun ColorRow(
+internal fun ColorRow(
     title: String, custom: Int, color: Color, save: (Int) -> Unit, enabled: Boolean = true, sample: @Composable (Int) -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
@@ -212,6 +212,6 @@ private fun ColorRow(
 }
 
 @Composable
-private fun Swatch(color: Color) {
+internal fun Swatch(color: Color) {
     Spacer(Modifier.size(26.dp).background(color, CircleShape).border(1.dp, Ink.copy(alpha = .16f), CircleShape))
 }

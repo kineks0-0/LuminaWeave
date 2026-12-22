@@ -1,6 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.chat
 
-import io.github.kineks0_0.luminaweave.ui.art.ChatBackground
+import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.art.LocalArtState
 import io.github.kineks0_0.luminaweave.ui.plugins.FloatingTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernPanel
@@ -34,7 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import io.github.kineks0_0.luminaweave.ui.art.barGradient
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalFocusManager
@@ -118,23 +119,20 @@ private fun ChatBody(
         focus.clearFocus()
         state.panel = next
     }
-    val surface = PageSurface
-    val clear = surface.copy(alpha = 0f)
+    val barColors = LocalChatBars.current
     Scaffold(
-        containerColor = surface,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            Column(Modifier.background(Brush.verticalGradient(
-                0f to surface.copy(alpha = .94f), .68f to surface.copy(alpha = .72f), 1f to clear
-            )).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
+            val backdrop = Modifier.background(barGradient(true, barColors?.top ?: PageSurface))
+            Column(backdrop.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
                 ChatHeader(state, chat, ready, openDrawer, ::panel)
                 if (ready) key(chat.id, chat.active.id) { StoryStatus(chat.storyVariables) }
             }
         },
         bottomBar = {
-            Column(Modifier.background(Brush.verticalGradient(
-                0f to clear, .32f to surface.copy(alpha = .78f), 1f to surface
-            )).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
+            val backdrop = Modifier.background(barGradient(false, barColors?.bottom ?: PageSurface))
+            Column(backdrop.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
                 val budget = if (ready) rememberDraftBudget(chat) else null
                 if (ready) ComposerNotices(chat, budget) { panel(Panel.Usage) }
                 MessageComposer(chat, ready, state.compactComposer, state.viewModelScope,
@@ -153,7 +151,6 @@ private fun ChatBody(
         val mvu = LocalTavernPanel.current?.takeIf { it.available }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             if (!ready) return@BoxWithConstraints
-            ChatBackground(state, chat)
             // 从列表进入时，首帧先布局标题和输入框，消息列表在淡入前的下一帧测量。
             val settled = LocalChatSettled.current
             var showMessages by remember { mutableStateOf(settled) }

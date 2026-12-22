@@ -18,10 +18,10 @@ import io.github.kineks0_0.luminaweave.app.*
 import io.github.kineks0_0.luminaweave.app.plugins.imageDescriptions
 import io.github.kineks0_0.luminaweave.domain.character.*
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
-import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.platform.cropAvatar
 import io.github.kineks0_0.luminaweave.ui.components.*
+import io.github.kineks0_0.luminaweave.ui.settings.ChatSample
 import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CancellationException
@@ -208,14 +208,6 @@ internal fun ArtEditor(
 }
 
 @Composable
-internal fun ChatBackground(state: AppState, chat: Conversation) {
-    val wall = state.art.wallpaper(chat) ?: state.art.wallpaper(chat, true) ?: return
-    val image = wall.picture ?: return
-    Picture(image, Modifier.fillMaxSize(), fill = true)
-    Box(Modifier.fillMaxSize().background(PageSurface.copy(alpha = wall.shade)))
-}
-
-@Composable
 internal fun WallpaperSettings(state: AppState) {
     var edit by remember { mutableStateOf(false) }
     val art = state.art
@@ -235,7 +227,6 @@ internal fun WallpaperSettings(state: AppState) {
     var choosePicture by remember { mutableStateOf(false) }
     var wall by remember { mutableStateOf(current ?: inherited ?: Wallpaper(null)) }
     var generate by remember { mutableStateOf(false) }
-    var roleDefault by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     fun selectPicture(image: LibraryImage) {
         choosePicture = false
@@ -247,16 +238,20 @@ internal fun WallpaperSettings(state: AppState) {
     }
     val pick = rememberCoverPicker {
         failed = it == null
-        if (it != null) wall = wall.copy(picture = it)
+        if (it != null) wall = wall.withPicture(it)
     }
     ArtSheet("对话背景", { edit = false }) {
-        wall.picture?.let {
-            Box(Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(PanelRadius))) {
-                Picture(it, Modifier.matchParentSize(), fill = true)
-                Box(Modifier.matchParentSize().background(PageSurface.copy(alpha = wall.shade)))
+        val shape = RoundedCornerShape(PanelRadius)
+        Box(Modifier.fillMaxWidth().clip(shape).background(PageSurface).border(1.dp, Soft, shape)) {
+            WallpaperPreview(wall) {
+                Box(Modifier.heightIn(min = 156.dp).padding(16.dp), contentAlignment = Alignment.Center) {
+                    ChatSample()
+                }
             }
+        }
+        if (wall.picture != null) {
             Text("遮罩深浅", style = NoteTextStyle)
-            Slider(wall.shade, { value -> wall = wall.copy(shade = value) })
+            Slider(wall.style.shade, { value -> wall = wall.copy(style = wall.style.copy(shade = value)) })
         }
         FlowRow {
             TextButton({
@@ -264,17 +259,12 @@ internal fun WallpaperSettings(state: AppState) {
             }, enabled = pictures.isNotEmpty()) { Text("角色图片") }
             TextButton(pick) { Text("本地图片") }
             TextButton({ generate = true }) { Text("生成背景") }
-            TextButton({ wall = Wallpaper(null) }) { Text("纯色") }
+            TextButton({ wall = wall.withPicture(null) }) { Text("纯色") }
         }
         if (failed) Text("无法读取图片", color = MaterialTheme.colorScheme.error)
-        SwitchRow("设为角色默认背景", roleDefault) { roleDefault = it }
-        Row {
-            if (current != null) TextButton({ art.setWall(chat, null); edit = false }) { Text("恢复角色默认") }
-            Spacer(Modifier.weight(1f))
-            Button({ art.setWall(chat, wall, roleDefault); edit = false }) { Text("应用") }
-        }
+        WallpaperActions(state, wall, { wall = it }) { edit = false }
     }
     if (choosePicture) RolePictures(pictures, { choosePicture = false }, ::selectPicture)
     if (generate) ArtEditor(state, role, "生成背景", refs.selected(role),
-        close = { generate = false }) { wall = wall.copy(picture = it) }
+        close = { generate = false }) { wall = wall.withPicture(it) }
 }

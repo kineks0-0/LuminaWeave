@@ -17,8 +17,10 @@ import androidx.compose.ui.tooling.preview.Preview
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         var darkBars = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.BLACK) { darkBars }
-        enableEdgeToEdge(bars, bars)
+        var lightStatusIcons: Boolean? = null
+        val status = SystemBarStyle.auto(Color.TRANSPARENT, Color.BLACK) { lightStatusIcons ?: darkBars }
+        val navigation = SystemBarStyle.auto(Color.TRANSPARENT, Color.BLACK) { darkBars }
+        enableEdgeToEdge(status, navigation)
         val preferences = getSharedPreferences("onboarding", MODE_PRIVATE)
         super.onCreate(savedInstanceState)
         // 列表回收聚焦的 WebView 时，由容器接收回退焦点，避免在测量中再次搜索列表。
@@ -42,7 +44,11 @@ class MainActivity : ComponentActivity() {
                 onReady = { reportFullyDrawn() },
                 onDarkThemeChanged = { dark ->
                     darkBars = dark
-                    enableEdgeToEdge(bars, bars)
+                    enableEdgeToEdge(status, navigation)
+                },
+                onStatusBarIconsChanged = { light ->
+                    lightStatusIcons = light
+                    enableEdgeToEdge(status, navigation)
                 }
             ) {
                 preferences.edit().putBoolean("seen", true).apply()

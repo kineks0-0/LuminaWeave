@@ -203,7 +203,7 @@ class ArtIntegrationTest {
         reopen(path) { state ->
             val chat = state.chats.first { it.title == "东岸来信" }
             val role = chat.role
-            val wall = Wallpaper(null, .65f)
+            val wall = Wallpaper(null, WallpaperStyle(.65f, EdgeGradient(), EdgeGradient(-1, .3f)))
             val ref = state.art.refs(role.id).pictures.single()
             state.art.setWall(chat, assertNotNull(wall.withRolePicture(role, ref)), true)
             state.art.setWall(chat, assertNotNull(wall.withRolePicture(role, assertNotNull(role.avatar))))
@@ -212,7 +212,8 @@ class ArtIntegrationTest {
         reopen(path) { state ->
             val chat = state.chats.first { it.title == "东岸来信" }
             val wall = assertNotNull(state.art.wallpaper(chat))
-            assertEquals(.65f, wall.shade)
+            assertEquals(WallpaperStyle(.65f, EdgeGradient(), EdgeGradient()), wall.style)
+            assertEquals(wall.style, state.art.wallpaper(chat, true)?.style)
             assertContentEquals(avatar, wall.picture?.read())
             assertContentEquals(reference, state.art.wallpaper(chat, true)?.picture?.read())
         }

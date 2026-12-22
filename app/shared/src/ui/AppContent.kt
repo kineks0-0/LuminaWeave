@@ -21,7 +21,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.RectangleShape
+import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
+import io.github.kineks0_0.luminaweave.ui.art.WallpaperLayer
+import io.github.kineks0_0.luminaweave.ui.art.chatBarColors
+import io.github.kineks0_0.luminaweave.ui.art.lightStatusIcons
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
@@ -84,7 +90,7 @@ internal val Transition<Tab>.chatSettled: Boolean
 @Composable
 internal fun AppContent(
     state: AppState, dark: Boolean, recoveryActions: (@Composable () -> Unit)? = null,
-    onWelcomeClosed: () -> Unit
+    onStatusBarIconsChanged: (Boolean?) -> Unit = {}, onWelcomeClosed: () -> Unit
 ) {
     LuminaTheme(dark, state.styles) {
         val colors = MaterialTheme.colorScheme
@@ -156,6 +162,10 @@ internal fun AppContent(
             if (state.tab == Tab.Chat) state.showingConversation = false
             else state.tab = Tab.Chat
         }
+        val chat = state.currentOrNull?.takeIf { ready && root == Tab.Chat && (home == null || state.showingConversation) }
+        val wall = chat?.let { state.art.wallpaper(it) ?: state.art.wallpaper(it, true) }
+        var samples by remember(wall?.picture) { mutableStateOf<Pair<Color, Color>?>(null) }
+        val bars = chatBarColors(wall?.style, samples)
         val tabContent: @Composable (Tab) -> Unit = { tab ->
             when (tab) {
                 Tab.Chat -> {
@@ -164,7 +174,8 @@ internal fun AppContent(
                         scope.launch { drawer.open() }
                     }
                     if (home != null && !state.showingConversation) PluginHome(state, home, openDrawer)
-                    else CompositionLocalProvider(LocalChatSettled provides chatSettled, LocalTavernPanel provides tavernPanel) {
+                    else CompositionLocalProvider(LocalChatSettled provides chatSettled, LocalTavernPanel provides tavernPanel,
+                        LocalChatBars provides bars) {
                         ChatScreen(state, overview = { state.panel = Panel.Overview }, openDrawer = openDrawer)
                     }
                 }
@@ -202,13 +213,15 @@ internal fun AppContent(
                 (home == null || state.showingConversation) && !state.storageFailed && !state.operationFailed
             val safeSides = when {
                 !edgeChat -> WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical
-                state.showNav -> WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
                 else -> WindowInsetsSides.Horizontal
             }
             Box(Modifier.fillMaxSize().background(PageSurface)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(safeSides)).imePadding(),
                 contentAlignment = Alignment.TopCenter) {
-                Column(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) {
+                val bounds = Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()
+                if (wall != null) Box(bounds) { WallpaperLayer(wall) { samples = it } }
+                val bottomInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+                Column(bounds) {
                     if (ready && state.storageFailed) {
                         Text("本地保存失败，请先保留未保存的内容。", Modifier.padding(12.dp), color = colors.error)
                     } else if (state.operationFailed) {
@@ -217,7 +230,9 @@ internal fun AppContent(
                             TextButton(state::dismissStorageError) { Text("关闭") }
                         }
                     }
-                    tabs.FadeThrough(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = contentAlpha },
+                    val page = Modifier.weight(1f).fillMaxWidth()
+                    val content = if (state.showNav) page.consumeWindowInsets(bottomInset) else page
+                    tabs.FadeThrough(content.graphicsLayer { alpha = contentAlpha },
                         fromDrawer = root == drawerTab) { tab ->
                         if (!ready && (tab != Tab.Chat || !showChat)) {
                             LoadingContent()
@@ -231,7 +246,9 @@ internal fun AppContent(
                         state.showNav,
                         Modifier.graphicsLayer { alpha = navAlpha }
                     ) {
-                        Navigation(state.tab) {
+                        val tint = if (wall?.style?.bottom == null) Muted
+                            else bars.bottom.compositeOver(PageSurface).foreground()
+                        Navigation(state.tab, bars.bottom, tint) {
                             focus.clearFocus()
                             if (it == Tab.Chat) state.showingConversation = false
                             state.tab = it
@@ -257,6 +274,11 @@ internal fun AppContent(
             Panel.Preset, Panel.Books -> panel.takeIf { state.tab == Tab.Settings }
             else -> null
         }
+        val lightIcons = if (wall?.style?.top != null && subpage == null && detail == null && !editing &&
+            panel == null && !drawer.isOpen && !state.storageFailed && !state.operationFailed) {
+            lightStatusIcons(bars.top, samples?.first, wall.style.shade, PageSurface)
+        } else null
+        LaunchedEffect(lightIcons) { onStatusBarIconsChanged(lightIcons) }
         DetailOverlay(detail) { page ->
             when (page) {
                 Panel.Role -> RolePanel(state, closeDrawer)
@@ -306,9 +328,11 @@ private fun LoadingContent() {
 }
 
 @Composable
-private fun Navigation(current: Tab, select: (Tab) -> Unit) {
+private fun Navigation(current: Tab, background: Color, tint: Color, select: (Tab) -> Unit) {
     // 点击区上下各比胶囊多 4 dp，胶囊下沿距安全区底部 12 dp。
-    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.Xxl.size)
+    Row(Modifier.fillMaxWidth().background(background)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+        .padding(horizontal = Spacing.Xxl.size)
         .padding(top = Spacing.Xxs.size, bottom = Spacing.Sm.size)
         .selectionPill(current.ordinal, Tab.entries.size.toFloat(), SelectionColor, maxSize = NavigationPillSize)) {
         for (tab in Tab.entries) {
@@ -336,7 +360,7 @@ private fun Navigation(current: Tab, select: (Tab) -> Unit) {
                         else -> Modifier
                     }),
                 contentAlignment = Alignment.Center
-            ) { Glyph(icon, tab.label, tint = if (selected) SelectionColor.foreground() else Muted) }
+            ) { Glyph(icon, tab.label, tint = if (selected) SelectionColor.foreground() else tint) }
         }
     }
 }

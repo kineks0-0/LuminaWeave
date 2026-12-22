@@ -77,7 +77,11 @@ internal fun ReplyArt(chat: Conversation, message: ChatMessage) {
                     val bytes = image.read()
                     if (bytes == null) failed = true else export("插图-${message.id}") { portraitPng(bytes, "") }
                 } }) { Text("保存") }
-                TextButton({ art.setWall(chat, Wallpaper(image)); selected = null }) { Text("设为背景") }
+                TextButton({
+                    val wall = art.wallpaper(chat, true) ?: Wallpaper(null)
+                    art.setWall(chat, wall.withPicture(image), role = true)
+                    selected = null
+                }) { Text("设为角色背景") }
                 if (item.revision != message.contentRevision) TextButton({
                     art.update(item.copy(revision = message.contentRevision))
                     selected = null

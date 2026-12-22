@@ -1,0 +1,38 @@
+package io.github.kineks0_0.luminaweave.domain.library
+
+import kotlinx.serialization.json.*
+
+internal data class EdgeGradient(val color: Int? = null, val opacity: Float = 1f)
+
+internal data class WallpaperStyle(
+    val shade: Float = .45f,
+    val top: EdgeGradient? = null,
+    val bottom: EdgeGradient? = null
+) {
+    fun payload(): String {
+        if (top == null && bottom == null) return shade.toString()
+        return buildJsonObject {
+            put("shade", shade)
+            fun edge(name: String, gradient: EdgeGradient?) {
+                if (gradient != null) putJsonObject(name) {
+                    put("opacity", gradient.opacity)
+                    gradient.color?.let { put("color", it) }
+                }
+            }
+            edge("top", top)
+            edge("bottom", bottom)
+        }.toString()
+    }
+
+    companion object {
+        fun read(payload: String): WallpaperStyle {
+            fun level(value: Float) = value.also { require(it in 0f..1f) }
+            payload.toFloatOrNull()?.let { return WallpaperStyle(level(it)) }
+            val row = Json.parseToJsonElement(payload).jsonObject
+            fun edge(name: String) = row[name]?.jsonObject?.let {
+                EdgeGradient(it["color"]?.jsonPrimitive?.int, level(it.getValue("opacity").jsonPrimitive.float))
+            }
+            return WallpaperStyle(level(row.getValue("shade").jsonPrimitive.float), edge("top"), edge("bottom"))
+        }
+    }
+}

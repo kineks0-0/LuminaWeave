@@ -69,11 +69,7 @@ internal fun ChatStylePage(
                             when (group) {
                                 ChatStyleTab.Bubble -> BubbleSample(user)
                                 ChatStyleTab.Text -> TypeSample(user)
-                                ChatStyleTab.Gap -> Column {
-                                    Text("雨停了，要出去走走吗？", Modifier.replyBubble(), style = colors.message(false))
-                                    Spacer(Modifier.height(settings.gap.dp))
-                                    Text("一起去看晚霞吧。", Modifier.align(Alignment.End).userBubble(-1), style = colors.message(true))
-                                }
+                                ChatStyleTab.Gap -> ChatSample()
                             }
                         }
                     }
@@ -177,6 +173,16 @@ private fun Adjust(
         Text(label(value), style = SectionTextStyle)
     }
     if (!readOnly) StepSlider(name, range.map(label), value - range.first, enabled = enabled) { update(range.first + it) }
+}
+
+@Composable
+internal fun ChatSample() {
+    val colors = LocalStyles.current
+    Column(Modifier.fillMaxWidth()) {
+        Text("雨停了，要出去走走吗？", Modifier.replyBubble(), style = colors.message(false))
+        Spacer(Modifier.height(ChatStyles.gap.dp))
+        Text("一起去看晚霞吧。", Modifier.align(Alignment.End).userBubble(-1), style = colors.message(true))
+    }
 }
 
 @Composable

@@ -41,11 +41,16 @@ internal data class ArtGroup(
     }
 }
 
-internal data class Wallpaper(val picture: LibraryImage?, val shade: Float = .45f) {
+internal data class Wallpaper(val picture: LibraryImage?, val style: WallpaperStyle = WallpaperStyle()) {
+    fun withPicture(image: LibraryImage?): Wallpaper {
+        val gradient = image?.let { EdgeGradient() }
+        return Wallpaper(image, style.copy(top = gradient, bottom = gradient))
+    }
+
     suspend fun withRolePicture(role: Role, image: LibraryImage): Wallpaper? {
         // 头像存于角色卡，只有参考图的 ID 能直接在 art_image 中复用。
-        if (image !== role.avatar) return copy(picture = image)
-        return image.read()?.let { copy(picture = LibraryImage.Bytes(it)) }
+        if (image !== role.avatar) return withPicture(image)
+        return image.read()?.let { withPicture(LibraryImage.Bytes(it)) }
     }
 }
 
@@ -167,7 +172,7 @@ internal class Artwork(private val store: ChatStore?) {
 
     fun wallpaper(chat: Conversation, role: Boolean = false): Wallpaper? {
         val record = if (role) records["role:${chat.role.id}:wall"] else records["chat:${chat.id}:wall"]
-        return record?.let { Wallpaper(it.image.takeIf(String::isNotEmpty)?.let(::image), it.payload.toFloat()) }
+        return record?.let { Wallpaper(it.image.takeIf(String::isNotEmpty)?.let(::image), WallpaperStyle.read(it.payload)) }
     }
 
     fun setWall(chat: Conversation, value: Wallpaper?, role: Boolean = false) {
@@ -175,7 +180,7 @@ internal class Artwork(private val store: ChatStore?) {
         val owner = if (role) chat.role.id else chat.id.toString()
         val id = "$kind:$owner:wall"
         if (value == null) remove(id) else put(ArtRecord(id, kind, owner,
-            value.picture?.let(::save).orEmpty(), value.shade.toString()), (value.picture as? LibraryImage.Bytes)?.data)
+            value.picture?.let(::save).orEmpty(), value.style.payload()), (value.picture as? LibraryImage.Bytes)?.data)
         if (role) remove("chat:${chat.id}:wall")
     }
 

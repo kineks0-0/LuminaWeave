@@ -48,7 +48,8 @@ fun LuminaApp(
     recoveryActions: (@Composable () -> Unit)? = null,
     beginModelTask: (() -> () -> Unit)? = null,
     onReady: () -> Unit = {},
-    onDarkThemeChanged: (Boolean) -> Unit = {}, onWelcomeClosed: () -> Unit = {}
+    onDarkThemeChanged: (Boolean) -> Unit = {}, onStatusBarIconsChanged: (Boolean?) -> Unit = {},
+    onWelcomeClosed: () -> Unit = {}
 ) {
     val context = LocalPlatformContext.current
     val images = remember(context) { libraryImageLoader(context) }
@@ -95,7 +96,7 @@ fun LuminaApp(
             LocalMarkdownImages provides state.markdownImages, LocalRenderCache provides remember(state) { RenderCache(state.renderStore) },
             LocalLibraryImages provides images, LocalStreamingAnimation provides state.streamingAnimation,
             LocalSmoothStreaming provides state.smoothStreaming, LocalStreamingFollow provides state.streamingFollow) {
-            AppContent(state, dark, recoveryActions, onWelcomeClosed)
+            AppContent(state, dark, recoveryActions, onStatusBarIconsChanged, onWelcomeClosed)
         }
     }
 }

@@ -1,0 +1,197 @@
+package io.github.kineks0_0.luminaweave.ui.art
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.use
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.semantics.*
+import io.github.kineks0_0.luminaweave.app.Wallpaper
+import io.github.kineks0_0.luminaweave.domain.library.*
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.platform.*
+import coil3.PlatformContext
+import coil3.request.ImageRequest
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.navigation.Tab
+import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
+import io.github.kineks0_0.luminaweave.ui.AppContent
+import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
+import kotlinx.coroutines.runBlocking
+import kotlin.test.*
+
+class WallpaperTest {
+    @Test
+    fun samplesOnlyTheVisibleEdgesAfterCenterCrop() {
+        val image = ImageBitmap(100, 200)
+        val canvas = Canvas(image)
+        canvas.drawRect(Rect(0f, 50f, 100f, 100f), Paint().apply { color = Color.Red })
+        canvas.drawRect(Rect(0f, 100f, 100f, 150f), Paint().apply { color = Color.Blue })
+        val square = IntSize(100, 100)
+        assertEquals(Color.Red, image.edgeColor(square, true))
+        assertEquals(Color.Blue, image.edgeColor(square, false))
+    }
+
+    @Test
+    fun previewGradientsFadeFromTranslucentEdges() {
+        val style = WallpaperStyle(1f, EdgeGradient(Color.Red.toArgb(), 1f), EdgeGradient(Color.Blue.toArgb(), 1f))
+        ImageComposeScene(100, 200) {
+            WallpaperPreview(Wallpaper(null, style)) {
+                Box(Modifier.fillMaxSize().background(Color.Green))
+            }
+        }.use { scene ->
+            scene.render(0L).use { frame ->
+                val pixels = frame.toComposeImageBitmap().toPixelMap()
+                assertTrue(pixels[50, 0].red in 0.4f..0.45f)
+                assertTrue(pixels[50, 10].red in 0.18f..0.25f)
+                assertEquals(Color.Green, pixels[50, 20])
+                assertEquals(Color.Green, pixels[50, 179])
+                assertTrue(pixels[50, 189].blue in 0.18f..0.25f)
+                assertTrue(pixels[50, 199].blue in 0.4f..0.45f)
+            }
+        }
+    }
+
+    @Test
+    @OptIn(InternalComposeUiApi::class)
+    fun navigationContinuesTheComposerTintOverTheWallpaper() = runBlocking {
+        val state = AppState(false)
+        val image = BufferedImage(360, 780, BufferedImage.TYPE_INT_RGB)
+        image.createGraphics().apply {
+            color = java.awt.Color.GREEN
+            fillRect(0, 0, image.width, image.height)
+            dispose()
+        }
+        val picture = LibraryImage.Bytes(ByteArrayOutputStream().apply { ImageIO.write(image, "png", this) }.toByteArray())
+        val loader = libraryImageLoader(PlatformContext.INSTANCE)
+        loader.execute(ImageRequest.Builder(PlatformContext.INSTANCE).data(picture).build())
+        state.art.setWall(state.current, Wallpaper(picture, WallpaperStyle(0f, bottom = EdgeGradient(Color.Blue.toArgb(), .5f))))
+        val insets = object : PlatformWindowInsets {
+            override val systemBars = PlatformInsets(getBottom = { 24 })
+        }
+        ImageComposeScene(360, 780) {
+            CompositionLocalProvider(LocalLibraryImages provides loader, LocalPlatformWindowInsets provides insets) {
+                AppContent(state, false) {}
+            }
+        }.use { scene ->
+            repeat(10) { scene.render(it * 16_666_667L).close() }
+            scene.render(200_000_000L).use { frame ->
+                val pixels = frame.toComposeImageBitmap().toPixelMap()
+                for (y in listOf(730, 779)) {
+                    val color = pixels[4, y]
+                    assertTrue(color.red < .05f && color.green in 0.48f..0.52f && color.blue in 0.48f..0.52f, "$y: $color")
+                }
+            }
+            state.tab = Tab.Settings
+            scene.render(220_000_000L).close()
+            scene.render(620_000_000L).use { frame ->
+                assertTrue(frame.toComposeImageBitmap().toPixelMap()[4, 779].red > .9f)
+            }
+        }
+        loader.shutdown()
+    }
+
+    @Test
+    fun wallpaperDefaultsToRoleAndCanOverrideAndResetOneChat() {
+        val state = AppState(false)
+        val chat = state.current
+        val style = WallpaperStyle(top = EdgeGradient(Color.Black.toArgb()), bottom = EdgeGradient())
+        ImageComposeScene(360, 640) {
+            Column { WallpaperActions(state, Wallpaper(null, style), {}, {}) }
+        }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(24) { scene.render(time).close(); time += 16_666_667L }
+            fun nodes(label: String) = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true)
+                .filter { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true }
+            fun toggle(label: String) {
+                nodes(label).single().config[SemanticsActions.OnClick].action!!.invoke()
+                settle()
+            }
+            settle()
+            assertEquals(1, nodes("重置").size)
+            assertTrue(nodes("顶栏渐变").isEmpty())
+            assertTrue(nodes("仅设置当前会话背景").isEmpty())
+            toggle("应用")
+            assertEquals(style, state.art.wallpaper(chat, true)?.style)
+            assertNull(state.art.wallpaper(chat))
+            toggle("渐变与应用范围")
+            assertEquals(2, nodes("100%").size)
+            toggle("顶栏渐变")
+            assertEquals(1, nodes("自定义颜色").size)
+            toggle("输入框渐变")
+            assertTrue(nodes("自定义颜色").isEmpty())
+            assertEquals(1, nodes("手动").size)
+            toggle("输入框渐变")
+            assertTrue(nodes("手动").isEmpty())
+            toggle("仅设置当前会话背景")
+            toggle("渐变与应用范围")
+            assertEquals(1, nodes("仅当前会话").size)
+            toggle("应用")
+            assertEquals(style, state.art.wallpaper(chat)?.style)
+            toggle("重置")
+            assertNull(state.art.wallpaper(chat))
+            assertEquals(style, state.art.wallpaper(chat, true)?.style)
+            toggle("渐变与应用范围")
+            toggle("仅设置当前会话背景")
+            toggle("重置")
+            assertNull(state.art.wallpaper(chat, true))
+        }
+    }
+
+    @Test
+    fun statusIconsAccountForTheWallpaperAndShade() {
+        val translucent = Color.White.copy(alpha = .2f)
+        assertTrue(lightStatusIcons(translucent, Color.Black, 0f, Color.White))
+        assertFalse(lightStatusIcons(translucent, Color.Black, .8f, Color.White))
+        assertFalse(lightStatusIcons(Color.White, null, 0f, Color.Black))
+    }
+
+    @Test
+    fun statusIconsFollowChangesAndResetOutsideChat() {
+        val state = AppState(false)
+        var light: Boolean? = null
+        fun setTop(color: Color) {
+            state.art.setWall(state.current, Wallpaper(null, WallpaperStyle(top = EdgeGradient(color.toArgb()))))
+        }
+        setTop(Color.Black)
+        ImageComposeScene(360, 780) {
+            AppContent(state, false, onStatusBarIconsChanged = { light = it }) {}
+        }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(4) { scene.render(time).close(); time += 16_666_667L }
+            settle()
+            assertEquals(true, light)
+            setTop(Color.White)
+            settle()
+            assertEquals(false, light)
+            state.tab = Tab.Settings
+            settle()
+            assertNull(light)
+        }
+    }
+
+    @Test
+    fun changingThePictureResetsBothGradientsAndKeepsTheShade() {
+        val manual = WallpaperStyle(.6f, EdgeGradient(-1, .4f), EdgeGradient(Color.Black.toArgb()))
+        val wall = Wallpaper(LibraryImage.Bytes(byteArrayOf(1)), manual)
+        val changed = wall.withPicture(LibraryImage.Bytes(byteArrayOf(2)))
+        assertEquals(WallpaperStyle(.6f, EdgeGradient(), EdgeGradient()), changed.style)
+        assertEquals(Wallpaper(null, WallpaperStyle(.6f)), wall.withPicture(null))
+        assertEquals(Wallpaper(null, WallpaperStyle(.6f)), changed.withPicture(null))
+    }
+
+    @Test
+    fun oldBackgroundsKeepOnlyTheShade() {
+        assertEquals(WallpaperStyle(.35f), WallpaperStyle.read("0.35"))
+        assertFailsWith<IllegalArgumentException> {
+            WallpaperStyle.read("""{"shade":0.35,"top":{"opacity":1.1}}""")
+        }
+    }
+}

@@ -6,6 +6,7 @@ import androidx.room.useWriterConnection
 import androidx.sqlite.SQLiteStatement
 import io.github.kineks0_0.luminaweave.StartupTimer
 import io.github.kineks0_0.luminaweave.domain.library.Kind
+import io.github.kineks0_0.luminaweave.domain.library.WallpaperStyle
 import io.github.kineks0_0.luminaweave.domain.plugin.ArtPluginId
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
 import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
@@ -189,7 +190,7 @@ private suspend fun ZipOutputStream.writeArt(dao: ArtDao, filter: BackupFilter) 
 private fun ArtRecord.validateArt() {
     val field = id.removePrefix("$kind:$owner:")
     when {
-        field == "wall" -> require(payload.toFloat() in 0f..1f)
+        field == "wall" -> WallpaperStyle.read(payload)
         field.startsWith("art:") -> {
             val item = Json.parseToJsonElement(payload).jsonObject
             item.text("message").toInt()
