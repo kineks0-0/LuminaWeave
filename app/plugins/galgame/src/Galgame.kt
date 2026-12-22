@@ -20,14 +20,17 @@ object Galgame : ChatPlugin, OutputPlugin {
     override val optional = setOf("luminaweave.mvu")
     override val scene = "以当前角色的视角接续眼前的场景，结合上一轮动作和对白，不替用户决定行动。"
 
-    override fun fields() = listOf(OutputField("choices 为两个方向不同、各不超过十二字的用户行动，结合本轮剧情创作。",
-        buildJsonObject { putJsonArray("choices") { add("进去查看"); add("留在门口等候") } }))
+    override fun fields() = listOf(OutputField(
+        instruction = "结合本轮剧情，为用户提供方向不同的行动选项，每个选项不超过十二字。",
+        example = buildJsonObject { putJsonArray("choices") { add("进去查看"); add("留在门口等候") } },
+        structure = """输出一个 JSON 对象 {"choices":["选项1","选项2"]}。每轮都必须输出 choices 数组，至少包含两个不同的选项，数量无上限。"""
+    ))
 
     fun choices(data: JsonObject): List<String> = (data["choices"] as? JsonArray)?.mapNotNull {
-        (it as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
-    }?.takeIf { it.size == 2 } ?: emptyList()
+        (it as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.ifEmpty { null }
+    }?.distinct()?.takeIf { it.size >= 2 } ?: emptyList()
 
-    override fun receive(field: OutputField, data: JsonObject) = data.takeIf { choices(it).distinct().size == 2 }
+    override fun receive(field: OutputField, data: JsonObject) = data.takeIf { choices(it).isNotEmpty() }
 
     @Composable
     private fun Choices(line: Dialogue, choose: (String) -> Unit) {
@@ -35,7 +38,8 @@ object Galgame : ChatPlugin, OutputPlugin {
             line.extension?.let { runCatching { choices(Json.parseToJsonElement(it).jsonObject) }.getOrNull() }.orEmpty()
         }
         if (options.isEmpty()) return
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), maxItemsInEachRow = 2,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             options.forEach { option ->
                 FilledTonalButton({ choose(option) }, Modifier.weight(1f)) { Text(option) }
             }
@@ -81,9 +85,10 @@ object Galgame : ChatPlugin, OutputPlugin {
                     .padding(start = 18.dp, end = 18.dp, top = 42.dp)) {
                     val scroll = key(page.id) { rememberScrollState() }
                     LaunchedEffect(page.streaming, page.text) { if (page.streaming) scroll.scrollTo(scroll.maxValue) }
-                    Text(page.text, Modifier.weight(1f, fill = false).verticalScroll(scroll),
-                        color = Color.White, style = MaterialTheme.typography.titleMedium)
-                    if (!busy) Choices(page) { choose(index, it) }
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+                        Text(page.text, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        if (!busy) Choices(page) { choose(index, it) }
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically) {
                         TextButton({ index-- }, enabled = index > 0) { Text("上一幕", color = Color.White.copy(if (index > 0) 1f else .4f)) }

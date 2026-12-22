@@ -24,6 +24,7 @@
 ```kotlin
 override fun fields() = listOf(
     OutputField(
+        structure = "输出一个 JSON 对象，weather 为字符串。",
         instruction = "根据本轮对白判断天气，用一个词表示。",
         example = buildJsonObject { put("weather", "晴") },
         group = RequestGroup.Named("art"),
@@ -31,6 +32,8 @@ override fun fields() = listOf(
     )
 )
 ```
+
+`structure` 可选，用于说明字段类型、必填项和数量限制。`instruction` 说明如何根据对话填写内容。宿主按本轮任务编号，使用各字段的 `example` 拼出完整输出示例。
 
 一个插件声明多个任务时，为每项填写不同的 `key`，数据块 ID 为 `插件ID/key`。单个任务可省略，沿用插件 ID。默认分组为 `RequestGroup.Default`，跨插件同名组可合并，`RequestGroup.Separate` 始终单发。同一轮、相同模型配置和实际上下文、合并后不超预算时才共用请求。独立请求只接收所需历史及当轮最终正文，不再次触发回复完成事件。
 

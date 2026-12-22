@@ -7,11 +7,12 @@ object LongTermMemory : MemoryPlugin {
     override val id = "luminaweave.memory"
     override val name = "长期记忆"
     override val decision = OutputField("本轮有值得长期保存或修正的事实、关系或事件时 extract 为 true，否则为 false。",
-        buildJsonObject { put("extract", false) })
+        buildJsonObject { put("extract", false) }, structure = "输出一个 JSON 对象，extract 为布尔值。")
 
     override fun fields() = listOf(OutputField(
-        "仅记录有依据的长期事实、关系和关键事件。operations 无变化时为空数组。新增用 add 和 content，修改用 update、已有 id 和完整 content，遗忘用 delete 和已有 id。不要重复已有事实。",
-        buildJsonObject { putJsonArray("operations") { addJsonObject { put("op", "add"); put("content", "约好周六看烟花") } } }))
+        "仅记录有依据的长期事实、关系和关键事件，不要重复已有事实。新增用 add 和 content，修改用 update、已有 id 和完整 content，遗忘用 delete 和已有 id。",
+        buildJsonObject { putJsonArray("operations") { addJsonObject { put("op", "add"); put("content", "约好周六看烟花") } } },
+        structure = "输出一个 JSON 对象，operations 是记忆操作数组，无变化时返回空数组。"))
 
     override fun recall(session: PluginSession, facts: List<Fact>, query: String): List<Fact> {
         val terms = query.windowed(2).filter { it.all(Char::isLetterOrDigit) }.distinct()

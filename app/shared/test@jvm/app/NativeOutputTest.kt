@@ -61,6 +61,39 @@ class NativeOutputTest {
 
     private suspend fun until(done: () -> Boolean) = withTimeout(5000) { while (!done()) delay(10) }
 
+    @Test fun completeExamplesMatchTheCurrentRequestAndCanBeParsed() {
+        val options = FieldRequest(Galgame, Galgame.fields().single(), OutputMode.Main)
+        val facts = FieldRequest(LongTermMemory, LongTermMemory.fields().single(), OutputMode.Main)
+        fun sample(prompt: String) = prompt.substringAfter("完整输出示例").substringAfter('\n')
+        val solo = ReplyOutput(listOf(options)).format
+        val tag = """<lw-plugin id="${options.id}">"""
+        assertTrue(solo.startsWith("## 格式要求\n\n1. <lw-reply>"))
+        assertTrue("2. $tag：${options.field.structure}" in solo)
+        assertTrue("3. 按下列顺序" in solo)
+        assertTrue("4. 本轮必须依次输出 <lw-reply>、$tag" in solo)
+        val prompt = ReplyOutput(listOf(options, facts)).format
+        assertTrue("5. 本轮必须依次输出 <lw-reply>、$tag、<lw-plugin id=\"${facts.id}\">" in prompt)
+        val text = StringBuilder()
+        val envelope = ReplyEnvelope { text.append(it) }
+        envelope.append(sample(prompt))
+        val blocks = envelope.finish()
+        assertTrue(text.isNotBlank())
+        assertEquals(listOf(options.id, facts.id), blocks.keys.toList())
+        assertNotNull(Galgame.receive(options.field, blocks.getValue(options.id)))
+        assertNotNull(LongTermMemory.receive(facts.field, blocks.getValue(facts.id)))
+
+        val judge = facts.copy(decision = true)
+        val main = sample(ReplyOutput(listOf(judge)).format)
+        assertEquals(LongTermMemory.decision.example, parseBlocks(main)[facts.id])
+        val independent = listOf(judge).instructions(false)
+        assertFalse("lw-reply" in independent)
+        assertTrue("1. <lw-plugin id=\"${facts.id}\">：${facts.field.structure}" in independent)
+        assertEquals(facts.field.example, parseBlocks(sample(independent))[facts.id])
+        val summary = sample(ReplyOutput(listOf(facts.copy(timing = Timing.Summary))).format)
+        assertTrue(summary.startsWith("<lw-reply>"))
+        assertNotEquals(summary.substringBefore("</lw-reply>"), sample(prompt).substringBefore("</lw-reply>"))
+    }
+
     @Test fun everySplitNestedLegacyMalformedAndPlain() {
         val raw = """<lw-reply>正文<lw-data>{"a":1}</lw-data></lw-reply><lw-plugin id="bad">no$memory$novel"""
         for (i in 0..raw.length) {

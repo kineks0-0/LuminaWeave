@@ -44,6 +44,19 @@ class PluginViewTest {
     }
 
     @Test
+    fun novelAcceptsTwoOrMoreDistinctActions() {
+        val field = Galgame.fields().single()
+        fun payload(vararg actions: String) = buildJsonObject {
+            put("choices", JsonArray(actions.map(::JsonPrimitive)))
+        }
+        assertNull(Galgame.receive(field, payload("等待")))
+        assertNull(Galgame.receive(field, payload("等待", " 等待 ", "")))
+        val actions = List(12) { "行动${it + 1}" }
+        val data = payload(*actions.toTypedArray())
+        assertEquals(actions, Galgame.choices(assertNotNull(Galgame.receive(field, data))))
+    }
+
+    @Test
     fun rejectsUnknownSlotsActionsAndLinks() {
         assertFails { PluginPackage(novel.manifest.replace("\"chat\"", "\"home\""), novel.script) }
         assertFails { parseLayout("""{"body":{"type":"button","text":"点击","action":0}}""", ViewSlot.Reply, roles.keys) }

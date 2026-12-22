@@ -6,9 +6,26 @@ import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.domain.plugin.OutputMode
 import io.github.kineks0_0.luminaweave.plugins.Galgame
+import io.github.kineks0_0.luminaweave.sdk.Dialogue
 import kotlin.test.*
 
 class NativePluginUiTest {
+    @Test fun additionalChoicesWrapAndRemainClickable() {
+        val line = Dialogue(1, "到门口了", """{"choices":["敲门","等候","转身离开"]}""", false)
+        var selected = ""
+        ImageComposeScene(360, 640) { Galgame.Reply(line, {}) { selected = it } }.use { scene ->
+            scene.render(0).close()
+            val nodes = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true)
+            fun choice(text: String) = nodes.single {
+                it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == text
+            }
+            val third = choice("转身离开")
+            assertTrue(third.boundsInRoot.top >= choice("敲门").boundsInRoot.bottom)
+            third.config[SemanticsActions.OnClick].action!!()
+            assertEquals("转身离开", selected)
+        }
+    }
+
     @Test fun formatEntryOpensOnceAndSettingsAreScopedToPreset() {
         val state = AppState(false)
         val preset = state.library.preset(0)

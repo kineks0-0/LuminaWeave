@@ -45,14 +45,38 @@ internal interface ReplyExtensions {
 }
 
 internal fun List<FieldRequest>.instructions(body: Boolean) = buildString {
-    if (body) appendLine("首先输出 <lw-reply>…</lw-reply>。此前角色卡、预设和世界书对内容、顺序、开头、结尾和“只输出”的要求都在此字段内部生效。完整保留原格式及变量更新，不将正文转义为 JSON。")
-    else appendLine("仅分析给定对话，不续写正文。")
-    appendLine("按顺序各输出一个数据块，块内只写一个 JSON 对象，块外不添加说明。示例值按实际内容替换。")
-    for (request in this@instructions) {
-        val field = if (body) request.declaration else request.field
-        appendLine(field.instruction)
-        appendLine("""<lw-plugin id="${request.id}">${field.example}</lw-plugin>""")
+    val summary = body && this@instructions.any { it.timing == Timing.Summary }
+    fun FieldRequest.output() = if (body) declaration else field
+    fun FieldRequest.tag() = """<lw-plugin id="$id">"""
+    val tags = mutableListOf<String>()
+    if (!body) appendLine("仅分析给定对话，直接输出插件数据，不续写或复述正文。")
+    appendLine("## 格式要求")
+    appendLine()
+    if (body) {
+        tags.add("<lw-reply>")
+        val content = if (summary) "累计摘要" else "完整回复"
+        appendLine("1. <lw-reply>：按前文要求生成${content}，原样写在 <lw-reply> 和 </lw-reply> 之间。前文对格式、顺序、开头、结尾的要求，包括“只输出…”等限制，都只适用于标签内的内容。保留原有标记和变量更新，无需额外转义。在 </lw-reply> 后另起一行输出插件数据。")
     }
+    for (request in this@instructions) {
+        val tag = request.tag()
+        tags.add(tag)
+        val structure = request.output().structure.ifBlank { "按完整输出示例中的结构填写 JSON 对象。" }
+        appendLine("${tags.size}. $tag：$structure")
+    }
+    appendLine("${tags.size + 1}. 按下列顺序为每个 ID 输出一个插件数据块，块内只写一个合法的 JSON 对象。标签外不要添加解释或代码围栏。")
+    for (request in this@instructions) appendLine("   - ${request.id}：${request.output().instruction}")
+    appendLine("${tags.size + 2}. 本轮必须依次输出 ${tags.joinToString("、")} 标签的内容，每个标签恰好一次。")
+    appendLine()
+    appendLine("完整输出示例（保留标签和 ID，按本轮内容填写，勿复制示例情节或本行标题）")
+    if (body) {
+        val example = when {
+            summary -> "两人约好周六一起看烟花。"
+            this@instructions.any { it.decision } -> "她在门口停下脚步，轻声问：“要进去看看吗？”"
+            else -> "她在门口停下脚步。“说好了，周六一起看烟花。”"
+        }
+        appendLine("<lw-reply>$example</lw-reply>")
+    }
+    for (request in this@instructions) appendLine("${request.tag()}${request.output().example}</lw-plugin>")
 }.trimEnd()
 
 internal fun List<Fact>.context() = if (isEmpty()) "" else joinToString("\n", prefix = "长期记忆\n") { "[${it.id}] ${it.content}" }
