@@ -28,8 +28,14 @@ class PluginShelfTest {
                 it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(name)
             }.config
 
+            fun subtitle(name: String) = assertNotNull(label(name)).config[SemanticsProperties.Text].last().text
+
             settle()
             assertNotNull(label("从 ZIP 安装插件"))
+            val shelf = state.plugins.installed.single { it.name == "角色书架" }
+            val tavern = assertNotNull(state.plugins.frontend)
+            assertEquals("内置Kotlin·${shelf.version}", subtitle(shelf.name))
+            assertEquals("内置JS·${tavern.version}", subtitle(tavern.name))
             for (name in listOf("酒馆兼容", "角色书架", "剧情阅读")) {
                 assertEquals(ToggleableState.Off, toggle(name)[SemanticsProperties.ToggleableState])
             }

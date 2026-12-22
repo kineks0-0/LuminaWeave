@@ -1,6 +1,9 @@
 package io.github.kineks0_0.luminaweave.ui.plugins
 
 import androidx.compose.foundation.*
+import io.github.kineks0_0.luminaweave.sdk.Book
+import io.github.kineks0_0.luminaweave.sdk.HomePlugin
+import io.github.kineks0_0.luminaweave.ui.components.Portrait
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,7 +20,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable
 internal fun PluginHome(state: AppState, view: SelectedView, drawer: () -> Unit) {
-    val roles = state.library.roles.associateBy { it.id }
+    val roles by remember(state) { derivedStateOf { state.library.roles.associateBy { it.id } } }
     var choosing by remember(view) { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(ToolbarHeight).padding(horizontal = PageInset - ActionInset),
@@ -27,10 +30,10 @@ internal fun PluginHome(state: AppState, view: SelectedView, drawer: () -> Unit)
             TextButton({ state.showingConversation = true }) { Text("继续聊天") }
             IconButton({ state.tab = Tab.Settings }) { Glyph(AppIcons.Settings, "设置") }
         }
-        PluginContent(view, roles, click = { action ->
+        val click: (ViewAction) -> Unit = click@{ action ->
             if (action is ViewAction.OpenRole && state.plugins.selected()?.plugin === view.plugin && state.tab == Tab.Chat &&
                 !state.showingConversation && state.panel == null) {
-                val role = state.library.roles.find { it.id == action.id } ?: return@PluginContent
+                val role = state.library.roles.find { it.id == action.id } ?: return@click
                 val matches = state.sessions.filter { it.role.id == role.id }
                 when (matches.size) {
                     0 -> state.show(role)
@@ -38,7 +41,12 @@ internal fun PluginHome(state: AppState, view: SelectedView, drawer: () -> Unit)
                     else -> choosing = action.id
                 }
             }
-        }) {
+        }
+        val native = view.plugin.native
+        if (native is HomePlugin) {
+            val books = remember(roles) { roles.values.filter { it.id != "Assistant" }.map { Book(it.id, it.title) } }
+            native.Home(books, { id, modifier -> Portrait(roles.getValue(id), modifier) }) { click(ViewAction.OpenRole(it)) }
+        } else PluginContent(view, roles, click = click) {
             LaunchedEffect(Unit) { state.showingConversation = true }
         }
     }

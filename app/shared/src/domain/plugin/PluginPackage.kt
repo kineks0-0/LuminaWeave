@@ -16,11 +16,7 @@ internal const val ArtPluginId = "luminaweave.illustration"
 internal const val GenerateImage = "image.generate"
 internal const val ReplyEvents = "reply.completed"
 
-internal val BuiltInPluginDefaults = mapOf(
-    ArtPluginId to false,
-    "luminaweave.role-shelf" to false,
-    "luminaweave.visual-novel" to false
-)
+internal val BuiltInPluginDefaults = (listOf(ArtPluginId) + nativePlugins.keys).associateWith { false }
 
 internal val PluginPermissions = mapOf(
     ReplyEvents to "订阅回复完成事件",

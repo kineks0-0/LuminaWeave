@@ -1,6 +1,8 @@
 package io.github.kineks0_0.luminaweave.data.local
 
 import io.github.kineks0_0.luminaweave.domain.plugin.BuiltInPluginDefaults
+import io.github.kineks0_0.luminaweave.domain.plugin.nativePlugins
+import io.github.kineks0_0.luminaweave.domain.plugin.asPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernCompatibility
 import io.github.kineks0_0.luminaweave.domain.plugin.pluginScripts
@@ -11,7 +13,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
-internal suspend fun readBuiltInPlugins() = BuiltInPluginDefaults.map { (id, enabled) -> bundled(id, enabled) }
+internal suspend fun readBuiltInPlugins() = BuiltInPluginDefaults.map { (id, enabled) -> nativePlugins[id]?.asPackage() ?: bundled(id, enabled) }
 
 internal suspend fun readTavernFrontend() = bundled(TavernCompatibility.id, false)
 
@@ -56,6 +58,6 @@ internal fun readPluginArchive(bytes: ByteArray): PluginPackage {
     require(scripts.isNotEmpty()) { "未找到 JS 入口脚本。" }
     require(scripts.keys == ordered.toSet()) { "清单中的脚本与包内文件不一致。" }
     val plugin = PluginPackage(manifestText, ordered.joinToString("\n") { scripts.getValue(it) })
-    require(!plugin.builtIn || plugin.tavernPages) { "不能覆盖内建插件。" }
+    require(!plugin.builtIn || plugin.tavernPages) { "不能覆盖内置插件。" }
     return plugin
 }

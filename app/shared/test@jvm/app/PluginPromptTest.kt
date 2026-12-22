@@ -23,7 +23,10 @@ class PluginPromptTest {
             calls.add(parts)
             onSent()
             if (parts.any { it.source.endsWith("地图输出") }) onText("（12，8）")
-            else answer.chunked(3).forEach(onText)
+            else if (parts.any { "lw-plugin" in it.text }) {
+                """<lw-reply>阿岚望向船尾。</lw-reply><lw-plugin id="luminaweave.visual-novel">$options</lw-plugin>"""
+                    .chunked(3).forEach(onText)
+            } else answer.chunked(3).forEach(onText)
             return null
         }
     }
@@ -148,7 +151,7 @@ class PluginPromptTest {
                 state.updatePreset(chat.preset, settings.copy(blocks = settings.blocks.map {
                     if (it.type == BlockType.Format) it.copy(enabled = false) else it
                 }))
-                assertTrue(chat.preview.parts.none { "lw-data" in it.text })
+                assertTrue(chat.preview.parts.none { "lw-plugin" in it.text })
                 state.updatePreset(chat.preset, settings)
                 assertTrue(client.calls.isEmpty())
                 chat.send(this)
@@ -166,8 +169,7 @@ class PluginPromptTest {
                 assertEquals("阿岚望向船尾。", message.text)
                 val data = message.extension(view.plugin.owner)
                 assertEquals(options, data)
-                val page = view.render(mapOf("current" to "阿岚"), message.text, extension = data)!!
-                assertEquals(ViewAction.FillDraft("沿码头追问"), page.actions.first())
+                assertNotNull(view.plugin.native)
                 assertTrue(chat.editMessage(message, "灯灭了。"))
                 assertNull(chat.messages.last().extension(view.plugin.owner))
                 state.plugins.enable(view.plugin, false)

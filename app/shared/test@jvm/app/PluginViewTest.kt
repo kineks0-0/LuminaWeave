@@ -4,6 +4,8 @@ import io.github.kineks0_0.luminaweave.app.plugins.*
 import io.github.kineks0_0.luminaweave.data.local.readBuiltInPlugins
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import java.io.File
+import io.github.kineks0_0.luminaweave.plugins.*
+import kotlinx.serialization.json.*
 import kotlinx.coroutines.*
 import kotlin.test.*
 
@@ -31,22 +33,14 @@ class PluginViewTest {
     }
 
     @Test
-    fun bothRenderersUseTheSameActionsAndRespectDeclarations() = runBlocking {
-        val text = "寄信的人，是你自己。<script>alert(1)</script>"
-        assertFails { novel.copy(manifest = novel.manifest.replace(ReadMessage, "unknown")) }
-        val read = novel.copy(manifest = novel.manifest.replace(FillDraft, "unknown"))
-        assertTrue(SelectedView(read, ViewSlot.Chat).render(roles, text, extension = options)!!.actions.isEmpty())
-        val web = SelectedView(novel, ViewSlot.Chat)
-        assertTrue(web.render(roles, text)!!.actions.isEmpty())
-        val scene = web.render(roles, text, extension = options)!!
-        val card = SelectedView(novel, ViewSlot.Reply).render(roles, text, extension = options)!!
-        assertNull(card.html)
-        assertEquals(card, scene.copy(html = null))
-        assertTrue(scene.html!!.contains("&lt;script&gt;"))
-        assertEquals(ViewAction.FillDraft("走上前接过信"), scene.actions.first())
-        assertTrue(web.render(roles, text, 1)!!.actions.isEmpty())
-        val books = SelectedView(shelf, ViewSlot.Home)
-        assertEquals(listOf(ViewAction.OpenRole("current")), books.render(roles)!!.actions)
+    fun nativeReadersUseTheOriginalSlotsAndChoicePayload() {
+        assertSame(Galgame, novel.native)
+        assertSame(RoleShelf, shelf.native)
+        assertEquals(setOf(ViewSlot.Reply, ViewSlot.Chat), novel.views.keys)
+        assertEquals(setOf(ViewSlot.Home), shelf.views.keys)
+        assertTrue(novel.script.isEmpty() && shelf.script.isEmpty())
+        assertEquals(listOf("走上前接过信", "询问寄信日期"), Galgame.choices(Json.parseToJsonElement(options).jsonObject))
+        assertTrue(Galgame.choices(buildJsonObject { put("choices", 1) }).isEmpty())
     }
 
     @Test
@@ -98,7 +92,7 @@ class PluginViewTest {
                 assertNull(plugins.selected(other))
                 val reply = chat.messages.last()
                 val branch = chat.active.id
-                val option = view.render(roles, reply.text, extension = options)!!.actions.first()
+                val option = ViewAction.FillDraft(Galgame.choices(Json.parseToJsonElement(options).jsonObject).first())
                 fun click() = state.applyViewAction(chat, branch, reply, view, option)
                 chat.draft = "手写草稿"
                 click()

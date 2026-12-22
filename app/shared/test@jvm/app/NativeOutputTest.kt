@@ -1,0 +1,482 @@
+package io.github.kineks0_0.luminaweave.app
+
+import io.github.kineks0_0.luminaweave.app.plugins.MemoryLog
+import io.github.kineks0_0.luminaweave.data.local.*
+import io.github.kineks0_0.luminaweave.domain.chat.*
+import io.github.kineks0_0.luminaweave.domain.library.item
+import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.prompt.*
+import io.github.kineks0_0.luminaweave.domain.summary.forCompression
+import io.github.kineks0_0.luminaweave.plugins.*
+import io.github.kineks0_0.luminaweave.sdk.*
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import kotlin.test.*
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
+
+class NativeOutputTest {
+    private val model = ChatModel("test", "s", "chat", 8192, 512)
+    private val service = ChatService("s", "测试", "http://localhost", "")
+    private val choices = """{"choices":["等候","出发"]}"""
+    private val memory = """<lw-plugin id="luminaweave.memory">{"operations":[{"op":"add","content":"周六看烟花"}]}</lw-plugin>"""
+    private val novel = """<lw-plugin id="luminaweave.visual-novel">$choices</lw-plugin>"""
+    private val body = "<lw-reply>晚安<UpdateVariable>_.add('x',1)</UpdateVariable></lw-reply>"
+    private val calls = mutableListOf<List<PromptPart>>()
+    private var answer = body + memory + novel
+    private var gate: CompletableDeferred<Unit>? = null
+    private var extractionGate: CompletableDeferred<Unit>? = null
+    private val extractions = mutableListOf<Job>()
+    private val client = object : ChatClient {
+        override suspend fun models(service: ChatService) = emptyList<ListedModel>()
+        override suspend fun stream(service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
+            onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?, onReasoning: ((String) -> Unit)?): Int? {
+            calls.add(parts)
+            onSent()
+            val separate = parts.last().text.startsWith("仅分析")
+            if (separate) {
+                extractions.add(currentCoroutineContext().job)
+                extractionGate?.await()
+            }
+            val response = if (separate) memory + novel else answer
+            response.chunked(2).forEach(onText)
+            gate?.await()
+            return null
+        }
+    }
+
+    private suspend fun AppState.prepare(): Conversation {
+        open(chats.first { it.title == "东岸来信" })
+        configureModel(model.item(""), service, model)
+        val plugin = plugins.enableBuiltIn("visual-novel")
+        plugins.setOverride(plugin, current, true)
+        plugins.select(current, SelectedView(plugin, ViewSlot.Chat))
+        plugins.enableBuiltIn("memory")
+        plugins.native.select(0, LongTermMemory.id)
+        return current
+    }
+
+    private suspend fun until(done: () -> Boolean) = withTimeout(5000) { while (!done()) delay(10) }
+
+    @Test fun everySplitNestedLegacyMalformedAndPlain() {
+        val raw = """<lw-reply>正文<lw-data>{"a":1}</lw-data></lw-reply><lw-plugin id="bad">no$memory$novel"""
+        for (i in 0..raw.length) {
+            val out = StringBuilder()
+            val old = StructuredReply { out.append(it) }
+            val envelope = ReplyEnvelope(old::append)
+            envelope.append(raw.take(i))
+            envelope.append(raw.drop(i))
+            assertEquals(setOf(LongTermMemory.id, Galgame.id), envelope.finish().keys)
+            assertEquals("""{"a":1}""", old.finish())
+            assertEquals("正文", out.toString())
+        }
+        val plain = StringBuilder()
+        val envelope = ReplyEnvelope { plain.append(it) }
+        "原文<div>OK</div>".forEach { envelope.append(it.toString()) }
+        assertTrue(envelope.finish().isEmpty())
+        assertEquals("原文<div>OK</div>", plain.toString())
+    }
+
+    @Test fun literalPluginTagsSurviveStreamingWithAndWithoutEnvelope() {
+        val text = "上文<lw-plugins>示例</lw-plugins><lw-plugin disabled>后文"
+        for (wrapped in listOf(true, false)) {
+            val expected = if (wrapped) text + novel else text
+            val raw = (if (wrapped) "<lw-reply>$expected</lw-reply>" else expected) + memory
+            for (size in 1..raw.length) {
+                val out = StringBuilder()
+                val envelope = ReplyEnvelope { out.append(it) }
+                raw.chunked(size).forEach(envelope::append)
+                assertEquals(setOf(LongTermMemory.id), envelope.finish().keys)
+                assertEquals(expected, out.toString())
+            }
+        }
+    }
+
+    @Test fun pluginSessionReadsOnlyOwnFieldsForTheCurrentRevision() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                val chat = state.prepare()
+                val host = state.plugins.native
+                val keys = listOf("", "weather", "emotion")
+                val fields = keys.map { FieldRequest(Galgame, Galgame.fields().single().copy(key = it), OutputMode.Main) }
+                val plan = ReplyOutput(fields, preset = chat.preset.id)
+                val saved = host.extensions(chat, plan, fields.associate { it.id to Json.parseToJsonElement(choices).jsonObject }, 1)
+                val other = mapOf("plugin:${Galgame.id}/old" to MessageExtension(0, "old"),
+                    "plugin:${Galgame.id}2/weather" to MessageExtension(1, "other"))
+                val message = ChatMessage(1, 0, false, "天气", contentRevision = 1, extensions = saved + other)
+                val session = host.session(Galgame, chat, chat.active, listOf(message))
+                assertEquals(keys.associateWith { choices }, session.message(0).extensions)
+            }
+        }
+    }
+
+    @Test fun dependenciesAndGroups() {
+        assertFails { dependencyOrder(mapOf("a" to setOf("b"))) }
+        assertFails { dependencyOrder(mapOf("a" to setOf("b"), "b" to setOf("a"))) }
+        assertTrue(nativeOrder.indexOf(MvuPlugin.id) < nativeOrder.indexOf(TavernCompatibility.id))
+        fun task(plugin: OutputPlugin, key: String, group: RequestGroup, text: String = "同一轮") = ModelTask(
+            FieldRequest(plugin, plugin.fields().first().copy(group = group, key = key),
+                OutputMode.Independent, model, service), listOf(PromptPart("user", text)))
+        val a = task(Galgame, "a", RequestGroup.Default)
+        val b = task(LongTermMemory, "b", RequestGroup.Default)
+        val c = task(Galgame, "c", RequestGroup.Named("art"))
+        val d = task(LongTermMemory, "d", RequestGroup.Named("art"))
+        val e = task(LongTermMemory, "e", RequestGroup.Separate)
+        assertEquals(listOf(2, 2, 1, 1), groupRequests(listOf(a, b, c, d, e, e)) { true }.map { it.size })
+        assertEquals(4, groupRequests(listOf(a, b, c, d.copy(context = emptyList()), e)) { true }.size)
+        assertEquals(2, groupRequests(listOf(a, b)) { it.size <= 1 }.size)
+        assertEquals(2, groupRequests(listOf(a, b.copy(request = b.request.copy(model = model.copy(id = "other"))))) { true }.size)
+        assertEquals(2, listOf(a, task(Galgame, "second", RequestGroup.Default)).map { it.request.id }.distinct().size)
+    }
+
+    @Test fun lateOperationsFollowTheSourceRevisionAcrossBranches() = runBlocking {
+        val log = MemoryLog(1, null)
+        val base = listOf(ChatMessage(1, 0, false, "共同"))
+        val a = base + ChatMessage(2, 1, false, "分支一")
+        val b = base + ChatMessage(3, 1, false, "分支二")
+        log.append(base, listOf(Change(null, "约定")))
+        assertEquals("约定", log.at(base).single().content)
+        log.append(a, listOf(Change("M1", "已赴约")))
+        assertEquals("已赴约", log.at(a).single().content)
+        log.append(base, listOf(Change(null, "周六")))
+        assertEquals(listOf("已赴约", "周六"), log.at(a).map { it.content })
+        assertEquals(listOf("约定", "周六"), log.at(b).map { it.content })
+        log.append(a, listOf(Change("M1", null)))
+        assertEquals("周六", log.at(a).single().content)
+        assertEquals(2, log.at(base).size)
+        assertTrue(log.at(listOf(base.first().copy(contentRevision = 1))).isEmpty())
+    }
+
+    @Test fun cancellingAnEnqueuedSaveDoesNotReuseItsSequence() = withEmptyDatabase { path ->
+        val store = ChatStore(path)
+        val nodes = listOf(ChatMessage(1, 0, false, "共同"))
+        val release = CompletableDeferred<Unit>()
+        try {
+            checkNotNull(store.loaded.await())
+            val log = MemoryLog(1, store.writer)
+            val started = CompletableDeferred<Unit>()
+            store.writer.enqueue { started.complete(Unit); release.await() }
+            started.await()
+            val save = launch(start = CoroutineStart.UNDISPATCHED) { log.append(nodes, listOf(Change(null, "第一条"))) }
+            save.cancel()
+            release.complete(Unit)
+            save.join()
+            assertTrue(log.append(nodes, listOf(Change(null, "第二条"))))
+            val rows = store.writer.awaitResult { nativeData().operations() }!!
+            assertEquals(listOf("M1", "M2"), rows.map { it.fact })
+            assertEquals(log.at(nodes), MemoryLog(1, null, rows).at(nodes))
+        } finally {
+            release.complete(Unit)
+            store.close().join()
+        }
+    }
+
+    @Test fun memoryOnlyPersistsOperationsAndReusesTheReplayedFacts() = withEmptyDatabase { path ->
+        val store = ChatStore(path)
+        val nodes = listOf(ChatMessage(1, 0, false, "共同"))
+        try {
+            checkNotNull(store.loaded.await())
+            val log = MemoryLog(1, store.writer)
+            log.append(nodes, listOf(Change(null, "约定")))
+            assertEquals("约定", log.at(nodes).single().content)
+            assertEquals(0L, store.writer.awaitResult { renders().bytes() })
+        } finally {
+            store.close().join()
+        }
+        val reopened = ChatStore(path)
+        try {
+            val rows = checkNotNull(reopened.loaded.await()).operations
+            val log = MemoryLog(1, reopened.writer, rows)
+            val facts = log.at(nodes)
+            assertEquals("约定", facts.single().content)
+            assertSame(facts, log.at(nodes))
+            assertEquals(0L, reopened.writer.awaitResult { renders().bytes() })
+        } finally {
+            reopened.close().join()
+        }
+    }
+
+    @Test fun sharedReplyCacheRestartBackupAndDisable() = withDatabase { path ->
+        val out = ByteArrayOutputStream()
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                val chat = state.prepare()
+                val host = state.plugins.native
+                val cache = state.plugins.cache("a", chat.id)!!
+                cache.write("k", "1", "命中")
+                assertEquals("命中", cache.read("k", "1"))
+                assertNull(cache.read("k", "2"))
+                assertNull(state.plugins.cache("b", chat.id)!!.read("k", "1"))
+                chat.draft = "周六"
+                val preview = chat.preview.parts
+                assertEquals(PromptPurpose.Format, preview.last().purpose)
+                chat.send(this)
+                until { !chat.busy && host.log(chat).at(chat.messages).isNotEmpty() }
+                assertEquals(preview, calls.single())
+                assertEquals(choices, chat.messages.last().extension("plugin:${Galgame.id}"))
+                assertEquals("晚安<UpdateVariable>_.add('x',1)</UpdateVariable>", chat.messages.last().text)
+                assertTrue(chat.preview.parts.any { it.purpose == PromptPurpose.Recall && "周六看烟花" in it.text })
+                assertTrue(chat.lastRequest!!.forCompression(chat.messages, null, chat.messages.size).none { "lw-plugin" in it.text })
+                val other = state.chats[1]
+                assertTrue(host.log(other).at(other.messages).isEmpty())
+                host.select(other.id, LongTermMemory.id)
+                host.select(0, "")
+                assertNull(host.provider(chat))
+                assertSame(LongTermMemory, host.provider(other))
+                assertTrue(chat.preview.parts.none { it.purpose == PromptPurpose.Recall })
+                host.select(chat.id, "off")
+                host.select(0, LongTermMemory.id)
+                assertNull(host.provider(chat))
+                host.select(chat.id, "")
+                assertTrue(state.exportData(state.backupOptions().filterKeys { it == BackupGroup.Chats || it == BackupGroup.Plugins }, out))
+            }
+            reopen(path, client) { state ->
+                val chat = state.current
+                assertEquals("周六看烟花", state.plugins.native.log(chat).at(chat.messages).single().content)
+                assertEquals("命中", state.plugins.cache("a", chat.id)!!.read("k", "1"))
+                assertTrue(state.renderStore!!.clear())
+                assertNull(state.plugins.cache("a", chat.id)!!.read("k", "1"))
+            }
+            reopen(path, client) { state ->
+                val chat = state.current
+                assertEquals("周六看烟花", state.plugins.native.log(chat).at(chat.messages).single().content)
+            }
+            val backup = DataBackup { out.toByteArray().inputStream() }
+            reopen("$path.new", client) { state ->
+                assertTrue(state.importData(backup, backup.options))
+                val chat = state.chats.single { it.title == "东岸来信" }
+                assertEquals("周六看烟花", state.plugins.native.log(chat).at(chat.messages).single().content)
+                assertSame(LongTermMemory, state.plugins.native.provider(chat))
+            }
+        }
+        assertEquals(1, calls.size)
+    }
+
+    @Test fun archivesWithoutNativeTablesRestoreOriginalSlotsAndExtensions() = withDatabase { path ->
+        val original = ByteArrayOutputStream()
+        reopen(path) { state ->
+            val chat = state.prepare()
+            val shelf = state.plugins.enableBuiltIn("role-shelf")
+            state.plugins.select(null, SelectedView(shelf, ViewSlot.Home))
+            val message = chat.messages.last()
+            assertTrue(chat.saveExtension(message.id, "plugin:${Galgame.id}", MessageExtension(message.contentRevision, choices)))
+            assertTrue(state.exportData(state.backupOptions().filterKeys { it == BackupGroup.Chats || it == BackupGroup.Plugins }, original))
+        }
+        val legacy = ByteArrayOutputStream()
+        ZipOutputStream(legacy).use { output ->
+            ZipInputStream(original.toByteArray().inputStream()).use { input ->
+                while (true) {
+                    val entry = input.nextEntry ?: break
+                    if (entry.name.substringAfter('/') in setOf("native_data", "memory_operation")) continue
+                    output.putNextEntry(ZipEntry(entry.name))
+                    input.copyTo(output)
+                    output.closeEntry()
+                }
+            }
+        }
+        val backup = DataBackup { legacy.toByteArray().inputStream() }
+        reopen("$path.old", client) { state ->
+            assertTrue(state.importData(backup, backup.options))
+            val chat = state.chats.single { it.title == "东岸来信" }
+            assertTrue(state.loadHistory(chat))
+            assertSame(RoleShelf, state.plugins.selected()?.plugin?.native)
+            assertSame(Galgame, state.plugins.selected(chat)?.plugin?.native)
+            assertEquals(choices, chat.messages.last().extension("plugin:${Galgame.id}"))
+            assertTrue(state.plugins.native.log(chat).at(chat.messages).isEmpty())
+        }
+    }
+
+    @Test fun independentRequestsMergeAndDecisionRequiresTrue() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                val chat = state.prepare()
+                val host = state.plugins.native
+                val key = "mode:${chat.preset.id}"
+                host.storage(LongTermMemory.id).put(key, "Independent")
+                host.storage(Galgame.id).put(key, "Independent")
+                answer = "普通回复"
+                chat.draft = "出发"
+                chat.send(this)
+                until { calls.size == 2 && host.log(chat).at(chat.messages).isNotEmpty() }
+                assertTrue(calls.first().none { "lw-reply" in it.text })
+                assertTrue(calls.last().any { it.text == "普通回复" })
+                assertEquals(choices, chat.messages.last().extension("plugin:${Galgame.id}"))
+                host.storage(Galgame.id).put(key, "Off")
+                host.storage(LongTermMemory.id).put(key, "Main")
+                host.storage(LongTermMemory.id).put("judge:${chat.preset.id}", "true")
+                answer = body + """<lw-plugin id="luminaweave.memory">{"extract":false}</lw-plugin>"""
+                chat.send(this)
+                until { !chat.busy }
+                assertEquals(3, calls.size)
+                answer = answer.replace("false", "true")
+                chat.regenerate(this, chat.messages.last())
+                until { calls.size >= 5 }
+                assertEquals(5, calls.size)
+                for (parts in listOf(calls[2], calls[3])) assertEquals(1, parts.count { it.purpose == PromptPurpose.Format })
+            }
+        }
+    }
+
+    private suspend fun AppState.prepareExtraction(timing: Timing, limit: Int? = null): Conversation {
+        val chat = prepare()
+        val preset = chat.preset.id
+        plugins.native.storage(Galgame.id).put("mode:$preset", "Off")
+        val config = plugins.native.storage(LongTermMemory.id)
+        config.put("timing:$preset", timing.name)
+        config.put("interval:$preset", "2")
+        if (limit != null) {
+            val small = model.copy(id = "small", maxInput = limit)
+            library.configs[small.id] = small
+            config.put("model:$preset", small.id)
+        }
+        answer = "好的"
+        return chat
+    }
+
+    @Test fun editingTheUserTurnInvalidatesPendingExtraction() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                val chat = state.prepareExtraction(Timing.Turn)
+                extractionGate = CompletableDeferred()
+                chat.draft = "周六看烟花"
+                chat.send(this)
+                until { !chat.busy && extractions.isNotEmpty() }
+                assertTrue(chat.editMessage(chat.messages[chat.messages.lastIndex - 1], "周日去游泳"))
+                extractionGate!!.complete(Unit)
+                extractions.single().join()
+                assertTrue(state.plugins.native.log(chat).at(chat.messages).isEmpty())
+            }
+        }
+    }
+
+    @Test fun queuedExtractionRecomputesHistoryAndFactsAfterCommit() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                val chat = state.prepareExtraction(Timing.Periodic)
+                extractionGate = CompletableDeferred()
+                chat.draft = "约定一"
+                chat.send(this)
+                until { !chat.busy && extractions.size == 1 }
+                chat.draft = "约定二"
+                chat.send(this)
+                until { !chat.busy }
+                extractionGate!!.complete(Unit)
+                until { extractions.size == 2 }
+                extractions.joinAll()
+                assertEquals(listOf("约定二", "好的"), calls.last().filter { it.role != "system" }.map { it.text })
+                assertTrue(calls.last().first().text.contains("[M1] 周六看烟花"))
+            }
+        }
+    }
+
+    @Test fun periodicSplitsAtBudgetAndSkipsOnlyAnOversizedMessage() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                val chat = state.prepareExtraction(Timing.Periodic, limit = 700)
+                val host = state.plugins.native
+                val first = "山".repeat(360)
+                answer = "海".repeat(360)
+                chat.draft = first
+                chat.send(this)
+                until { !chat.busy && extractions.size >= 2 }
+                extractions.last().join()
+                assertEquals(listOf(first, answer), calls.drop(1).flatMap { parts -> parts.filter { it.role != "system" }.map { it.text } })
+                assertEquals(chat.messages.takeLast(2).map { it.id }, host.log(chat).at(chat.messages).map { it.message })
+                answer = "继续"
+                chat.draft = "长".repeat(1000)
+                chat.send(this)
+                until { !chat.busy && extractions.size >= 3 }
+                extractions.last().join()
+                assertTrue(chat.notice.orEmpty().contains("超出"))
+                assertEquals(listOf("继续"), calls.last().filter { it.role != "system" }.map { it.text })
+                chat.draft = "新消息"
+                chat.send(this)
+                until { !chat.busy && extractions.size >= 4 }
+                extractions.last().join()
+                assertEquals(listOf("新消息", "继续"), calls.last().filter { it.role != "system" }.map { it.text })
+                assertTrue(calls.filter { it.last().text.startsWith("仅分析") }.all { countInput(model, it).total <= 700 })
+            }
+        }
+    }
+
+    @Test fun periodicCountsNewMessagesAndSummarySharesOneCall() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                val chat = state.prepare()
+                val host = state.plugins.native
+                val preset = chat.preset.id
+                host.storage(Galgame.id).put("mode:$preset", "Off")
+                val config = host.storage(LongTermMemory.id)
+                config.put("timing:$preset", "Periodic")
+                config.put("interval:$preset", "4")
+                answer = "一轮"
+                repeat(2) {
+                    chat.draft = "约定 $it"
+                    chat.send(this)
+                    until { !chat.busy }
+                    if (it == 0) assertEquals(1, calls.size)
+                }
+                until { host.log(chat).at(chat.messages).size == 1 }
+                assertEquals(3, calls.size)
+                assertEquals(4, calls.last().dropLast(1).size)
+                config.put("timing:$preset", "Summary")
+                assertTrue(chat.preview.parts.none { it.purpose == PromptPurpose.Format })
+                answer = "<lw-reply>累计摘要</lw-reply>" + memory
+                chat.compress(this, 0)
+                chat.active.backgroundCheck?.join()
+                chat.active.compression?.result?.await()
+                until { host.log(chat).at(chat.messages).size == 2 }
+                assertEquals("累计摘要", chat.summary?.text)
+                assertEquals(4, calls.size)
+                assertTrue(calls.last().none { it.purpose == PromptPurpose.Recall || it.purpose == PromptPurpose.Format })
+            }
+        }
+    }
+
+    @Test fun disablingMidStreamDropsDataAndDependenciesRemainManual() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                val chat = state.prepare()
+                val plugins = state.plugins
+                assertFalse(plugins.mvuEnabled(chat))
+                plugins.enableTavern(true)
+                assertTrue(plugins.mvuEnabled(chat))
+                plugins.enableTavern(false)
+                assertFalse(plugins.mvuEnabled(chat))
+                plugins.setOverride(plugins.enableBuiltIn("mvu"), chat, true)
+                plugins.enableTavern(true)
+                plugins.enableTavern(false)
+                assertTrue(plugins.mvuEnabled(chat))
+                gate = CompletableDeferred()
+                chat.draft = "继续"
+                chat.send(this)
+                until { calls.isNotEmpty() }
+                plugins.select(chat, null)
+                plugins.native.select(chat.id, "off")
+                gate!!.complete(Unit)
+                until { !chat.busy }
+                assertNull(chat.messages.last().extension("plugin:${Galgame.id}"))
+                assertTrue(plugins.native.log(chat).at(chat.messages).isEmpty())
+            }
+        }
+    }
+
+    @Test fun cancelledStreamKeepsOnlyBody() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                val chat = state.prepare()
+                gate = CompletableDeferred()
+                chat.draft = "你好"
+                chat.send(this)
+                until { calls.isNotEmpty() }
+                chat.stop()
+                assertEquals("晚安<UpdateVariable>_.add('x',1)</UpdateVariable>", chat.messages.last().text)
+                assertNull(chat.messages.last().extension("plugin:${Galgame.id}"))
+                assertTrue(state.plugins.native.log(chat).at(chat.messages).isEmpty())
+            }
+        }
+    }
+}

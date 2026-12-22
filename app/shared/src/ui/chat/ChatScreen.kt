@@ -16,6 +16,11 @@ import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import androidx.compose.foundation.*
 import io.github.kineks0_0.luminaweave.sdk.ChatPlugin
+import io.github.kineks0_0.luminaweave.sdk.Dialogue
+import io.github.kineks0_0.luminaweave.domain.plugin.ViewAction
+import io.github.kineks0_0.luminaweave.domain.plugin.pluginFields
+import io.github.kineks0_0.luminaweave.ui.components.Portrait
+import io.github.kineks0_0.luminaweave.ui.plugins.GalgameVariables
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
@@ -274,18 +279,48 @@ private fun ConversationContent(
         return
     }
     val last = chat.messages.lastOrNull()
-    val pages = if (view.slot == ViewSlot.Chat && !chat.busy && last != null && !last.fromUser && !last.interrupted)
+    val native = view.plugin.native as? ChatPlugin
+    val pages = if (view.slot == ViewSlot.Chat && native != null)
+        chat.messages.filter { !it.fromUser && (!it.interrupted || it === last && chat.generatingBranch == chat.active) }
+    else if (view.slot == ViewSlot.Chat && !chat.busy && last != null && !last.fromUser && !last.interrupted)
         chat.messages.filter { !it.fromUser && !it.interrupted } else emptyList()
     var raw by remember(view) { mutableStateOf(false) }
     var index by remember(view, last?.id, pages.size) { mutableIntStateOf(pages.lastIndex) }
     val page = pages.getOrNull(index)
+    val branch = chat.active.id
+    fun line(message: ChatMessage): Dialogue {
+        val depth = chat.messages.lastIndex - chat.messages.indexOfLast { it.id == message.id }
+        val body = chat.displayText(message, depth)
+        val variables = chat.variablesEnabled && native?.optional?.contains("luminaweave.mvu") == true
+        val fields = message.pluginFields(view.plugin.id)
+        return Dialogue(message.id, chat.story?.clean(message, body) ?: body,
+            fields[""], message.interrupted,
+            if (variables) chat.active.tavernFrames.stat(message) else null, fields)
+    }
+    fun choose(message: ChatMessage, text: String) =
+        state.applyViewAction(chat, branch, message, view, ViewAction.FillDraft(text))
+    val portrait: @Composable (Modifier) -> Unit = { Portrait(chat.role, it) }
+    if (native != null && !raw && page != null) {
+        Box(Modifier.fillMaxSize().padding(bars)) {
+            val session = state.plugins.native.session(native, chat, chat.active, chat.messages.toList())
+            val sprite = state.art.refs(chat.role.id).pictures.firstOrNull() ?: chat.role.avatar
+            native.Chat(session, pages.size, { line(pages[it]) }, chat.busy, { modifier ->
+                if (sprite == null) portrait(modifier)
+                else io.github.kineks0_0.luminaweave.ui.art.Picture(sprite, modifier)
+            },
+                { GalgameVariables(pages[it]) }, { i, text -> choose(pages[i], text) }, overview,
+                { index = it; raw = true }, { state.submit() })
+        }
+        return
+    }
     val transcript: @Composable () -> Unit = {
         Transcript(chat, state::retry, state::regenerate, overview, state::retryCompression,
             editInComposer = editInComposer,
             replyContent = { message ->
                 if (view.slot != ViewSlot.Reply || raw || message.interrupted) null
                 else ({
-                    PluginReply(state, chat, view, message) {
+                    if (native != null) native.Reply(line(message), portrait) { choose(message, it) }
+                    else PluginReply(state, chat, view, message) {
                         ParagraphText(message.text, Modifier.replyBubble(), LocalStyles.current.message(false))
                     }
                 })

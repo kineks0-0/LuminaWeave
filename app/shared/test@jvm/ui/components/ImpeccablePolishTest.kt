@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalPlatformWindowInsets
 import androidx.compose.ui.platform.PlatformInsets
 import androidx.compose.ui.platform.PlatformWindowInsets
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
@@ -17,10 +18,13 @@ import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.NavigationEventInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.enableBuiltIn
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.domain.character.Role as CharacterRole
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.plugin.SelectedView
+import io.github.kineks0_0.luminaweave.domain.plugin.ViewSlot
 import io.github.kineks0_0.luminaweave.ui.AppContent
 import io.github.kineks0_0.luminaweave.ui.chat.ChatScreen
 import io.github.kineks0_0.luminaweave.ui.sessions.SessionList
@@ -55,6 +59,36 @@ class ImpeccablePolishTest {
         sendPointerEvent(PointerEventType.Release, point, timeMillis = time / 1_000_000,
             type = PointerType.Mouse, buttons = PointerButtons(), button = PointerButton.Primary)
         frame()
+    }
+
+    @Test
+    fun nativeShelfDrawsBeforeSidebarAndKeepsSearchAvailable() {
+        val state = AppState(false)
+        runBlocking {
+            state.restore()
+            state.plugins.select(null, SelectedView(state.plugins.enableBuiltIn("role-shelf"), ViewSlot.Home))
+        }
+        state.library.roles.addAll(listOf(CharacterRole("a", "Alpha"), CharacterRole("b", "Beta")))
+        ImageComposeScene(360, 780) { AppContent(state, false) {} }.use { scene ->
+            scene.frame()
+            assertTrue(scene.label("Alpha").boundsInRoot.width > 0)
+            assertTrue(scene.nodes().none { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text == "最近会话" })
+            repeat(4) { scene.frame() }
+            assertTrue(scene.label("最近会话").positionInRoot.x < 0)
+            fun search(query: String): List<String> {
+                scene.nodes().single { SemanticsActions.SetText in it.config }
+                    .config[SemanticsActions.SetText].action!!(AnnotatedString(query))
+                repeat(3) { scene.frame() }
+                return scene.nodes().filter { it.boundsInRoot.width > 0 && it.positionInRoot.x >= 0 }
+                    .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text }
+                    .filter { it == "Alpha" || it == "Beta" }
+            }
+            assertEquals(listOf("Beta"), search(" beta "))
+            assertEquals(listOf("Alpha", "Beta"), search("   "))
+            scene.click(scene.button("打开会话侧边栏"))
+            repeat(30) { scene.frame() }
+            assertTrue(scene.label("最近会话").boundsInRoot.width > 0)
+        }
     }
 
     @Test

@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.library
 
 import androidx.compose.foundation.*
+import io.github.kineks0_0.luminaweave.sdk.MemoryPlugin
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
@@ -15,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.ui.art.ArtGroups
 import io.github.kineks0_0.luminaweave.ui.settings.TavernSettings
+import io.github.kineks0_0.luminaweave.ui.settings.MvuLayoutSetting
 import io.github.kineks0_0.luminaweave.data.local.readPluginArchive
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.platform.FileKind
@@ -66,7 +68,8 @@ internal fun PluginShelf(state: AppState) {
                     Text(plugin.name, style = RowTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val version = when {
                         plugin.tavernPages && plugins.frontendUpdated -> "已更新 · ${plugin.version}"
-                        plugin.builtIn -> "内建 · ${plugin.version}"
+                        plugin.native != null -> "内置Kotlin·${plugin.version}"
+                        plugin.builtIn -> "内置JS·${plugin.version}"
                         else -> plugin.version
                     }
                     Text(version, style = SectionTextStyle)
@@ -97,6 +100,10 @@ internal fun PluginShelf(state: AppState) {
                 SwitchRow("启用插件", plugin.enabled) { perform { plugins.enable(plugin, it) } }
                 if (plugin.id == ArtPluginId) {
                     ArtGroups(state, plugin, session = false)
+                } else if (plugin.native is MemoryPlugin) {
+                    if (plugin.enabled) SwitchRow("设为默认记忆插件", plugins.native.selection(0) == plugin.id) {
+                        plugins.native.select(0, if (it) plugin.id else "")
+                    }
                 } else if (plugin.supportsChats) {
                     SwitchRow("默认在会话中启用", plugin.defaultEnabled) {
                         perform { plugins.setDefault(plugin, it) }
@@ -109,6 +116,11 @@ internal fun PluginShelf(state: AppState) {
                     }
                 }
             }
+            if (plugin.id == "luminaweave.mvu") {
+                MvuLayoutSetting(state)
+                if (plugins.tavernEnabled) Text("酒馆兼容正在使用变量引擎", style = NoteTextStyle)
+            }
+            plugin.native?.Settings(plugins.native.storage(plugin.id))
             plugins.activationErrors[plugin.id]?.let { Text(it, style = NoteTextStyle) }
             if (plugin.declarations.isNotEmpty()) {
                 Text("能力声明", Modifier.padding(top = RowPadding), style = SubheadingStyle)

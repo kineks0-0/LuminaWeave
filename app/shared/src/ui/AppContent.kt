@@ -185,9 +185,12 @@ internal fun AppContent(
                     drawerShape = RectangleShape, drawerContainerColor = PanelSurface
                 ) {
                     if (ready) {
-                        // 首屏绘制后在屏外准备侧栏，避免首次侧滑时才布局和加载最近会话。
+                        // 原生首页在首帧测量网格，侧栏再等一帧，避免同时布局两份角色列表。
                         val prepared by produceState(drawer.isOpen) {
                             withFrameNanos { }
+                            if (!state.showingConversation && state.plugins.selected()?.plugin?.native != null) {
+                                withFrameNanos { }
+                            }
                             value = true
                         }
                         if (prepared) PanelContent { Sidebar(state, drawer, closeDrawer, navigateFromDrawer) }
