@@ -9,6 +9,7 @@ import androidx.compose.ui.use
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.*
 import io.github.kineks0_0.luminaweave.app.Wallpaper
 import io.github.kineks0_0.luminaweave.domain.library.*
@@ -22,6 +23,7 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
 import io.github.kineks0_0.luminaweave.ui.AppContent
+import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -119,6 +121,42 @@ class WallpaperTest {
             scene.render(620_000_000L).use { frame ->
                 assertTrue(frame.toComposeImageBitmap().toPixelMap()[4, 779].red > .9f)
             }
+        }
+        loader.shutdown()
+    }
+
+    @Test
+    fun generationReturnsToTheSameWallpaperScope() {
+        val state = AppState(false)
+        val loader = libraryImageLoader(PlatformContext.INSTANCE)
+        val generating = mutableStateOf(false)
+        ImageComposeScene(360, 780) {
+            CompositionLocalProvider(LocalLibraryImages provides loader) {
+                LuminaTheme(false) {
+                    Column(Modifier.fillMaxSize().background(Color.White).padding(18.dp)) {
+                        WallpaperPanel(state, generating.value, { generating.value = it }) {}
+                    }
+                }
+            }
+        }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(24) { scene.render(time).close(); time += 16_666_667L }
+            fun nodes() = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true)
+            fun text(label: String) = nodes().filter { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true
+            }
+            settle()
+            for (label in listOf("渐变与应用范围", "仅设置当前会话背景", "生成")) {
+                text(label).single().config[SemanticsActions.OnClick].action!!.invoke()
+                settle()
+            }
+            assertTrue(text("对话背景").isEmpty())
+            for (label in listOf("生成背景", "画面描述", "底图", "参考图")) assertEquals(1, text(label).size, label)
+            nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("返回") == true }
+                .config[SemanticsActions.OnClick].action!!.invoke()
+            settle()
+            assertEquals(1, text("仅当前会话").size)
+            assertEquals(1, text("对话背景").size)
         }
         loader.shutdown()
     }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,15 @@ private fun RolePictures(pictures: List<LibraryImage>, close: () -> Unit, choose
 }
 
 @Composable
+private fun PictureSources(title: String, local: () -> Unit, hasRole: Boolean, role: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, Modifier.weight(1f), style = RowTextStyle)
+        if (hasRole) AssistChip(role, { Text("角色") }, leadingIcon = { Glyph(AppIcons.User, size = IconSizes.Small) })
+        AssistChip(local, { Text("本地") }, leadingIcon = { Glyph(AppIcons.Upload, size = IconSizes.Small) })
+    }
+}
+
+@Composable
 private fun Pictures(pictures: List<LibraryImage>, available: List<LibraryImage> = emptyList(), change: (List<LibraryImage>) -> Unit) {
     var failed by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
@@ -72,11 +82,8 @@ private fun Pictures(pictures: List<LibraryImage>, available: List<LibraryImage>
         failed = it == null
         if (it != null) change(pictures + it)
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("参考图 · ${pictures.size}", Modifier.weight(1f), style = SubheadingStyle)
-        if (available.isNotEmpty()) TextButton({ choosing = true }) { Text("角色图片") }
-        TextButton(add) { Text("本地图片") }
-    }
+    PictureSources(if (pictures.isEmpty()) "参考图" else "参考图 · ${pictures.size}", add,
+        available.isNotEmpty()) { choosing = true }
     if (failed) Text("无法读取图片", color = MaterialTheme.colorScheme.error)
     if (pictures.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(pictures) { index, image ->
@@ -138,27 +145,30 @@ internal fun ArtEditor(
     var rule by remember { mutableStateOf(ArtGroup()) }
     var preview by remember { mutableStateOf<LibraryImage.Bytes?>(null) }
     var offset by remember { mutableFloatStateOf(.5f) }
-    var busy by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<String?>(null) }
+    val busy = progress != null
     var imageError by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val choose = rememberCoverPicker { if (it != null) base = it else error = "无法读取底图" }
     fun run(block: suspend () -> Unit) {
-        busy = true
+        progress = "生成中…"
         error = null
         scope.launch {
             try { block() }
             catch (e: CancellationException) { throw e }
             catch (e: ImageFailure) { imageError = e.message }
             catch (e: Exception) { error = e.artHint() }
-            finally { busy = false }
+            finally { progress = null }
         }
     }
     suspend fun preparePrompt() {
+        progress = "整理提示词中…"
         prompt = state.imageTasks.composeForChat(checkNotNull(chat), message, rule, prompt).first.single()
+        progress = "生成中…"
         direct = true
         rule = ArtGroup()
     }
-    ArtSheet(title, close) {
+    val editor: @Composable () -> Unit = {
         val result = preview
         if (result != null) {
             Picture(result, Modifier.fillMaxWidth().then(if (avatar) Modifier.aspectRatio(1f) else Modifier.height(320.dp)),
@@ -185,23 +195,33 @@ internal fun ArtEditor(
             ArtPromptPicker(state, rule) { selected -> rule = selected; direct = false }
             val instruction = rule.entry(state.library)?.text
             if (instruction != null) Text(instruction, style = NoteTextStyle, maxLines = 4)
-            AppTextField(prompt, { prompt = it; direct = true }, Modifier.fillMaxWidth(), enabled = !busy,
-                label = { Text(if (chat != null && direct) "绘图提示词" else "画面描述") }, minLines = 3, maxLines = 7)
-            if (chat?.memory?.chatModel != null) {
-                TextButton({ run { preparePrompt() } }, enabled = !busy && prompt.isNotBlank()) {
-                    Text("用聊天模型整理提示词")
+            val promptLabel = if (chat != null && direct) "绘图提示词" else "画面描述"
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(promptLabel, Modifier.weight(1f), style = SubheadingStyle)
+                if (chat?.memory?.chatModel != null) {
+                    TextButton({ run { preparePrompt() } }, enabled = !busy && prompt.isNotBlank()) {
+                        Glyph(AppIcons.Sparkle, size = IconSizes.Small, tint = LocalContentColor.current)
+                        Spacer(Modifier.width(6.dp))
+                        Text("整理提示词")
+                    }
                 }
             }
-            FlowRow {
-                TextButton(choose) { Text(if (base == null) "选择图生图底图" else "更换底图") }
-                if (rolePictures.isNotEmpty()) TextButton({ chooseBase = true }) { Text("用角色图片作底图") }
-                base?.let { Picture(it, Modifier.size(60.dp)); TextButton({ base = null }) { Text("移除") } }
+            AppTextField(prompt, { prompt = it; direct = true },
+                Modifier.fillMaxWidth().semantics { contentDescription = promptLabel },
+                readOnly = busy, minLines = 3, maxLines = 6)
+            PictureSources("底图", choose, rolePictures.isNotEmpty()) { chooseBase = true }
+            base?.let {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Picture(it, Modifier.size(64.dp).clip(RoundedCornerShape(PanelRadius)), fill = true)
+                    TextButton({ base = null }) { Text("移除底图") }
+                }
             }
+            HorizontalDivider(color = Soft)
             Pictures(refs, rolePictures.filter { it !== base && it !in refs }) { refs = it }
             val missing = retry?.missingInputs(base, refs) == true
             if (missing) Text("请重新选择原任务的底图或参考图", color = MaterialTheme.colorScheme.error)
             if (message != null && original == null) CountField(count, "生成数量") { count = it }
-            Button({
+            PrimaryButton({
                 if (chat != null && message != null) run {
                     val item = retry?.copy(prompt = prompt)
                         ?: Illustration(chat.id, message.id, message.contentRevision, prompt)
@@ -217,17 +237,25 @@ internal fun ArtEditor(
                     val input = if (avatar) listOfNotNull(instruction, prompt).joinToString("\n") else prompt
                     preview = LibraryImage.Bytes(state.imageTasks.generate(input, inputs))
                 }
-            }, Modifier.fillMaxWidth(), enabled = !busy && !missing && count in 1..MaxImageBatch && prompt.isNotBlank() &&
+            }, Modifier.fillMaxWidth().height(ActionHeight), enabled = !busy && !missing && count in 1..MaxImageBatch && prompt.isNotBlank() &&
                 model != null && model.modalities.supportsImage(withImages) && rule.instruction(state.library) != null) {
-                Text(when {
-                    busy -> "生成中…"
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = Ink, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(progress ?: when {
                     chat != null && !direct -> "整理并生成 $count 张"
                     else -> "生成 $count 张"
-                })
+                }, color = if (busy) Ink else LocalContentColor.current)
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         imageError?.let { ImageErrorDialog(it) { imageError = null } }
+    }
+    if (avatar || message != null) ArtSheet(title, close) { editor() }
+    else {
+        PanelTitle(title, close)
+        Column(Modifier.fillMaxWidth().imePadding(), verticalArrangement = Arrangement.spacedBy(4.dp)) { editor() }
     }
 }
 
@@ -250,7 +278,7 @@ private fun RowScope.BackgroundAction(
 }
 
 @Composable
-internal fun WallpaperPanel(state: AppState, back: () -> Unit) {
+internal fun WallpaperPanel(state: AppState, generate: Boolean, setGenerate: (Boolean) -> Unit, back: () -> Unit) {
     val art = state.art
     val chat = state.current
     val current = art.wallpaper(chat)
@@ -261,7 +289,6 @@ internal fun WallpaperPanel(state: AppState, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     var choosePicture by remember { mutableStateOf(false) }
     var wall by remember { mutableStateOf(current ?: inherited ?: Wallpaper(null)) }
-    var generate by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     fun selectPicture(image: LibraryImage) {
         choosePicture = false
@@ -274,6 +301,14 @@ internal fun WallpaperPanel(state: AppState, back: () -> Unit) {
     val pick = rememberCoverPicker {
         failed = it == null
         if (it != null) wall = wall.withPicture(it)
+    }
+    val actions = rememberSaveableStateHolder()
+    if (generate) {
+        ArtEditor(state, role, "生成背景", refs.selected(role), close = { setGenerate(false) }) {
+            failed = false
+            wall = wall.withPicture(it)
+        }
+        return
     }
     PanelTitle("对话背景", back)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -290,7 +325,7 @@ internal fun WallpaperPanel(state: AppState, back: () -> Unit) {
                 if (pictures.size == 1) selectPicture(pictures.single()) else choosePicture = true
             }
             BackgroundAction("本地", AppIcons.Upload, click = pick)
-            BackgroundAction("生成", AppIcons.Sparkle) { generate = true }
+            BackgroundAction("生成", AppIcons.Sparkle) { setGenerate(true) }
             BackgroundAction("无背景", AppIcons.NoBackground, selected = wall.picture == null) {
                 wall = wall.withPicture(null)
                 failed = false
@@ -306,12 +341,7 @@ internal fun WallpaperPanel(state: AppState, back: () -> Unit) {
             }
         }
         if (failed) Text("无法读取图片", color = MaterialTheme.colorScheme.error)
-        WallpaperActions(state, wall, { wall = it }, back)
+        actions.SaveableStateProvider("wallpaper") { WallpaperActions(state, wall, { wall = it }, back) }
     }
     if (choosePicture) RolePictures(pictures, { choosePicture = false }, ::selectPicture)
-    if (generate) ArtEditor(state, role, "生成背景", refs.selected(role),
-        close = { generate = false }) {
-        failed = false
-        wall = wall.withPicture(it)
-    }
 }

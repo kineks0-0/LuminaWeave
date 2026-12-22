@@ -18,7 +18,7 @@ import org.jetbrains.compose.resources.DrawableResource
 internal fun PanelTitle(title: String, back: (() -> Unit)? = null) {
     Box(Modifier.fillMaxWidth().padding(bottom = 20.dp), contentAlignment = Alignment.Center) {
         if (back != null) IconButton(back, Modifier.align(Alignment.CenterStart)) {
-            Glyph(AppIcons.ChevronLeft, "返回会话选项")
+            Glyph(AppIcons.ChevronLeft, "返回")
         }
         Text(title, style = LocalTextStyle.current.merge(PanelTitleStyle))
     }

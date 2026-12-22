@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -197,8 +198,8 @@ internal fun WallpaperPreview(wall: Wallpaper, content: @Composable () -> Unit =
 internal fun WallpaperActions(state: AppState, wall: Wallpaper, update: (Wallpaper) -> Unit, close: () -> Unit) {
     val chat = state.current
     val art = state.art
-    var expanded by remember { mutableStateOf(false) }
-    var chatOnly by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var chatOnly by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }
         .semantics { stateDescription = if (expanded) "已展开" else "已收起" }.heightIn(min = ItemHeight),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

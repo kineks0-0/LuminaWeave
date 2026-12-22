@@ -74,21 +74,22 @@ private fun ChatSheet(
     val preview = if (panel == Panel.Preview || transition.currentState == Panel.Preview) {
         promptPreviewContent(state, back ?: { go(null) }) ?: return
     } else null
+    var generatingWallpaper by remember(panel) { mutableStateOf(false) }
     val expansion = rememberSheetExpansion(sheet)
     ModalBottomSheet(
         onDismissRequest = { go(null) },
         sheetState = sheet,
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = back == null),
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = back == null && !generatingWallpaper),
         containerColor = PanelSurface,
         scrimColor = OverlayScrim,
         dragHandle = { ChatSheetHandle(expansion.takeIf { panel == Panel.Model }) }
     ) {
-        if (back != null) {
+        if (generatingWallpaper || back != null) {
             NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = true) {
-                back()
+                if (generatingWallpaper) generatingWallpaper = false else back?.invoke()
             }
         }
-        transition.ChatSheetPages(expansion, preview) { page ->
+        transition.ChatSheetPages(expansion, generatingWallpaper, preview) { page ->
             val pageBack = remember(page) { back }
             when (page) {
                 Panel.Welcome -> {
@@ -166,7 +167,7 @@ private fun ChatSheet(
                     }
                 }
                 Panel.Options -> ChatOptionsPanel(state, go)
-                Panel.Wallpaper -> WallpaperPanel(state) { go(Panel.Options) }
+                Panel.Wallpaper -> WallpaperPanel(state, generatingWallpaper, { generatingWallpaper = it }) { go(Panel.Options) }
                 Panel.Plugins -> ChatPluginsPanel(state) { go(Panel.Options) }
                 Panel.Overview, Panel.Role, Panel.Preview, Panel.Services, Panel.SendPreview, Panel.StreamingPreview,
                 Panel.Display, Panel.Colors, Panel.ChatStyle, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog -> Unit
@@ -178,7 +179,7 @@ private fun ChatSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Transition<Panel>.ChatSheetPages(
-    expansion: SheetExpansion,
+    expansion: SheetExpansion, generatingWallpaper: Boolean,
     preview: (@Composable () -> Unit)?, content: @Composable (Panel) -> Unit
 ) {
     val sizeSpec = motionTween<IntSize>(TransitionMillis)
@@ -190,7 +191,7 @@ private fun Transition<Panel>.ChatSheetPages(
         val limit = if (page == Panel.Model) {
             Modifier.heightIn(max = expansion.contentHeight()).nestedScroll(expansion)
         } else Modifier
-        val scroll = rememberScrollState()
+        val scroll = key(generatingWallpaper) { rememberScrollState() }
         Column(limit.verticalScroll(scroll).padding(start = PageInset, end = PageInset, bottom = PageInset)) {
             content(page)
         }

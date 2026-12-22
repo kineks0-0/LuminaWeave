@@ -23,10 +23,10 @@ internal fun AppTextField(
     trailingIcon: (@Composable () -> Unit)? = null, suffix: (@Composable () -> Unit)? = null,
     isError: Boolean = false, visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default, keyboardActions: KeyboardActions = KeyboardActions.Default,
-    singleLine: Boolean = false, minLines: Int = 1, maxLines: Int = 12
+    singleLine: Boolean = false, minLines: Int = 1, maxLines: Int = 12, readOnly: Boolean = false
 ) {
     TextField(
-        value, onValueChange, modifier, enabled = enabled, label = label, placeholder = placeholder,
+        value, onValueChange, modifier, enabled = enabled, readOnly = readOnly, label = label, placeholder = placeholder,
         leadingIcon = leadingIcon, trailingIcon = trailingIcon, suffix = suffix, isError = isError,
         visualTransformation = visualTransformation, keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
         singleLine = singleLine, minLines = minLines, maxLines = if (singleLine) 1 else maxLines,
