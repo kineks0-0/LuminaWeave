@@ -10,8 +10,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role as SemanticRole
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.kineks0_0.luminaweave.app.*
@@ -23,6 +28,8 @@ import io.github.kineks0_0.luminaweave.platform.cropAvatar
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.settings.ChatSample
 import io.github.kineks0_0.luminaweave.ui.theme.*
+import kotlin.math.roundToInt
+import org.jetbrains.compose.resources.DrawableResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -207,6 +214,24 @@ internal fun ArtEditor(
 }
 
 @Composable
+private fun RowScope.BackgroundAction(
+    label: String, icon: DrawableResource, enabled: Boolean = true, selected: Boolean = false, click: () -> Unit
+) {
+    Column(Modifier.weight(1f).alpha(if (enabled) 1f else Opacity.DisabledTab)
+        .clip(RoundedCornerShape(Radius.Sm)).background(Quiet)
+        .clickable(enabled = enabled, role = SemanticRole.Button, onClick = click).padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Glyph(icon)
+            if (selected) Box(Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = (-8).dp)) {
+                Glyph(AppIcons.Check, "已选中", IconSizes.Small)
+            }
+        }
+        Text(label, style = TypeScale.Caption)
+    }
+}
+
+@Composable
 internal fun WallpaperPanel(state: AppState, back: () -> Unit) {
     val art = state.art
     val chat = state.current
@@ -242,22 +267,33 @@ internal fun WallpaperPanel(state: AppState, back: () -> Unit) {
                 }
             }
         }
-        if (wall.picture != null) {
-            Text("遮罩深浅", style = NoteTextStyle)
-            Slider(wall.style.shade, { value -> wall = wall.copy(style = wall.style.copy(shade = value)) })
-        }
-        FlowRow {
-            TextButton({
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BackgroundAction("角色", AppIcons.User, pictures.isNotEmpty()) {
                 if (pictures.size == 1) selectPicture(pictures.single()) else choosePicture = true
-            }, enabled = pictures.isNotEmpty()) { Text("角色图片") }
-            TextButton(pick) { Text("本地图片") }
-            TextButton({ generate = true }) { Text("生成背景") }
-            TextButton({ wall = wall.withPicture(null) }) { Text("纯色") }
+            }
+            BackgroundAction("本地", AppIcons.Upload, click = pick)
+            BackgroundAction("生成", AppIcons.Sparkle) { generate = true }
+            BackgroundAction("无背景", AppIcons.NoBackground, selected = wall.picture == null) {
+                wall = wall.withPicture(null)
+                failed = false
+            }
+        }
+        if (wall.picture != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("遮罩", style = RowTextStyle)
+                Slider(wall.style.shade, { wall = wall.copy(style = wall.style.copy(shade = it)) },
+                    Modifier.weight(1f).semantics { contentDescription = "遮罩深浅" })
+                Text("${(wall.style.shade * 100).roundToInt()}%", Modifier.widthIn(min = 44.dp),
+                    style = NoteTextStyle, textAlign = TextAlign.End)
+            }
         }
         if (failed) Text("无法读取图片", color = MaterialTheme.colorScheme.error)
         WallpaperActions(state, wall, { wall = it }, back)
     }
     if (choosePicture) RolePictures(pictures, { choosePicture = false }, ::selectPicture)
     if (generate) ArtEditor(state, role, "生成背景", refs.selected(role),
-        close = { generate = false }) { wall = wall.withPicture(it) }
+        close = { generate = false }) {
+        failed = false
+        wall = wall.withPicture(it)
+    }
 }

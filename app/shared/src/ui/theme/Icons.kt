@@ -27,6 +27,7 @@ internal object AppIcons {
 
     val Plus = icon("添加", Res.drawable.ic_plus)
     val Minus = icon("减少", Res.drawable.ic_minus)
+    val NoBackground = icon("无背景", Res.drawable.ic_circle_slash)
     val Check = icon("勾选", Res.drawable.ic_check)
     val More = icon("更多", Res.drawable.ic_ellipsis)
     val Edit = icon("编辑", Res.drawable.ic_edit)

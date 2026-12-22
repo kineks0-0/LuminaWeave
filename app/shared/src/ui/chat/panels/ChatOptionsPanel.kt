@@ -68,9 +68,9 @@ internal fun ChatOptionsPanel(state: AppState, go: (Panel?) -> Unit) {
     HorizontalDivider(Modifier.padding(vertical = Spacing.Sm.size))
     val current = state.art.wallpaper(chat)
     SettingsLink("对话背景", when {
-        current != null -> if (current.picture == null) "纯色" else "本次会话"
+        current != null -> if (current.picture == null) "无背景" else "自定义"
         state.art.wallpaper(chat, role = true)?.picture != null -> "跟随角色"
-        else -> "默认"
+        else -> "无背景"
     }) { go(Panel.Wallpaper) }
     NavSwitch(state)
 }
