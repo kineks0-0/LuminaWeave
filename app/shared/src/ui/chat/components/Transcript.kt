@@ -63,7 +63,7 @@ internal fun Transcript(
     initialMessageId: Int? = null,
     chooseOpening: (() -> Unit)? = null,
     bars: PaddingValues = PaddingValues(),
-    collapseReasoning: Boolean = false,
+    collapseReasoning: Boolean = true,
     hideCompletedReasoning: Boolean = false
 ) {
     var editing by remember { mutableStateOf<ChatMessage?>(null) }

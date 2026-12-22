@@ -230,7 +230,7 @@ internal class AppState(
         streamingAnimation = value
         store?.preference("streamingAnimation", value.ordinal)
     }
-    var collapseReasoning by mutableStateOf(false)
+    var collapseReasoning by mutableStateOf(true)
         private set
     fun changeCollapseReasoning(enabled: Boolean) {
         collapseReasoning = enabled

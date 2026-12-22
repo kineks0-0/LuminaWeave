@@ -460,7 +460,7 @@ class TranscriptTest {
             val chat = state.current
             ImageComposeScene(360, 640) {
                 CompositionLocalProvider(LocalStreamingAnimation provides state.streamingAnimation) {
-                    Transcript(chat, {}, {}, {}, {})
+                    Transcript(chat, {}, {}, {}, {}, collapseReasoning = false)
                 }
             }.use { scene ->
                 var time = 0L
@@ -852,6 +852,7 @@ class TranscriptTest {
                 .any { it.config.getOrNull(SemanticsProperties.Text)?.any { s -> text in s.text } == true }
 
             // 第一轮：长思考吸顶折叠后，首段正文到达保持折叠不闪烁
+            state.changeCollapseReasoning(false)
             chat.draft = "第一问"
             chat.send(this)
             withTimeout(3000) { while (!chat.active.awaitingFirstChunk) delay(2) }

@@ -97,7 +97,7 @@ internal suspend fun ChatDatabase.restore(
         developerMode = prefs["developerMode"] == 1,
         sendAnimation = prefs["sendAnimation"] ?: 0,
         streamingAnimation = prefs["streamingAnimation"] ?: 0,
-        collapseReasoning = prefs["collapseReasoning"] == 1,
+        collapseReasoning = prefs["collapseReasoning"] != 0,
         hideCompletedReasoning = prefs["hideCompletedReasoning"] == 1,
         smoothStreaming = prefs["smoothStreaming"] == 1,
         streamingFollow = prefs["streamingFollow"] ?: -1,

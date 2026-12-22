@@ -105,17 +105,17 @@ class DisplayPreferencesTest {
     @Test
     fun reasoningVisibilityPersistsIndependently() = withDatabase { path ->
         reopen(path) { state ->
-            assertFalse(state.collapseReasoning)
+            assertTrue(state.collapseReasoning)
             assertFalse(state.hideCompletedReasoning)
-            state.changeCollapseReasoning(true)
+            state.changeCollapseReasoning(false)
         }
         reopen(path) { state ->
-            assertTrue(state.collapseReasoning)
+            assertFalse(state.collapseReasoning)
             assertFalse(state.hideCompletedReasoning)
             state.changeHideCompletedReasoning(true)
         }
         reopen(path) { state ->
-            assertTrue(state.collapseReasoning)
+            assertFalse(state.collapseReasoning)
             assertTrue(state.hideCompletedReasoning)
         }
     }
