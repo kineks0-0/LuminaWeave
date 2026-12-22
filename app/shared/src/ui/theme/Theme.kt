@@ -62,9 +62,14 @@ private fun luminaColors(style: StyleColors, onPanel: Boolean) = with(style) {
 @Composable
 internal fun LuminaTheme(dark: Boolean, settings: AppearanceSettings = AppearanceSettings(), content: @Composable () -> Unit) {
     val style = remember(dark, settings) { StyleColors(settings, dark) }
+    LuminaTheme(style, content)
+}
+
+@Composable
+internal fun LuminaTheme(style: StyleColors, content: @Composable () -> Unit) {
     val colors = remember(style) { luminaColors(style, false) }
     MaterialTheme(colorScheme = colors) {
-        CompositionLocalProvider(LocalDarkTheme provides dark, LocalStyles provides style,
+        CompositionLocalProvider(LocalDarkTheme provides style.night, LocalStyles provides style,
             LocalContentColor provides colors.onSurface, content = content)
     }
 }

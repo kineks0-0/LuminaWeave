@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.*
 import io.github.kineks0_0.luminaweave.app.Wallpaper
 import io.github.kineks0_0.luminaweave.domain.library.*
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.platform.*
 import coil3.PlatformContext
@@ -103,8 +104,9 @@ class WallpaperTest {
         val state = AppState(false)
         val chat = state.current
         val style = WallpaperStyle(top = EdgeGradient(Color.Black.toArgb()), bottom = EdgeGradient())
+        val draft = mutableStateOf(Wallpaper(null, style))
         ImageComposeScene(360, 640) {
-            Column { WallpaperActions(state, Wallpaper(null, style), {}, {}) }
+            Column { WallpaperActions(state, draft.value, { draft.value = it }, {}) }
         }.use { scene ->
             var time = 0L
             fun settle() = repeat(24) { scene.render(time).close(); time += 16_666_667L }
@@ -130,11 +132,16 @@ class WallpaperTest {
             assertEquals(1, nodes("手动").size)
             toggle("输入框渐变")
             assertTrue(nodes("手动").isEmpty())
+            toggle("明亮")
+            assertEquals(false, draft.value.style.dark)
+            toggle("默认")
+            assertEquals(style, draft.value.style)
+            toggle("黑暗")
             toggle("仅设置当前会话背景")
             toggle("渐变与应用范围")
             assertEquals(1, nodes("仅当前会话").size)
             toggle("应用")
-            assertEquals(style, state.art.wallpaper(chat)?.style)
+            assertEquals(style.copy(dark = true), state.art.wallpaper(chat)?.style)
             toggle("重置")
             assertNull(state.art.wallpaper(chat))
             assertEquals(style, state.art.wallpaper(chat, true)?.style)
@@ -168,6 +175,13 @@ class WallpaperTest {
             fun settle() = repeat(4) { scene.render(time).close(); time += 16_666_667L }
             settle()
             assertEquals(true, light)
+            state.art.setWall(state.current, Wallpaper(null, WallpaperStyle(dark = true)))
+            settle()
+            assertEquals(true, light)
+            scene.render(time).use { frame ->
+                val pixels = frame.toComposeImageBitmap().toPixelMap()
+                for (y in listOf(2, 400, 779)) assertEquals(Color.Black, pixels[4, y])
+            }
             setTop(Color.White)
             settle()
             assertEquals(false, light)

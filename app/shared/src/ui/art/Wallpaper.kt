@@ -74,8 +74,16 @@ internal data class ChatBarColors(val top: Color, val bottom: Color)
 internal val LocalChatBars = compositionLocalOf<ChatBarColors?> { null }
 
 @Composable
-internal fun chatBarColors(style: WallpaperStyle?, samples: Pair<Color, Color>?): ChatBarColors {
-    val surface = PageSurface
+internal fun wallpaperColors(style: WallpaperStyle?): StyleColors {
+    val app = LocalStyles.current
+    val dark = style?.dark ?: return app
+    return remember(app, dark) { StyleColors(app.settings, dark) }
+}
+
+@Composable
+internal fun chatBarColors(
+    style: WallpaperStyle?, samples: Pair<Color, Color>?, surface: Color = PageSurface
+): ChatBarColors {
     fun tint(edge: EdgeGradient?, sample: Color?): Color {
         if (edge == null) return surface
         return (edge.color?.let { Color(it) } ?: sample ?: surface).copy(alpha = edge.opacity)
@@ -101,7 +109,7 @@ internal fun barGradient(top: Boolean, color: Color): Brush {
 }
 
 @Composable
-internal fun WallpaperPreview(wall: Wallpaper, content: @Composable () -> Unit = {}) {
+internal fun WallpaperPreview(wall: Wallpaper, content: @Composable () -> Unit = {}) = LuminaTheme(wallpaperColors(wall.style)) {
     var samples by remember(wall.picture) { mutableStateOf<Pair<Color, Color>?>(null) }
     Box(Modifier.fillMaxWidth().heightIn(min = 156.dp).background(PageSurface)) {
         Box(Modifier.matchParentSize()) { WallpaperLayer(wall) { samples = it } }
@@ -132,6 +140,14 @@ internal fun WallpaperActions(state: AppState, wall: Wallpaper, update: (Wallpap
     }
     Expandable(expanded) {
         SwitchRow("仅设置当前会话背景", chatOnly) { chatOnly = it }
+        val dark = wall.style.dark
+        val mode = when (dark) { null -> 0; false -> 1; true -> 2 }
+        fun theme(value: Boolean?) = update(wall.copy(style = wall.style.copy(dark = value)))
+        SegmentedTabs(mode, 3f, Modifier) {
+            SegmentTab("默认", dark == null) { theme(null) }
+            SegmentTab("明亮", dark == false) { theme(false) }
+            SegmentTab("黑暗", dark == true) { theme(true) }
+        }
         GradientSettings(wall) { update(wall.copy(style = it)) }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

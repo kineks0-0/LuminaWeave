@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.RectangleShape
 import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.art.WallpaperLayer
+import io.github.kineks0_0.luminaweave.ui.art.wallpaperColors
 import io.github.kineks0_0.luminaweave.ui.art.chatBarColors
 import io.github.kineks0_0.luminaweave.ui.art.lightStatusIcons
 import androidx.compose.ui.graphics.graphicsLayer
@@ -165,7 +166,8 @@ internal fun AppContent(
         val chat = state.currentOrNull?.takeIf { ready && root == Tab.Chat && (home == null || state.showingConversation) }
         val wall = chat?.let { state.art.wallpaper(it) ?: state.art.wallpaper(it, true) }
         var samples by remember(wall?.picture) { mutableStateOf<Pair<Color, Color>?>(null) }
-        val bars = chatBarColors(wall?.style, samples)
+        val chatColors = wallpaperColors(wall?.style)
+        val bars = chatBarColors(wall?.style, samples, chatColors.page)
         val tabContent: @Composable (Tab) -> Unit = { tab ->
             when (tab) {
                 Tab.Chat -> {
@@ -209,50 +211,52 @@ internal fun AppContent(
                 }
             }
         ) {
-            val edgeChat = state.currentOrNull != null &&
-                (home == null || state.showingConversation) && !state.storageFailed && !state.operationFailed
-            val safeSides = when {
-                !edgeChat -> WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical
-                else -> WindowInsetsSides.Horizontal
-            }
-            Box(Modifier.fillMaxSize().background(PageSurface)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(safeSides)).imePadding(),
-                contentAlignment = Alignment.TopCenter) {
-                val bounds = Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()
-                if (wall != null) Box(bounds) { WallpaperLayer(wall) { samples = it } }
-                val bottomInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
-                Column(bounds) {
-                    if (ready && state.storageFailed) {
-                        Text("本地保存失败，请先保留未保存的内容。", Modifier.padding(12.dp), color = colors.error)
-                    } else if (state.operationFailed) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("本地存储操作失败，请重试。", Modifier.weight(1f).padding(12.dp), color = colors.error)
-                            TextButton(state::dismissStorageError) { Text("关闭") }
+            LuminaTheme(chatColors) {
+                val edgeChat = state.currentOrNull != null &&
+                    (home == null || state.showingConversation) && !state.storageFailed && !state.operationFailed
+                val safeSides = when {
+                    !edgeChat -> WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical
+                    else -> WindowInsetsSides.Horizontal
+                }
+                Box(Modifier.fillMaxSize().background(PageSurface)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(safeSides)).imePadding(),
+                    contentAlignment = Alignment.TopCenter) {
+                    val bounds = Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()
+                    if (wall != null) Box(bounds) { WallpaperLayer(wall) { samples = it } }
+                    val bottomInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+                    Column(bounds) {
+                        if (ready && state.storageFailed) {
+                            Text("本地保存失败，请先保留未保存的内容。", Modifier.padding(12.dp), color = colors.error)
+                        } else if (state.operationFailed) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("本地存储操作失败，请重试。", Modifier.weight(1f).padding(12.dp), color = colors.error)
+                                TextButton(state::dismissStorageError) { Text("关闭") }
+                            }
                         }
-                    }
-                    val page = Modifier.weight(1f).fillMaxWidth()
-                    val showBottomBar = state.showNav && !softKeyboardVisible()
-                    val content = if (showBottomBar) page.consumeWindowInsets(bottomInset) else page
-                    tabs.FadeThrough(content.graphicsLayer { alpha = contentAlpha },
-                        fromDrawer = root == drawerTab) { tab ->
-                        if (!ready && (tab != Tab.Chat || !showChat)) {
-                            LoadingContent()
-                            return@FadeThrough
+                        val page = Modifier.weight(1f).fillMaxWidth()
+                        val showBottomBar = state.showNav && !softKeyboardVisible()
+                        val content = if (showBottomBar) page.consumeWindowInsets(bottomInset) else page
+                        tabs.FadeThrough(content.graphicsLayer { alpha = contentAlpha },
+                            fromDrawer = root == drawerTab) { tab ->
+                            if (!ready && (tab != Tab.Chat || !showChat)) {
+                                LoadingContent()
+                                return@FadeThrough
+                            }
+                            // 转场时两页各自处理顶部安全区，避免聊天列表跟着目标页下移。
+                            if (tab == Tab.Chat) tabContent(tab)
+                            else Box(Modifier.fillMaxSize().safeDrawingPadding()) { tabContent(tab) }
                         }
-                        // 转场时两页各自处理顶部安全区，避免聊天列表跟着目标页下移。
-                        if (tab == Tab.Chat) tabContent(tab)
-                        else Box(Modifier.fillMaxSize().safeDrawingPadding()) { tabContent(tab) }
-                    }
-                    AnimatedVisibility(
-                        showBottomBar,
-                        Modifier.graphicsLayer { alpha = navAlpha }
-                    ) {
-                        val tint = if (wall?.style?.bottom == null) Muted
-                            else bars.bottom.compositeOver(PageSurface).foreground()
-                        Navigation(state.tab, bars.bottom, tint) {
-                            focus.clearFocus()
-                            if (it == Tab.Chat) state.showingConversation = false
-                            state.tab = it
+                        AnimatedVisibility(
+                            showBottomBar,
+                            Modifier.graphicsLayer { alpha = navAlpha }
+                        ) {
+                            val tint = if (wall?.style?.bottom == null) Muted
+                                else bars.bottom.compositeOver(PageSurface).foreground()
+                            Navigation(state.tab, bars.bottom, tint) {
+                                focus.clearFocus()
+                                if (it == Tab.Chat) state.showingConversation = false
+                                state.tab = it
+                            }
                         }
                     }
                 }
@@ -275,9 +279,9 @@ internal fun AppContent(
             Panel.Preset, Panel.Books -> panel.takeIf { state.tab == Tab.Settings }
             else -> null
         }
-        val lightIcons = if (wall?.style?.top != null && subpage == null && detail == null && !editing &&
+        val lightIcons = if (wall != null && (wall.style.top != null || wall.style.dark != null) && subpage == null && detail == null && !editing &&
             panel == null && !drawer.isOpen && !state.storageFailed && !state.operationFailed) {
-            lightStatusIcons(bars.top, samples?.first, wall.style.shade, PageSurface)
+            lightStatusIcons(bars.top, samples?.first, wall.style.shade, chatColors.page)
         } else null
         LaunchedEffect(lightIcons) { onStatusBarIconsChanged(lightIcons) }
         DetailOverlay(detail) { page ->

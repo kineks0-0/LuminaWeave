@@ -7,12 +7,14 @@ internal data class EdgeGradient(val color: Int? = null, val opacity: Float = 1f
 internal data class WallpaperStyle(
     val shade: Float = .45f,
     val top: EdgeGradient? = null,
-    val bottom: EdgeGradient? = null
+    val bottom: EdgeGradient? = null,
+    val dark: Boolean? = null
 ) {
     fun payload(): String {
-        if (top == null && bottom == null) return shade.toString()
+        if (top == null && bottom == null && dark == null) return shade.toString()
         return buildJsonObject {
             put("shade", shade)
+            dark?.let { put("dark", it) }
             fun edge(name: String, gradient: EdgeGradient?) {
                 if (gradient != null) putJsonObject(name) {
                     put("opacity", gradient.opacity)
@@ -32,7 +34,8 @@ internal data class WallpaperStyle(
             fun edge(name: String) = row[name]?.jsonObject?.let {
                 EdgeGradient(it["color"]?.jsonPrimitive?.int, level(it.getValue("opacity").jsonPrimitive.float))
             }
-            return WallpaperStyle(level(row.getValue("shade").jsonPrimitive.float), edge("top"), edge("bottom"))
+            return WallpaperStyle(level(row.getValue("shade").jsonPrimitive.float), edge("top"), edge("bottom"),
+                row["dark"]?.jsonPrimitive?.boolean)
         }
     }
 }
