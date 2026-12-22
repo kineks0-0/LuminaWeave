@@ -67,8 +67,15 @@ object Galgame : ChatPlugin, OutputPlugin {
         val page = line(index)
         var hidden by remember { mutableStateOf(false) }
         val ink = Color(0xff161b28)
-        Box(Modifier.fillMaxSize()) {
-            portrait(Modifier.matchParentSize())
+        Box(Modifier.fillMaxSize().background(ink)) {
+            Box(Modifier.fillMaxWidth().fillMaxHeight(if (hidden) 1f else .6f)) {
+                Box {
+                    portrait(Modifier.fillMaxWidth())
+                    if (!hidden) Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                        .42f to ink.copy(alpha = 0f), .8f to ink.copy(alpha = .85f), 1f to ink
+                    )))
+                }
+            }
             Surface(color = ink.copy(alpha = .68f), contentColor = Color.White, shape = MaterialTheme.shapes.extraLarge,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) {
                 Row {
@@ -77,19 +84,19 @@ object Galgame : ChatPlugin, OutputPlugin {
                     TextButton({ hidden = !hidden }) { Text(if (hidden) "显示对白" else "隐藏对白", color = Color.White) }
                 }
             }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.78f),
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.52f),
                 verticalArrangement = Arrangement.Bottom) {
-                panel(index)
-                if (!hidden) Column(Modifier.weight(1f, fill = false).fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, ink.copy(.89f), ink)))
-                    .padding(start = 18.dp, end = 18.dp, top = 42.dp)) {
-                    val scroll = key(page.id) { rememberScrollState() }
-                    LaunchedEffect(page.streaming, page.text) { if (page.streaming) scroll.scrollTo(scroll.maxValue) }
-                    Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+                val scroll = key(page.id) { rememberScrollState() }
+                Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+                    panel(index)
+                    if (!hidden) Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+                        LaunchedEffect(page.streaming, page.text) { if (page.streaming) scroll.scrollTo(scroll.maxValue) }
                         Text(page.text, color = Color.White, style = MaterialTheme.typography.titleMedium)
                         if (!busy) Choices(page) { choose(index, it) }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                }
+                if (!hidden) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically) {
                         TextButton({ index-- }, enabled = index > 0) { Text("上一幕", color = Color.White.copy(if (index > 0) 1f else .4f)) }
                         Text("${index + 1} / $count", color = Color.White)

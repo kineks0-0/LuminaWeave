@@ -1,5 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
@@ -7,9 +9,35 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.domain.plugin.OutputMode
 import io.github.kineks0_0.luminaweave.plugins.Galgame
 import io.github.kineks0_0.luminaweave.sdk.Dialogue
+import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 class NativePluginUiTest {
+    @Test fun novelScrollsLongDialogueAboveFixedNavigation() {
+        val state = AppState(false)
+        runBlocking { state.restore() }
+        val chat = state.current
+        val session = state.plugins.native.session(Galgame, chat, chat.active, chat.messages.toList())
+        val line = Dialogue(1, "雨停了。\n".repeat(40), """{"choices":["出门","等待"]}""", false)
+        ImageComposeScene(360, 640) {
+            Galgame.Chat(session, 1, { line }, false, { Box(it.fillMaxSize()) }, {}, { _, _ -> }, {}, {}, {})
+        }.use { scene ->
+            fun nodes() = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true)
+            fun text(label: String) = nodes().single {
+                it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == label
+            }
+            scene.render(0).close()
+            val scroll = nodes().single { SemanticsActions.ScrollBy in it.config }
+            val next = text("继续").boundsInRoot
+            assertTrue(scroll.boundsInRoot.top >= 640 * .45f)
+            assertTrue(scroll.boundsInRoot.bottom <= next.top)
+            scroll.config[SemanticsActions.ScrollBy].action!!(0f, 2000f)
+            repeat(30) { scene.render((it + 1) * 16_666_667L).close() }
+            assertTrue(text("等待").boundsInRoot.height > 0)
+            assertEquals(next, text("继续").boundsInRoot)
+        }
+    }
+
     @Test fun additionalChoicesWrapAndRemainClickable() {
         val line = Dialogue(1, "到门口了", """{"choices":["敲门","等候","转身离开"]}""", false)
         var selected = ""

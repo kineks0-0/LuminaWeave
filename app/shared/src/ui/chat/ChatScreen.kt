@@ -19,6 +19,7 @@ import io.github.kineks0_0.luminaweave.sdk.ChatPlugin
 import io.github.kineks0_0.luminaweave.sdk.Dialogue
 import io.github.kineks0_0.luminaweave.domain.plugin.ViewAction
 import io.github.kineks0_0.luminaweave.domain.plugin.pluginFields
+import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
 import io.github.kineks0_0.luminaweave.ui.components.Portrait
 import io.github.kineks0_0.luminaweave.ui.plugins.GalgameVariables
 import androidx.compose.foundation.layout.*
@@ -32,6 +33,7 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.StartupState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
@@ -328,8 +331,9 @@ private fun ConversationContent(
             val session = state.plugins.native.session(native, chat, chat.active, chat.messages.toList())
             val sprite = state.art.refs(chat.role.id).pictures.firstOrNull() ?: chat.role.avatar
             native.Chat(session, pages.size, { line(pages[it]) }, chat.busy, { modifier ->
-                if (sprite == null) portrait(modifier)
-                else io.github.kineks0_0.luminaweave.ui.art.Picture(sprite, modifier)
+                if (sprite == null) portrait(modifier.fillMaxSize())
+                else AsyncImage(sprite, "图片", imageLoader = LocalLibraryImages.current, modifier = modifier,
+                    contentScale = ContentScale.FillWidth, alignment = Alignment.TopCenter)
             },
                 { GalgameVariables(pages[it]) }, { i, text -> choose(pages[i], text) }, overview,
                 { index = it; raw = true }, { state.submit() })
