@@ -55,6 +55,9 @@ class AppearanceSettingsTest {
 
     @Test
     fun overridesRespectModeAndCompositedBackground() {
+        val custom = style.copy(light = mapOf(Paint.Panel to Color.Black.toArgb()))
+        assertEquals(Color.Black, StyleColors(custom, false).composer)
+        assertEquals(StyleColors(custom, true).panel, StyleColors(custom, true).composer)
         val day = StyleColors(style, false)
         val night = StyleColors(style, true)
         assertEquals(Color.White, day.text(true))

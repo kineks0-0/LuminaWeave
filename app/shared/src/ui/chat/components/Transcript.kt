@@ -309,7 +309,7 @@ internal fun Transcript(
                     streaming = true,
                     floating = true,
                     onToggle = togglePendingReasoning,
-                    modifier = Modifier.shadow(ComposerElevation, CircleShape).background(ComposerSurface, CircleShape)
+                    modifier = Modifier.shadow(ComposerElevation, CircleShape).background(LocalStyles.current.reasoningSurface, CircleShape)
                 )
             }
         }

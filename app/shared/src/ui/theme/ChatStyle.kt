@@ -43,7 +43,8 @@ internal class StyleColors(val settings: AppearanceSettings, val night: Boolean)
     val soft = tint(if (night) Color(0xff2c2c2c) else Palette.Gray100, .12f)
     val selection = chosen(Paint.Selection, if (seed == null) soft else lerp(panel, seed, if (night) .48f else .32f))
     val selected = seed != null || Paint.Selection in custom
-    val composer = tint(if (night) Color(0xff303030) else Color.White, .05f)
+    val composer = panel
+    val reasoningSurface = tint(if (night) Color(0xff303030) else Color.White, .05f)
     val quiet = tint(if (night) Color(0xff212121) else Palette.Gray50, .06f)
 
     fun bubble(user: Boolean) = if (user) chosen(Paint.Mine, tint(soft, .10f)) else chosen(Paint.Reply, quiet)
