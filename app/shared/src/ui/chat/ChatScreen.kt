@@ -30,6 +30,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.rotate
@@ -37,6 +38,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,6 +63,8 @@ import io.github.kineks0_0.luminaweave.ui.plugins.PluginContent
 import io.github.kineks0_0.luminaweave.ui.plugins.WebPanelScope
 import io.github.kineks0_0.luminaweave.ui.plugins.TavernWebSettings
 import io.github.kineks0_0.luminaweave.ui.theme.*
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal val LocalChatSettled = compositionLocalOf { true }
 
@@ -198,38 +202,57 @@ private fun ChatHeader(
                 val model = state.library.name(state.library.models[chat.id]) ?: state.modelName
                 val level = chat.memory.chatModel?.thinking?.chatLabel.orEmpty()
                 val both = state.showChatRole && state.showChatModel
-                val available = if (both) (maxWidth - 1.dp).coerceAtLeast(0.dp) else maxWidth
                 val measure = rememberTextMeasurer()
                 val density = LocalDensity.current
-                fun width(text: String, style: TextStyle) = with(density) {
-                    measure.measure(text, style, maxLines = 1).size.width.toDp()
-                }
-                val roleWidth = if (state.showChatRole) width(chat.role.title, FeatureTitleStyle) else 0.dp
-                val modelWidth = if (state.showChatModel) width(model, SectionTextStyle) else 0.dp
-                val badge = if (state.showChatModel && level.isNotEmpty()) width(level, NoteTextStyle) + 18.dp else 0.dp
+                fun layout(text: String, style: TextStyle) = measure.measure(text, style, maxLines = 1, softWrap = false)
+                val role = if (state.showChatRole) layout(chat.role.title, FeatureTitleStyle.copy(color = ComposerInk)) else null
+                val modelName = if (state.showChatModel) layout(model, SectionTextStyle.copy(color = ComposerInk.copy(alpha = .68f))) else null
+                val available = (constraints.maxWidth - with(density) { if (both) 1.dp.roundToPx() else 0 }).coerceAtLeast(0)
                 val sides = if (both) 4 else 2
-                val spare = available - roleWidth - modelWidth
-                val showLevel = badge > 0.dp && spare >= badge + 6.dp * sides
-                val inset = ((spare - if (showLevel) badge else 0.dp) / sides).coerceIn(6.dp, 16.dp)
-                // 短名称只占实际宽度，两个长名称各自保留一半空间。
-                val roleLimit = if (both) maxOf(available / 2, available - modelWidth - inset * 2) else available
+                val minimum = with(density) { 6.dp.roundToPx() }
+                val budget = (available - minimum * sides).coerceAtLeast(0)
+                fun width(name: TextLayoutResult?) = name?.size?.width ?: 0
+                val badge = if (modelName != null && level.isNotEmpty()) {
+                    layout(level, NoteTextStyle).size.width + minimum * 3
+                } else 0
+                val namesWidth = width(role) + width(modelName)
+                val showLevel = badge > 0 && namesWidth + badge <= budget
+                // 短名称让出剩余宽度，截断后按可见文字重新分配两侧间距。
+                fun fit(name: TextLayoutResult, other: TextLayoutResult?): TextLayoutResult {
+                    val limit = maxOf(budget / 2, budget - width(other))
+                    if (name.size.width <= limit) return name
+                    val origin = name.getHorizontalPosition(0, true)
+                    val edge = if (origin == 0f) limit.toFloat() else origin - limit
+                    var end = name.getOffsetForPosition(Offset(edge, 0f))
+                    while (end > 0 && abs(name.getHorizontalPosition(end, true) - origin) > limit) end--
+                    return layout(name.layoutInput.text.text.take(end).trimEnd(), name.layoutInput.style)
+                }
+                val title = role?.let { fit(it, modelName) }
+                val label = modelName?.let { fit(it, role) }
+                val spare = (available - width(title) - width(label) - if (showLevel) badge else 0).coerceAtLeast(0)
+                val padding = if (namesWidth > budget) spare
+                    else minOf(spare, with(density) { 16.dp.roundToPx() } * sides)
+                val inside = if (both) (padding / 2f * 0.4f / 1.4f).roundToInt() else 0
+                val inner = with(density) { inside.toDp() }
+                val start = with(density) { (padding / 2 - inside).toDp() }
+                val end = with(density) { (padding - padding / 2 - inside).toDp() }
                 Row(pill, verticalAlignment = Alignment.CenterVertically) {
-                    if (state.showChatRole) {
-                        Box(Modifier.widthIn(max = roleLimit).heightIn(min = TouchTarget)
+                    if (title != null) {
+                        Box(Modifier.heightIn(min = TouchTarget)
                             .clickable(enabled = ready, onClickLabel = "角色详情") {
                                 focus.clearFocus()
                                 state.show(chat.role)
-                            }.padding(horizontal = inset), contentAlignment = Alignment.Center) {
-                            Text(chat.role.title, color = ComposerInk, style = FeatureTitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }.padding(start = start, end = if (both) inner else end), contentAlignment = Alignment.Center) {
+                            Text(title.layoutInput.text, style = title.layoutInput.style, maxLines = 1, softWrap = false)
                         }
                     }
                     if (both) VerticalDivider(Modifier.height(18.dp))
-                    if (state.showChatModel) {
+                    if (label != null) {
                         Row(Modifier.heightIn(min = TouchTarget)
-                            .clickable(enabled = ready) { panel(Panel.Model) }.padding(horizontal = inset),
+                            .clickable(enabled = ready) { panel(Panel.Model) }
+                            .padding(start = if (both) inner else start, end = end),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text(model, Modifier.weight(1f, fill = false), style = SectionTextStyle,
-                                color = ComposerInk.copy(alpha = .68f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(label.layoutInput.text, style = label.layoutInput.style, maxLines = 1, softWrap = false)
                             if (showLevel) {
                                 Text(level, Modifier.padding(start = 6.dp).background(Soft, CircleShape)
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
