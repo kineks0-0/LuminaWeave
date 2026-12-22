@@ -16,6 +16,9 @@ import io.github.kineks0_0.luminaweave.domain.llm.Effort
 import io.github.kineks0_0.luminaweave.domain.llm.countInput
 import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
 import io.github.kineks0_0.luminaweave.domain.plugin.ChatFeatures
+import io.github.kineks0_0.luminaweave.domain.plugin.ReplyExtensions
+import io.github.kineks0_0.luminaweave.domain.plugin.ReplyOutput
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernStopped
 import io.github.kineks0_0.luminaweave.domain.plugin.tavernPageOwner
@@ -70,7 +73,8 @@ internal class Conversation(
     private val hasDraft: (String) -> Boolean = { false },
     status: ChatStatus = ChatStatus.Saved,
     val onReplyCompleted: (Conversation, Branch, ChatMessage, RequestSnapshot?) -> Unit = { _, _, _, _ -> },
-    val trackModelTask: (Job) -> Unit = {}
+    val trackModelTask: (Job) -> Unit = {},
+    val replyExtensions: ReplyExtensions? = null
 ) {
     var status by mutableStateOf(status)
         private set
@@ -87,9 +91,10 @@ internal class Conversation(
     val preset get() = library.preset(id)
     private val chatFeatures by derivedStateOf { features(this) }
     val tavernEnabled get() = chatFeatures.tavern
+    val variablesEnabled get() = tavernEnabled || chatFeatures.mvu
     val tavernFrontend get() = if (tavernEnabled) chatFeatures.frontend else null
     val storyPath by derivedStateOf(structuralEqualityPolicy()) { messages.filterNot { it.interrupted } }
-    val story by derivedStateOf { if (tavernEnabled) TavernStory(storyPath, active.id, active.tavernFrames) else null }
+    val story by derivedStateOf { if (variablesEnabled) TavernStory(storyPath, active.id, active.tavernFrames) else null }
     val storyVariables get() = story?.values.orEmpty()
     val memory = ConversationMemory(this, client, store)
     val summary get() = active.summaryAt(messages.size)
@@ -270,7 +275,7 @@ internal class Conversation(
         if (current.contentRevision != message.contentRevision) return false
         if (current.text == text) return true
         val edited = current.copy(text = text, contentRevision = current.contentRevision + 1, extensions = emptyMap())
-        val updated = if (tavernEnabled) edited.withVariableCommands() else edited
+        val updated = if (variablesEnabled) edited.withVariableCommands() else edited
         savingMessage = true
         try {
             if (store?.edit(id, updated) == false) return false
@@ -331,7 +336,7 @@ internal class Conversation(
     }
 
     // 自然结束和主动停止都保留普通回复。首段前停止时没有回复节点需要更新。
-    private fun finishReply(branch: Branch, owner: String? = null, payload: String? = null, variables: Boolean = false, stopped: Boolean = false) {
+    private fun finishReply(branch: Branch, owner: String? = null, payload: String? = null, stopped: Boolean = false) {
         pendingReasoning = ""
         if (branch.awaitingFirstChunk) {
             branch.awaitingFirstChunk = false
@@ -345,7 +350,7 @@ internal class Conversation(
             val completed = when {
                 stopped && reply.text.contains("<UpdateVariable", true) -> reply.copy(
                     extensions = reply.extensions + (TavernStopped to MessageExtension(reply.contentRevision, "1")))
-                variables && tavernEnabled -> reply.withVariableCommands()
+                variablesEnabled && !stopped -> reply.withVariableCommands()
                 else -> reply
             }
             val result = if (stopped) completed.copy(extensions = completed.extensions +
@@ -512,11 +517,16 @@ internal class Conversation(
         val summary = branch.summaryAt(path.size)
         val recent = path.drop(summary?.covered ?: 0)
         val snapshot = when {
-            !tavernEnabled -> null
+            !variablesEnabled -> null
             branch == active && path == messages -> story
             else -> TavernStory(path, branch.id, branch.tavernFrames)
         }
-        return PromptPlan(role, persona, recent, input, books, settings, experience(this) ?: localPrompt,
+        val local = experience(this) ?: localPrompt
+        val query = input.ifEmpty { path.lastOrNull()?.takeIf { it.fromUser }?.text.orEmpty() }
+        val output = replyExtensions?.plan(this, branch, path, query, preset.id)
+        val prompt = if (output == null || output.listeners.isEmpty() && output.recall.isEmpty()) local
+            else (local ?: LocalPrompt("插件")).copy(output = output)
+        return PromptPlan(role, persona, recent, input, books, settings, prompt,
             library.profiles.toMap(), bookSources = uses.associate { it.id to it.label }, scanDepth = library.scanDepth,
             summary = summary?.part, scripts = scripts, story = snapshot,
             scan = ScanOptions(path.toList(), id, library.recursionSteps, library.bookBudget,
@@ -535,7 +545,7 @@ internal class Conversation(
 
     private class Request(
         val service: ChatService, val config: ChatModel, val parts: List<PromptPart>, val preset: String,
-        val structured: LocalPrompt?, val activations: List<String>
+        val structured: LocalPrompt?, val activations: List<String>, val output: ReplyOutput?
     )
 
     private fun checkAfterReply(scope: CoroutineScope, branch: Branch) {
@@ -556,7 +566,7 @@ internal class Conversation(
         branch.backgroundCheck?.cancel()
         branch.backgroundCheck = scope.launch {
             trackModelTask(coroutineContext.job)
-            if (tavernEnabled) syncTavern(this@Conversation, branch)
+            if (variablesEnabled) syncTavern(this@Conversation, branch)
             val plan = promptPlan(path, "", branch)
             val budget = withContext(Dispatchers.Default) {
                 plan.input.checkBudget(plan.compose().parts, model, summaryModel, path.size - covered, keep)
@@ -594,7 +604,7 @@ internal class Conversation(
         budgetJob = scope.launch {
             trackModelTask(coroutineContext.job)
             try {
-                if (tavernEnabled) syncTavern(this@Conversation, branch)
+                if (variablesEnabled) syncTavern(this@Conversation, branch)
                 val usePreview = branch == active && path == messages && input == draft.trim()
                 val plan = if (usePreview) draftPlan else promptPlan(path, input, branch, sender)
                 val composed = if (usePreview) preview else plan.compose()
@@ -604,7 +614,7 @@ internal class Conversation(
                 }
                 fun changed() = experience(this@Conversation) !== selected ||
                     chatFeatures.scanAfterRegex != plan.input.scan.afterRegex ||
-                    tavernEnabled != (plan.input.story != null) ||
+                    variablesEnabled != (plan.input.story != null) ||
                     !model.matchesExceptThinking(memory.chatModel) || library.services[model.serviceId] !== service ||
                     (input.isNotEmpty() && input != branch.draft.trim())
                 if (changed()) return@launch
@@ -631,8 +641,9 @@ internal class Conversation(
                 }
                 if (request != null && !request.await()) return@launch
                 if (changed()) return@launch
+                val finalPlan = if (request != null || updated) promptPlan(path, input, branch, sender) else plan
                 val result = if (request != null || updated) {
-                    promptPlan(path, input, branch, sender).compose()
+                    finalPlan.compose()
                 } else {
                     val latest = if (branch == active && path == messages) buildPrompt(path, input)
                         else promptPlan(path, input, branch, sender).compose().parts
@@ -641,7 +652,10 @@ internal class Conversation(
                 }
                 // 继续指令只发给模型，不创建用户节点。重试和重新生成沿用同一条路径。
                 val finalParts = if (continuing) {
-                    result.parts + PromptPart("user", "请继续当前对话，发出下一条回复，不要代替用户发言。")
+                    result.parts.toMutableList().apply {
+                        val position = if (lastOrNull()?.purpose == PromptPurpose.Format) lastIndex else size
+                        add(position, PromptPart("user", "请继续当前对话，发出下一条回复，不要代替用户发言。"))
+                    }
                 } else result.parts
                 val tokens = if (finalParts === parts) budget.tokens else withContext(Dispatchers.Default) {
                     countInput(model, finalParts)
@@ -653,7 +667,7 @@ internal class Conversation(
                     val structured = selected?.takeIf {
                         it.extensionOwner != null && ChatComponents.format in plan.components
                     }
-                    start(Request(service, model, finalParts, preset.id, structured, result.activations))
+                    start(Request(service, model, finalParts, preset.id, structured, result.activations, finalPlan.input.local?.output))
                 }
             } finally {
                 checkingBudget = false
@@ -708,6 +722,8 @@ internal class Conversation(
             }
             val structured = request?.structured
             val decoder = if (structured != null) StructuredReply(onText) else null
+            val body = if (decoder == null) onText else decoder::append
+            val envelope = if (request?.output?.main?.isNotEmpty() == true) ReplyEnvelope(body) else null
             val log = requestLog()
             var trace: RequestTrace? = null
             try {
@@ -719,11 +735,12 @@ internal class Conversation(
                     chatClient.stream(
                         request.service, request.config, request.parts, library.retries,
                         onSent = { recordRequest(branch, parentId, request) },
-                        onText = if (decoder == null) onText else decoder::append,
+                        onText = if (envelope == null) body else envelope::append,
                         effort = effort,
                         onReasoning = if (effort == Effort.None) null else { delta -> appendReasoning(branch, delta) }
                     )
                 }
+                val blocks = envelope?.finish().orEmpty()
                 val payload = decoder?.finish()
                 if (branch.awaitingFirstChunk) throw ChatFailure("未收到回复正文")
                 // 插件停用或切换时只保留正文。
@@ -733,7 +750,15 @@ internal class Conversation(
                     branch.messages[branch.messages.lastIndex] = last.copy(
                         extensions = last.extensions + (DiagnosticsOwner to MessageExtension(last.contentRevision, it)))
                 }
-                finishReply(branch, owner, payload, variables)
+                if (request?.output != null && blocks.isNotEmpty()) {
+                    val last = branch.messages.last()
+                    val extra = replyExtensions?.extensions(this@Conversation, request.output, blocks, last.contentRevision).orEmpty()
+                    if (extra.isNotEmpty()) branch.messages[branch.messages.lastIndex] = last.copy(extensions = last.extensions + extra)
+                }
+                finishReply(branch, owner, payload)
+                request?.output?.let { output ->
+                    replyExtensions?.completed(this@Conversation, branch, branch.messages.toList(), output, blocks, client)
+                }
                 if (request != null) onReplyCompleted(this@Conversation, branch, branch.messages.last(),
                     lastRequest?.takeIf { it.parts === request.parts })
                 if (library.predictReply && branch == active && !inHistory && draft.isEmpty()) {

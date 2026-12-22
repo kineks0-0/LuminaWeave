@@ -68,6 +68,7 @@ internal fun PresetPage(state: AppState) {
     var selecting by remember { mutableStateOf(false) }
     var previous by remember(preset.id, pager.settledPage, prediction) { mutableStateOf<PromptSettings?>(null) }
     var undone by remember(preset.id, pager.settledPage, prediction) { mutableStateOf(false) }
+    var format by remember(preset.id) { mutableStateOf(false) }
     val idle = !sorting
     fun update(value: PromptSettings) {
         if (value == settings) return
@@ -81,6 +82,10 @@ internal fun PresetPage(state: AppState) {
             sorting -> sorting = false
             else -> state.panel = null
         }
+    }
+    if (format) {
+        ReplyFormatPage(state, preset, { format = false }, ::update)
+        return
     }
     DetailPage(if (sorting) "调整顺序" else preset.title, ::back, {
         if (sorting) TextButton({ sorting = false }) { Text("完成") }
@@ -104,12 +109,14 @@ internal fun PresetPage(state: AppState) {
             TabPager(pager, Modifier.fillMaxSize(), userScrollEnabled = idle) { page ->
                 val module = modules[page]
                 val compressing = module == PresetModule.Compression
-                val blocks = settings.order(module)
+                val order = settings.order(module)
+                val indexes = order.indices.filter { order[it].type != BlockType.Format }
+                val blocks = indexes.map { order[it] }
                 val label = if (compressing) "追加提示词" else "提示词顺序"
                 val content = Modifier.fillMaxSize().padding(horizontal = PageInset)
                 if (sorting && page == pager.currentPage) Box(content) {
                     PresetSorter(blocks, compressing, settings.worldBooks) { from, to ->
-                        update(settings.move(from, to, module))
+                        update(settings.move(indexes[from], indexes[to], module))
                     }
                 } else Column(content.verticalScroll(scrolls[page])) {
                     if (module.prediction) {
@@ -122,7 +129,7 @@ internal fun PresetPage(state: AppState) {
                     if (module == PresetModule.Chat) PanelRow(AppIcons.Document, "预设正则", "${settings.scripts.size} 条") { scripts = true }
                     Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(label, Modifier.weight(1f), style = LocalTextStyle.current.merge(SubheadingStyle))
-                        TextButton({ editing = blocks.size }, enabled = idle) { Text("添加") }
+                        TextButton({ editing = order.size }, enabled = idle) { Text("添加") }
                         if (blocks.size > 1) TextButton({ sorting = true }, enabled = idle) { Text("排序") }
                     }
                     if (compressing && blocks.none { it.enabled && it.text.isNotBlank() }) {
@@ -131,14 +138,18 @@ internal fun PresetPage(state: AppState) {
                     blocks.forEachIndexed { index, block ->
                         HorizontalDivider()
                         key(preset.id, block.entry?.id ?: block.type) {
-                            PresetRow(block, compressing, settings.worldBooks, { editing = index }) {
-                                update(settings.replaceBlock(index, block.copy(enabled = it), module))
+                            PresetRow(block, compressing, settings.worldBooks, { editing = indexes[index] }) {
+                                update(settings.replaceBlock(indexes[index], block.copy(enabled = it), module))
                             }
                         }
                     }
                     if (module == PresetModule.Chat) for (marker in unsupported) {
                         HorizontalDivider()
                         UnsupportedRow(marker.title, "暂不支持预设占位符：${marker.id}", marker.enabled)
+                    }
+                    if (module == PresetModule.Chat) {
+                        HorizontalDivider()
+                        PanelRow(AppIcons.Document, "回复格式要求") { format = true }
                     }
                 }
             }

@@ -1,6 +1,8 @@
 package io.github.kineks0_0.luminaweave.ui.chat.panels
 
 import androidx.compose.foundation.layout.*
+import io.github.kineks0_0.luminaweave.sdk.MemoryPlugin
+import io.github.kineks0_0.luminaweave.ui.settings.MemoryPanel
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -40,7 +42,8 @@ internal fun ChatPluginsPanel(state: AppState, back: () -> Unit) {
         state.tavern.error?.let { Text(it, style = NoteTextStyle, color = MaterialTheme.colorScheme.error) }
         Spacer(Modifier.height(GroupSpacing))
     }
-    for (plugin in plugins.chatPlugins) key(chat.id, plugin.id) {
+    if (plugins.native.providers.isNotEmpty()) MemoryPanel(state)
+    for (plugin in plugins.chatPlugins.filterNot { it.native is MemoryPlugin }) key(chat.id, plugin.id) {
         val choices = listOf(null, true, false)
         val selected = choices.indexOf(plugins.overrideFor(plugin, chat))
         val default = if (plugin.defaultEnabled) "开" else "关"
@@ -64,6 +67,7 @@ internal fun ChatPluginsPanel(state: AppState, back: () -> Unit) {
         }
         val runtime = plugins.runtime(plugin)
         if (plugins.active(plugin, chat)) {
+            plugin.native?.let { it.Panel(plugins.native.session(it, chat, chat.active, chat.messages.toList())) }
             if (plugin.requests.isNotEmpty()) key(plugin, chat.active) { PluginRequests(state, plugin) }
             for ((slot, label) in plugin.views) {
                 if (slot == ViewSlot.Home) continue

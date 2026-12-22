@@ -40,9 +40,15 @@ internal object ChatComponents {
 
     val format = PromptComponent(Derivation.Reuse) { input ->
         val local = input.local ?: return@PromptComponent
-        if (local.format.isNotBlank()) {
-            add(PromptPart("system", local.format, "${local.name} · 回复格式"), "局部输出")
+        val text = listOf(local.format, local.output?.format.orEmpty()).filter { it.isNotBlank() }.joinToString("\n")
+        if (text.isNotEmpty()) {
+            add(PromptPart("system", text, "${local.name} · 回复格式", purpose = PromptPurpose.Format), "局部输出")
         }
+    }
+
+    val recall = PromptComponent(Derivation.Reuse) { input ->
+        val text = input.local?.output?.recall.orEmpty()
+        if (text.isNotBlank()) add(PromptPart("system", text, "长期记忆", purpose = PromptPurpose.Recall))
     }
 
     val history = PromptComponent { input ->

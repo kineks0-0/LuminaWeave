@@ -82,7 +82,7 @@ internal class PluginPlan(
             for (step in components) {
                 if (step != null) add(step)
                 else addAll(requireNotNull(parent).components.filterNot {
-                    it === ChatComponents.turn || it === ChatComponents.format
+                    it === ChatComponents.turn || it === ChatComponents.format || it === ChatComponents.recall
                 })
             }
             add(ChatComponents.turn)

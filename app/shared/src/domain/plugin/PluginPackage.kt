@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.domain.plugin
 
 import io.github.kineks0_0.luminaweave.domain.prompt.LocalPrompt
+import io.github.kineks0_0.luminaweave.sdk.NativePlugin
 import kotlinx.serialization.json.*
 
 internal const val ReadRoles = "role.list"
@@ -39,14 +40,15 @@ internal object TavernCompatibility {
 }
 
 internal data class ChatFeatures(
-    val scanAfterRegex: Boolean = false, val tavern: Boolean = false, val frontend: PluginPackage? = null
+    val scanAfterRegex: Boolean = false, val tavern: Boolean = false, val frontend: PluginPackage? = null, val mvu: Boolean = false
 )
 
 internal data class PluginPackage(
     val manifest: String,
     val script: String,
     val enabled: Boolean = false,
-    val defaultEnabled: Boolean = false
+    val defaultEnabled: Boolean = false,
+    val native: NativePlugin? = null
 ) {
     private val info = Json.parseToJsonElement(manifest).jsonObject
     val id = info.field("id")
@@ -54,8 +56,8 @@ internal data class PluginPackage(
     val builtIn = tavernPages || id in BuiltInPluginDefaults
     val name = info.field("name")
     val version = info.field("version")
-    val entry = info.field("entry")
-    val scripts = info.pluginScripts(entry)
+    val entry = if (native == null) info.field("entry") else ""
+    val scripts = if (native == null) info.pluginScripts(entry) else emptyList()
     val declarations = info["declarations"]?.jsonArray.orEmpty().associate {
         it.jsonObject.field("name") to it.jsonObject.field("purpose")
     }
@@ -103,7 +105,7 @@ internal data class PluginPackage(
             if (slot == ViewSlot.Home) require(scope != "session" && ReadRoles in declarations) { "首页需声明读取角色列表的能力。" }
             else require(supportsChats && ReadMessage in declarations) { "会话界面需声明读取消息正文的能力。" }
         }
-        require(script.isNotBlank()) { "入口脚本为空。" }
+        require(native != null || script.isNotBlank()) { "入口脚本为空。" }
     }
 
     private fun JsonObject.field(key: String): String {

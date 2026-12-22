@@ -4,6 +4,8 @@ import androidx.compose.runtime.*
 import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.sdk.HomePlugin
+import io.github.kineks0_0.luminaweave.sdk.MemoryPlugin
 import kotlinx.coroutines.*
 
 internal class DeveloperPlugins(
@@ -12,6 +14,7 @@ internal class DeveloperPlugins(
     private val chats: List<Conversation>,
     private val scope: CoroutineScope
 ) {
+    val native = NativeHost(this, store, chats, scope)
     private var bundled by mutableStateOf<PluginPackage?>(null)
     private var update by mutableStateOf<PluginPackage?>(null)
     val frontend get() = update ?: bundled
@@ -71,11 +74,31 @@ internal class DeveloperPlugins(
         if (override == null) overrides.remove(key) else overrides[key] = override
     }
 
+    fun cache(pluginId: String, chatId: Int = 0) = store?.let { PluginCacheStore(it.writer, pluginId, chatId) }
+
+    fun mvuEnabled(chat: Conversation) = "luminaweave.mvu" in enabledNative(chat)
+
+    fun enabledNative(chat: Conversation): Set<String> {
+        val ids = mutableSetOf<String>()
+        if (tavernEnabled) ids.add(TavernCompatibility.id)
+        for (plugin in installed) {
+            if (plugin.native == null || !plugin.enabled) continue
+            val enabled = when (plugin.native) {
+                is HomePlugin -> selected()?.plugin === plugin
+                is MemoryPlugin -> native.provider(chat) === plugin.native
+                else -> overrideFor(plugin, chat) ?: plugin.defaultEnabled
+            }
+            if (enabled) ids.add(plugin.id)
+        }
+        for (id in nativeOrder.asReversed()) if (id in ids) ids.addAll(requirements.getValue(id))
+        return nativeOrder.filterTo(linkedSetOf()) { it in ids }
+    }
+
     fun features(chat: Conversation) = ChatFeatures(
         scanAfterRegex = tavernEnabled || chatPlugins.any {
             it.scanAfterRegex && it.allows(ComposePrompt) && active(it, chat)
         },
-        tavern = tavernEnabled, frontend = frontend
+        tavern = tavernEnabled, frontend = frontend, mvu = mvuEnabled(chat)
     )
 
     fun select(chat: Conversation?, view: SelectedView?) {
@@ -90,10 +113,12 @@ internal class DeveloperPlugins(
 
     fun runtime(plugin: PluginPackage) = runtimes[plugin.id]
     fun overrideFor(plugin: PluginPackage, chat: Conversation) = overrides[plugin.id to chat.id]
-    fun active(plugin: PluginPackage, chat: Conversation) = plugin.enabled && plugin.supportsChats &&
-        (overrideFor(plugin, chat) ?: plugin.defaultEnabled)
+    fun active(plugin: PluginPackage, chat: Conversation) = if (plugin.native != null)
+        plugin.supportsChats && plugin.id in enabledNative(chat)
+    else plugin.enabled && plugin.supportsChats && (overrideFor(plugin, chat) ?: plugin.defaultEnabled)
 
     fun restore(saved: ChatStore.Saved) {
+        native.restore(saved)
         tavernEnabled = saved.tavernEnabled
         tavernHelper = saved.tavernHelper
         update = saved.plugins.firstOrNull { it.tavernPages }
@@ -115,7 +140,7 @@ internal class DeveloperPlugins(
     private fun restart(plugin: PluginPackage) {
         PluginLog.write(plugin.name, if (plugin.enabled) "启动插件 ${plugin.version}" else "插件已停用")
         stop(plugin.id)
-        if (!plugin.enabled) return
+        if (!plugin.enabled || plugin.native != null) return
         val runtime = if (plugin.supportsChats && EditEvents in plugin.declarations) TimelinePlugin(plugin) else null
         if (runtime != null) runtimes[plugin.id] = runtime
         jobs[plugin.id] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -138,6 +163,7 @@ internal class DeveloperPlugins(
     }
 
     fun forget(chatId: Int) {
+        native.forget(chatId)
         choices.remove(chatId)
         overrides.keys.removeAll { it.second == chatId }
         for (plugin in installed) {
@@ -163,7 +189,7 @@ internal class DeveloperPlugins(
             }
             return setFrontend(candidate)
         }
-        require(!candidate.builtIn) { "不能覆盖内建插件。" }
+        require(!candidate.builtIn) { "不能覆盖内置插件。" }
         if (candidate.scope != "session") candidate.activate()
         if (candidate.supportsChats) {
             val sample = MessageEdited(1, 1, 1, false)
@@ -211,7 +237,7 @@ internal class DeveloperPlugins(
     }
 
     suspend fun uninstall(plugin: PluginPackage) = withContext(NonCancellable) {
-        require(!plugin.builtIn) { "内建插件只能停用。" }
+        require(!plugin.builtIn) { "内置插件只能停用。" }
         check(store?.deletePlugin(plugin.id) != false) { "无法卸载插件。" }
         stop(plugin.id)
         PluginLog.write(plugin.name, "已卸载")

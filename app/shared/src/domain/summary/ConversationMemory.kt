@@ -7,6 +7,9 @@ import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.character.expandNames
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.RequestScope
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.plugin.context
+import io.github.kineks0_0.luminaweave.domain.plugin.OutputMode
 import kotlinx.coroutines.*
 
 internal class Compression(val at: Int, val covered: Int, val base: MemorySummary?, val task: SummaryTask, val endpoint: String) {
@@ -36,7 +39,7 @@ internal class ConversationMemory(
         val settings = library.settingsFor(preset).compression
         val path = branch.messages.take(at)
         val user = library.name(library.persona(chat, path, branch))
-        val story = if (chat.tavernEnabled) chat.promptPlan(path.take(covered), "", branch).input.story else null
+        val story = if (chat.variablesEnabled) chat.promptPlan(path.take(covered), "", branch).input.story else null
         val instructions = settings.instructions { expandNames(story?.expand(it) ?: it, chat.role.title, user) }
         val source = path.subList(start, covered)
         val messages = if (story == null) source else source.map { it.copy(text = story.prompt(it)) }
@@ -45,7 +48,14 @@ internal class ConversationMemory(
             ?.forCompression(path, base, covered, render = { story?.prompt(it) ?: it.text }) {
                 chat.promptPlan(path.take(covered), "", branch).compose().parts
             }.orEmpty()
-        val input = SummaryInput(base?.text.orEmpty(), messages, instructions, snapshot)
+        val output = chat.replyExtensions?.plan(chat, branch, path.take(covered), "", preset.id, summary = true)
+        val extract = output?.main?.isNotEmpty() == true && instructions.isNotEmpty()
+        val prompts = if (extract) {
+            val extra = checkNotNull(output)
+            val facts = extra.main.flatMap { it.facts }.context()
+            instructions + PromptPart("system", listOf(facts, extra.format).filter { it.isNotBlank() }.joinToString("\n"))
+        } else instructions
+        val input = SummaryInput(base?.text.orEmpty(), messages, prompts, snapshot, extract)
         val task = when {
             previous == null || (!useChat && previous.endpoint != service.endpoint) -> SummaryTask(input, config)
             previous.task.model.matchesExceptThinking(config) && previous.task.input == input -> previous.task
@@ -61,6 +71,17 @@ internal class ConversationMemory(
                 ensureActive()
                 if (source != branch.messages.subList(start, covered)) throw ChatFailure("原文已修改，请重新压缩")
                 if (!append(branch, at, covered, base?.version, text)) throw ChatFailure("摘要保存失败，请检查本地存储")
+                if (output != null && output.fields.isNotEmpty()) {
+                    if (output.fields.any { it.mode == OutputMode.Independent }) {
+                        val separate = output.copy(fields = output.fields.filter { it.mode == OutputMode.Independent }
+                            .map { it.copy(field = it.field.copy(history = source.size)) })
+                        chat.replyExtensions.completed(chat, branch, path.take(covered), separate, emptyMap(), client)
+                    }
+                    for ((end, blocks) in task.extracted) {
+                        chat.replyExtensions.completed(chat, branch, path.take(start + end),
+                            output.copy(fields = output.main), blocks, client)
+                    }
+                }
                 branch.compression = null
                 true
             } catch (e: ChatFailure) {

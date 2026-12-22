@@ -64,7 +64,16 @@ internal data class PromptSettings(
     val usesBooks = worldBooks && blocks.any { it.bookGroup && it.enabled }
     fun retentionTarget(keep: Int = keepRecent) = minOf(keep, historyLimit - 1)
 
-    val components by lazy { blocks.withTurn().filter { it.enabled }.map { it.step() } }
+    val components by lazy {
+        buildList {
+            for (block in blocks.withTurn()) {
+                if (!block.enabled || block.type == BlockType.Format) continue
+                if (block.type == BlockType.Turn) add(ChatComponents.recall)
+                add(block.step())
+            }
+            if (blocks.none { it.type == BlockType.Format && !it.enabled }) add(ChatComponents.format)
+        }
+    }
 
     // 正文按 ID 共享，顺序、角色和启停属于各自的编排。
     val texts = ((blocks + compression.blocks + replyBlocks + suffixBlocks).mapNotNull { it.entry } + unusedTexts)

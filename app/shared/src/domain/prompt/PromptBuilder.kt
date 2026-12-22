@@ -10,7 +10,7 @@ import io.github.kineks0_0.luminaweave.domain.worldbook.DefaultScanDepth
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 
 /** 用途决定预算和压缩边界。自定义提示词即使以 user 或 assistant 发送，也不属于会话原文。 */
-internal enum class PromptPurpose { Fixed, Example, WorldBook, Summary, History, Turn }
+internal enum class PromptPurpose { Fixed, Example, WorldBook, Summary, History, Turn, Recall, Format }
 
 /** 一条消息可包含多个来源，origins 用正文起始偏移标记各段。请求只发送 role 和 text。 */
 internal data class PromptPart(
@@ -51,7 +51,8 @@ internal fun List<PromptPart>.fragments(): List<PromptFragment> = buildList {
 
 /** 会话体验仅对本轮提供场景和回复要求，不修改角色卡或共享预设。 */
 internal data class LocalPrompt(
-    val name: String, val scene: String = "", val format: String = "", val extensionOwner: String? = null
+    val name: String, val scene: String = "", val format: String = "", val extensionOwner: String? = null,
+    val output: io.github.kineks0_0.luminaweave.domain.plugin.ReplyOutput? = null
 )
 
 internal data class PromptTrace(val source: String, val reason: String, val input: String, val position: Int?)

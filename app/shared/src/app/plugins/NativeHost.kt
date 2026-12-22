@@ -1,0 +1,263 @@
+package io.github.kineks0_0.luminaweave.app.plugins
+
+import androidx.compose.runtime.mutableStateMapOf
+import io.github.kineks0_0.luminaweave.data.local.*
+import io.github.kineks0_0.luminaweave.domain.chat.*
+import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.prompt.*
+import io.github.kineks0_0.luminaweave.sdk.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.*
+
+internal class NativeHost(
+    private val plugins: DeveloperPlugins, private val store: ChatStore?,
+    private val chats: List<Conversation>, private val scope: CoroutineScope
+) : ReplyExtensions {
+    private val values = mutableStateMapOf<Triple<Int, String, String>, String>()
+    private val logs = mutableMapOf<Int, MemoryLog>()
+    val providers get() = plugins.installed.filter { it.native is MemoryPlugin && it.enabled }
+    private val memoryKey = nativePlugins.values.first { it is MemoryPlugin }.id
+
+    fun storage(plugin: String, chat: Int = 0) = object : PluginStorage {
+        override val cache by lazy { plugins.cache(plugin, chat) }
+        override fun get(key: String) = values[Triple(chat, plugin, key)]
+        override fun put(key: String, value: String) {
+            values[Triple(chat, plugin, key)] = value
+            store?.writer?.enqueue { nativeData().put(NativeRow(chat, plugin, key, value)) }
+        }
+    }
+
+    fun session(plugin: NativePlugin, chat: Conversation, branch: Branch, path: List<ChatMessage>) = object : PluginSession {
+        override val chatId = chat.id
+        override val branchId = branch.id
+        override val storage = this@NativeHost.storage(plugin.id, chat.id)
+        override val size = path.size
+        override fun message(index: Int) = path[index].let {
+            Message(it.id, it.contentRevision, it.fromUser, it.text, it.pluginFields(plugin.id))
+        }
+    }
+
+    fun restore(saved: ChatStore.Saved) {
+        values.clear()
+        for (row in saved.nativeSettings) values[Triple(row.chat, row.plugin, row.name)] = row.value
+        logs.clear()
+        for ((id, rows) in saved.operations.groupBy { it.chat }) logs[id] = MemoryLog(id, store?.writer, rows)
+    }
+
+    fun forget(chat: Int) {
+        logs.remove(chat)
+        values.keys.removeAll { it.first == chat }
+    }
+
+    fun log(chat: Conversation) = logs.getOrPut(chat.id) { MemoryLog(chat.id, store?.writer) }
+    fun selection(chat: Int) = storage(memoryKey, chat).get("provider").orEmpty()
+    fun select(chat: Int, value: String) = storage(memoryKey, chat).put("provider", value)
+    fun provider(chat: Conversation) = providers.firstOrNull {
+        it.id == selection(chat.id).ifEmpty { selection(0) }
+    }?.native as? MemoryPlugin
+
+    fun mode(id: String, preset: String) = OutputMode.entries.find {
+        it.name == storage(id).get("mode:$preset")
+    } ?: OutputMode.Main
+
+    fun timing(id: String, preset: String) = Timing.entries.find { it.name == storage(id).get("timing:$preset") } ?: Timing.Decide
+
+    private fun active(plugin: OutputPlugin, chat: Conversation) = when (plugin) {
+        is MemoryPlugin -> provider(chat) === plugin
+        is ChatPlugin -> plugins.selected(chat)?.plugin?.native === plugin
+        else -> plugin.id in plugins.enabledNative(chat)
+    }
+
+    override fun plan(chat: Conversation, branch: Branch, path: List<ChatMessage>, query: String, preset: String, summary: Boolean): ReplyOutput {
+        val memory = provider(chat)
+        val facts = memory?.recall(session(memory, chat, branch, path), log(chat).at(path), query).orEmpty()
+        val presetSettings = chat.library.presets.find { it.id == preset }?.let { chat.library.settingsFor(it) }
+        val enabled = presetSettings?.blocks?.none { it.type == BlockType.Format && !it.enabled } != false
+        val listeners = nativePlugins.values.filterIsInstance<OutputPlugin>().filter { active(it, chat) }
+        val fields = buildList {
+            for (plugin in listeners) {
+                if (!enabled) continue
+                val config = storage(plugin.id)
+                val mode = mode(plugin.id, preset)
+                if (mode == OutputMode.Off) continue
+                val timing = if (plugin is MemoryPlugin) timing(plugin.id, preset) else null
+                if (summary != (timing == Timing.Summary)) continue
+                val independent = timing == Timing.Turn || timing == Timing.Periodic || mode == OutputMode.Independent
+                val decision = !independent && timing == Timing.Decide && config.get("judge:$preset") == "true"
+                val modelId = config.get("model:$preset").orEmpty()
+                val model = if (modelId.isEmpty()) chat.memory.chatModel else chat.library.textModel(modelId)
+                val service = model?.let { chat.library.services[it.serviceId] }
+                for (field in plugin.fields(session(plugin, chat, branch, path), query)) {
+                    add(FieldRequest(plugin, field, if (independent) OutputMode.Independent else mode,
+                        model, service, decision, if (plugin is MemoryPlugin) facts else emptyList(), mode, timing))
+                }
+            }
+        }
+        return ReplyOutput(fields, if (summary) "" else facts.context(), if (summary) emptyList() else listeners, preset)
+    }
+
+    override fun extensions(chat: Conversation, plan: ReplyOutput, blocks: Map<String, JsonObject>, revision: Int) = buildMap {
+        if (plan.preset != chat.preset.id || chat.library.settingsFor(chat.preset).blocks.any {
+                it.type == BlockType.Format && !it.enabled
+            }) return@buildMap
+        for (request in plan.main) {
+            val plugin = request.plugin
+            if (plugin is MemoryPlugin || !active(plugin, chat) || mode(plugin.id, chat.preset.id) != OutputMode.Main) continue
+            val data = blocks[request.id] ?: continue
+            val value = runCatching { plugin.receive(request.field, data) }.getOrNull() ?: continue
+            put("plugin:${request.id}", MessageExtension(revision, value.toString()))
+        }
+    }
+
+    override fun completed(chat: Conversation, branch: Branch, path: List<ChatMessage>, plan: ReplyOutput,
+                           blocks: Map<String, JsonObject>, client: ChatClient) {
+        if (path.isEmpty()) return
+        for (plugin in plan.listeners) if (active(plugin, chat)) scope.launch {
+            try {
+                plugin.completed(session(plugin, chat, branch, path))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                PluginLog.write(plugin.name, e.message ?: "回复事件处理失败", "ERROR")
+            }
+        }
+        if (plan.fields.isEmpty()) return
+        val preset = plan.preset
+        fun valid(request: FieldRequest, range: IntRange) = chat in chats && branch in chat.branches &&
+            range.all { index ->
+                val current = branch.messages.getOrNull(index)
+                current?.id == path[index].id && current.contentRevision == path[index].contentRevision
+            } &&
+            active(request.plugin, chat) && chat.preset.id == preset &&
+            chat.library.settingsFor(chat.preset).blocks.none { it.type == BlockType.Format && !it.enabled } &&
+            mode(request.plugin.id, preset) == request.configuredMode &&
+            (request.plugin !is MemoryPlugin || request.timing == timing(request.plugin.id, preset)) &&
+            (!request.decision || storage(request.plugin.id).get("judge:$preset") == "true")
+
+        fun batchKey(request: FieldRequest, message: ChatMessage): String {
+            val suffix = request.field.key.takeIf { it.isNotEmpty() }?.let { "/$it" }.orEmpty()
+            return "batch:$preset:${message.id}$suffix"
+        }
+
+        suspend fun deliver(request: FieldRequest, range: IntRange, data: JsonObject): Boolean {
+            if (!valid(request, range)) return false
+            val plugin = request.plugin
+            val source = path[range.last]
+            val value = runCatching { plugin.receive(request.field, data) }.getOrNull() ?: return false
+            if (plugin is MemoryPlugin) {
+                val visible = request.facts.mapTo(mutableSetOf()) { it.id }
+                val changes = plugin.changes(value, visible).filter { it.id == null || it.id in visible }
+                val progress = if (request.timing == Timing.Periodic)
+                    NativeRow(chat.id, plugin.id, batchKey(request, source), source.contentRevision.toString()) else null
+                if (!log(chat).append(path.subList(0, range.last + 1), changes, progress)) {
+                    if (chat.active == branch) chat.notice = "长期记忆保存失败，请检查本地存储"
+                    return false
+                }
+                if (progress != null) values[Triple(chat.id, plugin.id, progress.name)] = progress.value
+                return true
+            }
+            return chat.saveExtension(source.id, "plugin:${request.id}", MessageExtension(source.contentRevision, value.toString()))
+        }
+
+        scope.launch {
+            val tasks = mutableListOf<ModelTask>()
+            val periodic = mutableListOf<FieldRequest>()
+            for (request in plan.fields) {
+                if (!valid(request, path.lastIndex..path.lastIndex)) continue
+                val block = blocks[request.id]
+                if (request.mode == OutputMode.Main && !request.decision) {
+                    if (block != null && request.plugin is MemoryPlugin) deliver(request, path.indices, block)
+                    continue
+                }
+                if (request.decision && block?.get("extract") != JsonPrimitive(true)) continue
+                val model = request.model ?: continue
+                if (request.service?.needsKey != false || chat.library.configs[model.id] != model ||
+                    chat.library.services[model.serviceId] != request.service) continue
+                if (request.timing == Timing.Periodic) periodic.add(request)
+                else {
+                    val start = (path.size - request.field.history.coerceAtLeast(1)).coerceAtLeast(0)
+                    tasks.add(request.task(path, start until path.size))
+                }
+            }
+            var tracked = false
+            suspend fun send(batch: ModelTask? = null): Boolean {
+                if (batch != null) tasks.add(batch)
+                if (tasks.isEmpty()) return false
+                if (!tracked) {
+                    chat.trackModelTask(coroutineContext.job)
+                    tracked = true
+                }
+                val groups = withContext(Dispatchers.Default) {
+                    groupRequests(tasks) { group ->
+                        val model = checkNotNull(group.first().request.model)
+                        countInput(model, group.parts()).total <= model.inputLimit
+                    }
+                }
+                tasks.clear()
+                var saved = false
+                for (group in groups) {
+                    val current = group.filter {
+                        val request = it.request
+                        val chosen = storage(request.plugin.id).get("model:$preset").orEmpty()
+                        val config = if (chosen.isEmpty()) chat.memory.chatModel else chat.library.textModel(chosen)
+                        valid(request, it.range) && config == request.model && config != null &&
+                            chat.library.services[config.serviceId] == request.service
+                    }
+                    val first = current.firstOrNull()?.request ?: continue
+                    val output = StringBuilder()
+                    try {
+                        client.stream(checkNotNull(first.service), checkNotNull(first.model), current.parts(),
+                            retries = 0, onSent = {}, onText = { output.append(it) })
+                    } catch (e: ChatFailure) {
+                        PluginLog.write(first.plugin.name, e.hint, "ERROR")
+                        continue
+                    }
+                    val result = parseBlocks(output.toString())
+                    for (task in current) {
+                        val data = result[task.request.id] ?: continue
+                        val delivered = deliver(task.request, task.range, data)
+                        if (task === batch) saved = delivered
+                    }
+                }
+                return saved
+            }
+
+            for (request in periodic) {
+                val plugin = request.plugin as MemoryPlugin
+                val memory = log(chat)
+                val lock = memory.batchLock(branch.id, plugin.id)
+                if (lock.isLocked) send()
+                lock.withLock {
+                    if (!valid(request, path.lastIndex..path.lastIndex)) return@withLock
+                    val progress = storage(plugin.id, chat.id)
+                    var start = path.indexOfLast { progress.get(batchKey(request, it)) == it.contentRevision.toString() } + 1
+                    if (start == 0) {
+                        val base = progress.get("begin:$preset")
+                        if (base == null) {
+                            start = path.lastIndex - if (path.getOrNull(path.lastIndex - 1)?.fromUser == true) 1 else 0
+                            progress.put("begin:$preset", path.getOrNull(start - 1)?.id?.toString().orEmpty())
+                        } else start = path.indexOfFirst { it.id == base.toIntOrNull() } + 1
+                    }
+                    if (path.size - start < (storage(plugin.id).get("interval:$preset")?.toIntOrNull() ?: 10)) return@withLock
+                    while (start < path.size) {
+                        val before = path.subList(0, start)
+                        val facts = plugin.recall(session(plugin, chat, branch, before), memory.at(before), path[start].text)
+                        val batch = withContext(Dispatchers.Default) { request.copy(facts = facts).batch(path, start) }
+                        if (batch == null) {
+                            val hint = "第 ${start + 1} 条消息超出独立模型输入上限，已跳过该条记忆提取"
+                            PluginLog.write(plugin.name, hint, "WARN")
+                            if (chat.active == branch) chat.notice = hint
+                            start++
+                            continue
+                        }
+                        if (!send(batch)) break
+                        start = batch.range.last + 1
+                    }
+                }
+            }
+            send()
+        }
+    }
+}

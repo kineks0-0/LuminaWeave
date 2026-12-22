@@ -1,6 +1,8 @@
 package io.github.kineks0_0.luminaweave.domain.summary
 
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.ReplyEnvelope
+import kotlinx.serialization.json.JsonObject
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
 import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
@@ -17,7 +19,8 @@ internal data class SummaryInput(
     val previous: String,
     val messages: List<ChatMessage>,
     val instructions: List<PromptPart> = CompressionPreset().instructions(),
-    val snapshot: List<PromptPart> = emptyList()
+    val snapshot: List<PromptPart> = emptyList(),
+    val extract: Boolean = false
 )
 
 /** 截取主请求，保留原有顺序。保留区触发的世界书可能位于首条历史消息之前。 */
@@ -25,6 +28,7 @@ internal fun RequestSnapshot.forCompression(
     path: List<ChatMessage>, base: MemorySummary?, covered: Int,
     render: (ChatMessage) -> String = { it.text }, coveredParts: () -> List<PromptPart> = { emptyList() }
 ): List<PromptPart> {
+    val parts = parts.filterNot { it.purpose == PromptPurpose.Recall || it.purpose == PromptPurpose.Format }
     val turn = path.indexOfFirst { it.id == node }
     var index = base?.covered ?: 0
     if (turn < index || (base != null && base.part !in parts)) return emptyList()
@@ -62,12 +66,14 @@ internal fun ChatMessage.asCompressionPart(body: String = text): PromptPart {
 internal class SummaryTask(val input: SummaryInput, val model: ChatModel) {
     private var progress = Cursor(0, 0)
     private var summary = input.previous
+    val extracted = mutableListOf<Pair<Int, Map<String, JsonObject>>>()
 
     private data class Cursor(val message: Int, val offset: Int)
     private data class Batch(val parts: List<PromptPart>, val next: Cursor)
 
     // 用户主动改用聊天模型时，沿用成功批次的摘要，剩余原文按新预算重新分批。
     fun continueWith(config: ChatModel, next: SummaryInput) = SummaryTask(next, config).also {
+        it.extracted.addAll(extracted)
         it.progress = progress
         it.summary = summary
     }
@@ -76,9 +82,13 @@ internal class SummaryTask(val input: SummaryInput, val model: ChatModel) {
         while (progress.message < input.messages.size) {
             val batch = withContext(Dispatchers.Default) { nextBatch() }
             val output = StringBuilder()
-            client.stream(service, model, batch.parts, retries, onSent = {}, onText = { output.append(it) },
-                effort = model.thinking.compressionEffort)
+            val decoder = if (input.extract) ReplyEnvelope { output.append(it) } else null
+            client.stream(service, model, batch.parts, retries, onSent = {}, onText = {
+                if (decoder != null) decoder.append(it) else output.append(it)
+            }, effort = model.thinking.compressionEffort)
+            val blocks = decoder?.finish().orEmpty()
             if (output.isBlank()) throw ChatFailure("记忆压缩模型未返回正文")
+            if (blocks.isNotEmpty()) extracted.add((batch.next.message + if (batch.next.offset > 0) 1 else 0) to blocks)
             summary = output.toString().trim()
             progress = batch.next
         }

@@ -443,7 +443,7 @@ internal class AppState(
                     node = chat.node,
                     lastRequest = chat.lastRequest,
                     pendingPreview = chat.pendingPreview, status = chat.status, hasDraft = ::hasDraft,
-                    experience = plugins::prompt,
+                    experience = plugins::prompt, replyExtensions = plugins.native,
                     syncTavern = tavern::sync,
                     requestLog = { requestLog }, features = plugins::features, onReplyCompleted = imageTasks::completed
                 )
@@ -472,7 +472,7 @@ internal class AppState(
         library.defaultPersona?.let { library.personas[PersonaUse(id)] = it }
         library.defaultModel?.let { library.models[id] = it }
         return Conversation(id, role, title, time, paths, active, store, client, library, events, status = status, hasDraft = ::hasDraft,
-            trackModelTask = ::trackModelTask, experience = plugins::prompt, syncTavern = tavern::sync,
+            trackModelTask = ::trackModelTask, experience = plugins::prompt, replyExtensions = plugins.native, syncTavern = tavern::sync,
             requestLog = { requestLog }, features = plugins::features, onReplyCompleted = imageTasks::completed)
     }
 
