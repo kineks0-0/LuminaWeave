@@ -830,7 +830,8 @@ class TranscriptTest {
         val chat = state.current
         ImageComposeScene(360, 640) {
             CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.Fade) {
-                Transcript(chat, {}, {}, {}, {})
+                Transcript(chat, {}, {}, {}, {},
+                    collapseReasoning = state.collapseReasoning, hideCompletedReasoning = state.hideCompletedReasoning)
             }
         }.use { scene ->
             var time = 0L
@@ -905,13 +906,18 @@ class TranscriptTest {
             withTimeout(3000) { while (chat.busy) delay(2) }
             settle()
 
-            // 第二轮：新回合重置展开，首段正文自动收起，之后可手动再展开并保持
+            // 第二轮：默认折叠后手动展开，首段正文自动收起，之后可手动再展开并保持
+            state.changeCollapseReasoning(true)
+            state.changeHideCompletedReasoning(true)
             chat.draft = "第二问"
             chat.send(this)
             withTimeout(3000) { while (!chat.active.awaitingFirstChunk) delay(2) }
             turn2Reasoning.complete(Unit)
             withTimeout(3000) { while (chat.pendingReasoning.isEmpty()) delay(2) }
             settle()
+            assertFalse(bodyVisible("第二轮思考细节。"))
+            thinkingHeaders().single().config[SemanticsActions.OnClick].action!!()
+            settle(24)
             assertTrue(bodyVisible("第二轮思考细节。"))
 
             turn2Reply.complete(Unit)
@@ -934,6 +940,11 @@ class TranscriptTest {
             turn2Finish.complete(Unit)
             withTimeout(3000) { while (chat.busy) delay(2) }
             settle()
+            assertFalse(bodyVisible("已思考"))
+            assertFalse(bodyVisible("第二轮思考细节。"))
+            state.changeHideCompletedReasoning(false)
+            settle()
+            assertTrue(bodyVisible("已思考"))
         }
     }
 

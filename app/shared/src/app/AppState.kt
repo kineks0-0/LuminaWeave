@@ -230,6 +230,18 @@ internal class AppState(
         streamingAnimation = value
         store?.preference("streamingAnimation", value.ordinal)
     }
+    var collapseReasoning by mutableStateOf(false)
+        private set
+    fun changeCollapseReasoning(enabled: Boolean) {
+        collapseReasoning = enabled
+        store?.preference("collapseReasoning", enabled)
+    }
+    var hideCompletedReasoning by mutableStateOf(false)
+        private set
+    fun changeHideCompletedReasoning(enabled: Boolean) {
+        hideCompletedReasoning = enabled
+        store?.preference("hideCompletedReasoning", enabled)
+    }
     var smoothStreaming by mutableStateOf(false)
         private set
     fun changeSmoothStreaming(enabled: Boolean) {
@@ -430,6 +442,8 @@ internal class AppState(
         pageHeight = saved.pageHeight
         sendAnimation = SendAnimation.entries.getOrNull(saved.sendAnimation) ?: SendAnimation.Rise
         streamingAnimation = StreamingAnimation.entries.getOrNull(saved.streamingAnimation) ?: StreamingAnimation.Fade
+        collapseReasoning = saved.collapseReasoning
+        hideCompletedReasoning = saved.hideCompletedReasoning
         smoothStreaming = saved.smoothStreaming
         tavernPanelLayout = TavernPanelLayout.entries.getOrNull(saved.tavernPanelLayout) ?: TavernPanelLayout.Floating
         streamingFollow = StreamingFollow.entries.getOrNull(saved.streamingFollow) ?: StreamingFollow.Spring

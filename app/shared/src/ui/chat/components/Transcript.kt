@@ -62,7 +62,9 @@ internal fun Transcript(
     replyContent: (ChatMessage) -> (@Composable () -> Unit)? = { null },
     initialMessageId: Int? = null,
     chooseOpening: (() -> Unit)? = null,
-    bars: PaddingValues = PaddingValues()
+    bars: PaddingValues = PaddingValues(),
+    collapseReasoning: Boolean = false,
+    hideCompletedReasoning: Boolean = false
 ) {
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
     var inline by remember { mutableStateOf(false) }
@@ -117,7 +119,7 @@ internal fun Transcript(
 
     var autoFollow by remember(chat.active) { mutableStateOf(initialMessageId == null) }
     val waiting = awaiting && receiving
-    var pendingReasoningExpanded by remember(chat.active, waiting) { mutableStateOf(true) }
+    var pendingReasoningExpanded by remember(chat.active, waiting, collapseReasoning) { mutableStateOf(!collapseReasoning) }
     val expandedReasonings = remember(chat.active) { mutableStateMapOf<Int, Boolean>() }
     val togglePendingReasoning = { pendingReasoningExpanded = !pendingReasoningExpanded }
 
@@ -205,7 +207,8 @@ internal fun Transcript(
                     if (inline && editing?.id == message.id) {
                         MessageEditor(chat, message, true) { editing = null }
                     } else {
-                        val reasoning = remember(message.extensions, message.contentRevision) { message.reasoning() }
+                        val reasoning = if (hideCompletedReasoning && !streaming) null else
+                            remember(message.extensions, message.contentRevision) { message.reasoning() }
                         if (reasoning != null) {
                             val thought = chat.displayReasoning(reasoning.text, depth, cache::display)
                             if (thought.isNotBlank()) {

@@ -56,18 +56,20 @@ internal fun StreamingPreviewPage(state: AppState, close: () -> Unit) {
     val style = state.streamingAnimation
     val smooth = state.smoothStreaming
     val follow = state.streamingFollow
+    val collapse = state.collapseReasoning
+    val hideCompleted = state.hideCompletedReasoning
     var slow by remember { mutableStateOf(false) }
     var replay by remember { mutableIntStateOf(0) }
     var phase by remember { mutableStateOf(PreviewPhase.Waiting) }
     var thought by remember { mutableStateOf("") }
-    var thoughtExpanded by remember { mutableStateOf(true) }
+    var thoughtExpanded by remember { mutableStateOf(!collapse) }
     var reply by remember { mutableStateOf("") }
     val scale = if (slow) 3 else 1
 
-    LaunchedEffect(style, smooth, follow, slow, replay) {
+    LaunchedEffect(style, smooth, follow, collapse, hideCompleted, slow, replay) {
         phase = PreviewPhase.Waiting
         thought = ""
-        thoughtExpanded = true
+        thoughtExpanded = !collapse
         reply = ""
         delay(650L * scale)
 
@@ -109,6 +111,9 @@ internal fun StreamingPreviewPage(state: AppState, close: () -> Unit) {
                 }
             }
 
+            SwitchRow("思考时默认折叠", collapse, state::changeCollapseReasoning)
+            SwitchRow("输出完成后隐藏思考", hideCompleted, state::changeHideCompletedReasoning)
+
             PreviewControls(slow, { slow = it }, { replay++ })
             CompositionLocalProvider(
                 LocalStreamingAnimation provides style,
@@ -142,7 +147,7 @@ internal fun StreamingPreviewPage(state: AppState, close: () -> Unit) {
                             }
                         }
                         PreviewPhase.Done -> {
-                            ReasoningSection(
+                            if (!hideCompleted) ReasoningSection(
                                 text = thought,
                                 expanded = thoughtExpanded,
                                 onToggle = { thoughtExpanded = !thoughtExpanded },

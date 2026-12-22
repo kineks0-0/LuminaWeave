@@ -103,6 +103,24 @@ class DisplayPreferencesTest {
     }
 
     @Test
+    fun reasoningVisibilityPersistsIndependently() = withDatabase { path ->
+        reopen(path) { state ->
+            assertFalse(state.collapseReasoning)
+            assertFalse(state.hideCompletedReasoning)
+            state.changeCollapseReasoning(true)
+        }
+        reopen(path) { state ->
+            assertTrue(state.collapseReasoning)
+            assertFalse(state.hideCompletedReasoning)
+            state.changeHideCompletedReasoning(true)
+        }
+        reopen(path) { state ->
+            assertTrue(state.collapseReasoning)
+            assertTrue(state.hideCompletedReasoning)
+        }
+    }
+
+    @Test
     fun streamingFollowDefaultsToSpringAndPersistsAcrossRestart() = withDatabase { path ->
         reopen(path) { state -> assertEquals(StreamingFollow.Spring, state.streamingFollow) }
         for (mode in StreamingFollow.entries) {
