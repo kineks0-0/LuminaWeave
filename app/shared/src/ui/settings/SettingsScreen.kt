@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.Appearance
+import io.github.kineks0_0.luminaweave.app.TavernPanelLayout
 import io.github.kineks0_0.luminaweave.app.UiScaleSteps
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
@@ -257,8 +258,18 @@ internal fun DeveloperOptionsPage(state: AppState) {
 internal expect fun LauncherIconSetting()
 
 @Composable
+internal fun MvuLayoutSetting(state: AppState) {
+    MenuSetting("MVU 面板布局", state.tavernPanelLayout.label) {
+        for (layout in TavernPanelLayout.entries) Option(layout.label, layout == state.tavernPanelLayout) {
+            state.changeTavernPanelLayout(layout)
+        }
+    }
+}
+
+@Composable
 internal fun TavernSettings(state: AppState) {
     SwitchRow("启用酒馆兼容", state.plugins.tavernEnabled, state.plugins::enableTavern)
+    MvuLayoutSetting(state)
     if (supportsWebPanels) {
         MenuSetting("酒馆网页显示", if (state.inlinePages) "对话内显示" else "按钮打开") {
             Option("按钮打开", !state.inlinePages) { state.changeInlinePages(false) }

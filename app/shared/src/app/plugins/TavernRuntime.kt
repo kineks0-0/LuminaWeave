@@ -27,7 +27,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
 
     val session by derivedStateOf {
         val chat = state.currentOrNull ?: return@derivedStateOf null
-        if (chat.tavernFrontend == null) return@derivedStateOf null
+        if (chat.tavernFrontend == null && !state.plugins.mvuEnabled(chat)) return@derivedStateOf null
         TavernSession(state)
     }
     private val lock = Mutex()
@@ -95,21 +95,21 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
             return
         }
         // 生成途中已切换会话。只还原发起分支的变量，不重新启动其他会话的交互脚本。
-        val plugin = state.plugins.tavernEngine ?: return
         val path = branch.messages.filterNot { it.interrupted }
         val detached = TavernSession(state, chat, branch, path)
         val data = detached.input ?: return
-        val scripts = detached.scripts.filter { !it.browser && ("registerMvuSchema" in it.code || "mvu_zod" in it.code) }
-        val frames = if (!detached.needsWorker) JsonObject(emptyMap()) else withContext(Dispatchers.Default) {
+        val frames = withContext(Dispatchers.Default) {
+            if (!detached.needsWorker) return@withContext detached.variableFrames(data)
+            val plugin = requireNotNull(state.plugins.tavernEngine)
             val engine = TavernWorker("酒馆变量 · 会话 ${chat.id}")
             try {
-                engine.start(plugin, scripts, data.toString())
+                engine.start(plugin, detached.scripts.filterNot(TavernScript::browser), data.toString())
                 engine.frames()
             } finally {
                 engine.close()
             }
         }
-        if (path == branch.messages && session?.branch !== branch) detached.publish(data, frames)
+        if (path == branch.messages && session?.branch !== branch && data == detached.input) detached.publish(data, frames)
     }
 
     suspend fun validate(current: TavernSession, messages: JsonObject): Boolean {
@@ -126,15 +126,13 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         if (current == null) return@withLock
         val data = current.input ?: return@withLock
         if (data == previous) return@withLock
-        if (!current.needsWorker) {
-            if (worker != null) dispose()
-            current.publish(data, JsonObject(emptyMap()))
-            return@withLock
-        }
+        val needsWorker = current.needsWorker
+        if (!needsWorker && worker != null) dispose()
         val scripts = current.scripts.filterNot(TavernScript::browser)
-        val source = "酒馆脚本 · 会话 ${current.chat.id}"
+        val source = if (needsWorker) "酒馆脚本 · 会话 ${current.chat.id}" else "MVU 变量 · 会话 ${current.chat.id}"
         try {
             val (frames, actions) = withContext(Dispatchers.Default) {
+                if (!needsWorker) return@withContext current.variableFrames(data) to emptyList<JsonObject>()
                 val snapshot = data.toString()
                 val js = worker
                 if (js == null) {
@@ -146,8 +144,8 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
                 engine.frames() to engine.drain()
             }
             owner = current
-            previous = data
             if (current !== session || current.input != data) return@withLock
+            previous = data
             current.publish(data, frames)
             for (action in actions) current.write(null, action)
         } catch (e: Exception) {

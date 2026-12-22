@@ -147,7 +147,7 @@ internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val
 
     fun expand(text: String, message: ChatMessage? = latest) = expandTyped(values.expandReads(text), message)
 
-    // 只从模型输入中移除成功处理的更新。正则仍然可以命中完整回复，原始消息始终保留。
+    // 模型输入和剧情对白只移除成功处理的更新。正则仍然可以命中完整回复，原始消息始终保留。
     fun clean(message: ChatMessage, body: String): String {
         val blocks = frames.applied[message.variableKey] ?: return body
         return blocks.fold(body) { result, block -> result.replaceFirst(block, "") }.trim()

@@ -10,26 +10,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
+import io.github.kineks0_0.luminaweave.plugins.MvuPlugin
 import io.github.kineks0_0.luminaweave.ui.components.DetailPage
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.serialization.json.*
 
 // 调试值按需显示，不把聊天内容和变量值写到日志里。
-internal fun variableRows(current: JsonElement?, before: JsonElement?, changes: Boolean) = buildList {
-    fun visit(path: String, value: JsonElement?, previous: JsonElement?) {
-        if (changes && value == previous) return
-        if (value is JsonObject || previous is JsonObject && value == null) {
-            val items = value.orEmpty()
-            val old = (previous as? JsonObject).orEmpty()
-            val keys = if (changes) items.keys + old.keys else items.keys
-            for (key in keys) visit(if (path.isEmpty()) key else "$path.$key", items[key], old[key])
-        } else {
-            val text = value?.toString() ?: "已删除"
-            add(path to if (!changes || previous == null) text else "$previous → $text")
-        }
-    }
-    visit("", current, before)
-}
+internal fun variableRows(current: JsonElement?, before: JsonElement?, changes: Boolean) =
+    MvuPlugin.rows(current, before, changes)
 
 @Composable
 internal fun TavernVariablePage(session: TavernSession, close: () -> Unit) {

@@ -32,6 +32,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.CompletableDeferred
@@ -609,6 +610,15 @@ private fun LiveWebPanel(
                 webChromeClient = object : WebChromeClient() {
                     override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                         if (page.retired) return true
+                        val line = message.message()
+                        if (bridge?.onBounds != null && line.startsWith("lumina:bounds:")) {
+                            val edges = line.removePrefix("lumina:bounds:").split(',', limit = 5).map { it.toIntOrNull() ?: return true }
+                            if (edges.size == 4) {
+                                val bounds = IntRect(edges[0], edges[1], edges[2], edges[3])
+                                bridge.onBounds.invoke(bounds.intersect(IntRect(0, 0, web.width, web.height)))
+                            }
+                            return true
+                        }
                         val level = when (message.messageLevel()) {
                             ConsoleMessage.MessageLevel.ERROR -> "ERROR"
                             ConsoleMessage.MessageLevel.WARNING -> "WARN"

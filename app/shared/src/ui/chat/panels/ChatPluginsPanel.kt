@@ -36,7 +36,8 @@ internal fun ChatPluginsPanel(state: AppState, back: () -> Unit) {
             session != null && session.active() && session.scripts.any { it.browser }) {
             OutlinedButton({
                 state.panel = null
-                session.scriptsVisible = true
+                session.showVariables = false
+                session.panelFullscreen = true
             }) { Text("打开脚本面板") }
         }
         state.tavern.error?.let { Text(it, style = NoteTextStyle, color = MaterialTheme.colorScheme.error) }
@@ -65,6 +66,7 @@ internal fun ChatPluginsPanel(state: AppState, back: () -> Unit) {
                 }
             }
         }
+        if (plugin.id == "luminaweave.mvu" && chat.tavernEnabled) Text("酒馆兼容已联动启用引擎", style = NoteTextStyle)
         val runtime = plugins.runtime(plugin)
         if (plugins.active(plugin, chat)) {
             plugin.native?.let { it.Panel(plugins.native.session(it, chat, chat.active, chat.messages.toList())) }

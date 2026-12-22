@@ -7,15 +7,20 @@ import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
+import io.github.kineks0_0.luminaweave.domain.chat.StoppedReply
 import io.github.kineks0_0.luminaweave.domain.library.BookSource
 import io.github.kineks0_0.luminaweave.domain.library.bookUses
 import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.plugins.MvuPlugin
+import io.github.kineks0_0.luminaweave.sdk.VariableInput
+import io.github.kineks0_0.luminaweave.sdk.VariableMessage
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
 private val bookAccess = Regex("worldbook|lorebook", RegexOption.IGNORE_CASE)
 private val swipeAccess = Regex("include_swipes", RegexOption.IGNORE_CASE)
+private val macro = Regex("""\{\{(user|char|lastMessageId|lastMessage|lastUserMessage|lastCharMessage|messageId|getvar::([^{}]+))\}\}|<(user|char)>""", RegexOption.IGNORE_CASE)
 
 /** 当前分支的网页共用一份已完成消息快照。楼层号只对应可见路径，不包含其他分支或生成中的文本。 */
 internal class TavernSession(
@@ -32,34 +37,41 @@ internal class TavernSession(
     val pageSizes get() = state.tavern.pageSizes
     val frontend = chat.tavernFrontend
     private val position = chat.historyPosition
-    val scripts = chat.role.tavernScripts.filter { state.plugins.scriptEnabled(chat, it) }
+    private val bridge = frontend != null && frontend.allows(FillDraft) && frontend.allows(WriteExtension)
+    val scripts = if (bridge) chat.role.tavernScripts.filter { state.plugins.scriptEnabled(chat, it) } else emptyList()
+    // 自定义解析器、Zod 和事件监听器可在脚本执行时动态注册。每次重放只选择一个引擎。
+    private val engine = if (state.plugins.mvuEnabled(chat) && scripts.none { !it.browser })
+        MvuPlugin.engine(state.plugins.cache(MvuPlugin.id, chat.id)) else null
     private val writes = Mutex()
 
     // 网页和自动脚本使用同一组逻辑名，宿主只允许访问当前角色、预设和已开启的脚本。
     private val keys = buildMap {
+        if (!bridge) return@buildMap
         put("global", "global")
         put("character", "character:${chat.role.id}")
         put("preset", "preset:${chat.preset.id}")
         for (script in scripts) put("script:${script.id}", "script:${chat.role.id}:${script.id}")
     }
     private val defaults = buildMap {
+        if (!bridge) return@buildMap
         chat.role.tavernHelper.variables?.takeIf { it.isNotEmpty() }?.let { put("character", it) }
         for (script in scripts) script.data?.takeIf { it.isNotEmpty() }?.let { put("script:${script.id}", it) }
     }
 
     private fun uses(pattern: Regex) = scripts.any { pattern.containsMatchIn(it.code) } ||
         chat.scripts.any { pattern.containsMatchIn(it.replace) }
-    private val includeBooks = uses(bookAccess)
-    private val includeSwipes = uses(swipeAccess)
+    private val includeBooks = bridge && uses(bookAccess)
+    private val includeSwipes = bridge && uses(swipeAccess)
 
-    private fun attached() = state.chats.firstOrNull() === chat &&
-        chat.active === branch && position == chat.historyPosition && frontend != null && chat.tavernFrontend === frontend &&
-        frontend.allows(FillDraft) && frontend.allows(WriteExtension)
+    private fun currentPath() = state.chats.firstOrNull() === chat && chat.active === branch &&
+        position == chat.historyPosition && chat.tavernFrontend === frontend
+
+    private fun attached() = bridge && currentPath()
 
     fun active() = state.plugins.tavernHelper && attached()
 
     val input by derivedStateOf {
-        if (background == null && !attached()) return@derivedStateOf null
+        if (background == null && (!currentPath() || engine == null && !bridge)) return@derivedStateOf null
         val path = background ?: chat.storyPath
         val story = if (background != null) TavernStory(path, branch.id) else chat.story ?: return@derivedStateOf null
         val library = chat.library
@@ -111,7 +123,7 @@ internal class TavernSession(
                 for (message in path) addJsonObject {
                     put("id", message.id)
                     put("key", message.variableKey)
-                    if (message.extension(TavernStopped) != null) put("stopped", true)
+                    if (message.extension(TavernStopped) != null || message.extension(StoppedReply) != null) put("stopped", true)
                     put("name", if (message.fromUser) library.name(message.senderId) ?: user else chat.role.title)
                     put("user", message.fromUser)
                     put("text", message.text)
@@ -122,6 +134,7 @@ internal class TavernSession(
     }
 
     val needsWorker by derivedStateOf {
+        if (engine != null || frontend == null) return@derivedStateOf false
         scripts.any { !it.browser } || input?.get("initvars")?.jsonArray?.isNotEmpty() == true ||
             (background ?: chat.storyPath).any {
                 !it.fromUser && '<' in it.text &&
@@ -129,8 +142,58 @@ internal class TavernSession(
             }
     }
 
-    var scriptsVisible by mutableStateOf(false)
-    val loading get() = active() && needsWorker && prepared == null && state.tavern.error == null
+    suspend fun variableFrames(data: JsonObject): JsonObject {
+        val native = engine ?: return JsonObject(emptyMap())
+        val messages = data.getValue("messages").jsonArray.map { item ->
+            val row = item.jsonObject
+            VariableMessage(
+                row.getValue("id").jsonPrimitive.int, row.getValue("key").jsonPrimitive.content.substringAfter(':').toInt(),
+                row.getValue("text").jsonPrimitive.content, row.getValue("user").jsonPrimitive.boolean,
+                row["stopped"]?.jsonPrimitive?.boolean == true, row.getValue("data").jsonObject["stat_data"] as? JsonObject
+            )
+        }
+        val variables = data.getValue("variables").jsonObject
+        val scopes = data.getValue("scopes").jsonObject
+        val user = data.getValue("user").jsonPrimitive.content
+        val character = data.getValue("character").jsonPrimitive.content
+        val initial = data.getValue("initvars").jsonArray.map { it.jsonPrimitive.content }
+        val frames = native.replay(VariableInput(initial, user, character, messages) { block, stat ->
+            if ("{{" !in block && '<' !in block) return@VariableInput block
+            val text = expandTavernVariables(block) { type ->
+                when (type) {
+                    "message" -> buildJsonObject { stat?.let { put("stat_data", it) } }
+                    "chat" -> variables
+                    else -> scopes[type]?.jsonObject ?: JsonObject(emptyMap())
+                }
+            }
+            macro.replace(text) { match ->
+                val (token, key, name) = match.destructured
+                when (token.ifEmpty { name }.lowercase()) {
+                    "user" -> user
+                    "char" -> character
+                    "messageid", "lastmessageid" -> messages.lastIndex.toString()
+                    "lastmessage" -> messages.lastOrNull()?.text.orEmpty()
+                    "lastusermessage" -> messages.lastOrNull { it.fromUser }?.text.orEmpty()
+                    "lastcharmessage" -> messages.lastOrNull { !it.fromUser }?.text.orEmpty()
+                    else -> variables[key.trim()]?.let { if (it is JsonPrimitive) it.contentOrNull.orEmpty() else it.toString() }.orEmpty()
+                }
+            }
+        })
+        return buildJsonObject {
+            frames.initial?.let { put("initial", it) }
+            messages.forEachIndexed { i, message -> frames.changes[message.id]?.let { put(i.toString(), it) } }
+            if (frames.applied.isNotEmpty()) putJsonObject("applied") {
+                messages.forEachIndexed { i, message ->
+                    frames.applied[message.id]?.let { put(i.toString(), JsonArray(it.map(::JsonPrimitive))) }
+                }
+            }
+        }
+    }
+
+    var showVariables by mutableStateOf(false)
+    var panelFullscreen by mutableStateOf(false)
+    var scriptInteractive = false
+    val loading get() = active() && (engine != null || needsWorker) && prepared == null && state.tavern.error == null
 
     private var revision by mutableIntStateOf(0)
     private var prepared by mutableStateOf<JsonObject?>(null)
@@ -187,7 +250,7 @@ internal class TavernSession(
             if (active()) chat.notice = "网页变量校验失败，已保留原值"
             return false
         }
-        return write(source, action, interactive = source != null || scriptsVisible)
+        return write(source, action, interactive = source != null || scriptInteractive)
     }
 
     suspend fun write(source: ChatMessage?, action: JsonObject, interactive: Boolean = false): Boolean = writes.withLock {

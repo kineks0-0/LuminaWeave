@@ -2,6 +2,10 @@ package io.github.kineks0_0.luminaweave.ui.chat
 
 import io.github.kineks0_0.luminaweave.ui.art.ChatBackground
 import io.github.kineks0_0.luminaweave.ui.art.LocalArtState
+import io.github.kineks0_0.luminaweave.ui.plugins.FloatingTavernPanel
+import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernPanel
+import io.github.kineks0_0.luminaweave.ui.plugins.TavernPanelCard
+import io.github.kineks0_0.luminaweave.app.TavernPanelLayout
 import io.github.kineks0_0.luminaweave.ui.settings.TokenPrompt
 import io.github.kineks0_0.luminaweave.ui.settings.chatLabel
 import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
@@ -11,6 +15,7 @@ import io.github.kineks0_0.luminaweave.platform.rememberFilePicker
 import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import androidx.compose.foundation.*
+import io.github.kineks0_0.luminaweave.sdk.ChatPlugin
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
@@ -131,16 +136,21 @@ private fun ChatBody(
             }
         }
     ) { bars ->
-        Box(Modifier.fillMaxSize()) {
-            if (!ready) return@Box
+        val top = bars.calculateTopPadding()
+        val bottom = bars.calculateBottomPadding()
+        val mvu = LocalTavernPanel.current?.takeIf { it.available }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            if (!ready) return@BoxWithConstraints
             ChatBackground(state, chat)
             // 从列表进入时，首帧先布局标题和输入框，消息列表在淡入前的下一帧测量。
             val settled = LocalChatSettled.current
             var showMessages by remember { mutableStateOf(settled) }
             if (!showMessages) {
                 LaunchedEffect(Unit) { withFrameNanos { showMessages = true } }
-                return@Box
+                return@BoxWithConstraints
             }
+            val fixed = mvu?.takeIf { it.layout == TavernPanelLayout.Fixed }
+            val panelHeight = if (fixed == null) 0.dp else minOf(fixed.size().height, (maxHeight - top - bottom).coerceAtLeast(0.dp) * .45f)
             if (chat.messages.isEmpty() && (chat.inHistory || !chat.active.awaitingFirstChunk)) {
                 Text("今天想聊点什么？", Modifier.align(BiasAlignment(0f, -.32f)).padding(bars),
                     style = LocalTextStyle.current.merge(GreetingStyle))
@@ -148,10 +158,22 @@ private fun ChatBody(
                 val height = state.pageHeight.takeIf { state.inlinePages && chat.tavernEnabled }
                 val session = state.tavern.session
                 val web = state.webPreferences
-                WebPanelScope(TavernWebSettings(height, state.restrictTavernNetwork, session,
-                    web.dependencies, web.performance, web.preview, web.keepLatestLimit.takeIf { web.keepLatest })) {
-                    ConversationContent(state, chat, overview, editInComposer, bars) { panel(Panel.Opening) }
+                Box(Modifier.fillMaxSize().padding(bottom = if (fixed == null) 0.dp else bottom + panelHeight)) {
+                    WebPanelScope(TavernWebSettings(height, state.restrictTavernNetwork, session,
+                        web.dependencies, web.performance, web.preview, web.keepLatestLimit.takeIf { web.keepLatest })) {
+                        ConversationContent(state, chat, overview, editInComposer,
+                            if (fixed == null) bars else PaddingValues(top = top)) { panel(Panel.Opening) }
+                    }
                 }
+            }
+            if (fixed != null) {
+                val width = if (fixed.bare) fixed.size().width else maxWidth
+                TavernPanelCard(fixed, Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = bottom).padding(horizontal = ChatInset).width(width).height(panelHeight))
+            } else if (mvu?.layout == TavernPanelLayout.Floating) {
+                val view = state.plugins.selected(chat)
+                val space = if (view?.slot == ViewSlot.Chat && view.plugin.native is ChatPlugin) 56.dp else 0.dp
+                Box(Modifier.fillMaxSize().padding(bars).padding(top = space)) { FloatingTavernPanel(mvu) }
             }
         }
     }

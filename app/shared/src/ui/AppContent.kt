@@ -39,6 +39,8 @@ import io.github.kineks0_0.luminaweave.ui.chat.BranchOverview
 import io.github.kineks0_0.luminaweave.ui.chat.ChatScreen
 import io.github.kineks0_0.luminaweave.ui.plugins.PluginHome
 import io.github.kineks0_0.luminaweave.ui.plugins.TavernScripts
+import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernPanel
+import io.github.kineks0_0.luminaweave.ui.plugins.rememberTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.WebMonitor
 import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPanel
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
@@ -111,6 +113,7 @@ internal fun AppContent(
         val subpage = state.tab.takeUnless { it == root }
         val tabs = updateTransition(root)
         val chatSettled = tabs.chatSettled && subpage == null
+        val tavernPanel = if (ready) rememberTavernPanel(state) else null
         val sessionScroll = rememberLazyListState()
         val settingsScroll = rememberScrollState()
         val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -161,7 +164,7 @@ internal fun AppContent(
                         scope.launch { drawer.open() }
                     }
                     if (home != null && !state.showingConversation) PluginHome(state, home, openDrawer)
-                    else CompositionLocalProvider(LocalChatSettled provides chatSettled) {
+                    else CompositionLocalProvider(LocalChatSettled provides chatSettled, LocalTavernPanel provides tavernPanel) {
                         ChatScreen(state, overview = { state.panel = Panel.Overview }, openDrawer = openDrawer)
                     }
                 }
@@ -281,7 +284,9 @@ internal fun AppContent(
         DetailOverlay(state.characterDraft) { CharacterEditor(state, it) }
         DetailOverlay(state.bookId) { BookPage(state, it) }
         DetailOverlay(state.scriptOwner) { ScriptPage(state, it) }
-        TavernScripts(state, chatSettled)
+        if (tavernPanel != null) TavernScripts(state, tavernPanel, chatSettled,
+            chatSettled && !editing && panel == null && !drawer.isOpen && drawer.targetValue == DrawerValue.Closed &&
+                (home == null || state.showingConversation))
         WebMonitor(state.webPreferences, state.developerMode)
         CharacterImportError(state)
         SessionDialogs(state)

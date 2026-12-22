@@ -36,6 +36,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
+import io.github.kineks0_0.luminaweave.app.TavernPanelLayout
+import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernPanel
+import io.github.kineks0_0.luminaweave.ui.plugins.MessageTavernPanel
+import io.github.kineks0_0.luminaweave.ui.plugins.latestReply
 import io.github.kineks0_0.luminaweave.domain.chat.DiagnosticsOwner
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
@@ -122,6 +126,8 @@ internal fun Transcript(
     var pendingBottomInRoot by remember { mutableFloatStateOf(0f) }
     var pendingVisible by remember { mutableStateOf(false) }
 
+    val panel = LocalTavernPanel.current?.takeIf { it.layout == TavernPanelLayout.Message && it.available }
+    val latest = if (panel != null) latestReply(path) else null
     val tailMessage = messages.lastOrNull()
     // 同一轮的提问和回复共用定位条件，首段到达时保留用户的阅读位置。
     val turnId = if (tailMessage?.fromUser == true) tailMessage.id else tailMessage?.parentId ?: 0
@@ -216,7 +222,10 @@ internal fun Transcript(
                         CompositionLocalProvider(LocalParagraphGap provides ChatStyles.type(message.fromUser).paragraph) {
                             MessageItem(chat, message, depth, streaming, scroll, edit, regenerate, editInComposer,
                                 expand, content, display, measurer, progress)
+                        }
                         if (!message.fromUser && !streaming) ReplyArt(chat, message)
+                        if (panel != null && !message.fromUser && !message.interrupted && !streaming) {
+                            MessageTavernPanel(panel, message, message.id == latest?.id)
                         }
                         if (!message.fromUser && !streaming && requestLog != null) {
                             val trace = requestLog[chat.id, message.id]

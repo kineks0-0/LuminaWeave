@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
@@ -58,7 +59,10 @@ internal expect fun WebMonitor(preferences: WebPreferences, developer: Boolean)
 @Composable
 internal expect fun WebStatsButton(source: String, fullScreen: Boolean)
 
-internal class WebBridge(val script: String, val data: String, val background: Boolean = false, val action: (String) -> Unit)
+internal class WebBridge(
+    val script: String, val data: String, val background: Boolean = false,
+    val onBounds: ((IntRect) -> Unit)? = null, val action: (String) -> Unit
+)
 internal val LocalTavernWeb = staticCompositionLocalOf { TavernWebSettings(null, true) }
 
 @Composable

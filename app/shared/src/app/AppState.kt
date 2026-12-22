@@ -81,6 +81,10 @@ internal enum class StreamingAnimation(val label: String) {
     Fade("柔和渐现"), Typewriter("打字光标"), Pulse("呼吸圆点"), None("无动效")
 }
 
+internal enum class TavernPanelLayout(val label: String) {
+    Floating("悬浮"), Fixed("固定在输入框上方"), Message("跟随消息"), Hidden("关闭显示")
+}
+
 internal enum class StreamingFollow(val label: String) {
     Linear("A · 逐帧跟随"), Height("B · 消息高度动画"), Spring("C · 无回弹弹簧")
 }
@@ -232,6 +236,12 @@ internal class AppState(
         smoothStreaming = enabled
         store?.preference("smoothStreaming", enabled)
     }
+    var tavernPanelLayout by mutableStateOf(TavernPanelLayout.Floating)
+        private set
+    fun changeTavernPanelLayout(layout: TavernPanelLayout) {
+        tavernPanelLayout = layout
+        store?.preference("tavernPanelLayout", layout.ordinal)
+    }
     var streamingFollow by mutableStateOf(StreamingFollow.Spring)
         private set
     fun changeStreamingFollow(value: StreamingFollow) {
@@ -351,7 +361,7 @@ internal class AppState(
                 withContext(Dispatchers.Default) {
                     if (chat.tavernFrontend != null) launch { chat.role.tavernHelper }
                     chat.scripts
-                    if (chat.tavernEnabled) preloadTavernHistory(chat.storyPath)
+                    if (chat.variablesEnabled) preloadTavernHistory(chat.storyPath)
                     tavern.session?.let { session ->
                         session.input
                         session.needsWorker
@@ -421,6 +431,7 @@ internal class AppState(
         sendAnimation = SendAnimation.entries.getOrNull(saved.sendAnimation) ?: SendAnimation.Rise
         streamingAnimation = StreamingAnimation.entries.getOrNull(saved.streamingAnimation) ?: StreamingAnimation.Fade
         smoothStreaming = saved.smoothStreaming
+        tavernPanelLayout = TavernPanelLayout.entries.getOrNull(saved.tavernPanelLayout) ?: TavernPanelLayout.Floating
         streamingFollow = StreamingFollow.entries.getOrNull(saved.streamingFollow) ?: StreamingFollow.Spring
         if (saved.initial) {
             chats.add(newChat(library.roles.first()))
@@ -500,7 +511,7 @@ internal class AppState(
             chat.scripts
             if (chat.branches.size > 1) chat.tree
             if (chat.messages.size <= HistoryPageSize) chat.role.openings.size
-            if (chat.tavernEnabled) {
+            if (chat.variablesEnabled) {
                 preloadTavernHistory(chat.storyPath)
                 chat.story
             }

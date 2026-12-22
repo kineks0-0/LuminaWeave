@@ -4,19 +4,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
-import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CancellationException
@@ -28,6 +29,47 @@ import kotlinx.serialization.json.JsonPrimitive
 // DOM 脚本运行在各自的子窗口，悬浮控件挂到共同的父文档。
 private fun scriptDocument(scripts: List<TavernScript>): String = buildString {
     append("""<div id="chat"></div><script>
+        // 固定定位的按钮不参与文档流，按可见元素的包围盒裁剪宿主窗口。
+        (() => {
+            let pending = false, last;
+            const report = console.debug.bind(console);
+            function measure() {
+                pending = false;
+                let left = innerWidth, top = innerHeight, right = 0, bottom = 0;
+                function visit(el) {
+                    const style = getComputedStyle(el);
+                    if (style.display === 'none' || style.opacity === '0') return;
+                    const r = el.getBoundingClientRect();
+                    if (r.width && r.height && style.visibility === 'visible' &&
+                        (el.childElementCount === 0 || style.backgroundColor !== 'rgba(0, 0, 0, 0)' ||
+                         style.backgroundImage !== 'none' || style.borderStyle !== 'none' ||
+                         Array.from(el.childNodes).some(n => n.nodeType === 3 && n.textContent.trim()))) {
+                        left = Math.min(left, r.left); top = Math.min(top, r.top);
+                        right = Math.max(right, r.right); bottom = Math.max(bottom, r.bottom);
+                    }
+                    for (const child of el.children) visit(child);
+                }
+                for (const el of document.body.children) visit(el);
+                const rect = right > left && bottom > top
+                    ? [left-2,top-2,right+2,bottom+2].map(v => Math.round(v * devicePixelRatio)).join(',')
+                    : '0,0,0,0';
+                if (last !== rect) report('lumina:bounds:' + (last = rect));
+            }
+            function schedule() {
+                if (!pending) { pending = true; requestAnimationFrame(measure); }
+            }
+            const resize = window.ResizeObserver ? new ResizeObserver(schedule) : null;
+            new MutationObserver(records => {
+                if (resize) for (const record of records) {
+                    for (const el of record.removedNodes) if (el.nodeType === 1) resize.unobserve(el);
+                    for (const el of record.addedNodes) if (el.nodeType === 1) resize.observe(el);
+                }
+                schedule();
+            }).observe(document.body, {subtree:true, childList:true, attributes:true, characterData:true});
+            for (const event of ['resize','transitionend','animationend','load']) addEventListener(event, schedule, true);
+            schedule();
+        })();
+
         function runCardScript(id, name, code) {
             const frame = document.createElement("iframe");
             frame.hidden = true;
@@ -52,12 +94,19 @@ private fun scriptDocument(scripts: List<TavernScript>): String = buildString {
 }
 
 @Composable
-internal fun TavernScripts(state: AppState, chatSettled: Boolean) {
-    if (!supportsWebPanels || WebDependency.Helper !in state.webPreferences.dependencies) return
-    val session = state.tavern.session ?: return
-    if (!session.active() || session.loading) return
-    val scripts = session.scripts.filter { it.browser }
-    if (scripts.isEmpty()) return
+internal fun TavernScripts(state: AppState, panel: TavernPanel, chatSettled: Boolean, show: Boolean) {
+    val session = panel.session
+    val full = show && session.panelFullscreen
+    val close = { session.panelFullscreen = false }
+    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = full) { close() }
+    if (full) TavernPanelCard(panel, Modifier.fillMaxSize().background(PageSurface).safeDrawingPadding(), full = true)
+    if (!panel.scripts || session.loading) return
+    val scripts = remember(session) { session.scripts.filter { it.browser } }
+    val window = LocalWindowInfo.current.containerSize
+    val viewport = with(LocalDensity.current) {
+        IntSize((minOf(window.width.toDp(), ContentMaxWidth) - TranscriptInset * 2).roundToPx().coerceAtLeast(1),
+            minOf(window.height / 3, 360.dp.roundToPx()).coerceAtLeast(1))
+    }
     val source = "角色脚本 · 会话 ${session.chat.id}"
     key(session, state.restrictTavernNetwork) {
         var document by remember { mutableStateOf<String?>(null) }
@@ -76,29 +125,22 @@ internal fun TavernScripts(state: AppState, chatSettled: Boolean) {
         }
         val script = helper
         val snapshot = session.snapshot
-        val visible = session.scriptsVisible
-        val close = { session.scriptsVisible = false }
-        NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = visible) { close() }
-        // 悬浮控件通常只在启动时计算位置，隐藏面板也要按实际视口测量。
-        val hidden = if (visible) Modifier else Modifier.alpha(0f).clipToBounds().clearAndSetSemantics {}.layout { measurable, constraints ->
-            val panel = measurable.measure(constraints)
-            layout(1, 1) { panel.place(0, 0) }
-        }
-        Column(hidden.fillMaxSize().background(PageSurface).safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = PageInset), verticalAlignment = Alignment.CenterVertically) {
-                Text("角色卡脚本", Modifier.weight(1f), style = RowTextStyle)
-                TextButton(close) { Text("关闭") }
-            }
+        val anchor = panel.anchor?.takeIf { show && !it.visible.isEmpty && it.full == full &&
+            (full || (panel.bounds?.isEmpty == false && !panel.collapsed && !panel.showingVariables)) }
+        SideEffect { session.scriptInteractive = anchor != null }
+        DisposableEffect(session) { onDispose { session.scriptInteractive = false } }
+        Box(scriptPosition(anchor, viewport, panel.bounds)) {
             val html = document
             // 只延后新脚本的首次挂载，切回同一会话时保留运行中的网页。
             var mounted by remember { mutableStateOf(false) }
             if (script != null && snapshot != null && html != null && (mounted || chatSettled)) {
                 SideEffect { mounted = true }
                 val scope = rememberCoroutineScope()
-                val bridge = WebBridge("(data, post) => ($script)(data, null, post)", snapshot, background = true) { action ->
+                val bridge = WebBridge("(data, post) => ($script)(data, null, post)", snapshot, background = true,
+                    onBounds = { if (!session.panelFullscreen) panel.bounds = it }) { action ->
                     scope.launch {
                         try {
-                            if (session.apply(null, action)) close()
+                            if (session.apply(null, action) && session.panelFullscreen) close()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -110,5 +152,21 @@ internal fun TavernScripts(state: AppState, chatSettled: Boolean) {
                     bridge = bridge, fallback = { Text("脚本加载失败", style = NoteTextStyle) })
             }
         }
+    }
+}
+
+// 保持网页视口稳定，只移动裁剪窗口，避免百分比布局随宿主反复缩放。
+private fun scriptPosition(anchor: ScriptAnchor?, viewport: IntSize, bounds: IntRect?): Modifier {
+    if (anchor == null) return Modifier.alpha(0f).clipToBounds().clearAndSetSemantics {}.layout { measurable, _ ->
+        val page = measurable.measure(Constraints.fixed(viewport.width, viewport.height))
+        layout(1, 1) { page.place(0, 0) }
+    }
+    val slot = anchor.bounds.roundToIntRect()
+    val clip = anchor.visible.roundToIntRect()
+    val size = if (anchor.full) slot.size else viewport
+    val origin = if (anchor.full || bounds == null || bounds.isEmpty) IntOffset.Zero else bounds.topLeft
+    return Modifier.absoluteOffset { clip.topLeft }.clipToBounds().layout { measurable, _ ->
+        val page = measurable.measure(Constraints.fixed(size.width, size.height))
+        layout(clip.width, clip.height) { page.place(slot.topLeft - clip.topLeft - origin) }
     }
 }
