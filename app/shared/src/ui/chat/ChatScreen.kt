@@ -200,7 +200,7 @@ private fun ChatHeader(
     Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(openDrawer, pill, enabled = ready) { Glyph(AppIcons.Menu, "打开会话侧边栏", 26, ComposerInk) }
-        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (state.showChatRole || state.showChatModel) {
                 val model = state.library.name(state.library.models[chat.id]) ?: state.modelName
                 val level = chat.memory.chatModel?.thinking?.chatLabel.orEmpty()
@@ -267,9 +267,11 @@ private fun ChatHeader(
             }
         }
         Row(pill) {
-            IconButton({ panel(Panel.Preview) }, enabled = ready) { Glyph(AppIcons.Document, "提示词预览", 23, ComposerInk) }
-            IconButton({ panel(Panel.Options) }, Modifier.rotate(90f), enabled = ready) {
-                Glyph(AppIcons.More, "会话选项", 22, ComposerInk)
+            IconButton({ panel(Panel.Preview) }, enabled = ready) {
+                Box(Modifier.offset(x = 2.dp)) { Glyph(AppIcons.Document, "提示词预览", 23, ComposerInk) }
+            }
+            IconButton({ panel(Panel.Options) }, enabled = ready) {
+                Box(Modifier.offset(x = (-2).dp).rotate(90f)) { Glyph(AppIcons.More, "会话选项", 22, ComposerInk) }
             }
         }
     }
