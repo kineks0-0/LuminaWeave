@@ -90,7 +90,10 @@ class ImageApiTest {
             val path = request.requestURI.path
             val body = request.requestBody.readBytes().decodeToString()
             calls.add(Triple(path, request.requestHeaders.getFirst("Authorization"), body))
-            val bytes = if ("invalid" in body) """{"data":[{"b64_json":"YWJj"}]}""".encodeToByteArray()
+            val bytes = if ("reject" in body) """{"error":{"message":"Prompt too long"}}""".encodeToByteArray()
+            else if ("broken" in body) """{"data":[{"b64_json":"!!!"}]}""".encodeToByteArray()
+            else if ("proxy" in body) """{"error":{"message":"bad key secret"}}""".encodeToByteArray()
+            else if ("invalid" in body) """{"data":[{"b64_json":"YWJj"}]}""".encodeToByteArray()
             else when (path) {
                 "/image" -> image
                 "/v1/images/edits" -> """{"data":[{"url":"$base/image"}]}""".encodeToByteArray()
@@ -113,7 +116,8 @@ class ImageApiTest {
             assertNull(calls[2].second)
             assertContains(calls[3].third, "image1.png")
             assertContains(calls[3].third, "image[]")
-            assertFailsWith<IllegalStateException> { ImageApi.generate(endpoint, "reject", emptyList()) }
+            val failure = assertFailsWith<ImageFailure> { ImageApi.generate(endpoint, "reject", emptyList()) }
+            assertEquals("生图请求失败（HTTP 400）\nPrompt too long", failure.message)
             assertFailsWith<IllegalStateException> { ImageApi.generate(endpoint, "invalid", emptyList()) }
             val dedicated = ImageEndpoint(ChatService("art", "Images", "$base/v1/images/", "images-key",
                 protocol = ServiceProtocol.Images), "model")
@@ -123,6 +127,11 @@ class ImageApiTest {
             assertEquals("Bearer images-key", calls[7].second)
             assertNull(calls.last().second)
             assertTrue(cropAvatar(image, .5f).isNotEmpty())
+            val broken = assertFailsWith<ImageFailure> { ImageApi.generate(endpoint, "broken", emptyList()) }
+            assertEquals("解码 Base64 图片失败（HTTP 200）", broken.summary)
+            val proxy = assertFailsWith<ImageFailure> { ImageApi.generate(endpoint, "proxy", emptyList()) }
+            assertEquals("读取生图响应失败（HTTP 200）\nbad key [已隐藏]", proxy.message)
+            Unit
         } finally { server.stop(0) }
     }
 }

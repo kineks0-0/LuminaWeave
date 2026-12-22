@@ -20,7 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.kineks0_0.luminaweave.app.*
-import io.github.kineks0_0.luminaweave.app.plugins.imageDescriptions
+import io.github.kineks0_0.luminaweave.data.remote.ImageFailure
 import io.github.kineks0_0.luminaweave.domain.character.*
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
@@ -36,6 +36,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal val LocalArtState = staticCompositionLocalOf<AppState?> { null }
+
+@Composable
+internal fun ImageErrorDialog(message: String, close: () -> Unit) {
+    AlertDialog(onDismissRequest = close, title = { Text("生图失败") },
+        text = { Text(message, Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = { TextButton(close) { Text("关闭") } })
+}
 
 @Composable
 internal fun Picture(image: LibraryImage, modifier: Modifier, fill: Boolean = false, offset: Float = .5f) {
@@ -107,21 +114,14 @@ internal fun ArtEditor(
     message: ChatMessage? = null, original: Illustration? = null, avatar: Boolean = false,
     close: () -> Unit, apply: (LibraryImage) -> Unit = {}
 ) {
-    val chat = remember(message) { if (message == null) null else state.currentOrNull }
+    val chat = if (avatar) null else state.currentOrNull
     val scope = rememberCoroutineScope()
     var prompt by remember {
-        mutableStateOf(original?.prompt ?: buildString {
-            when {
-                message != null -> appendLine("为下列情节绘制插图。")
-                avatar -> appendLine("绘制角色头像，面部清晰，居中构图。")
-                else -> appendLine("绘制适合作为对话背景的场景，无文字，突出环境和氛围。")
-            }
-            appendLine(role.title)
-            appendLine(role.bio)
-            if (!avatar) appendLine(role.scenario)
-            if (message != null) append(imageDescriptions(message.text).joinToString("\n").ifEmpty { message.text })
-        }.trim())
+        mutableStateOf(original?.prompt ?: message?.text ?: if (avatar) {
+            "绘制角色头像，面部清晰，居中构图。\n${role.title}\n${role.bio}".trim()
+        } else "绘制适合作为对话背景的场景，无文字，突出环境和氛围。")
     }
+    var direct by remember { mutableStateOf(original != null) }
     val retry = original?.takeIf { it.error.isNotBlank() }
     val rolePictures = (state.characterDraft?.takeIf { it.role.id == role.id && avatar }?.artReferences
         ?: state.art.refs(role.id)).available(role)
@@ -139,6 +139,7 @@ internal fun ArtEditor(
     var preview by remember { mutableStateOf<LibraryImage.Bytes?>(null) }
     var offset by remember { mutableFloatStateOf(.5f) }
     var busy by remember { mutableStateOf(false) }
+    var imageError by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val choose = rememberCoverPicker { if (it != null) base = it else error = "无法读取底图" }
     fun run(block: suspend () -> Unit) {
@@ -147,9 +148,15 @@ internal fun ArtEditor(
         scope.launch {
             try { block() }
             catch (e: CancellationException) { throw e }
+            catch (e: ImageFailure) { imageError = e.message }
             catch (e: Exception) { error = e.artHint() }
             finally { busy = false }
         }
+    }
+    suspend fun preparePrompt() {
+        prompt = state.imageTasks.composeForChat(checkNotNull(chat), message, rule, prompt).first.single()
+        direct = true
+        rule = ArtGroup()
     }
     ArtSheet(title, close) {
         val result = preview
@@ -175,18 +182,15 @@ internal fun ArtEditor(
             val withImages = base != null || refs.isNotEmpty()
             val model = state.library.imageModel
             ImageServiceLink(state, withImages)
-            ArtPromptPicker(state, rule) { selected -> rule = selected }
+            ArtPromptPicker(state, rule) { selected -> rule = selected; direct = false }
             val instruction = rule.entry(state.library)?.text
             if (instruction != null) Text(instruction, style = NoteTextStyle, maxLines = 4)
-            AppTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text("画面描述") }, minLines = 3, maxLines = 7)
-            if (chat != null && message != null && chat.memory.chatModel != null) {
-                TextButton({ run {
-                    val model = requireNotNull(chat.memory.chatModel)
-                    val service = checkNotNull(state.library.services[model.serviceId]) { "请配置聊天服务" }
-                    prompt = state.imageTasks.compose(rule, false, instruction ?: DefaultArtPrompt, prompt, role,
-                        model, service, null).first.single()
-                    rule = ArtGroup()
-                } }, enabled = !busy) { Text("用聊天模型整理提示词") }
+            AppTextField(prompt, { prompt = it; direct = true }, Modifier.fillMaxWidth(), enabled = !busy,
+                label = { Text(if (chat != null && direct) "绘图提示词" else "画面描述") }, minLines = 3, maxLines = 7)
+            if (chat?.memory?.chatModel != null) {
+                TextButton({ run { preparePrompt() } }, enabled = !busy && prompt.isNotBlank()) {
+                    Text("用聊天模型整理提示词")
+                }
             }
             FlowRow {
                 TextButton(choose) { Text(if (base == null) "选择图生图底图" else "更换底图") }
@@ -198,18 +202,32 @@ internal fun ArtEditor(
             if (missing) Text("请重新选择原任务的底图或参考图", color = MaterialTheme.colorScheme.error)
             if (message != null && original == null) CountField(count, "生成数量") { count = it }
             Button({
-                val input = listOfNotNull(instruction, prompt).joinToString("\n")
-                if (chat != null && message != null) {
-                    val item = retry?.copy(prompt = input) ?: Illustration(chat.id, message.id, message.contentRevision, input)
-                    state.imageTasks.submit(item, refs, base, count)
+                if (chat != null && message != null) run {
+                    val item = retry?.copy(prompt = prompt)
+                        ?: Illustration(chat.id, message.id, message.contentRevision, prompt)
+                    val group = rule.copy(count = count)
+                    if (direct) state.imageTasks.submit(item, refs, base, count)
+                    else state.imageTasks.submit(item, refs, base, count) {
+                        state.imageTasks.composeForChat(chat, message, group, item.prompt)
+                    }
                     close()
-                } else run { preview = LibraryImage.Bytes(state.imageTasks.generate(input, listOfNotNull(base) + refs)) }
+                } else run {
+                    val inputs = listOfNotNull(base) + refs
+                    if (!avatar && !direct) preparePrompt()
+                    val input = if (avatar) listOfNotNull(instruction, prompt).joinToString("\n") else prompt
+                    preview = LibraryImage.Bytes(state.imageTasks.generate(input, inputs))
+                }
             }, Modifier.fillMaxWidth(), enabled = !busy && !missing && count in 1..MaxImageBatch && prompt.isNotBlank() &&
                 model != null && model.modalities.supportsImage(withImages) && rule.instruction(state.library) != null) {
-                Text(if (busy) "生成中…" else "生成 $count 张")
+                Text(when {
+                    busy -> "生成中…"
+                    chat != null && !direct -> "整理并生成 $count 张"
+                    else -> "生成 $count 张"
+                })
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        imageError?.let { ImageErrorDialog(it) { imageError = null } }
     }
 }
 

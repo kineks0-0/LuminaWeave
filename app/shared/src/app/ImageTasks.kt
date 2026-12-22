@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.app
 
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import io.github.kineks0_0.luminaweave.app.plugins.*
 import io.github.kineks0_0.luminaweave.data.remote.*
 import io.github.kineks0_0.luminaweave.domain.character.Role
@@ -17,7 +18,7 @@ import kotlinx.serialization.json.*
 internal fun Throwable.artHint() = when (this) {
     is ChatFailure -> hint
     is IllegalStateException -> message ?: "无法生成图片"
-    else -> "无法完成请求，请检查网络、模型和图片格式"
+    else -> message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
 }
 
 internal class ImageTasks(
@@ -27,6 +28,7 @@ internal class ImageTasks(
     private val art get() = state.art
     private val pending = mutableMapOf<String, Job>()
     private val queue = Semaphore(1)
+    val imageError = mutableStateOf<String?>(null)
     val errors = mutableStateMapOf<Pair<Int, Int>, String>()
     val busy get() = pending.isNotEmpty()
 
@@ -81,14 +83,23 @@ internal class ImageTasks(
         job.start()
     }
 
-    fun submit(item: Illustration, refs: List<LibraryImage>, base: LibraryImage? = null, count: Int = 1) {
+    suspend fun submit(
+        item: Illustration, refs: List<LibraryImage>, base: LibraryImage? = null, count: Int = 1,
+        prepare: (suspend () -> Pair<List<String>, String>)? = null
+    ) {
         require(count in 1..MaxImageBatch)
         require(!item.missingInputs(base, refs))
         val target = Target()
         val inputs = listOfNotNull(base) + refs
-        repeat(count) { index ->
+        val (prompts, detail) = if (prepare == null) List(count) { item.prompt } to item.detail else {
+            target.endpoint(inputs.isNotEmpty())
+            val result = prepare()
+            target.endpoint(inputs.isNotEmpty())
+            result
+        }
+        prompts.forEachIndexed { index, prompt ->
             val id = if (index == 0) item.id else "chat:${item.chat}:art:${artId()}"
-            target.enqueue(item.copy(id = id, hasBase = base != null), inputs)
+            target.enqueue(item.copy(id = id, prompt = prompt, detail = detail, hasBase = base != null), inputs)
         }
     }
 
@@ -102,7 +113,11 @@ internal class ImageTasks(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                art.update(task.copy(error = e.artHint()))
+                val hint = if (e is ImageFailure) {
+                    imageError.value = e.message
+                    e.summary
+                } else e.artHint()
+                art.update(task.copy(error = hint))
             }
             if (plugin != null && plugin.id != ArtPluginId && plugin in state.plugins.chatPlugins) {
                 try { plugin.sendImageResult(result) }
@@ -162,13 +177,10 @@ internal class ImageTasks(
                         check(group.count <= remaining) { "每次回复最多生成 $MaxReplyImages 张图" }
                         target.endpoint(refs.isNotEmpty())
                         val instruction = checkNotNull(instructions[index]) { "请重新选择绘画提示词" }
-                        val direct = spec.getValue("prompts").jsonArray.map { it.jsonPrimitive.content }
-                        val (prompts, detail) = if (direct.isNotEmpty()) direct to "" else {
-                            val current = checkNotNull(model) { "请配置聊天模型" }
-                            val provider = checkNotNull(service) { "请配置聊天服务" }
-                            val original = snapshot?.takeIf { it.scope == RequestScope(branch.id, preset, provider.endpoint, current.modelId) }
-                            compose(group, spec.flag("judge"), instruction, text, role, current, provider, original)
-                        }
+                        val current = checkNotNull(model) { "请配置聊天模型" }
+                        val provider = checkNotNull(service) { "请配置聊天服务" }
+                        val original = snapshot?.takeIf { it.scope == RequestScope(branch.id, preset, provider.endpoint, current.modelId) }
+                        val (prompts, detail) = compose(group, spec.flag("judge"), instruction, text, role, current, provider, original)
                         if (!active()) return@launch
                         target.endpoint(refs.isNotEmpty())
                         check(prompts.size <= minOf(group.count, remaining)) { "超出插图数量限制" }
@@ -188,33 +200,67 @@ internal class ImageTasks(
         }
     }
 
-    internal suspend fun compose(
-        group: ArtGroup, judge: Boolean, instruction: String, reply: String, role: Role, model: ChatModel,
-        service: ChatService, snapshot: RequestSnapshot?
+    suspend fun composeForChat(
+        chat: Conversation, message: ChatMessage?, group: ArtGroup, text: String
     ): Pair<List<String>, String> {
+        val model = checkNotNull(chat.memory.chatModel) { "请配置聊天模型" }
+        val service = checkNotNull(chat.library.services[model.serviceId]) { "请配置聊天服务" }
+        val instruction = checkNotNull(group.instruction(chat.library)) { "请重新选择绘画提示词" }
+        val scope = RequestScope(chat.active.id, chat.library.preset(chat.id).id, service.endpoint, model.modelId)
+        val turn = message ?: chat.messages.lastOrNull()?.takeUnless { it.fromUser }
+        val snapshot = chat.lastRequest?.takeIf { turn != null && !turn.fromUser && it.node == turn.parentId && it.scope == scope }
+        val task = if (message == null) "$instruction\n背景画面要求：$text" else instruction
+        val reply = if (message == null) turn?.text else text
+        return compose(group, false, task, reply, chat.role, model, service, snapshot, manual = true)
+    }
+
+    internal suspend fun compose(
+        group: ArtGroup, judge: Boolean, instruction: String, reply: String?, role: Role, model: ChatModel,
+        service: ChatService, snapshot: RequestSnapshot?, manual: Boolean = false
+    ): Pair<List<String>, String> {
+        val plain = manual && group.count == 1
         val task = PromptPart("user", buildString {
             appendLine("暂停角色扮演。$instruction")
             if (judge) appendLine("判断本轮是否值得配图。无需配图时只返回 []。")
-            append("只返回一个 JSON 数组，包含 ${group.count} 条独立的绘画提示词字符串，不加 Markdown。")
+            if (plain) append("只输出一条可直接用于生图的绘画提示词正文，不加标题、解释或 Markdown。")
+            else append("只返回一个 JSON 数组，包含 ${group.count} 条独立的绘画提示词字符串，不加 Markdown。")
         })
-        val turn = PromptPart("assistant", reply)
-        val original = snapshot?.takeIf { group.snapshot }?.parts?.plus(turn)?.plus(task)
+        val turn = reply?.let { PromptPart("assistant", it) }
+        val original = snapshot?.takeIf { group.snapshot }?.parts?.plus(listOfNotNull(turn, task))
         suspend fun fits(parts: List<PromptPart>) = withContext(Dispatchers.Default) {
             countInput(model, parts).total <= model.inputLimit
         }
         val reuse = original != null && fits(original)
-        val parts = if (reuse) requireNotNull(original) else listOf(
+        val parts = if (reuse) requireNotNull(original) else listOfNotNull(
             PromptPart("user", "角色：${role.title}\n${role.bio}\n场景：${role.scenario}"), turn, task)
         check(reuse || fits(parts)) { "绘图上下文超出模型输入限制" }
         val output = StringBuilder()
         client.stream(service, model, parts, retries = 0, onSent = {}, onText = { output.append(it) })
-        val json = output.toString().trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-        val prompts = try {
-            Json.parseToJsonElement(json).jsonArray.map { it.jsonPrimitive.also { value -> require(value.isString) }.content.trim() }
-        } catch (_: IllegalArgumentException) { error("模型未返回有效的绘画提示词") }
+        val prompts = drawingPrompts(output.toString(), plain)
         check((judge && prompts.isEmpty()) || (prompts.size == group.count && prompts.none { it.isBlank() })) {
-            "模型返回的绘画提示词数量不符"
+            "需要 ${group.count} 条非空绘画提示词，模型返回了 ${prompts.size} 条" + if (manual) "\n$output" else ""
         }
         return prompts to if (group.snapshot && !reuse) "快照不可用或超出预算，已使用本轮内容" else ""
     }
+}
+
+internal fun drawingPrompts(output: String, plain: Boolean): List<String> {
+    val answer = output.substringAfterLast("</think>").trim()
+    check(answer.isNotEmpty()) { "聊天模型未返回绘画提示词正文" }
+    val text = if (answer.startsWith("```") && answer.endsWith("```"))
+        answer.substringAfter('\n').removeSuffix("```").trim() else answer
+    fun invalid(): Nothing = error("无法解析绘画提示词，模型返回了\n$output")
+    fun prompt(value: JsonElement): String {
+        val field = if (value is JsonObject) value["prompt"] else value
+        return (field as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim() ?: invalid()
+    }
+    if (text.startsWith("[") || text.startsWith("{") || text.startsWith('"')) {
+        val json = try { Json.parseToJsonElement(text) } catch (_: IllegalArgumentException) { invalid() }
+        val value = (json as? JsonObject)?.get("prompts") ?: json
+        return if (value is JsonArray) value.map(::prompt) else listOf(prompt(value))
+    }
+    val tags = imageDescriptions(text)
+    if (tags.isNotEmpty()) return tags
+    if (plain && !text.startsWith("<")) return listOf(text)
+    invalid()
 }

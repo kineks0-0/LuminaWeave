@@ -221,10 +221,25 @@ class ArtRegressionTest {
                 state.addImageModel()
                 state.art.setRules(List(3) { ArtGroup("组$it", count = MaxImageBatch, tag = true) })
                 val msg = chat.messages.last().copy(text = "<image>海</image>".repeat(MaxImageBatch))
-                val tasks = ImageTasks(state, this, ChatCompletions, {}, ImageClient { _, _, _ -> byteArrayOf(1) })
+                val text = ChatModel("txt", "text", "text", 8192, 512)
+                state.configureModel(text.item(""), ChatService("text", "text", "http://localhost", ""), text)
+                val scenes = List(MaxImageBatch) { "海边远景$it" }
+                val client = object : ChatClient by ChatCompletions {
+                    override suspend fun stream(service: ChatService, model: ChatModel, parts: List<PromptPart>,
+                        retries: Int, onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?,
+                        onReasoning: ((String) -> Unit)?): Int? {
+                        assertEquals(msg.text, parts[parts.lastIndex - 1].text)
+                        onText(kotlinx.serialization.json.Json.encodeToString(scenes))
+                        return null
+                    }
+                }
+                val tasks = ImageTasks(state, this, client, {}, ImageClient { _, prompt, _ ->
+                    assertTrue(prompt in scenes)
+                    byteArrayOf(1)
+                })
                 tasks.completed(chat, chat.active, msg, null)
                 withTimeout(5000) { while (tasks.busy) delay(10) }
-                assertEquals(MaxReplyImages, state.art.list(chat.id, msg.id).size)
+                assertEquals(scenes + scenes, state.art.list(chat.id, msg.id).map { it.prompt })
                 assertTrue(tasks.errors.values.single().contains("每次回复最多"))
             }
         }

@@ -38,9 +38,28 @@ class ArtIntegrationTest {
             onReasoning: ((String) -> Unit)?): Int? {
             calls.add(parts)
             onSent()
-            onText(if ("JSON 数组" in parts.last().text) """["画面"]""" else "走进雨中")
+            onText(when {
+                "JSON 数组" in parts.last().text -> """["画面"]"""
+                "绘画提示词正文" in parts.last().text -> "画面"
+                else -> "走进雨中"
+            })
             return null
         }
+    }
+
+    @Test
+    fun drawingPromptFormats() {
+        val scene = listOf("雨夜街道")
+        assertEquals(scene, drawingPrompts("雨夜街道", true))
+        assertEquals(scene, drawingPrompts("<think>构图</think>\n```text\n雨夜街道\n```", true))
+        assertEquals(scene, drawingPrompts("""{"prompt":"雨夜街道"}""", true))
+        assertEquals(scene, drawingPrompts("""{"prompts":[{"prompt":"雨夜街道"}]}""", false))
+        assertEquals(scene, drawingPrompts("场景：<image>雨夜街道</image>", false))
+        assertEquals(emptyList(), drawingPrompts("[]", false))
+        assertFailsWith<IllegalStateException> { drawingPrompts("继续对话", false) }
+        assertFailsWith<IllegalStateException> { drawingPrompts("<think>构图</think>", true) }
+        val error = assertFailsWith<IllegalStateException> { drawingPrompts("""{"error":"无效"}""", true) }
+        assertContains(error.message.orEmpty(), "无效")
     }
 
     @Test
@@ -53,7 +72,7 @@ class ArtIntegrationTest {
         val plans = plugin.replyImages(2, tagged, 5, groups, emptyList()).plans.map { it.jsonObject }
         assertEquals(listOf("0", "1", "2"), plans.map { it.string("index") })
         assertEquals(listOf(false, true, false), plans.map { it.flag("judge") })
-        assertEquals(2, plans.first().getValue("prompts").jsonArray.size)
+        assertTrue(plans.none { "prompts" in it })
         assertEquals(2, plugin.replyImages(2, tagged, 3, groups, emptyList()).plans.size)
         assertTrue(plugin.replyImages(2, "雨", 3, groups, emptyList()).plans.single().jsonObject.flag("judge"))
     }
@@ -80,7 +99,7 @@ class ArtIntegrationTest {
         val tasks = ImageTasks(state, this, client, {})
         val parts = listOf(PromptPart("system", "世界书：蓝色雨衣"), PromptPart("user", "出门"))
         val snapshot = RequestSnapshot(1, 1, parts)
-        val group = ArtGroup(snapshot = true)
+        val group = ArtGroup()
         assertEquals(listOf("画面"), tasks.compose(group, true, "指令甲", "回复", Role.Lan, model, service, snapshot).first)
         tasks.compose(group.copy(snapshot = false), false, "指令乙", "回复", Role.Lan, model, service, snapshot)
         assertEquals(parts, calls[0].take(2))
@@ -112,7 +131,7 @@ class ArtIntegrationTest {
                     state.plugins.setOverride(plugin, chat, true)
                     state.configureModel(model.item("test"), service, model)
                     state.addImageService("http://127.0.0.1:${server.address.port}/v1")
-                    state.art.setRules(listOf(ArtGroup("A", interval = 1, snapshot = true), ArtGroup("B", judge = true)))
+                    state.art.setRules(listOf(ArtGroup("A", interval = 1), ArtGroup("B", judge = true, snapshot = false)))
                     chat.draft = "请带上那把红伞"
                     chat.send(this)
                     withTimeout(8000) { while (chat.busy || state.imageTasks.busy) delay(10) }
@@ -127,6 +146,18 @@ class ArtIntegrationTest {
                     assertTrue(pictures.all { it.image.isNotEmpty() }, pictures.toString())
                     assertEquals(2, requests.get())
                     assertEquals(calls[0], chat.lastRequest?.parts)
+                    val manual = state.imageTasks.composeForChat(chat, reply, ArtGroup(), reply.text)
+                    assertEquals(listOf("画面"), manual.first)
+                    assertEquals(calls[0], calls.last().dropLast(2))
+                    assertEquals(reply.text, calls.last().dropLast(1).last().text)
+                    val background = state.imageTasks.composeForChat(chat, null, ArtGroup(), "雨夜街道，无文字")
+                    assertEquals(listOf("画面"), background.first)
+                    assertEquals(calls[0], calls.last().dropLast(2))
+                    assertEquals(reply.text, calls.last()[calls.last().lastIndex - 1].text)
+                    assertContains(calls.last().last().text, "雨夜街道，无文字")
+                    val earlier = ChatMessage(0, reply.parentId - 1, false, "雨前")
+                    state.imageTasks.composeForChat(chat, earlier, ArtGroup(), earlier.text)
+                    assertTrue(calls.last().none { "那把红伞" in it.text })
                 }
                 reopen(path, client) { state ->
                     state.open(state.chats.first { it.title == "东岸来信" })
@@ -134,10 +165,30 @@ class ArtIntegrationTest {
                     assertEquals(2, state.art.list(chat.id, chat.messages.last().id).size)
                     assertFalse(state.imageTasks.busy)
                     assertEquals(2, requests.get())
-                    assertEquals(3, calls.size)
+                    assertEquals(6, calls.size)
                 }
             }
         } finally { server.stop(0) }
+    }
+
+    @Test
+    fun manualBatchUsesPreparedPromptsAndRetryReusesOne() = runBlocking {
+        val state = sampleState()
+        state.addImageService("http://localhost")
+        val sent = mutableListOf<String>()
+        val jobs = ImageTasks(state, this, client, {}, ImageClient { _, prompt, _ ->
+            sent.add(prompt)
+            if (sent.size == 1) error("请求失败")
+            byteArrayOf(1)
+        })
+        val item = Illustration(1, 2, 0, "原文")
+        jobs.submit(item, emptyList(), count = 2) { listOf("远景", "近景") to "" }
+        withTimeout(5000) { while (jobs.busy) yield() }
+        val failed = state.art.list(1, 2).single { it.error.isNotEmpty() }
+        jobs.submit(failed, emptyList())
+        withTimeout(5000) { while (jobs.busy) yield() }
+        assertEquals(listOf("远景", "近景", "远景"), sent)
+        assertEquals(2, state.art.list(1, 2).size)
     }
 
     @Test

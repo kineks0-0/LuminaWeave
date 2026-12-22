@@ -1,4 +1,4 @@
-// 确定的条件优先，只有无法决定时才调用文字模型。
+// 确定的条件优先，只有无法决定时才让模型判断是否配图。
 host.onReplyCompleted(({ groups, floor, tags }) => {
     const plans = []
     groups.forEach((group, index) => {
@@ -10,8 +10,7 @@ host.onReplyCompleted(({ groups, floor, tags }) => {
         if (group.all && !matches) return
         const judge = group.judge && (group.all || !matches)
         if (!judge && (!matches || !checks.length)) return
-        const direct = !judge && group.tag && !group.text && tags.length >= group.count
-        plans.push({index, judge, prompts: direct ? tags.slice(0, group.count) : []})
+        plans.push({index, judge})
     })
     return plans
 })

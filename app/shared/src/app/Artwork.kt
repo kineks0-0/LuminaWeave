@@ -20,7 +20,7 @@ internal const val DefaultArtPrompt = "根据剧情选取最有表现力的画�
 internal data class ArtGroup(
     val name: String = "剧情插图", val count: Int = 1,
     val tag: Boolean = false, val interval: Int = 0, val judge: Boolean = false, val all: Boolean = false,
-    val snapshot: Boolean = false, val preset: String = "", val text: String = "", val enabled: Boolean = true
+    val snapshot: Boolean = true, val preset: String = "", val text: String = "", val enabled: Boolean = true
 ) {
     fun entry(library: LibraryData): PromptText? = library.presets.find { it.id == preset }
         ?.let { library.settingsFor(it).texts.find { item -> item.id == text } }
@@ -36,7 +36,7 @@ internal data class ArtGroup(
     companion object {
         fun read(row: JsonObject) = with(row) {
             ArtGroup(string("name"), string("count").toInt(), flag("tag"), string("interval").toInt(),
-                flag("judge"), flag("all"), flag("snapshot"), string("preset"), string("text"), flag("enabled"))
+                flag("judge"), flag("all"), !containsKey("snapshot") || flag("snapshot"), string("preset"), string("text"), flag("enabled"))
         }
     }
 }

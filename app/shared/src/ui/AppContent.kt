@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.RectangleShape
+import io.github.kineks0_0.luminaweave.ui.art.ImageErrorDialog
 import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.art.WallpaperLayer
 import io.github.kineks0_0.luminaweave.ui.art.wallpaperColors
@@ -320,6 +321,7 @@ internal fun AppContent(
         WebMonitor(state.webPreferences, state.developerMode)
         CharacterImportError(state)
         SessionDialogs(state)
+        state.imageTasks.imageError.value?.let { ImageErrorDialog(it) { state.imageTasks.imageError.value = null } }
         state.updates.prompt?.let { UpdateDialog(state.updates, it) }
         state.deleting?.let { item -> DeleteDialog(state, item) }
     }
