@@ -42,12 +42,14 @@ python3 scripts/run-android.py -s emulator-5554
 
 ## 工程结构
 
-[project.yaml](project.yaml) 声明客户端的三个模块，依赖版本集中在 [libs.versions.toml](libs.versions.toml) 和各模块的 `module.yaml` 中。
+[project.yaml](project.yaml) 声明客户端模块，依赖版本集中在 [libs.versions.toml](libs.versions.toml) 和各模块的 `module.yaml` 中。
 
 | 目录 | 职责 |
 | --- | --- |
 | [androidApp/](androidApp/) | Android 应用入口、资源和平台配置 |
 | [desktopApp/](desktopApp/) | 桌面端应用入口与窗口配置 |
+| [plugin-sdk/](plugin-sdk/) | Kotlin 与 Compose 原生插件接口 |
+| [plugins/](plugins/) | 角色书架、剧情阅读、MVU 与长期记忆 |
 | [shared/src/](shared/src/) | 两个平台共用的界面、业务逻辑和数据访问代码 |
 | [shared/src@android/](shared/src@android/) | Android 平台实现，包括 WebView 与前端卡渲染 |
 | [shared/src@jvm/](shared/src@jvm/) | 桌面端的平台实现 |
@@ -130,7 +132,7 @@ python3 scripts/build-apks.py
 | [build-apks.py](scripts/build-apks.py) | 构建并检查签名发布包的原生库架构 |
 | [pack-plugins.sh](scripts/pack-plugins.sh) | 根据内置插件清单打包 ZIP |
 
-### 打包内置插件
+### 打包内置 JS 插件
 
 在能调用 `python3` 的 Bash 环境中运行。脚本从[内置插件目录](shared/composeResources/files/plugins/)读取清单和脚本，输出到 `app/build/<插件 ID>-<版本号>.zip`。如果已安装 Node.js，还会检查 JavaScript 语法。
 
@@ -139,9 +141,9 @@ python3 scripts/build-apks.py
 ./scripts/pack-plugins.sh
 
 # 按插件 ID 打包
-./scripts/pack-plugins.sh luminaweave.visual-novel
+./scripts/pack-plugins.sh luminaweave.tavern
 
-# 打包全部内置插件
+# 打包全部内置 JS 插件
 ./scripts/pack-plugins.sh --all
 ```
 

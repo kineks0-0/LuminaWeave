@@ -190,7 +190,13 @@ flowchart TD
 
 插件可以组合多种能力。例如，「剧情阅读」既能为主聊天补充回复格式，也能把模型返回的选项显示为按钮。用户点选后，应用将选项填入草稿。
 
-### 插件与宿主的协作
+### 原生插件
+
+[原生 SDK](../app/plugin-sdk/README.md) 将 Kotlin 与 Compose 接口独立为 KMP 库。内置插件只依赖公开接口和所需的库。[宿主](../app/shared/src/app/plugins/NativeHost.kt)提供会话上下文，管理模型调用、缓存和持久化。原生与 JS 插件共用原来的开关和会话界面选择。
+
+长期记忆的[操作记录](../app/shared/src/data/local/NativeStore.kt)按会话、消息 ID 和正文版本保存，随会话备份。重启后首次读取时，[MemoryLog](../app/shared/src/app/plugins/MemoryLog.kt)按当前路径上的消息位置和节点内写入顺序重放。每个会话只在内存中保留一份快照。已有操作仍是当前路径的完整前缀时，只重放新增操作。共同节点的迟到结果对所有经过该版本的分支生效。摘要继续独立压缩历史，复用请求快照时排除召回内容和主聊天的格式要求。
+
+### JS 插件与宿主的协作
 
 插件在 `manifest.json` 中声明作用范围、所需能力和入口脚本。宿主负责管理插件、调用脚本，并将返回结果应用到当前界面或会话。
 
@@ -234,22 +240,17 @@ flowchart TD
 
 ### 与提示词系统的协作
 
-**参与主聊天**　用户选中插件界面后，插件声明的场景和回复格式通过 `LocalPrompt` 进入当前会话。主聊天预设决定这两部分是否启用及其排列位置。插件也可以单独声明 `prompt.scanAfterRegex`，让世界书扫描经过正则处理的消息，无需提供界面。
+**参与主聊天**　用户选中插件界面后，插件声明的场景和回复格式通过 `LocalPrompt` 进入当前会话。预设决定场景的位置，回复格式要求固定在末尾。插件也可以单独声明 `prompt.scanAfterRegex`，让世界书扫描经过正则处理的消息，无需提供界面。
 
 **单独请求模型**　[PluginRequests](../app/shared/src/app/plugins/PluginRequests.kt) 将请求分为预览和发送两个阶段。插件通过 `onCompose` 从空组合开始编排，或在声明 `message.read` 后从当前主组合派生。用户确认发送时，宿主检查 `model.request`、分支、模型和提示词内容。若预览已失效，用户需要重新预览。组合规则见[如何扩展主组合](#如何扩展主组合)。
 
 ### 扩展示例
 
-[剧情阅读](../app/shared/composeResources/files/plugins/luminaweave.visual-novel/main.js)将一次普通的主聊天回复变为带选项的交互界面。从发送消息到选择下一步，共有四个环节。
-
-1. **组合请求**　[插件清单](../app/shared/composeResources/files/plugins/luminaweave.visual-novel/manifest.json)声明场景和回复格式，要求模型在正文后用 `<lw-data>` 包裹包含两个选项的 JSON。
-2. **保存回复**　[StructuredReply](../app/shared/src/domain/chat/StructuredReply.kt) 在流式接收时分离正文和结构化数据。会话将正文作为模型回复保存，将选项写入该插件的消息扩展。
-3. **渲染选项**　`onRender` 读取正文和扩展数据，返回对白与选项按钮。重新打开会话时，可以从这条消息恢复选项。
-4. **填入草稿**　用户点击按钮后，宿主执行 `fillDraft`。用户可以编辑草稿，自行决定是否发送下一轮消息。
+[剧情阅读](../app/plugins/galgame/src/Galgame.kt)使用 Compose 展示对白和行动选项。宿主按当轮声明编译格式要求。[ReplyEnvelope](../app/shared/src/domain/chat/ReplyEnvelope.kt) 流式分离原回复和各插件的 JSON 数据，旧 JS 插件的正文仍由 [StructuredReply](../app/shared/src/domain/chat/StructuredReply.kt) 处理。正常完成后选项写入原消息扩展，点选后填入草稿。
 
 #### 其他插件示例
 
-- [角色书架](../app/shared/composeResources/files/plugins/luminaweave.role-shelf/main.js)使用角色列表生成首页布局，点击封面打开对应角色。
+- [角色书架](../app/plugins/role-shelf/src/RoleShelf.kt)按需显示封面，点击封面打开对应角色。
 - [时间线](../app/samples/timeline-session/main.js)订阅会话和编辑事件，为消息维护标题。
 - [港城地图](../app/samples/harbor-map/main.js)用局部世界书演示独立请求和派生请求。
 - [酒馆兼容](#酒馆兼容)由内置适配包和宿主共同实现，涉及网页识别、脚本运行和变量同步。
@@ -327,7 +328,9 @@ flowchart TD
 
 #### 初始化、重放与校验
 
-1. **初始化**　宿主从角色世界书读取标题包含 `[initvar]` 的条目。[MVU 引擎](../app/shared/composeResources/files/plugins/luminaweave.tavern/mvu.js)也可以读取开场白中的 `<initvar>`，生成初始的 `stat_data`。
+开启酒馆兼容会联动启用 MVU，也可以单独启用 MVU。无后台角色脚本时使用 [Kotlin 引擎](../app/plugins/mvu/src/MvuEngine.kt)。启用非浏览器角色脚本后，整条路径由 [JS 引擎](../app/shared/composeResources/files/plugins/luminaweave.tavern/mvu.js)处理，以支持动态注册的解析器、事件和 Zod 校验。两种路径共用楼层状态和面板。
+
+1. **初始化**　宿主从角色世界书读取标题包含 `[initvar]` 的条目。引擎也可以读取开场白中的 `<initvar>`，生成初始的 `stat_data`。
 2. **重放更新**　引擎沿当前路径处理模型回复中的 `<UpdateVariable>`，支持旧版命令和 JSON Patch。例如，图中回复 1A 的更新可以写成 `<UpdateVariable>_.add('power', -3);</UpdateVariable>`。用户输入和已标记为停止生成的回复中的更新指令会被跳过。
 3. **校验变更**　角色脚本可通过 `registerMvuSchema` 注册 Zod 校验规则。网页提交的楼层变量未通过校验时，宿主保留原值。支持范围见 [Zod 兼容测试](../app/shared/test@jvm/app/TavernZodTest.kt)。
 4. **定位状态**　每条分支持有自己的 [TavernFrames](../app/shared/src/domain/plugin/TavernVariables.kt)，按消息 ID 和正文版本定位楼层状态。没有变更的楼层可以沿用上一层的值。编辑消息后，新的正文版本会参与后续重放。

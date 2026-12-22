@@ -1,5 +1,7 @@
 # LuminaWeave 插件 SDK 1
 
+使用 Kotlin 和 Compose 开发随应用编译的插件，参阅[原生插件 SDK](../plugin-sdk/README.md)。
+
 ## 插件开发概述
 
 插件可以监听消息事件、自定义界面、参与提示词编排，也可以单独调用模型。普通插件用 JavaScript 编写，通过宿主提供的 `host` 注册回调。
@@ -81,8 +83,8 @@ ZIP 根目录只放 `manifest.json` 和清单声明的 JavaScript 文件。安�
 | --- | --- | --- |
 | `onActivate` | 应用级启动回调。脚本每次调用均在独立的 QuickJS 环境执行，不能依赖跨次全局变量。 | `scope` 取 `application` 或 `both` |
 | `onSession`、`onMessageEdited` | 声明 `message.edited` 后订阅。用 `sessionEvents` 选择启动、打开或手动刷新。只可请求当前待更新节点，读取正文需 `message.read`，保存自身标题需 `extension.write`。 | [时间线](timeline-session/main.js) |
-| `onRender` | 首页凭 `role.list` 使用角色 ID、显示名和封面引用。单条回复和会话内容区凭 `message.read` 获得一条正文、版本及有效的自身扩展。 | [角色书架](../shared/composeResources/files/plugins/luminaweave.role-shelf/main.js) |
-| `prompt` 与 `onRender` | 选为会话界面并声明 `prompt.compose` 后，预设可插入场景和格式。结构化格式需 `extension.write`。正文后附 `<lw-data>{"choices":["甲","乙"]}</lw-data>`，有效扩展以 JSON 字符串传给界面。 | [剧情阅读](../shared/composeResources/files/plugins/luminaweave.visual-novel/main.js) |
+| `onRender` | 首页凭 `role.list` 使用角色 ID、显示名和封面引用。单条回复和会话内容区凭 `message.read` 获得一条正文、版本及有效的自身扩展。 | [JS 界面类型](lumina.d.ts) |
+| `prompt` 与 `onRender` | 选为会话界面并声明 `prompt.compose` 后，预设可插入场景和格式。结构化格式需 `extension.write`。正文后附 `<lw-data>{"choices":["甲","乙"]}</lw-data>`，有效扩展以 JSON 字符串传给界面。 | [JS 界面类型](lumina.d.ts) |
 | `prompt.scanAfterRegex` | 在会话中启用并声明 `prompt.compose` 后，主聊天世界书按提示词正则处理后的消息扫描。无需声明界面或读取正文，局部书目仍使用原文。 | `"prompt": {"scanAfterRegex": true}` |
 | `onCompose`、`onResult` | 用 `requests` 声明按钮。`prompt.compose` 允许组合，派生另需 `message.read`，显式发送另需 `model.request`。结果回调只接收入口 ID 与本次回答。 | [港城地图](harbor-map/main.js) |
 
@@ -122,8 +124,8 @@ host.onImageResult(({ taskId, error }) => {
 | [会话时间线](timeline-session/) | 在启用或手动刷新时补齐待更新的标题。 |
 | [Kotlin/JS 时间线](timeline-kotlin/) | 用 Kotlin 声明宿主接口。打包前需将源码编译为 `main.js`。 |
 | [港城地图](harbor-map/) | 通过局部世界书对比独立请求与派生请求。 |
-| [角色书架](../shared/composeResources/files/plugins/luminaweave.role-shelf/) | 用角色列表构建首页，点击封面打开角色。 |
-| [剧情阅读](../shared/composeResources/files/plugins/luminaweave.visual-novel/) | 组合提示词、结构化回复与交互按钮。 |
+| [角色书架 · Kotlin](../plugins/role-shelf/src/RoleShelf.kt) | 用角色列表构建首页，点击封面打开角色。 |
+| [剧情阅读 · Kotlin](../plugins/galgame/src/Galgame.kt) | 组合提示词、结构化回复与交互按钮。 |
 
 三个时间线示例共用 `example.timeline`，安装另一版本会更新同一插件。角色书架和剧情阅读随应用提供，默认关闭。启用后，可在角色书架详情中选择「设为应用首页」，或在「会话插件」中选择剧情阅读的显示方式。停用后保留配置。
 
