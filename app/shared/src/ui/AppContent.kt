@@ -231,7 +231,8 @@ internal fun AppContent(
                         }
                     }
                     val page = Modifier.weight(1f).fillMaxWidth()
-                    val content = if (state.showNav) page.consumeWindowInsets(bottomInset) else page
+                    val showBottomBar = state.showNav && !softKeyboardVisible()
+                    val content = if (showBottomBar) page.consumeWindowInsets(bottomInset) else page
                     tabs.FadeThrough(content.graphicsLayer { alpha = contentAlpha },
                         fromDrawer = root == drawerTab) { tab ->
                         if (!ready && (tab != Tab.Chat || !showChat)) {
@@ -243,7 +244,7 @@ internal fun AppContent(
                         else Box(Modifier.fillMaxSize().safeDrawingPadding()) { tabContent(tab) }
                     }
                     AnimatedVisibility(
-                        state.showNav,
+                        showBottomBar,
                         Modifier.graphicsLayer { alpha = navAlpha }
                     ) {
                         val tint = if (wall?.style?.bottom == null) Muted
@@ -324,6 +325,9 @@ private fun LoadingContent() {
         CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
     }
 }
+
+@Composable
+internal expect fun softKeyboardVisible(): Boolean
 
 @Composable
 private fun Navigation(current: Tab, background: Color, tint: Color, select: (Tab) -> Unit) {
