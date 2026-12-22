@@ -22,7 +22,6 @@ import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.platform.cropAvatar
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.settings.ChatSample
-import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -208,18 +207,11 @@ internal fun ArtEditor(
 }
 
 @Composable
-internal fun WallpaperSettings(state: AppState) {
-    var edit by remember { mutableStateOf(false) }
+internal fun WallpaperPanel(state: AppState, back: () -> Unit) {
     val art = state.art
     val chat = state.current
     val current = art.wallpaper(chat)
     val inherited = art.wallpaper(chat, true)
-    SettingsLink("对话背景", when {
-        current != null -> if (current.picture == null) "纯色" else "本次会话"
-        inherited?.picture != null -> "跟随角色"
-        else -> "默认"
-    }) { edit = true }
-    if (!edit) return
     val role = chat.role
     val refs = art.refs(role.id)
     val pictures = refs.available(role)
@@ -240,7 +232,8 @@ internal fun WallpaperSettings(state: AppState) {
         failed = it == null
         if (it != null) wall = wall.withPicture(it)
     }
-    ArtSheet("对话背景", { edit = false }) {
+    PanelTitle("对话背景", back)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val shape = RoundedCornerShape(PanelRadius)
         Box(Modifier.fillMaxWidth().clip(shape).background(PageSurface).border(1.dp, Soft, shape)) {
             WallpaperPreview(wall) {
@@ -262,7 +255,7 @@ internal fun WallpaperSettings(state: AppState) {
             TextButton({ wall = wall.withPicture(null) }) { Text("纯色") }
         }
         if (failed) Text("无法读取图片", color = MaterialTheme.colorScheme.error)
-        WallpaperActions(state, wall, { wall = it }) { edit = false }
+        WallpaperActions(state, wall, { wall = it }, back)
     }
     if (choosePicture) RolePictures(pictures, { choosePicture = false }, ::selectPicture)
     if (generate) ArtEditor(state, role, "生成背景", refs.selected(role),

@@ -22,6 +22,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlinx.coroutines.launch
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
+import io.github.kineks0_0.luminaweave.ui.art.WallpaperPanel
 import io.github.kineks0_0.luminaweave.ui.components.UnsupportedRow
 import io.github.kineks0_0.luminaweave.ui.components.CheckRow
 import io.github.kineks0_0.luminaweave.ui.components.Action
@@ -144,6 +145,7 @@ internal fun ChatPanel(state: AppState, panel: Panel, go: (Panel?) -> Unit) {
                     }
                 }
                 Panel.Options -> ChatOptionsPanel(state, go)
+                Panel.Wallpaper -> WallpaperPanel(state) { go(Panel.Options) }
                 Panel.Plugins -> ChatPluginsPanel(state) { go(Panel.Options) }
                 Panel.Overview, Panel.Role, Panel.Preview, Panel.Services, Panel.SendPreview, Panel.StreamingPreview,
                 Panel.Display, Panel.Colors, Panel.ChatStyle, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog -> Unit

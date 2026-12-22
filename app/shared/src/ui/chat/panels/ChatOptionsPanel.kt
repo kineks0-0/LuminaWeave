@@ -17,7 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
-import io.github.kineks0_0.luminaweave.ui.art.WallpaperSettings
+import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.NavSwitch
 import io.github.kineks0_0.luminaweave.ui.components.modelIcon
@@ -66,7 +66,12 @@ internal fun ChatOptionsPanel(state: AppState, go: (Panel?) -> Unit) {
         }
     }
     HorizontalDivider(Modifier.padding(vertical = Spacing.Sm.size))
-    WallpaperSettings(state)
+    val current = state.art.wallpaper(chat)
+    SettingsLink("对话背景", when {
+        current != null -> if (current.picture == null) "纯色" else "本次会话"
+        state.art.wallpaper(chat, role = true)?.picture != null -> "跟随角色"
+        else -> "默认"
+    }) { go(Panel.Wallpaper) }
     NavSwitch(state)
 }
 
