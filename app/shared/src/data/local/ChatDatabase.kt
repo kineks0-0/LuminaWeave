@@ -51,6 +51,7 @@ import androidx.room.*
 )
 @ConstructedBy(ChatDatabaseConstructor::class)
 internal abstract class ChatDatabase : RoomDatabase() {
+    abstract fun nativeData(): NativeDao
     abstract fun art(): ArtDao
     abstract fun conversations(): ConversationDao
     abstract fun library(): LibraryDao

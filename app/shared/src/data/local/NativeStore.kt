@@ -10,3 +10,24 @@ internal data class MemoryRow(
 
 @Entity(tableName = "native_data", primaryKeys = ["chat", "plugin", "name"])
 internal data class NativeRow(val chat: Int, val plugin: String, val name: String, val value: String)
+
+@Dao
+internal interface NativeDao {
+    @Query("SELECT * FROM native_data")
+    suspend fun settings(): List<NativeRow>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(row: NativeRow)
+
+    @Query("SELECT * FROM memory_operation ORDER BY chat, sequence")
+    suspend fun operations(): List<MemoryRow>
+
+    @Insert
+    suspend fun append(rows: List<MemoryRow>)
+
+    @Query("DELETE FROM memory_operation WHERE chat=:chat")
+    suspend fun deleteMemory(chat: Int)
+
+    @Query("DELETE FROM native_data WHERE chat=:chat")
+    suspend fun deleteData(chat: Int)
+}

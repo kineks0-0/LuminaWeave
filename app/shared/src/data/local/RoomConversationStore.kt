@@ -144,6 +144,8 @@ private suspend fun ChatDatabase.removeChat(id: Int) {
     val dao = conversations()
     art().removeOwner("chat", id.toString())
     renders().forget(id)
+    nativeData().deleteMemory(id)
+    nativeData().deleteData(id)
     frames().deleteWebFrameByChat(id)
     dao.deleteMessageExtensionByChat(id)
     dao.deleteMessageByChat(id)

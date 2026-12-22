@@ -57,6 +57,7 @@ internal class ChatStore private constructor(internal val writer: StorageWriter)
         val plugins: List<PluginPackage>,
         val pluginOverrides: Map<Pair<String, Int>, Boolean>,
         val views: Map<Int, ViewChoice>, val catalog: String?, val tavernScopes: Map<String, JsonObject>,
+        val nativeSettings: List<NativeRow>, val operations: List<MemoryRow>,
         val updates: UpdatePreferences
     )
 }
@@ -109,6 +110,7 @@ internal suspend fun ChatDatabase.restore(
         views = plugins.views,
         catalog = catalog,
         tavernScopes = plugins.scopes,
+        nativeSettings = nativeData().settings(), operations = nativeData().operations(),
         updates = updates
     )
 }

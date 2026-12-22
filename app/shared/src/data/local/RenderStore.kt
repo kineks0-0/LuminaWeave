@@ -23,6 +23,12 @@ internal interface RenderDao {
         AND signature=:signature""")
     suspend fun pages(chat: Int, message: Int, signature: String): String?
 
+    @Query("SELECT output FROM render_cache WHERE chat=:chat AND message=:message AND stage=:stage AND signature=:input")
+    suspend fun cached(chat: Int, message: Int, stage: String, input: String): String?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(row: RenderRow)
+
     @Query("""DELETE FROM render_cache WHERE rowid IN (SELECT id FROM
         (SELECT rowid AS id, sum(bytes) OVER (ORDER BY rowid DESC) AS total,
             row_number() OVER (ORDER BY rowid DESC) AS position FROM render_cache)
@@ -73,4 +79,22 @@ internal class RenderStore(private val writer: StorageWriter) {
     }
 
     suspend fun clear() = writer.commit { renders().clear() }
+}
+
+internal class PluginCacheStore(
+    private val writer: StorageWriter, plugin: String, private val chat: Int
+) : io.github.kineks0_0.luminaweave.sdk.PluginCache {
+    private val prefix = "plugin:$plugin:"
+
+    override suspend fun read(id: String, input: String, messageId: Int?) =
+        writer.awaitResult { renders().cached(chat, messageId ?: 0, prefix + id, input) }
+
+    override suspend fun write(id: String, input: String, content: String, messageId: Int?) {
+        val size = input.encodeToByteArray().size + content.encodeToByteArray().size
+        if (size > 512_000) return
+        writer.writeTransaction {
+            renders().put(RenderRow(chat, messageId ?: 0, prefix + id, input, content, size, null))
+            renders().trim()
+        }
+    }
 }

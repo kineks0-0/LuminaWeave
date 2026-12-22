@@ -20,14 +20,14 @@ import kotlinx.serialization.json.*
 internal enum class BackupGroup(val label: String, vararg val tables: String) {
     Preferences("应用设置", "preference", "update_settings"),
     Chats("聊天记录与分支", "chat", "branch", "message", "message_extension", "chat_summary",
-        "request_scope", "request_part", "chat_book", "persona_use", "model_use", "preset_use", "chat_plugin", "plugin_view"),
+        "request_scope", "request_part", "chat_book", "persona_use", "model_use", "preset_use", "chat_plugin", "plugin_view", "memory_operation", "native_data"),
     Characters("角色卡与头像", "library", "character_card", "regex_script", "pinned_role"),
     Personas("用户身份", "library", "persona", "persona_use"),
     Books("世界书与关联", "library", "world_book", "book_edit", "book_entry", "book_rules", "global_book", "role_book", "persona_book"),
     Presets("提示词预设", "prompt_setting", "preset_use"),
     Models("模型服务与模型", "library", "model_config", "service", "model_limits", "model_thinking", "model_use"),
     Scripts("全局正则与酒馆变量", "regex_script", "tavern_scope"),
-    Plugins("插件", "developer_plugin", "plugin_setting", "plugin_view");
+    Plugins("插件", "developer_plugin", "plugin_setting", "plugin_view", "native_data");
 
     val kind get() = when (this) {
         Characters -> Kind.Character
@@ -39,7 +39,7 @@ internal enum class BackupGroup(val label: String, vararg val tables: String) {
 }
 
 private const val Header = "LuminaWeave-v1"
-private val bindings = setOf("persona_use", "model_use", "preset_use", "plugin_view")
+private val bindings = setOf("persona_use", "model_use", "preset_use", "plugin_view", "native_data")
 private val blobs = setOf("avatar", "cover")
 
 internal class DataBackup(private val open: () -> InputStream) {
@@ -59,6 +59,7 @@ internal class DataBackup(private val open: () -> InputStream) {
                         var entry = zip.nextEntry
                         for ((group, table) in groups.sections()) {
                             val section = "${group.name}/$table"
+                            if (entry?.name != section && (table == "memory_operation" || table == "native_data")) continue
                             require(entry?.name == section)
                             if (group in selected || group == BackupGroup.Characters && BackupGroup.Chats in selected) {
                                 merge.read(group, table, zip.bufferedReader())

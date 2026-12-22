@@ -71,7 +71,7 @@ private fun entries(state: AppState, usage: StorageUsage): Map<Group, List<Entry
             Entry(id, names.distinct().joinToString("、").ifEmpty { "未使用的图片" }, bytes, state.art.image(id))
         })
         put(Group.Cache, buildList {
-            if (usage.renders > 0) add(Entry("renders", "消息渲染缓存", usage.renders))
+            if (usage.renders > 0) add(Entry("renders", "消息渲染与插件缓存", usage.renders))
             if (usage.frames > 0) add(Entry("frames", "网页快照", usage.frames))
             if (usage.partial > 0) add(Entry("partial", "下载残留", usage.partial))
             for ((key, bytes) in usage.downloads) add(Entry(key.id, key.label, bytes))

@@ -34,6 +34,8 @@ internal suspend fun ChatStore.usage() = writer.awaitResult {
             SELECT chat, body FROM message UNION ALL SELECT chat, draft FROM branch
             UNION ALL SELECT chat, payload FROM message_extension
             UNION ALL SELECT CAST(owner AS INTEGER), payload FROM art_record WHERE kind='chat'
+            UNION ALL SELECT chat, content FROM memory_operation
+            UNION ALL SELECT chat, value FROM native_data WHERE chat>0
             UNION ALL SELECT chat, body FROM chat_summary UNION ALL SELECT chat, body FROM request_part
             ) GROUP BY chat""") { rows ->
             buildMap { while (rows.step()) put(rows.getInt(0), rows.getLong(1)) }
