@@ -108,7 +108,8 @@ internal class AppState(
     val renderStore = store?.let { RenderStore(it.writer) }
     val events = MessageEvents()
     val plugins = DeveloperPlugins(store, events, chats, viewModelScope)
-    val imageTasks = ImageTasks(this)
+    val art = Artwork(store)
+    val imageTasks = ImageTasks(this, viewModelScope, client, ::trackModelTask)
     val tavern = TavernRuntime(this, store)
     val updates = UpdateChecker(store)
     private var nextChatId = 1
@@ -388,7 +389,7 @@ internal class AppState(
         store?.exportBackup(groups, output, includeKeys) == true
 
     suspend fun importData(backup: DataBackup, groups: BackupSelection): Boolean {
-        if (store == null || saving || chats.any { it.busy }) return false
+        if (store == null || saving || imageTasks.busy || chats.any { it.busy }) return false
         saving = true
         try {
             val (display, saved) = backup.restore(store, groups) ?: return false
@@ -404,7 +405,8 @@ internal class AppState(
         }
     }
 
-    private fun applySaved(saved: ChatStore.Saved, store: ChatStore) {
+    private suspend fun applySaved(saved: ChatStore.Saved, store: ChatStore) {
+        art.restore()
         choosingRole = saved.choosingRole
         library = saved.library
         updates.restore(saved.updates)
@@ -443,7 +445,7 @@ internal class AppState(
                     pendingPreview = chat.pendingPreview, status = chat.status, hasDraft = ::hasDraft,
                     experience = plugins::prompt,
                     syncTavern = tavern::sync,
-                    requestLog = { requestLog }, features = plugins::features
+                    requestLog = { requestLog }, features = plugins::features, onReplyCompleted = imageTasks::completed
                 )
             })
             if (panel != Panel.DataTransfer) panel = null
@@ -471,7 +473,7 @@ internal class AppState(
         library.defaultModel?.let { library.models[id] = it }
         return Conversation(id, role, title, time, paths, active, store, client, library, events, status = status, hasDraft = ::hasDraft,
             trackModelTask = ::trackModelTask, experience = plugins::prompt, syncTavern = tavern::sync,
-            requestLog = { requestLog }, features = plugins::features)
+            requestLog = { requestLog }, features = plugins::features, onReplyCompleted = imageTasks::completed)
     }
 
     private var opening: Job? = null
@@ -558,6 +560,7 @@ internal class AppState(
                 forgetReferences(chat.id)
             }
             for (role in roles) {
+                art.forget("role", role.id)
                 library.remove(role.item, replacement?.item, chats)
                 if (filter?.id == role.id) filter = null
                 if (roleDetail.id == role.id) roleDetail = library.roles.firstOrNull() ?: Role.Assistant
@@ -575,6 +578,12 @@ internal class AppState(
     suspend fun clearFrames() = tavern.frames.clear()
 
     suspend fun reclaimSpace() = store?.reclaim() == true
+
+    suspend fun removeArtImages(ids: Set<String>): Boolean {
+        if (saving || imageTasks.busy) return false
+        saving = true
+        return try { art.removeImages(ids) } finally { saving = false }
+    }
 
     suspend fun removeImages(items: List<LibraryItem>): Boolean {
         if (saving) return false
@@ -599,6 +608,7 @@ internal class AppState(
 
     private fun forgetReferences(chatId: Int) {
         plugins.forget(chatId)
+        imageTasks.forget(chatId)
         tavern.pageSizes.forget(chatId)
         tavern.frames.forget(chatId)
         library.chatBooks.remove(chatId)
@@ -648,6 +658,7 @@ internal class AppState(
         saving = true
         try {
             if (store?.saveCharacter(draft.copy(role = role)) == false) return false
+            draft.artReferences?.let { art.setRefs(role.id, it) }
             library.saveRole(role, draft.bookIds, draft.book)
             syncRole(role)
             characterDraft = null

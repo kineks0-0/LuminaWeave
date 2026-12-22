@@ -6,6 +6,7 @@ import androidx.room.useWriterConnection
 import androidx.sqlite.SQLiteStatement
 import io.github.kineks0_0.luminaweave.StartupTimer
 import io.github.kineks0_0.luminaweave.domain.library.Kind
+import io.github.kineks0_0.luminaweave.domain.plugin.ArtPluginId
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
 import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
 import io.github.kineks0_0.luminaweave.platform.decodeServiceKey
@@ -13,6 +14,7 @@ import io.github.kineks0_0.luminaweave.platform.encodeServiceKey
 import java.io.*
 import java.util.zip.*
 import kotlin.io.encoding.Base64
+import kotlin.uuid.Uuid
 import kotlinx.serialization.json.*
 
 internal enum class BackupGroup(val label: String, vararg val tables: String) {
@@ -54,12 +56,16 @@ internal class DataBackup(private val open: () -> InputStream) {
                     val merge = BackupMerge(db, selected, library().libraryItems(), models().services())
                     ZipInputStream(open().buffered()).use { zip ->
                         require(zip.header() == options)
+                        var entry = zip.nextEntry
                         for ((group, table) in groups.sections()) {
-                            require(zip.nextEntry?.name == "${group.name}/$table")
+                            val section = "${group.name}/$table"
+                            require(entry?.name == section)
                             if (group in selected || group == BackupGroup.Characters && BackupGroup.Chats in selected) {
                                 merge.read(group, table, zip.bufferedReader())
                             }
+                            entry = zip.nextEntry
                         }
+                        if (entry?.name == "art/records") merge.readArt(art(), zip)
                     }
                     merge.finish()
                     val prefs = settings().preferences().associate { it.name to it.enabled }
@@ -145,6 +151,7 @@ internal suspend fun ChatStore.exportBackup(selection: BackupSelection, output: 
                     }
                     writer.flush()
                 }
+                zip.writeArt(art(), filterRows)
             }
         }
         true
@@ -153,6 +160,49 @@ internal suspend fun ChatStore.exportBackup(selection: BackupSelection, output: 
 
 private fun SQLiteStatement.columns() = List(getColumnCount()) { getColumnName(it) }
 private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
+
+// 放在原有分组之后，旧备份仍用原来的分组顺序读取。多条记录共用的图片只写入一次。
+private suspend fun ZipOutputStream.writeArt(dao: ArtDao, filter: BackupFilter) {
+    val records = dao.records().filter { filter.includesArt(it) }
+    // 空分区表示明确备份了空配置，旧备份没有此分区。
+    putNextEntry(ZipEntry("art/records"))
+    val writer = bufferedWriter()
+    for (row in records) {
+        writer.write(buildJsonObject {
+            put("id", row.id)
+            put("kind", row.kind)
+            put("owner", row.owner)
+            put("image", row.image)
+            put("payload", row.payload)
+        }.toString())
+        writer.newLine()
+    }
+    writer.flush()
+    for (image in records.map { it.image }.distinct()) {
+        if (image.isEmpty()) continue
+        putNextEntry(ZipEntry("art/images/$image"))
+        write(checkNotNull(dao.image(image)))
+    }
+}
+
+private fun ArtRecord.validateArt() {
+    val field = id.removePrefix("$kind:$owner:")
+    when {
+        field == "wall" -> require(payload.toFloat() in 0f..1f)
+        field.startsWith("art:") -> {
+            val item = Json.parseToJsonElement(payload).jsonObject
+            item.text("message").toInt()
+            item.text("revision").toInt()
+            require(item.text("prompt").isNotBlank())
+            item.values.forEach { it.jsonPrimitive }
+        }
+        kind == "groups" -> for (entry in Json.parseToJsonElement(payload).jsonArray) {
+            val group = entry.jsonObject
+            require(group.text("count").toInt() > 0 && group.text("interval").toInt() >= 0)
+            group.values.forEach { it.jsonPrimitive }
+        }
+    }
+}
 
 private class BackupMerge(
     val db: Transactor, val selected: BackupSelection, items: List<LibraryRow>, services: List<ServiceRow>
@@ -165,6 +215,60 @@ private class BackupMerge(
     val chats = mutableMapOf<Int, Int>()
     var lastId = 0
     var previousMax = 0
+
+    suspend fun readArt(dao: ArtDao, zip: ZipInputStream) {
+        val images = mutableMapOf<String, String>()
+        for (id in selected[BackupGroup.Characters].orEmpty().keys) dao.deleteRecords("role", id)
+        if (ArtPluginId in selected[BackupGroup.Plugins].orEmpty()) dao.remove("groups")
+        val references = mutableMapOf<String, Int>()
+        val pictures = mutableMapOf<String, MutableSet<Int>>()
+        for (line in zip.bufferedReader().lineSequence()) {
+            val fields = Json.parseToJsonElement(line).jsonObject
+            val row = ArtRecord(fields.text("id"), fields.text("kind"), fields.text("owner"),
+                fields.text("image"), fields.text("payload"))
+            if (!filter.includesArt(row, missing)) continue
+            val record = when (row.kind) {
+                "chat" -> {
+                    val owner = chats.getValue(row.owner.toInt()).toString()
+                    val prefix = "chat:${row.owner}:"
+                    require(row.id.startsWith(prefix))
+                    row.copy(id = "chat:$owner:${row.id.removePrefix(prefix)}", owner = owner)
+                }
+                "role" -> {
+                    require(row.id.startsWith("role:${row.owner}:"))
+                    val field = row.id.removePrefix("role:${row.owner}:")
+                    if (field == "refs") {
+                        references[row.owner] = row.payload.substringBefore(':').toInt()
+                        row.payload.substringAfter(':').toBooleanStrict()
+                    } else if (field.startsWith("ref:")) {
+                        val index = field.removePrefix("ref:").toInt()
+                        require(field == "ref:$index" && row.image.isNotEmpty())
+                        pictures.getOrPut(row.owner) { mutableSetOf() }.add(index)
+                    }
+                    row
+                }
+                else -> {
+                    require(row.id == row.kind && row.owner.isEmpty())
+                    if (row.kind == "service" && dao.record("service").serviceUrl() != row.serviceUrl()) dao.remove("key")
+                    row
+                }
+            }
+            record.validateArt()
+            val image = if (row.image.isEmpty()) "" else images.getOrPut(row.image) { Uuid.random().toString() }
+            dao.put(record.copy(image = image))
+        }
+        for (owner in references.keys + pictures.keys) {
+            val count = references.getValue(owner)
+            val indices = pictures[owner].orEmpty()
+            require(indices.size == count && indices.all { it in 0 until count })
+        }
+        while (images.isNotEmpty()) {
+            val entry = requireNotNull(zip.nextEntry)
+            val id = images.remove(entry.name.removePrefix("art/images/")) ?: continue
+            dao.putImage(ArtImageRow(id, zip.readBytes()))
+        }
+        dao.clearUnusedImages()
+    }
 
     suspend fun read(group: BackupGroup, table: String, input: BufferedReader) {
         if (table == "chat") {

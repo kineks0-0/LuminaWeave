@@ -69,6 +69,7 @@ internal class Conversation(
     pendingPreview: String? = null,
     private val hasDraft: (String) -> Boolean = { false },
     status: ChatStatus = ChatStatus.Saved,
+    val onReplyCompleted: (Conversation, Branch, ChatMessage, RequestSnapshot?) -> Unit = { _, _, _, _ -> },
     val trackModelTask: (Job) -> Unit = {}
 ) {
     var status by mutableStateOf(status)
@@ -347,8 +348,10 @@ internal class Conversation(
                 variables && tavernEnabled -> reply.withVariableCommands()
                 else -> reply
             }
-            branch.messages[branch.messages.lastIndex] = completed
-            store?.updateReply(id, completed)
+            val result = if (stopped) completed.copy(extensions = completed.extensions +
+                (StoppedReply to MessageExtension(completed.contentRevision, "1"))) else completed
+            branch.messages[branch.messages.lastIndex] = result
+            store?.updateReply(id, result)
             replyScope?.let { checkAfterReply(it, branch) }
         }
         generatingBranch = null
@@ -731,6 +734,8 @@ internal class Conversation(
                         extensions = last.extensions + (DiagnosticsOwner to MessageExtension(last.contentRevision, it)))
                 }
                 finishReply(branch, owner, payload, variables)
+                if (request != null) onReplyCompleted(this@Conversation, branch, branch.messages.last(),
+                    lastRequest?.takeIf { it.parts === request.parts })
                 if (library.predictReply && branch == active && !inHistory && draft.isEmpty()) {
                     pendingPrediction = branch.messages.last()
                 }

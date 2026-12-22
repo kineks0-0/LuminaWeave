@@ -171,7 +171,7 @@ internal fun PresetPage(state: AppState) {
         selecting = false
     }
     editing?.let { index ->
-        PresetEditor(library, preset, index, selected, { editing = null }, ::update)
+        PresetEditor(library, preset, index, selected, { editing = null }, ::update) { state.art.uses(preset.id, it) }
     }
     DetailOverlay(Unit.takeIf { scripts }) {
         DetailPage("预设正则", { scripts = false }) {

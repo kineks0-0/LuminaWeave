@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.data.local
 
 import io.github.kineks0_0.luminaweave.domain.display.StylePrefix
+import io.github.kineks0_0.luminaweave.domain.plugin.ArtPluginId
 
 // 分类 → 条目 ID → 显示名。同名条目仍能独立选择。
 internal typealias BackupSelection = Map<BackupGroup, Map<String, String>>
@@ -36,6 +37,14 @@ internal fun BackupSelection.toggle(group: BackupGroup, options: Map<String, Str
 internal class BackupFilter(private val selection: BackupSelection) {
     private val roles = mutableSetOf<String>()
     private val services = mutableSetOf<String>()
+
+    fun includesArt(record: ArtRecord, missing: Set<String>? = null) = when (record.kind) {
+        "chat" -> record.owner in selection[BackupGroup.Chats].orEmpty()
+        "role" -> record.owner in selection[BackupGroup.Characters].orEmpty() || record.owner in (missing ?: roles)
+        "service" -> "art" in selection[BackupGroup.Preferences].orEmpty()
+        "groups" -> ArtPluginId in selection[BackupGroup.Plugins].orEmpty()
+        else -> false
+    }
 
     // 会话先于角色、模型配置先于服务读写，附带所选条目依赖的资料。
     fun includes(group: BackupGroup, table: String, missing: Set<String>? = null, field: (String) -> String): Boolean {

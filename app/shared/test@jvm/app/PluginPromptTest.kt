@@ -217,7 +217,7 @@ class PluginPromptTest {
                 assertEquals("等船", chat.draft)
                 assertEquals(client.calls.first(), chat.lastRequest?.parts)
                 assertEquals(2, client.calls.size)
-                assertEquals(3, plugins.installed.size)
+                assertEquals(1, plugins.installed.count { !it.builtIn })
                 plugins.enable(assertNotNull(plugins.selected()).plugin, false)
                 assertNull(plugins.selected())
                 assertEquals(ViewSlot.Chat, plugins.selected(chat)?.slot)

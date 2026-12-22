@@ -67,12 +67,12 @@ class PluginViewTest {
         reopen(path) { state ->
             val plugins = state.plugins
             assertFalse(state.developerMode)
-            assertEquals(listOf(shelf, novel), plugins.installed.toList())
+            assertEquals(bundled, plugins.installed.toList())
             assertTrue(plugins.installed.all { it.builtIn && !it.enabled })
             assertTrue(plugins.chatPlugins.isEmpty())
             assertFailsWith<IllegalArgumentException> { plugins.uninstall(shelf) }
             assertFailsWith<IllegalArgumentException> { plugins.install(novel) }
-            assertEquals(listOf(shelf, novel), plugins.installed.toList())
+            assertEquals(bundled, plugins.installed.toList())
         }
     }
 

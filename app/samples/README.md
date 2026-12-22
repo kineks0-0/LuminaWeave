@@ -86,6 +86,22 @@ ZIP 根目录只放 `manifest.json` 和清单声明的 JavaScript 文件。安�
 | `prompt.scanAfterRegex` | 在会话中启用并声明 `prompt.compose` 后，主聊天世界书按提示词正则处理后的消息扫描。无需声明界面或读取正文，局部书目仍使用原文。 | `"prompt": {"scanAfterRegex": true}` |
 | `onCompose`、`onResult` | 用 `requests` 声明按钮。`prompt.compose` 允许组合，派生另需 `message.read`，显式发送另需 `model.request`。结果回调只接收入口 ID 与本次回答。 | [港城地图](harbor-map/main.js) |
 
+### 回复配图
+
+会话插件声明 `reply.completed` 订阅正常完成的回复，声明 `image.generate` 后可以提交生图任务。读取回复正文另需 `message.read`。每次生图可能计费，请在能力声明中写清触发条件和次数。单个插件每次回复最多提交 8 张，所有插件共用 16 张的回复额度。
+
+```js
+host.onReplyCompleted(({ text, referenceIds }) => {
+  const prompt = text?.match(/<image>([\s\S]*?)<\/image>/i)?.[1].trim()
+  if (prompt) host.generateImage({ prompt, referenceIds })
+})
+host.onImageResult(({ taskId, error }) => {
+  if (error) console.warn(taskId, error)
+})
+```
+
+`generateImage` 返回任务 ID，宿主在脚本返回后执行请求，成功后将图片挂到原回复。底图 `sourceImageId` 和参考图只能取自本次事件的 `referenceIds`。生图服务配置、密钥和参考图文件由宿主管理。回调字段见 [SDK 类型定义](lumina.d.ts)。
+
 ### 界面与交互
 
 `views` 可声明 `home`、`reply`、`chat`。以 `body` 提供原生组件树，返回 `null` 可跳过渲染。首页与会话内容区可附加离线 HTML。Web 页面用 `lumina://action/0` 引用当前布局的第一个动作。首页可打开角色，回复和会话可在声明 `draft.fill` 后填入空草稿。模型文本应按纯文本展示。

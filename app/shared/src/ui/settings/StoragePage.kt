@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private enum class Group(val label: String) {
-    Chats("聊天记录"), Roles("角色卡"), Images("图片资源"), Hidden("旧版空会话"), Cache("自选清理")
+    Chats("聊天记录"), Roles("角色卡"), Images("图片资源"), Artwork("插图、背景与参考图"), Hidden("旧版空会话"), Cache("自选清理")
 }
 
 private data class Entry(val id: String, val title: String, val bytes: Long, val image: LibraryImage? = null)
@@ -55,6 +55,20 @@ private fun entries(state: AppState, usage: StorageUsage): Map<Group, List<Entry
                 Kind.Model -> null
             }
             Entry(item.id, item.kind.label + " · " + item.title, bytes, source)
+        })
+        val uses = state.art.imageUses()
+        val chats = state.chats.associate { it.id.toString() to it.title }
+        put(Group.Artwork, usage.artwork.map { (id, bytes) ->
+            val names = uses[id].orEmpty().map { row ->
+                val owner = if (row.kind == "chat") chats[row.owner] else library.name(row.owner)
+                val type = when {
+                    row.id.endsWith(":wall") -> "背景"
+                    row.kind == "role" -> "参考图"
+                    else -> "插图"
+                }
+                "$type · ${owner ?: row.owner}"
+            }
+            Entry(id, names.distinct().joinToString("、").ifEmpty { "未使用的图片" }, bytes, state.art.image(id))
         })
         put(Group.Cache, buildList {
             if (usage.renders > 0) add(Entry("renders", "消息渲染缓存", usage.renders))
@@ -175,6 +189,7 @@ internal fun StoragePage(state: AppState) {
                         null -> state.reclaimSpace()
                         Group.Chats, Group.Hidden -> state.deleteSelection(state.chats.filter { it.id.toString() in selected })
                         Group.Roles -> state.deleteSelection(roles = roles, replacement = replacement)
+                        Group.Artwork -> state.removeArtImages(selected)
                         Group.Images -> state.removeImages(state.library.items.filter { it.id in selected })
                         Group.Cache -> {
                             val renders = "renders" !in selected || state.renderStore?.clear() != false
@@ -221,13 +236,14 @@ private fun StorageConfirmation(
             null -> "$action？"
             Group.Cache -> "清理所选的 $count 项资源？"
             Group.Roles -> "删除 $count 个角色？"
-            Group.Images -> "移除 $count 张图片？"
+            Group.Images, Group.Artwork -> "移除 $count 张图片？"
             else -> "删除 $count 个会话？"
         }) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when (page) {
                     null -> Text("整理数据库需要临时磁盘空间，完成前请保持应用打开。")
+                    Group.Artwork -> Text("所选图片会从所有使用它的插图、背景和角色参考图中移除。此操作无法撤销。")
                     Group.Images -> Text("移除所选头像和封面，保留所属资料。此操作无法撤销。")
                     Group.Cache -> Text("将清理所选资源。已删除的分词器可重新下载。")
                     Group.Chats, Group.Hidden -> Text("所选会话的分支、消息和草稿将一并删除，无法撤销。")

@@ -11,12 +11,19 @@ internal const val WriteExtension = "extension.write"
 internal const val ComposePrompt = "prompt.compose"
 internal const val RequestModel = "model.request"
 
+internal const val ArtPluginId = "luminaweave.illustration"
+internal const val GenerateImage = "image.generate"
+internal const val ReplyEvents = "reply.completed"
+
 internal val BuiltInPluginDefaults = mapOf(
+    ArtPluginId to false,
     "luminaweave.role-shelf" to false,
     "luminaweave.visual-novel" to false
 )
 
 internal val PluginPermissions = mapOf(
+    ReplyEvents to "订阅回复完成事件",
+    GenerateImage to "调用生图服务（可能产生费用）",
     EditEvents to "订阅消息编辑事件",
     ReadMessage to "读取消息正文",
     WriteExtension to "写入插件自身数据",

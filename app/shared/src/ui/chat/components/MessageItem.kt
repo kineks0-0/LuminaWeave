@@ -22,10 +22,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.selection.SelectionContainer
+import io.github.kineks0_0.luminaweave.app.plugins.ImageTags
+import io.github.kineks0_0.luminaweave.ui.art.ArtSheet
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.ui.art.ArtEditor
+import io.github.kineks0_0.luminaweave.ui.art.LocalArtState
 import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
 import io.github.kineks0_0.luminaweave.ui.components.messageHeight
 import io.github.kineks0_0.luminaweave.ui.components.rememberMessageHeight
@@ -111,6 +116,16 @@ internal fun ColumnScope.MessageItem(
     editInComposer: (ChatMessage) -> Unit, branches: () -> Unit,
     replyContent: (@Composable () -> Unit)?, display: MessageDisplay, measurer: TextMeasurer, progress: MutableIntState
 ) {
+    val state = LocalArtState.current
+    val canDraw = !streaming && !message.fromUser && !message.interrupted && state?.imageTasks?.enabled() == true
+    val hideTags = canDraw && state.imageTasks.automatic(chat) && state.art.groups.any { it.enabled && it.tag }
+    var original by remember { mutableStateOf(false) }
+    if (original) ArtSheet("回复原文", { original = false }) {
+        SelectionContainer { Text(message.text) }
+    }
+    var draw by remember { mutableStateOf(false) }
+    if (draw && state != null) ArtEditor(state, chat.role, "生成插图",
+        state.art.refs(chat.role.id).selected(chat.role), message, close = { draw = false })
     var menu by remember { mutableStateOf(false) }
     var shortHeight by remember(replyContent != null) { mutableStateOf<Int?>(null) }
     val clipboard = LocalClipboardManager.current
@@ -124,7 +139,10 @@ internal fun ColumnScope.MessageItem(
         } else Modifier.replyBubble()
         if (replyContent != null) replyContent() else {
             val entry = display.entry(message, depth, streaming)
-            val text = entry.text.value
+            val raw = entry.text.value
+            val text = if (hideTags && '<' in raw) {
+                remember(raw) { ImageTags.replace(raw, "").trimEnd() }
+            } else raw
             val frontend = if (supportsWebPanels && !message.fromUser && !streaming && !message.interrupted &&
                 '<' in text) chat.tavernFrontend else null
             val source = "酒馆 · 会话 ${chat.id} · 消息 ${message.id}"
@@ -214,6 +232,10 @@ internal fun ColumnScope.MessageItem(
                 clipboard.setText(AnnotatedString(display.entry(message, depth, streaming).text.value))
             }
             ActionItem("编辑", AppIcons.Edit, enabled = !chat.busy) { edit(message, shortHeight) }
+            if (menu && hideTags && ImageTags.containsMatchIn(message.text)) {
+                ActionItem("查看原文", AppIcons.Document) { original = true }
+            }
+            if (canDraw) ActionItem("生成插图", AppIcons.Camera) { draw = true }
             ActionItem("重新生成", AppIcons.Retry, enabled = !chat.busy) { regenerate(message) }
             ActionItem("回到这里", AppIcons.Rewind) { chat.select(chat.active, message.id) }
             if (message.fromUser) {

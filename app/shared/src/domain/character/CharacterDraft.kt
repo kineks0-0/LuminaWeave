@@ -1,7 +1,13 @@
 package io.github.kineks0_0.luminaweave.domain.character
 
+import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import kotlin.uuid.Uuid
+
+internal data class ArtReferences(val pictures: List<LibraryImage> = emptyList(), val fallback: Boolean = false) {
+    fun available(role: Role) = (listOfNotNull(role.avatar) + pictures).distinct()
+    fun selected(role: Role) = if (pictures.isEmpty() && fallback) listOfNotNull(role.avatar) else pictures
+}
 
 /** 只有确认保存后才把角色和勾选的世界书一起写入资料库。 */
 internal data class CharacterDraft(
@@ -9,7 +15,8 @@ internal data class CharacterDraft(
     val linkedBooks: List<String> = emptyList(),
     val bundledBook: WorldBook? = null,
     val includeBook: Boolean = true,
-    val importWarning: String? = null
+    val importWarning: String? = null,
+    val artReferences: ArtReferences? = null
 ) {
     val book get() = bundledBook?.takeIf { includeBook }
     val bookIds get() = listOfNotNull(book?.id) + linkedBooks

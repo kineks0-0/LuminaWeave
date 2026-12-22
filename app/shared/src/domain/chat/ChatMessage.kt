@@ -64,6 +64,7 @@ internal data class ChatMessage(
 internal data class MessageExtension(val basedOnRevision: Int, val payload: String)
 
 internal const val DiagnosticsOwner = "host:request-details"
+internal const val StoppedReply = "host:stopped"
 internal const val ReasoningOwner = "host:reasoning"
 
 internal data class ReplyReasoning(val text: String, val seconds: Long) {

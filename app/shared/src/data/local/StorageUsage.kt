@@ -12,6 +12,7 @@ internal data class StorageUsage(
     val chats: Map<Int, Long>,
     val roles: Map<String, Long>,
     val images: Map<String, Long>,
+    val artwork: Map<String, Long>,
     val frames: Long,
     val renders: Long,
     val downloads: Map<TokenResource, Long>,
@@ -32,20 +33,23 @@ internal suspend fun ChatStore.usage() = writer.awaitResult {
         val chats = db.usePrepared("""SELECT chat, sum(length(CAST(body AS BLOB))) FROM (
             SELECT chat, body FROM message UNION ALL SELECT chat, draft FROM branch
             UNION ALL SELECT chat, payload FROM message_extension
+            UNION ALL SELECT CAST(owner AS INTEGER), payload FROM art_record WHERE kind='chat'
             UNION ALL SELECT chat, body FROM chat_summary UNION ALL SELECT chat, body FROM request_part
             ) GROUP BY chat""") { rows ->
             buildMap { while (rows.step()) put(rows.getInt(0), rows.getLong(1)) }
         }
         val roles = sizes("""SELECT l.id, length(CAST(l.title AS BLOB)) +
             coalesce(length(CAST(c.bio || c.personality || c.scenario || c.examples || c.openings || c.original AS BLOB)),0)
+            + coalesce((SELECT sum(length(CAST(payload AS BLOB))) FROM art_record WHERE kind='role' AND owner=l.id),0)
             FROM library l LEFT JOIN character_card c ON c.id=l.id WHERE l.kind='Character' """)
         val images = sizes("""SELECT id,length(avatar) FROM character_card WHERE length(avatar)>0
             UNION ALL SELECT id,length(avatar) FROM persona WHERE length(avatar)>0
             UNION ALL SELECT id,length(cover) FROM book_edit WHERE length(cover)>0""")
+        val artwork = sizes("SELECT id,length(bytes) FROM art_image")
         val frames = db.usePrepared("SELECT coalesce(sum(length(picture)+length(CAST(html AS BLOB))),0) FROM web_frame") {
             it.step(); it.getLong(0)
         }
-        StorageUsage(bytes, chats, roles, images, frames, cached, Tokenizers.downloadSizes(), Tokenizers.partialBytes())
+        StorageUsage(bytes, chats, roles, images, artwork, frames, cached, Tokenizers.downloadSizes(), Tokenizers.partialBytes())
     }
 }
 

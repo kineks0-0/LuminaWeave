@@ -163,7 +163,8 @@ private fun PresetMenu(
                         append(if (count > 0) "$count 个会话将改用「标准」。" else "当前没有会话使用。")
                         if (state.library.preset(0) == preset) append("新会话将默认使用「标准」。")
                     }
-                    Text("删除「${preset.title}」？$impact")
+                    val groups = state.art.uses(preset.id)
+                    Text("删除「${preset.title}」？$impact" + if (groups.isBlank()) "" else "插图分组「$groups」需重新选择提示词。")
                 }
             }
         },
@@ -220,7 +221,8 @@ internal fun PromptTextRow(
 
 @Composable
 internal fun PresetEditor(
-    library: LibraryData, preset: PromptPreset, index: Int, module: PresetModule, close: () -> Unit, update: (PromptSettings) -> Unit
+    library: LibraryData, preset: PromptPreset, index: Int, module: PresetModule, close: () -> Unit, update: (PromptSettings) -> Unit,
+    artUses: (String) -> String = { "" }
 ) {
     val settings = library.settingsFor(preset)
     val compressing = module == PresetModule.Compression
@@ -241,7 +243,7 @@ internal fun PresetEditor(
         else -> PromptRole.System
     }
     val browse: (@Composable () -> Unit)? = if (original == null) {
-        { PromptLibrary(library, preset, module, update, close) }
+        { PromptLibrary(library, preset, module, update, close, artUses) }
     } else null
     PromptEditorSheet(title, close, if (main) null else entry?.title.orEmpty(), original?.text.orEmpty(),
         initialRole = role, bodyLabel = bodyLabel, allowEmpty = main && !compressing, browse = browse, action = {

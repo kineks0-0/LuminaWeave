@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.library.Kind
+import io.github.kineks0_0.luminaweave.ui.art.CharacterArt
 import io.github.kineks0_0.luminaweave.ui.components.inputBackground
 import io.github.kineks0_0.luminaweave.ui.components.rememberCoverPicker
 import io.github.kineks0_0.luminaweave.ui.components.PanelRow
@@ -90,6 +91,7 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
                     Glyph(AppIcons.Camera, "选择头像", if (cover) 19 else 30)
                 }
             }
+            CharacterArt(state, draft)
             BasicTextField(role.title, { state.characterDraft = draft.copy(role = role.copy(title = it)) },
                 Modifier.fillMaxWidth().padding(top = 18.dp).inputBackground(RoundedCornerShape(PanelRadius))
                     .padding(horizontal = 16.dp, vertical = 12.dp).semantics { contentDescription = "角色名称" },

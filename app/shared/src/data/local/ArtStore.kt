@@ -56,3 +56,30 @@ internal suspend fun ArtDao.legacyKey(url: String): String {
     val key = record("key")?.takeIf { it.owner == url } ?: return ""
     return decodeServiceKey(url, Base64.decode(key.payload))
 }
+
+internal suspend fun ChatStore.loadArt() = writer.awaitResult { art().records() }.orEmpty()
+
+internal fun ChatStore.saveArt(record: ArtRecord, bytes: ByteArray? = null) = writer.writeTransaction {
+    if (bytes != null) art().putImage(ArtImageRow(record.image, bytes))
+    val previous = art().record(record.id)
+    art().put(record)
+    if (previous != null && previous.image.isNotEmpty() && previous.image != record.image) art().clearUnusedImages()
+}
+
+internal fun ChatStore.replaceArtRefs(
+    rows: List<ArtRecord>, images: Map<String, ByteArray>, removed: List<String>
+) = writer.writeTransaction {
+    val dao = art()
+    for ((id, bytes) in images) dao.putImage(ArtImageRow(id, bytes))
+    for (row in rows) dao.put(row)
+    for (id in removed) dao.remove(id)
+    // 调整顺序时，原图可能移到另一条记录，等全部引用更新后再清理。
+    dao.clearUnusedImages()
+}
+
+internal fun ChatStore.removeArt(id: String) = writer.writeTransaction {
+    art().remove(id)
+    art().clearUnusedImages()
+}
+
+internal suspend fun ChatStore.readArtImage(id: String): ByteArray? = writer.awaitResult { art().image(id) }

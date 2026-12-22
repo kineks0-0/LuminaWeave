@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.chat.components
 
+import io.github.kineks0_0.luminaweave.ui.art.ReplyArt
 import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import androidx.compose.animation.AnimatedVisibility
@@ -215,6 +216,7 @@ internal fun Transcript(
                         CompositionLocalProvider(LocalParagraphGap provides ChatStyles.type(message.fromUser).paragraph) {
                             MessageItem(chat, message, depth, streaming, scroll, edit, regenerate, editInComposer,
                                 expand, content, display, measurer, progress)
+                        if (!message.fromUser && !streaming) ReplyArt(chat, message)
                         }
                         if (!message.fromUser && !streaming && requestLog != null) {
                             val trace = requestLog[chat.id, message.id]

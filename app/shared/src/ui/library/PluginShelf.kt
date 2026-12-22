@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.ui.art.ArtGroups
 import io.github.kineks0_0.luminaweave.ui.settings.TavernSettings
 import io.github.kineks0_0.luminaweave.data.local.readPluginArchive
 import io.github.kineks0_0.luminaweave.domain.plugin.*
@@ -94,7 +95,9 @@ internal fun PluginShelf(state: AppState) {
                 TavernSettings(state)
             } else {
                 SwitchRow("启用插件", plugin.enabled) { perform { plugins.enable(plugin, it) } }
-                if (plugin.supportsChats) {
+                if (plugin.id == ArtPluginId) {
+                    ArtGroups(state, plugin, session = false)
+                } else if (plugin.supportsChats) {
                     SwitchRow("默认在会话中启用", plugin.defaultEnabled) {
                         perform { plugins.setDefault(plugin, it) }
                     }

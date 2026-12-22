@@ -18,7 +18,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 @Composable
 internal fun PromptLibrary(
     library: LibraryData, preset: PromptPreset, module: PresetModule,
-    update: (PromptSettings) -> Unit, close: () -> Unit
+    update: (PromptSettings) -> Unit, close: () -> Unit, artUses: (String) -> String = { "" }
 ) {
     val settings = library.settingsFor(preset)
     var source by remember { mutableStateOf(preset) }
@@ -56,19 +56,21 @@ internal fun PromptLibrary(
         }
     }
     editing?.let { entry ->
-        LibraryEditor(settings, entry, { editing = null }) { update(it); editing = null }
+        LibraryEditor(settings, entry, { editing = null }, artUses(entry.id)) { update(it); editing = null }
     }
 }
 
 @Composable
-private fun LibraryEditor(settings: PromptSettings, entry: PromptText, close: () -> Unit, save: (PromptSettings) -> Unit) {
+internal fun LibraryEditor(settings: PromptSettings, entry: PromptText, close: () -> Unit, artUses: String, save: (PromptSettings) -> Unit) {
     val creating = settings.texts.none { it.id == entry.id }
     var deleting by remember { mutableStateOf(false) }
-    val uses = settings.uses(entry.id).joinToString("、") { it.label }
+    val uses = (settings.uses(entry.id).map { it.label } + listOfNotNull(artUses.takeIf { it.isNotBlank() }?.let {
+        "插图分组（$it）"
+    })).joinToString("、")
     if (deleting) {
         PanelDialog(onDismissRequest = { deleting = false },
             title = { Text("删除「${entry.title}」？") },
-            text = { Text(if (uses.isEmpty()) "将从提示词库删除。" else "将从提示词库和${uses}中移除。") },
+            text = { Text(if (uses.isEmpty()) "将从提示词库删除。" else if (artUses.isBlank()) "将从提示词库和${uses}中移除。" else "使用位置：$uses。删除后相关插图分组需重新选择提示词。") },
             confirmButton = { TextButton({ save(settings.deleteText(entry)) }) { Text("删除", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton({ deleting = false }) { Text("取消") } })
     }

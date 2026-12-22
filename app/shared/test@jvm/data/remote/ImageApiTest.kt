@@ -10,6 +10,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.ListedModel
 import io.github.kineks0_0.luminaweave.domain.llm.Modality
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
+import io.github.kineks0_0.luminaweave.platform.cropAvatar
 import io.github.kineks0_0.luminaweave.platform.portraitPng
 import kotlinx.coroutines.runBlocking
 import java.net.InetSocketAddress
@@ -121,6 +122,7 @@ class ImageApiTest {
             assertEquals(listOf("/v1/images/generations", "/v1/images/edits", "/image"), calls.drop(7).map { it.first })
             assertEquals("Bearer images-key", calls[7].second)
             assertNull(calls.last().second)
+            assertTrue(cropAvatar(image, .5f).isNotEmpty())
         } finally { server.stop(0) }
     }
 }

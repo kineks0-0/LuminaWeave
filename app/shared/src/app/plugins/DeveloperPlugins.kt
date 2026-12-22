@@ -167,7 +167,8 @@ internal class DeveloperPlugins(
         if (candidate.scope != "session") candidate.activate()
         if (candidate.supportsChats) {
             val sample = MessageEdited(1, 1, 1, false)
-            if ((!candidate.scanAfterRegex && candidate.views.isEmpty() && candidate.requests.isEmpty()) ||
+            if (candidate.allows(ReplyEvents)) candidate.replyImages(1, "角色抵达东岸码头。", 1, emptyList(), emptyList())
+            if ((!candidate.scanAfterRegex && !candidate.allows(ReplyEvents) && candidate.views.isEmpty() && candidate.requests.isEmpty()) ||
                 EditEvents in candidate.declarations) {
                 candidate.timelineTitle(sample, "角色抵达东岸码头。", false, preview = true)
             }

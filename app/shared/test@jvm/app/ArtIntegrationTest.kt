@@ -1,0 +1,259 @@
+package io.github.kineks0_0.luminaweave.app
+
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.encoding.Base64
+import io.github.kineks0_0.luminaweave.platform.portraitPng
+import io.github.kineks0_0.luminaweave.app.plugins.*
+import io.github.kineks0_0.luminaweave.data.local.readBuiltInPlugins
+import io.github.kineks0_0.luminaweave.data.remote.ImageClient
+import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.character.ArtReferences
+import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
+import io.github.kineks0_0.luminaweave.domain.chat.*
+import io.github.kineks0_0.luminaweave.domain.library.*
+import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.prompt.*
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
+import kotlin.test.*
+
+class ArtIntegrationTest {
+    private val model = ChatModel("test", "model", "text", 8192, 512)
+    private val service = ChatService("model", "test", "http://localhost", "")
+    private fun AppState.addImageService(url: String) {
+        val provider = ChatService("drawing", "生图", url, "")
+        val config = model.copy(id = "image", serviceId = provider.id, modelId = "mock",
+            modalities = Modalities(output = setOf(Modality.Image)))
+        configureModel(config.item(""), provider, config)
+    }
+
+    private val calls = mutableListOf<List<PromptPart>>()
+    private val client = object : ChatClient {
+        override suspend fun models(service: ChatService) = emptyList<ListedModel>()
+        override suspend fun stream(service: ChatService, model: ChatModel, parts: List<PromptPart>,
+            retries: Int, onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?,
+            onReasoning: ((String) -> Unit)?): Int? {
+            calls.add(parts)
+            onSent()
+            onText(if ("JSON 数组" in parts.last().text) """["画面"]""" else "走进雨中")
+            return null
+        }
+    }
+
+    @Test
+    fun groupsMatchOnceAndSkipUnnecessaryJudgement() = runBlocking {
+        val plugin = readBuiltInPlugins().single { it.id == ArtPluginId }
+        val groups = listOf(ArtGroup(count = 2, tag = true, interval = 5),
+            ArtGroup(judge = true, interval = 5, all = true), ArtGroup(tag = true, judge = true),
+            ArtGroup(enabled = false, interval = 1))
+        val tagged = "<image>远景</image>雨夜<image>特写</image>"
+        val plans = plugin.replyImages(2, tagged, 5, groups, emptyList()).plans.map { it.jsonObject }
+        assertEquals(listOf("0", "1", "2"), plans.map { it.string("index") })
+        assertEquals(listOf(false, true, false), plans.map { it.flag("judge") })
+        assertEquals(2, plans.first().getValue("prompts").jsonArray.size)
+        assertEquals(2, plugin.replyImages(2, tagged, 3, groups, emptyList()).plans.size)
+        assertTrue(plugin.replyImages(2, "雨", 3, groups, emptyList()).plans.single().jsonObject.flag("judge"))
+    }
+
+    @Test
+    fun externalPluginReceivesOnlyGrantedFieldsAndReturnsTaskId() = runBlocking {
+        val script = """host.onReplyCompleted(event => {
+            if (event.text !== undefined) throw Error("unexpected read")
+            host.generateImage({prompt:"海",referenceIds:event.referenceIds})
+        })"""
+        val plugin = PluginPackage("""{"id":"art","entry":"main.js","sdk":1,"version":"1","name":"海",
+            "declarations":[{"name":"reply.completed","purpose":"reply"},{"name":"image.generate","purpose":"art"}]}""", script)
+        val job = plugin.replyImages(8, "消息", 1, emptyList(), listOf("ref:0")).requests.single().jsonObject
+        assertTrue(job.string("taskId").isNotBlank())
+        assertEquals("海", job.string("prompt"))
+        assertFails { plugin.copy(manifest = plugin.manifest.replace(GenerateImage, "other"))
+            .replyImages(8, "消息", 1, emptyList(), emptyList()) }
+        Unit
+    }
+
+    @Test
+    fun snapshotBelongsToOneGroupOnlyAndUsesActualReply() = runBlocking {
+        val state = sampleState()
+        val tasks = ImageTasks(state, this, client, {})
+        val parts = listOf(PromptPart("system", "世界书：蓝色雨衣"), PromptPart("user", "出门"))
+        val snapshot = RequestSnapshot(1, 1, parts)
+        val group = ArtGroup(snapshot = true)
+        assertEquals(listOf("画面"), tasks.compose(group, true, "指令甲", "回复", Role.Lan, model, service, snapshot).first)
+        tasks.compose(group.copy(snapshot = false), false, "指令乙", "回复", Role.Lan, model, service, snapshot)
+        assertEquals(parts, calls[0].take(2))
+        assertEquals(1, calls[0].count { it.text == "回复" })
+        assertTrue(calls[1].none { "世界书" in it.text || "指令甲" in it.text })
+        assertTrue(tasks.compose(group, false, "指令甲", "回复", Role.Lan, model, service, null).second.isNotEmpty())
+    }
+
+    @Test
+    fun completeReplyTriggersOnceAndOnlyEnabledGroupSeesMainRequest() = withDatabase { path ->
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val requests = AtomicInteger()
+        val png = Base64.encode(portraitPng(null, "雨"))
+        server.createContext("/v1/images/generations") { exchange ->
+            requests.incrementAndGet()
+            exchange.requestBody.readBytes()
+            val body = """{"data":[{"b64_json":"$png"}]}""".encodeToByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            withContext(Dispatchers.Main.immediate) {
+                reopen(path, client) { state ->
+                    state.open(state.chats.first { it.title == "东岸来信" })
+                    val chat = state.current
+                    val plugin = state.plugins.enableBuiltIn("illustration")
+                    assertFalse(state.imageTasks.automatic(chat))
+                    state.plugins.setOverride(plugin, chat, true)
+                    state.configureModel(model.item("test"), service, model)
+                    state.addImageService("http://127.0.0.1:${server.address.port}/v1")
+                    state.art.setRules(listOf(ArtGroup("A", interval = 1, snapshot = true), ArtGroup("B", judge = true)))
+                    chat.draft = "请带上那把红伞"
+                    chat.send(this)
+                    withTimeout(8000) { while (chat.busy || state.imageTasks.busy) delay(10) }
+                    assertTrue(state.imageTasks.errors.isEmpty(), state.imageTasks.errors.toString())
+                    val reply = chat.messages.last()
+                    assertEquals("走进雨中", reply.text)
+                    assertEquals(3, calls.size)
+                    assertEquals(calls[0], calls[1].dropLast(2))
+                    assertTrue(calls[2].none { "那把红伞" in it.text })
+                    val pictures = state.art.list(chat.id, reply.id)
+                    assertEquals(listOf("A", "B"), pictures.map { it.group })
+                    assertTrue(pictures.all { it.image.isNotEmpty() }, pictures.toString())
+                    assertEquals(2, requests.get())
+                    assertEquals(calls[0], chat.lastRequest?.parts)
+                }
+                reopen(path, client) { state ->
+                    state.open(state.chats.first { it.title == "东岸来信" })
+                    val chat = state.current
+                    assertEquals(2, state.art.list(chat.id, chat.messages.last().id).size)
+                    assertFalse(state.imageTasks.busy)
+                    assertEquals(2, requests.get())
+                    assertEquals(3, calls.size)
+                }
+            }
+        } finally { server.stop(0) }
+    }
+
+    @Test
+    fun queuedAndRunningImagesCanBeCancelledWithoutRetry() = runBlocking {
+        val state = sampleState()
+        state.addImageService("http://localhost")
+        val started = CompletableDeferred<Unit>()
+        var runs = 0
+        val jobs = ImageTasks(state, this, client, {}, ImageClient { _, _, _ ->
+            runs++
+            started.complete(Unit)
+            awaitCancellation()
+        })
+        val first = Illustration(1, 2, 0, "一")
+        val second = Illustration(1, 2, 0, "二")
+        jobs.submit(first, emptyList())
+        started.await()
+        jobs.submit(second, emptyList())
+        yield()
+        jobs.cancel(second)
+        jobs.cancel(first)
+        yield()
+        assertTrue(state.art.list(1, 2).isEmpty())
+        assertEquals(1, runs)
+    }
+
+    @Test
+    fun roleReferencesAndSharedLibraryEntriesFollowExplicitChoices() {
+        val portrait = LibraryImage.Bytes(byteArrayOf(1))
+        val role = Role.Lan.copy(avatar = portrait)
+        val picture = LibraryImage.Bytes(byteArrayOf(2))
+        assertTrue(ArtReferences().selected(role).isEmpty())
+        assertEquals(listOf<LibraryImage>(portrait), ArtReferences(fallback = true).selected(role))
+        assertEquals(listOf<LibraryImage>(picture), ArtReferences(listOf(picture), true).selected(role))
+        val state = sampleState()
+        val library = state.library
+        val source = library.preset(0)
+        val settings = library.settingsFor(source)
+        val entry = PromptText("分镜", "雨")
+        val copy = PromptText("分镜副本", entry.text)
+        state.updatePreset(source, settings.copy(unusedTexts = settings.unusedTexts + listOf(entry, copy)))
+        val a = ArtGroup("A", preset = source.id, text = entry.id)
+        val b = a.copy(name = "B")
+        val c = a.copy(name = "C", text = copy.id)
+        state.art.setRules(listOf(a, b, c))
+        assertEquals("A、B", state.art.uses(source.id, entry.id))
+        state.updatePreset(source, library.settingsFor(source).editText(entry.copy(text = "雪")))
+        assertEquals(listOf("雪", "雪", "雨"), state.art.groups.map { it.instruction(library) })
+        state.updatePreset(source, library.settingsFor(source).deleteText(entry))
+        assertNull(a.instruction(library))
+        assertEquals("雨", c.instruction(library))
+    }
+
+    @Test
+    fun rolePicturesPersistAsChatAndDefaultWallpapers() = withDatabase { path ->
+        val avatar = byteArrayOf(1)
+        val reference = byteArrayOf(2)
+        reopen(path) { state ->
+            val role = Role.Lan.copy(avatar = LibraryImage.Bytes(avatar))
+            val refs = ArtReferences(listOf(LibraryImage.Bytes(reference)))
+            assertTrue(state.saveCharacter(CharacterDraft(role, artReferences = refs), false))
+        }
+        reopen(path) { state ->
+            val chat = state.chats.first { it.title == "东岸来信" }
+            val role = chat.role
+            val wall = Wallpaper(null, .65f)
+            val ref = state.art.refs(role.id).pictures.single()
+            state.art.setWall(chat, assertNotNull(wall.withRolePicture(role, ref)), true)
+            state.art.setWall(chat, assertNotNull(wall.withRolePicture(role, assertNotNull(role.avatar))))
+            state.art.setRefs(role.id, ArtReferences())
+        }
+        reopen(path) { state ->
+            val chat = state.chats.first { it.title == "东岸来信" }
+            val wall = assertNotNull(state.art.wallpaper(chat))
+            assertEquals(.65f, wall.shade)
+            assertContentEquals(avatar, wall.picture?.read())
+            assertContentEquals(reference, state.art.wallpaper(chat, true)?.picture?.read())
+        }
+    }
+
+    @Test
+    fun enabledGroupsAttachToBranchAndLeaveConversationUnchanged() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                state.open(state.chats.first { it.title == "东岸来信" })
+                val chat = state.current
+                val msg = chat.messages.last()
+                val plugin = state.plugins.enableBuiltIn("illustration")
+                state.plugins.setOverride(plugin, chat, true)
+                state.configureModel(model.item("test"), service, model)
+                val art = state.art
+                state.addImageService("http://localhost")
+                art.setRules(listOf(ArtGroup("A", interval = 1), ArtGroup("B", judge = true)))
+                val jobs = ImageTasks(state, this, client, {}, ImageClient { _, _, _ -> byteArrayOf(1) })
+                jobs.completed(chat, chat.active, msg, null)
+                withTimeout(5000) { while (jobs.busy) delay(10) }
+                assertTrue(jobs.errors.isEmpty(), jobs.errors.toString())
+                val saved = art.list(chat.id, msg.id)
+                assertEquals(listOf("A", "B"), saved.map { it.group })
+                assertEquals(msg.text, chat.messages.last().text)
+                assertNull(chat.lastRequest)
+                art.setWall(chat, Wallpaper(art.image(saved.first().image)), true)
+                art.setWall(chat, Wallpaper(null))
+                assertNull(art.wallpaper(chat)?.picture)
+                art.delete(saved.first())
+                assertTrue(chat.editMessage(msg, "改写"))
+                assertNotEquals(chat.messages.last().contentRevision, saved.last().revision)
+            }
+            reopen(path, client) { state ->
+                val chat = state.chats.first { it.title == "东岸来信" }
+                state.open(chat)
+                assertEquals("B", state.art.list(chat.id, chat.messages.last().id).single().group)
+                assertContentEquals(byteArrayOf(1), state.art.wallpaper(chat, true)?.picture?.read())
+                assertEquals(2, state.art.groups.size)
+                assertTrue(!state.imageTasks.busy)
+            }
+        }
+    }
+}

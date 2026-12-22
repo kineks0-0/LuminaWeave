@@ -1,0 +1,240 @@
+package io.github.kineks0_0.luminaweave.app
+
+import androidx.compose.runtime.*
+import io.github.kineks0_0.luminaweave.data.local.*
+import io.github.kineks0_0.luminaweave.domain.character.ArtReferences
+import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.chat.*
+import io.github.kineks0_0.luminaweave.domain.library.*
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptText
+import kotlinx.serialization.json.*
+import kotlin.uuid.Uuid
+
+internal fun artId() = Uuid.random().toString()
+internal fun JsonObject.string(key: String) = get(key)?.jsonPrimitive?.contentOrNull.orEmpty()
+internal fun JsonObject.flag(key: String) = string(key).toBoolean()
+internal const val MaxImageBatch = 8
+internal const val MaxReplyImages = 16
+internal const val DefaultArtPrompt = "根据剧情选取最有表现力的画面，保持角色外貌、服装和场景一致。描述人物动作、环境、光线和构图。"
+
+internal data class ArtGroup(
+    val name: String = "剧情插图", val count: Int = 1,
+    val tag: Boolean = false, val interval: Int = 0, val judge: Boolean = false, val all: Boolean = false,
+    val snapshot: Boolean = false, val preset: String = "", val text: String = "", val enabled: Boolean = true
+) {
+    fun entry(library: LibraryData): PromptText? = library.presets.find { it.id == preset }
+        ?.let { library.settingsFor(it).texts.find { item -> item.id == text } }
+
+    fun instruction(library: LibraryData) = if (text.isBlank()) DefaultArtPrompt else entry(library)?.text
+
+    fun json() = buildJsonObject {
+        put("name", name); put("count", count); put("tag", tag); put("interval", interval)
+        put("judge", judge); put("all", all); put("snapshot", snapshot)
+        put("preset", preset); put("text", text); put("enabled", enabled)
+    }
+
+    companion object {
+        fun read(row: JsonObject) = with(row) {
+            ArtGroup(string("name"), string("count").toInt(), flag("tag"), string("interval").toInt(),
+                flag("judge"), flag("all"), flag("snapshot"), string("preset"), string("text"), flag("enabled"))
+        }
+    }
+}
+
+internal data class Wallpaper(val picture: LibraryImage?, val shade: Float = .45f) {
+    suspend fun withRolePicture(role: Role, image: LibraryImage): Wallpaper? {
+        // 头像存于角色卡，只有参考图的 ID 能直接在 art_image 中复用。
+        if (image !== role.avatar) return copy(picture = image)
+        return image.read()?.let { copy(picture = LibraryImage.Bytes(it)) }
+    }
+}
+
+internal data class Illustration(
+    val chat: Int, val message: Int, val revision: Int, val prompt: String, val group: String = "",
+    val id: String = "chat:$chat:art:${artId()}", val image: String = "", val error: String = "",
+    val detail: String = "", val plugin: String = "",
+    val inputs: List<LibraryImage> = emptyList(), val inputCount: Int = 0, val hasBase: Boolean = false
+) {
+    val base get() = if (hasBase) inputs.firstOrNull() else null
+    val references get() = if (hasBase) inputs.drop(1) else inputs
+    fun missingInputs(base: LibraryImage?, refs: List<LibraryImage>) =
+        (hasBase && base == null) || refs.size < inputCount - (if (hasBase) 1 else 0)
+
+    val pending get() = image.isEmpty() && error.isEmpty()
+    fun record() = ArtRecord(id, "chat", chat.toString(), image, buildJsonObject {
+        put("message", message); put("revision", revision); put("prompt", prompt); put("group", group)
+        put("inputCount", inputCount); put("hasBase", hasBase)
+        put("error", error); put("detail", detail); put("plugin", plugin)
+    }.toString())
+
+    companion object {
+        fun read(row: ArtRecord) = with(Json.parseToJsonElement(row.payload).jsonObject) {
+            val error = string("error").ifEmpty { if (row.image.isEmpty()) "任务已中断" else "" }
+            Illustration(row.owner.toInt(), string("message").toInt(), string("revision").toInt(), string("prompt"),
+                string("group"), row.id, row.image, error, string("detail"), string("plugin"),
+                inputCount = string("inputCount").toIntOrNull() ?: 0, hasBase = flag("hasBase"))
+        }
+    }
+}
+
+/** 列表只持有图片引用。原图按需交给现有的 Coil 加载器。 */
+internal class Artwork(private val store: ChatStore?) {
+    var groups by mutableStateOf(listOf(ArtGroup(tag = true)))
+        private set
+    private val images = mutableMapOf<String, LibraryImage>()
+    private val records = mutableStateMapOf<String, ArtRecord>()
+    private val drawings = mutableStateMapOf<Pair<Int, Int>, List<Illustration>>()
+
+    suspend fun restore() {
+        val data = store?.loadArt() ?: return
+        images.clear()
+        records.clear()
+        drawings.clear()
+        groups = listOf(ArtGroup(tag = true))
+        for (row in data) {
+            records[row.id] = row
+            when (row.kind) {
+                "groups" -> groups = Json.parseToJsonElement(row.payload).jsonArray.map { ArtGroup.read(it.jsonObject) }
+                "chat" -> if (row.id.startsWith("chat:${row.owner}:art:")) index(Illustration.read(row))
+            }
+        }
+    }
+
+    private fun put(record: ArtRecord, bytes: ByteArray? = null) {
+        records[record.id] = record
+        store?.saveArt(record, bytes)
+    }
+
+    private fun remove(id: String) {
+        records.remove(id)
+        store?.removeArt(id)
+    }
+
+    fun setRules(next: List<ArtGroup>) {
+        groups = next
+        put(ArtRecord("groups", "groups", "", payload = JsonArray(next.map { it.json() }).toString()))
+    }
+
+    fun uses(preset: String, text: String? = null) = groups.filter {
+        it.preset == preset && (text == null || it.text == text)
+    }.joinToString("、") { it.name }
+
+    fun image(id: String): LibraryImage = images.getOrPut(id) {
+        LibraryImage.Stored(id) { store?.readArtImage(it) }
+    }
+
+    // 角色头像按角色 ID 读取，只有原头像引用仍有效时才能用于排队或重试。
+    fun available(image: LibraryImage, library: LibraryData): Boolean =
+        image !is LibraryImage.Stored || images[image.id] === image ||
+            library.roles.any { it.id == image.id && it.avatar === image }
+
+    private fun save(image: LibraryImage): String {
+        if (image is LibraryImage.Stored) return image.id
+        val id = artId()
+        if (store == null) images[id] = image
+        return id
+    }
+
+    // 分页历史只查停止标记，不为统计楼层读取所有消息正文。
+    suspend fun floor(chat: Int, path: List<ChatMessage>): Int {
+        val stopped = if (path.any { it.page != null }) store?.writer?.awaitResult {
+            art().markedMessages(chat, StoppedReply).toSet()
+        }.orEmpty() else emptySet()
+        return path.count { !it.fromUser && it.parentId != 0 && !it.interrupted &&
+            (if (it.page != null) it.id !in stopped else StoppedReply !in it.extensions) }
+    }
+
+    fun refs(id: String): ArtReferences {
+        val count = records["role:$id:refs"] ?: return ArtReferences()
+        return ArtReferences(List(count.payload.substringBefore(':').toInt()) { n ->
+            image(records.getValue("role:$id:ref:$n").image)
+        }, count.payload.endsWith(":true"))
+    }
+
+    fun setRefs(id: String, refs: ArtReferences) {
+        val old = refs(id).pictures.size
+        val bytes = mutableMapOf<String, ByteArray>()
+        val rows = refs.pictures.mapIndexed { i, picture ->
+            val image = save(picture)
+            if (picture is LibraryImage.Bytes) bytes[image] = picture.data
+            ArtRecord("role:$id:ref:$i", "role", id, image)
+        } + ArtRecord("role:$id:refs", "role", id, payload = "${refs.pictures.size}:${refs.fallback}")
+        val removed = (refs.pictures.size until old).map { "role:$id:ref:$it" }
+        rows.forEach { records[it.id] = it }
+        removed.forEach { records.remove(it) }
+        store?.replaceArtRefs(rows, bytes, removed)
+    }
+
+    fun wallpaper(chat: Conversation, role: Boolean = false): Wallpaper? {
+        val record = if (role) records["role:${chat.role.id}:wall"] else records["chat:${chat.id}:wall"]
+        return record?.let { Wallpaper(it.image.takeIf(String::isNotEmpty)?.let(::image), it.payload.toFloat()) }
+    }
+
+    fun setWall(chat: Conversation, value: Wallpaper?, role: Boolean = false) {
+        val kind = if (role) "role" else "chat"
+        val owner = if (role) chat.role.id else chat.id.toString()
+        val id = "$kind:$owner:wall"
+        if (value == null) remove(id) else put(ArtRecord(id, kind, owner,
+            value.picture?.let(::save).orEmpty(), value.shade.toString()), (value.picture as? LibraryImage.Bytes)?.data)
+        if (role) remove("chat:${chat.id}:wall")
+    }
+
+    fun list(chat: Int, message: Int) = drawings[chat to message].orEmpty()
+
+    private fun index(item: Illustration) {
+        val old = list(item.chat, item.message)
+        val i = old.indexOfFirst { it.id == item.id }
+        drawings[item.chat to item.message] = if (i == -1) old + item else old.toMutableList().apply { set(i, item) }
+    }
+
+    fun update(item: Illustration, bytes: ByteArray? = null): Illustration {
+        val result = if (bytes == null) item else item.copy(image = save(LibraryImage.Bytes(bytes)))
+        index(result)
+        put(result.record(), bytes)
+        return result
+    }
+
+    fun imageUses() = records.values.filter { it.image.isNotEmpty() }.groupBy { it.image }
+
+    suspend fun removeImages(ids: Set<String>): Boolean {
+        val removed = records.values.filter { it.image in ids }.toMutableSet()
+        val updated = mutableListOf<ArtRecord>()
+        // 参考图按连续下标读取，移除中间项后需要重排。
+        for (owner in removed.filter { it.id.startsWith("role:${it.owner}:ref:") }.map { it.owner }.distinct()) {
+            val prefix = "role:$owner:ref:"
+            val count = records.getValue("role:$owner:refs")
+            val rows = List(count.payload.substringBefore(':').toInt()) { records.getValue("$prefix$it") }
+            val kept = rows.filterNot { it in removed }
+            removed.addAll(rows)
+            updated.addAll(kept.mapIndexed { index, row -> row.copy(id = "$prefix$index") })
+            updated.add(count.copy(payload = "${kept.size}:${count.payload.substringAfter(':')}"))
+        }
+        if (store?.writer?.commit {
+            val dao = art()
+            for (row in removed) dao.remove(row.id)
+            for (row in updated) dao.put(row)
+            dao.clearUnusedImages()
+        } == false) return false
+        for (row in removed) {
+            records.remove(row.id)
+            if (row.id.startsWith("chat:${row.owner}:art:")) {
+                val item = Illustration.read(row)
+                val key = item.chat to item.message
+                drawings[key] = drawings[key].orEmpty().filterNot { it.id == row.id }
+            }
+        }
+        for (row in updated) records[row.id] = row
+        for (id in ids) images.remove(id)
+        return true
+    }
+
+    fun delete(item: Illustration) {
+        drawings[item.chat to item.message] = list(item.chat, item.message) - item
+        remove(item.id)
+    }
+
+    fun forget(kind: String, id: String) {
+        records.keys.removeAll { it.startsWith("$kind:$id:") }
+        if (kind == "chat") drawings.keys.removeAll { it.first.toString() == id }
+    }
+}

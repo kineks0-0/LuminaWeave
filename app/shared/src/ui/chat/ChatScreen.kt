@@ -1,5 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.chat
 
+import io.github.kineks0_0.luminaweave.ui.art.ChatBackground
+import io.github.kineks0_0.luminaweave.ui.art.LocalArtState
 import io.github.kineks0_0.luminaweave.ui.settings.TokenPrompt
 import io.github.kineks0_0.luminaweave.ui.settings.chatLabel
 import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
@@ -73,8 +75,10 @@ internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () ->
         return
     }
     key(chat) {
-        SendAnimationHost(state.sendAnimation) { onSent ->
-            ChatBody(state, chat, overview, openDrawer, onSent)
+        CompositionLocalProvider(LocalArtState provides state) {
+            SendAnimationHost(state.sendAnimation) { onSent ->
+                ChatBody(state, chat, overview, openDrawer, onSent)
+            }
         }
     }
 }
@@ -129,6 +133,7 @@ private fun ChatBody(
     ) { bars ->
         Box(Modifier.fillMaxSize()) {
             if (!ready) return@Box
+            ChatBackground(state, chat)
             // 从列表进入时，首帧先布局标题和输入框，消息列表在淡入前的下一帧测量。
             val settled = LocalChatSettled.current
             var showMessages by remember { mutableStateOf(settled) }

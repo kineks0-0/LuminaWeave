@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
+import io.github.kineks0_0.luminaweave.ui.art.WallpaperSettings
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.NavSwitch
 import io.github.kineks0_0.luminaweave.ui.components.modelIcon
@@ -65,6 +66,7 @@ internal fun ChatOptionsPanel(state: AppState, go: (Panel?) -> Unit) {
         }
     }
     HorizontalDivider(Modifier.padding(vertical = Spacing.Sm.size))
+    WallpaperSettings(state)
     NavSwitch(state)
 }
 

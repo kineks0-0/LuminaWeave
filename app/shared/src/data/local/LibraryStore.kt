@@ -239,6 +239,7 @@ internal suspend fun ChatDatabase.removeItem(item: LibraryItem, replacement: Lib
                 conversations().clearRoleOpenings(item.id)
                 conversations().updateChatRole(replacement.id, item.id)
             }
+            art().removeOwner("role", item.id)
             dao.deleteRoleBookByRole(item.id)
             dao.deletePinnedRoleByRole(item.id)
             dao.deleteRegexScriptByOwner(item.id)

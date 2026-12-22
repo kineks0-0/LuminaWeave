@@ -1,7 +1,7 @@
 /** LuminaWeave SDK 1。用于编辑器提示，运行时由 QuickJS 提供 host。 */
 declare namespace Lumina {
   type Permission = "message.edited" | "message.read" | "extension.write" | "role.list"
-    | "draft.fill" | "prompt.compose" | "model.request"
+    | "draft.fill" | "prompt.compose" | "model.request" | "reply.completed" | "image.generate"
   type Slot = "home" | "reply" | "chat"
   type Reason = "activate" | "open" | "manual"
   type Awaitable<T> = T | Promise<T>
@@ -85,7 +85,24 @@ declare namespace Lumina {
     | { base: "empty"; regex_scripts?: RegexScript[]; components: Component[] }
     | { base: "chat"; recent?: number; regex_scripts?: RegexScript[]; components: (Component | { type: "base" })[] }
 
+  interface CompletedReply {
+    messageId: number
+    floor: number
+    /** 仅向声明 message.read 的插件提供。 */
+    text?: string
+    referenceIds: string[]
+  }
+  interface ImageResult {
+    messageId: number
+    taskId: string
+    imageId?: string
+    error?: string
+  }
   interface Host {
+    onReplyCompleted(fn: (reply: CompletedReply) => Awaitable<void>): void
+    /** 在回复完成回调内提交任务。仅可使用本次事件提供的图片引用。 */
+    generateImage(request: { prompt: string; referenceIds?: string[]; sourceImageId?: string }): string
+    onImageResult(fn: (result: ImageResult) => Awaitable<void>): void
     hasPermission(name: Permission): boolean
     onActivate(fn: () => Awaitable<void>): void
     onSession(fn: (session: Session) => Awaitable<void>): void

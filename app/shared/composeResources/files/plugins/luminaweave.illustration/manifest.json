@@ -1,0 +1,14 @@
+{
+  "id": "luminaweave.illustration",
+  "name": "对话插图",
+  "version": "1.0.0",
+  "sdk": 1,
+  "entry": "main.js",
+  "declarations": [
+    { "name": "reply.completed", "purpose": "回复完成后检查自动配图分组。" },
+    { "name": "message.read", "purpose": "从回复中读取绘图标签和场景。" },
+    { "name": "prompt.compose", "purpose": "根据分组指令和可选的主请求快照编排画面。" },
+    { "name": "model.request", "purpose": "判断是否配图、生成绘画提示词。" },
+    { "name": "image.generate", "purpose": "根据选择的参考图和提示词生成插图。" }
+  ]
+}

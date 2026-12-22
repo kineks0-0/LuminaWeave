@@ -142,6 +142,7 @@ internal suspend fun ChatStore.deleteSelection(
 
 private suspend fun ChatDatabase.removeChat(id: Int) {
     val dao = conversations()
+    art().removeOwner("chat", id.toString())
     renders().forget(id)
     frames().deleteWebFrameByChat(id)
     dao.deleteMessageExtensionByChat(id)

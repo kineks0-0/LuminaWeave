@@ -9,6 +9,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.PluginPreview
 import io.github.kineks0_0.luminaweave.app.plugins.previewRequest
 import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
 import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.ui.art.ArtGroups
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
@@ -45,7 +46,9 @@ internal fun ChatPluginsPanel(state: AppState, back: () -> Unit) {
         val default = if (plugin.defaultEnabled) "开" else "关"
         var saving by remember { mutableStateOf(false) }
         Text(plugin.name, style = SubheadingStyle)
-        SegmentedTabs(selected, 3f) {
+        if (plugin.id == ArtPluginId) {
+            ArtGroups(state, plugin, session = true)
+        } else SegmentedTabs(selected, 3f) {
             listOf("跟随默认 · $default", "开启", "关闭").forEachIndexed { index, label ->
                 SegmentTab(label, selected == index, enabled = !saving) {
                     if (selected != index) scope.launch {
