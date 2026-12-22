@@ -29,6 +29,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.domain.llm.withoutImagePath
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.*
@@ -243,7 +244,7 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
                 additionalProperties = extra.takeIf { it.isNotEmpty() })
         }
         val request = prompt("chat", params) {
-            for (part in parts) when (part.role) {
+            for (part in parts.modelMessages()) when (part.role) {
                 "system" -> system(part.text)
                 "user" -> user(part.text)
                 "assistant" -> assistant(part.text)

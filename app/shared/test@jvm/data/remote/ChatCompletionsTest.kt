@@ -28,6 +28,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.countInput
 import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
 import io.github.kineks0_0.luminaweave.domain.prompt.PresetModule
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
 import io.github.kineks0_0.luminaweave.domain.prompt.LocalPrompt
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.BlockType
@@ -258,9 +259,9 @@ class ChatCompletionsTest {
         val snapshot = assertNotNull(chat.lastRequest)
         val protocol = assertNotNull(ServiceProtocol.forEndpoint(snapshot.scope?.endpoint))
         val input = calls.last().getValue("input").jsonArray.map { it.jsonObject }
-        assertEquals(listOf("developer", "user", "assistant", "user"), input.map { it.getValue("role").jsonPrimitive.content })
-        assertEquals(snapshot.parts.map { protocol.inputRole(it.role) }, input.map { it.getValue("role").jsonPrimitive.content })
-        assertEquals(snapshot.parts.map { it.text }, input.map {
+        assertEquals(listOf("developer", "developer", "user", "assistant", "developer", "user"), input.map { it.getValue("role").jsonPrimitive.content })
+        assertEquals(snapshot.parts.modelMessages().map { protocol.inputRole(it.role) }, input.map { it.getValue("role").jsonPrimitive.content })
+        assertEquals(snapshot.parts.modelMessages().map { it.text }, input.map {
             it.getValue("content").jsonArray.single().jsonObject.getValue("text").jsonPrimitive.content
         })
         assertContains(fork, "新剧情")
@@ -521,8 +522,8 @@ class ChatCompletionsTest {
         chat.submit(this, input)
         val sent = calls.single().getValue("messages").jsonArray.map { it.jsonObject }
         val protocol = assertNotNull(ServiceProtocol.forEndpoint(chat.lastRequest?.scope?.endpoint))
-        assertEquals(preview.map { protocol.inputRole(it.role) }, sent.map { it.getValue("role").jsonPrimitive.content })
-        assertEquals(preview.map { it.text }, sent.map { it.getValue("content").jsonPrimitive.content })
+        assertEquals(preview.modelMessages().map { protocol.inputRole(it.role) }, sent.map { it.getValue("role").jsonPrimitive.content })
+        assertEquals(preview.modelMessages().map { it.text }, sent.map { it.getValue("content").jsonPrimitive.content })
         assertEquals(listOf("渡口在东岸", "钟楼见", input), preview.drop(1).map { it.text })
         assertContains(preview.first().text, "冷漠")
         assertFalse("隐藏指令" in sent.toString())
@@ -559,7 +560,7 @@ class ChatCompletionsTest {
             val body = calls.last()
             val sent = (body["messages"] ?: body.getValue("input")).jsonArray.map { it.jsonObject }
             assertEquals(listOf("user", "user", "assistant"), sent.takeLast(3).map { it.getValue("role").jsonPrimitive.content })
-            assertEquals(preview.map { it.text }, sent.map {
+            assertEquals(preview.modelMessages().map { it.text }, sent.map {
                 val content = it.getValue("content")
                 if (content is JsonArray) content.single().jsonObject.getValue("text").jsonPrimitive.content
                 else content.jsonPrimitive.content
@@ -581,12 +582,14 @@ class ChatCompletionsTest {
         assertEquals(preview.parts, chat.lastRequest?.parts)
         val sent = calls.single().getValue("messages").jsonArray
         assertEquals(preview.parts.map { it.role }, sent.map { it.jsonObject.getValue("role").jsonPrimitive.content })
-        assertEquals(preview.parts.map { it.text }, sent.map { it.jsonObject.getValue("content").jsonPrimitive.content })
+        assertEquals(preview.parts.modelMessages().map { it.text }, sent.map { it.jsonObject.getValue("content").jsonPrimitive.content })
         assertTrue(sent.all { it.jsonObject.keys == setOf("role", "content") })
         assertFalse("剧场" in sent.toString())
         chat.localPrompt = null
         chat.submit(this, "再见")
         val second = calls.last().getValue("messages").jsonArray
+        assertEquals(listOf("<对话历史>", "出发", "第一段第二段", "</对话历史>", "再见"),
+            second.takeLast(5).map { it.jsonObject.getValue("content").jsonPrimitive.content })
         assertFalse("窗外在下雨" in second.toString())
         assertFalse("只输出台词" in second.toString())
         assertEquals(2, calls.size)
@@ -613,7 +616,7 @@ class ChatCompletionsTest {
         assertEquals("overflow", chat.draft)
         assertContains(chat.notice.orEmpty(), "超限")
         assertEquals(2, chat.messages.size)
-        assertEquals(listOf("system", "user", "assistant", "user"),
+        assertEquals(listOf("system", "system", "user", "assistant", "system", "user"),
             calls.last().getValue("messages").jsonArray.map { it.jsonObject.getValue("role").jsonPrimitive.content })
         val snapshot = chat.lastRequest
         state.configureModel(item, service, config.copy(capacity = 1025))

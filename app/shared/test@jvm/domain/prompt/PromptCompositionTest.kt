@@ -22,6 +22,15 @@ class PromptCompositionTest {
     )
 
     @Test
+    fun historyTagsExcludeInjectedContextAndTheCurrentTurn() {
+        val parts = PromptPlan(chat, listOf(ChatComponents.history, ChatComponents.turn)).compose().parts
+        val book = PromptPart("user", "世界书", purpose = PromptPurpose.WorldBook)
+        val split = listOf(parts[0], book, parts[1], parts[2])
+        assertEquals(listOf("<对话历史>", "码头见", "</对话历史>", "世界书", "<对话历史>", "好", "</对话历史>", "出发吧"),
+            split.modelMessages().map { it.text })
+    }
+
+    @Test
     fun independentRequestUsesOnlySelectedComponentsAndSources() {
         assertTrue(PromptPlan().compose().parts.isEmpty())
         val query = PromptInput(turn = "东岸码头")

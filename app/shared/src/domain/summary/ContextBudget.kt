@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.domain.summary
 
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.llm.TokenCount
+import io.github.kineks0_0.luminaweave.domain.llm.budgetPart
 import io.github.kineks0_0.luminaweave.domain.llm.countInput
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptInput
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
@@ -32,12 +33,16 @@ internal fun PromptInput.checkBudget(
     var space = limit - countInput(model, fixed).total - summaryModel.maxOutput
     val target = settings.retentionTarget(manualKeep ?: settings.keepRecent)
     var kept = 0
-    val rendered = if (scripts.isEmpty() && story == null) null
-        else parts.filter { it.purpose == PromptPurpose.History }.associateBy { it.source }
+    val positions = parts.indices.filter { parts[it].purpose == PromptPurpose.History }.associateBy { parts[it].source }
     for (message in history.asReversed()) {
         if (kept >= target) break
-        val part = if (rendered == null) PromptPart(if (message.fromUser) "user" else "assistant", message.text)
-            else rendered["消息 ${message.id}"]
+        val index = positions["消息 ${message.id}"]
+        val part = when {
+            index != null -> parts.budgetPart(index)
+            scripts.isEmpty() && story == null -> PromptPart(if (message.fromUser) "user" else "assistant",
+                message.text, purpose = if (kept == 0) PromptPurpose.History else PromptPurpose.Fixed)
+            else -> null
+        }
         if (part != null) space -= countInput(model, listOf(part)).total - overhead
         if (space < 0) break
         kept++

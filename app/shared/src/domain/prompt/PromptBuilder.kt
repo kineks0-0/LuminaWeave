@@ -27,6 +27,24 @@ internal data class PromptPart(
     val label get() = if (speaker.isBlank() || speaker == roleLabel) roleLabel else "$roleLabel · $speaker"
 }
 
+/** 按最终消息顺序划分历史，深度插入的世界书留在标签外。 */
+internal fun List<PromptPart>.modelMessages(): List<PromptPart> {
+    if (none { it.purpose == PromptPurpose.History }) return this
+    return buildList {
+        var inHistory = false
+        for (part in this@modelMessages) {
+            val history = part.purpose == PromptPurpose.History
+            if (history != inHistory) add(if (history) historyStart else historyEnd)
+            add(part)
+            inHistory = history
+        }
+        if (inHistory) add(historyEnd)
+    }
+}
+
+private val historyStart = PromptPart("system", "<对话历史>", "聊天历史")
+private val historyEnd = PromptPart("system", "</对话历史>", "聊天历史")
+
 internal data class RequestScope(val branch: Int, val preset: String, val endpoint: String, val model: String)
 internal data class RequestSnapshot(
     val node: Int, val sentAt: Long, val parts: List<PromptPart>, val scope: RequestScope? = null

@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.withStyle
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 /** 一条请求消息显示一次，保留正文中的换行和空白。预设示例未绑定服务，显示合成时的角色。 */
@@ -24,7 +25,7 @@ internal fun ModelInput(parts: List<PromptPart>, modifier: Modifier = Modifier, 
         if (protocol != null) item {
             Text(protocol.label, Modifier.padding(top = RowPadding), style = SectionTextStyle)
         }
-        items(parts) { part ->
+        items(parts.modelMessages()) { part ->
             val role = protocol?.inputRole(part.role) ?: part.role
             val message = buildAnnotatedString {
                 withStyle(SpanStyle(color = Muted, fontFamily = FontFamily.Monospace, fontSize = NoteTextStyle.fontSize)) {

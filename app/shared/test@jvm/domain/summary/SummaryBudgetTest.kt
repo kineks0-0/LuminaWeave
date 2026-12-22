@@ -2,6 +2,8 @@ package io.github.kineks0_0.luminaweave.domain.summary
 
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
+import io.github.kineks0_0.luminaweave.domain.llm.budgetPart
+import io.github.kineks0_0.luminaweave.domain.llm.countInput
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import kotlin.test.*
 
@@ -12,10 +14,13 @@ class SummaryBudgetTest {
     fun eitherLimitTriggersOneCompressionBeforeHistoryIsTruncated() {
         fun check(count: Int, total: Int): Int {
             val history = List(minOf(count, 100)) { ChatMessage(it + 1, it, false, "文") }
-            val fixed = PromptPart("system", "设".repeat(total - 7 - history.size * 5))
-            val parts = listOf(fixed) + history.map { PromptPart("assistant", it.text, purpose = PromptPurpose.History) }
+            val messages = history.map { PromptPart("assistant", it.text, "消息 ${it.id}", purpose = PromptPurpose.History) }
+            val overhead = countInput(model, listOf(PromptPart("system", "")) + messages).total
+            val parts = listOf(PromptPart("system", "设".repeat(total - overhead))) + messages
             val budget = PromptInput(history = history).checkBudget(parts, model, model, count)
             assertEquals(total, budget.tokens.total)
+            val base = countInput(model, emptyList()).total
+            assertEquals(total, base + parts.indices.sumOf { countInput(model, listOf(parts.budgetPart(it))).total - base })
             return budget.compress
         }
         assertEquals(0, check(99, 7999))

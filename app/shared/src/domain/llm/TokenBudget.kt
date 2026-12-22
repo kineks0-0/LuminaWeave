@@ -1,6 +1,8 @@
 package io.github.kineks0_0.luminaweave.domain.llm
 
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
+import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
 import io.github.kineks0_0.luminaweave.platform.getPlatform
 
 // 仅在服务和模型目录都未提供容量时使用。
@@ -56,18 +58,26 @@ internal fun tokenResource(model: String, selected: String? = null): TokenResour
 
 internal data class TokenCount(val total: Int, val encoding: String?)
 
+/** 逐条统计时，把每段历史的两条系统消息都计入末条，倒序保留历史时也只计一次。 */
+internal fun List<PromptPart>.budgetPart(index: Int): PromptPart {
+    val part = this[index]
+    return if (part.purpose == PromptPurpose.History && getOrNull(index + 1)?.purpose == PromptPurpose.History)
+        part.copy(purpose = PromptPurpose.Fixed) else part
+}
+
 internal fun countInput(model: ChatModel?, parts: List<PromptPart>) =
     countInput(model?.modelId.orEmpty(), parts, model?.tokenizer)
 
 internal fun countInput(model: String, parts: List<PromptPart>, selected: String? = null): TokenCount {
+    val messages = parts.modelMessages()
     // 聊天格式的开销按每次请求 3 个、每条消息 4 个 Token 预留。
-    val overhead = 3 + 4 * parts.size
+    val overhead = 3 + 4 * messages.size
     val resource = tokenResource(model, selected)
     if (resource != null) {
-        val content = Tokenizers.count(resource, parts)
+        val content = Tokenizers.count(resource, messages)
         if (content != null) return TokenCount(overhead + content, resource.id)
     }
-    return TokenCount(overhead + parts.sumOf { estimateText(it.text) }, null)
+    return TokenCount(overhead + messages.sumOf { estimateText(it.text) }, null)
 }
 
 // ASCII 每四个字符估一个 Token，其他字符按 UTF-16 代码单元计数。

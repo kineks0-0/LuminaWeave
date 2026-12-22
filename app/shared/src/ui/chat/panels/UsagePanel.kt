@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.domain.llm.countInput
+import io.github.kineks0_0.luminaweave.domain.llm.budgetPart
 import io.github.kineks0_0.luminaweave.domain.prompt.fragments
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
@@ -29,7 +30,7 @@ internal fun UsagePanel(state: AppState, go: (Panel?) -> Unit) {
     val usage by produceState<List<Int>?>(null, parts, model, Tokenizers.revision) {
         value = withContext(Dispatchers.Default) {
             val fixed = countInput(model, emptyList()).total
-            parts.map { countInput(model, listOf(it)).total - fixed } + fixed
+            parts.indices.map { countInput(model, listOf(parts.budgetPart(it))).total - fixed } + fixed
         }
     }
     val counts = usage ?: return
