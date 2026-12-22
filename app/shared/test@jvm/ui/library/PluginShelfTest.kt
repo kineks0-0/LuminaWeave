@@ -36,7 +36,8 @@ class PluginShelfTest {
             val tavern = assertNotNull(state.plugins.frontend)
             assertEquals("内置Kotlin·${shelf.version}", subtitle(shelf.name))
             assertEquals("内置JS·${tavern.version}", subtitle(tavern.name))
-            for (name in listOf("酒馆兼容", "角色书架", "剧情阅读")) {
+            assertEquals(ToggleableState.On, toggle("酒馆兼容")[SemanticsProperties.ToggleableState])
+            for (name in listOf("角色书架", "剧情阅读")) {
                 assertEquals(ToggleableState.Off, toggle(name)[SemanticsProperties.ToggleableState])
             }
             toggle("角色书架")[SemanticsActions.OnClick].action!!()

@@ -133,9 +133,8 @@ class DisplayPreferencesTest {
     fun streamingAnimationAndSmoothStreamingPersistAcrossRestart() = withDatabase { path ->
         reopen(path) { state ->
             assertEquals(StreamingAnimation.Fade, state.streamingAnimation)
-            assertFalse(state.smoothStreaming)
+            assertTrue(state.smoothStreaming)
             state.changeStreamingAnimation(StreamingAnimation.Typewriter)
-            state.changeSmoothStreaming(true)
         }
         reopen(path) { state ->
             assertEquals(StreamingAnimation.Typewriter, state.streamingAnimation)

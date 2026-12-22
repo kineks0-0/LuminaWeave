@@ -54,6 +54,17 @@ class AppearanceSettingsTest {
     }
 
     @Test
+    fun defaultChatColors() {
+        for (night in listOf(false, true)) {
+            val colors = StyleColors(AppearanceSettings(), night)
+            assertEquals(Color(0xff3267cb), colors.bubble(true))
+            assertEquals(Color(0xff3267cb), colors.send)
+            assertEquals(Color.White, colors.sendIcon)
+            assertEquals(Color.White, colors.text(true))
+        }
+    }
+
+    @Test
     fun overridesRespectModeAndCompositedBackground() {
         val custom = style.copy(light = mapOf(Paint.Panel to Color.Black.toArgb()))
         assertEquals(Color.Black, StyleColors(custom, false).composer)

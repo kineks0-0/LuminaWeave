@@ -56,6 +56,7 @@ class PluginPromptTest {
                 val model = ChatModel("test", "service", "test-model", 4096, 512)
                 state.configureModel(model.item(""), ChatService(model.serviceId, "测试", "http://localhost", ""), model)
                 assertFalse(state.developerMode)
+                state.plugins.enableTavern(false)
                 chat.draft = "帝都"
                 assertFalse(chat.preview.parts.any { it.purpose == PromptPurpose.WorldBook })
                 state.plugins.enableTavern(true)
@@ -92,6 +93,7 @@ class PluginPromptTest {
         state.restore()
         val plugins = state.plugins
         val chat = state.current
+        plugins.enableTavern(false)
         val adapter = PluginPackage("""{"id":"test.scan","name":"扫描","version":"1","entry":"main.js","sdk":1,
             "declarations":[{"name":"prompt.compose","purpose":"扫描提示词"}],"prompt":{"scanAfterRegex":true}}""",
             "host.onSession(() => {})")

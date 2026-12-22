@@ -13,10 +13,10 @@ import kotlin.test.*
 class SendAnimationTest {
     @Test fun selectionSurvivesRestart() = withEmptyDatabase { path ->
         reopen(path) {
-            assertEquals(SendAnimation.Rise, it.sendAnimation)
-            it.changeSendAnimation(SendAnimation.Fly)
+            assertEquals(SendAnimation.Fly, it.sendAnimation)
+            it.changeSendAnimation(SendAnimation.Rise)
         }
-        reopen(path) { assertEquals(SendAnimation.Fly, it.sendAnimation) }
+        reopen(path) { assertEquals(SendAnimation.Rise, it.sendAnimation) }
     }
 
     @Test fun flyFromExpandedEditor() {

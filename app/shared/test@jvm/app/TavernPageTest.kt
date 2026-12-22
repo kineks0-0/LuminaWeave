@@ -55,13 +55,21 @@ class TavernPageTest {
 
     @Test
     fun migrateMixedChatSwitchesOnceAndKeepOtherPluginsLocal() = withDatabase { path ->
-        reopen(path) { state -> assertTrue(state.chats.none { it.tavernEnabled }) }
+        reopen(path) { state -> assertTrue(state.chats.all { it.tavernEnabled }) }
         BundledSQLiteDriver().open(path).use { db ->
             db.execSQL("PRAGMA user_version = 13")
             db.execSQL("INSERT INTO chat_plugin VALUES(1, '${TavernCompatibility.id}', 0), (2, '${TavernCompatibility.id}', 1), (1, 'other', 1)")
         }
         reopen(path) { state ->
             assertTrue(state.chats.all { it.tavernEnabled })
+        }
+        BundledSQLiteDriver().open(path).use { db ->
+            db.prepare("SELECT enabled FROM preference WHERE name='tavernEnabled'").use { rows ->
+                assertTrue(rows.step())
+                assertEquals(1, rows.getInt(0))
+            }
+        }
+        reopen(path) { state ->
             state.plugins.enableTavern(false)
             assertTrue(state.chats.none { it.tavernEnabled })
         }
@@ -78,7 +86,7 @@ class TavernPageTest {
     @Test
     fun globalTavernAndWebPreferencesSurviveRestart() = withDatabase { path ->
         reopen(path) { state ->
-            assertFalse(state.inlinePages)
+            assertTrue(state.inlinePages)
             assertFalse(state.restrictTavernNetwork)
             assertTrue(state.plugins.tavernHelper)
             state.plugins.enableTavernHelper(false)
@@ -88,7 +96,6 @@ class TavernPageTest {
             state.changePageHeight(400..200)
             assertEquals(120..320, state.pageHeight)
             state.plugins.enableTavern(true)
-            state.changeInlinePages(true)
         }
         reopen(path) { state ->
             assertTrue(state.inlinePages)

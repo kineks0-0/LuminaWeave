@@ -9,7 +9,11 @@ import kotlin.test.*
 
 class TavernPanelTest {
     @Test
-    fun layoutDefaultsToFloatingAndSurvivesRestart() = withDatabase { path ->
+    fun layoutDefaultsToHiddenAndSurvivesRestart() = withDatabase { path ->
+        reopen(path) {
+            assertEquals(TavernPanelLayout.Hidden, it.tavernPanelLayout)
+            it.changeTavernPanelLayout(TavernPanelLayout.Floating)
+        }
         reopen(path) {
             assertEquals(TavernPanelLayout.Floating, it.tavernPanelLayout)
             it.changeTavernPanelLayout(TavernPanelLayout.Fixed)

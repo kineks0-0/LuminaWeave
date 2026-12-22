@@ -952,6 +952,7 @@ class TranscriptTest {
     @Test
     fun streamingPreviewPageSwitchesStyleAndReplaysPhases() = runBlocking {
         val state = AppState(false)
+        state.changeSmoothStreaming(false)
         ImageComposeScene(390, 760) {
             StreamingPreviewPage(state) {}
         }.use { scene ->

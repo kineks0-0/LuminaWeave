@@ -27,6 +27,8 @@ internal fun Color.foreground(): Color = when {
     else -> Color.Black
 }
 
+private val DefaultChatBlue = Color(0xff3267cb)
+
 internal class StyleColors(val settings: AppearanceSettings, val night: Boolean) {
     private val custom = settings.overrides(night)
     private val base = if (night) Color.Black else Color(0xfffcfcfc)
@@ -38,7 +40,7 @@ internal class StyleColors(val settings: AppearanceSettings, val night: Boolean)
     val panel = chosen(Paint.Panel, tint(if (night) Color(0xff171717) else Color.White, .065f))
     val ink = page.foreground()
     val button = chosen(Paint.Button, seed?.let { if (night) lerp(it, Color.White, .36f) else it } ?: ink)
-    val send = chosen(Paint.Send, button)
+    val send = chosen(Paint.Send, if (seed == null && Paint.Button !in custom) DefaultChatBlue else button)
     val sendIcon = chosen(Paint.SendIcon, send.foreground())
     val soft = tint(if (night) Color(0xff2c2c2c) else Palette.Gray100, .12f)
     val selection = chosen(Paint.Selection, if (seed == null) soft else lerp(panel, seed, if (night) .48f else .32f))
@@ -47,7 +49,9 @@ internal class StyleColors(val settings: AppearanceSettings, val night: Boolean)
     val reasoningSurface = tint(if (night) Color(0xff303030) else Color.White, .05f)
     val quiet = tint(if (night) Color(0xff212121) else Palette.Gray50, .06f)
 
-    fun bubble(user: Boolean) = if (user) chosen(Paint.Mine, tint(soft, .10f)) else chosen(Paint.Reply, quiet)
+    fun bubble(user: Boolean) = if (user) {
+        chosen(Paint.Mine, if (seed == null) DefaultChatBlue else tint(soft, .10f))
+    } else chosen(Paint.Reply, quiet)
     fun fill(user: Boolean): Color {
         val spec = settings.bubble(user)
         return if (spec.enabled) bubble(user).copy(alpha = spec.opacity / 100f) else Color.Transparent

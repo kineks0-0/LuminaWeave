@@ -182,7 +182,7 @@ internal class AppState(
         }
     }
 
-    var inlinePages by mutableStateOf(false)
+    var inlinePages by mutableStateOf(true)
         private set
     fun changeInlinePages(enabled: Boolean) {
         inlinePages = enabled
@@ -218,7 +218,7 @@ internal class AppState(
         appearance = value
         store?.preference("appearance", value.ordinal)
     }
-    var sendAnimation by mutableStateOf(SendAnimation.Rise)
+    var sendAnimation by mutableStateOf(SendAnimation.Fly)
         private set
     fun changeSendAnimation(value: SendAnimation) {
         sendAnimation = value
@@ -242,13 +242,13 @@ internal class AppState(
         hideCompletedReasoning = enabled
         store?.preference("hideCompletedReasoning", enabled)
     }
-    var smoothStreaming by mutableStateOf(false)
+    var smoothStreaming by mutableStateOf(true)
         private set
     fun changeSmoothStreaming(enabled: Boolean) {
         smoothStreaming = enabled
         store?.preference("smoothStreaming", enabled)
     }
-    var tavernPanelLayout by mutableStateOf(TavernPanelLayout.Floating)
+    var tavernPanelLayout by mutableStateOf(TavernPanelLayout.Hidden)
         private set
     fun changeTavernPanelLayout(layout: TavernPanelLayout) {
         tavernPanelLayout = layout
@@ -440,12 +440,12 @@ internal class AppState(
         inlinePages = saved.inlinePages
         restrictTavernNetwork = saved.restrictTavernNetwork
         pageHeight = saved.pageHeight
-        sendAnimation = SendAnimation.entries.getOrNull(saved.sendAnimation) ?: SendAnimation.Rise
+        sendAnimation = SendAnimation.entries.getOrNull(saved.sendAnimation) ?: SendAnimation.Fly
         streamingAnimation = StreamingAnimation.entries.getOrNull(saved.streamingAnimation) ?: StreamingAnimation.Fade
         collapseReasoning = saved.collapseReasoning
         hideCompletedReasoning = saved.hideCompletedReasoning
         smoothStreaming = saved.smoothStreaming
-        tavernPanelLayout = TavernPanelLayout.entries.getOrNull(saved.tavernPanelLayout) ?: TavernPanelLayout.Floating
+        tavernPanelLayout = TavernPanelLayout.entries.getOrNull(saved.tavernPanelLayout) ?: TavernPanelLayout.Hidden
         streamingFollow = StreamingFollow.entries.getOrNull(saved.streamingFollow) ?: StreamingFollow.Spring
         if (saved.initial) {
             chats.add(newChat(library.roles.first()))

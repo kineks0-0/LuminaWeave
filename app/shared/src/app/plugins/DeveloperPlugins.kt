@@ -46,7 +46,7 @@ internal class DeveloperPlugins(
 
     fun prompt(chat: Conversation) = selected(chat)?.plugin?.localPrompt
 
-    var tavernEnabled by mutableStateOf(false)
+    var tavernEnabled by mutableStateOf(true)
         private set
 
     var tavernHelper by mutableStateOf(true)

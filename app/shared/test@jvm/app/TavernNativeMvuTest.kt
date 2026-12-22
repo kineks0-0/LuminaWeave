@@ -9,6 +9,7 @@ import kotlin.test.*
 
 class TavernNativeMvuTest {
     private suspend fun AppState.enableMvu() {
+        plugins.enableTavern(false)
         val plugin = plugins.installed.single { it.id == MvuPlugin.id }
         plugins.enable(plugin, true)
         plugins.setOverride(plugin, current, true)
