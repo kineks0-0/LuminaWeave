@@ -17,7 +17,6 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.kineks0_0.luminaweave.app.AppState
-import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.domain.llm.TokenCount
 import io.github.kineks0_0.luminaweave.domain.llm.countInput
@@ -41,16 +40,11 @@ private enum class PreviewView(val title: String) {
 }
 
 @Composable
-internal fun PromptPreview(state: AppState, close: () -> Unit) {
+internal fun promptPreviewContent(state: AppState, close: () -> Unit): (@Composable () -> Unit)? {
     val chat = state.current
     val initialTarget = remember(chat) { state.previewSource ?: -1 }
     LaunchedEffect(chat) { state.previewSource = null }
-    PromptPreview(chat, state.developerMode, initialTarget, close)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun PromptPreview(chat: Conversation, developer: Boolean, initialTarget: Int = -1, close: () -> Unit) {
+    val developer = state.developerMode
     var full by remember { mutableStateOf(false) }
     var history by remember(chat) { mutableStateOf(false) }
     var sources by remember { mutableStateOf(initialTarget >= 0) }
@@ -132,7 +126,10 @@ internal fun PromptPreview(chat: Conversation, developer: Boolean, initialTarget
                         MessageBody(part, fragment, header, sources, target == index)
                     }
                 }
-                if (initialTarget >= 0) TextButton(close, Modifier.fillMaxWidth()) { Text("返回修改") }
+                if (initialTarget >= 0) TextButton({
+                    full = false
+                    close()
+                }, Modifier.fillMaxWidth()) { Text("返回修改") }
             }
             PreviewView.ModelInput -> {
                 val protocol = if (history) ServiceProtocol.forEndpoint(chat.lastRequest?.scope?.endpoint)
@@ -170,11 +167,10 @@ internal fun PromptPreview(chat: Conversation, developer: Boolean, initialTarget
                 Column(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize().padding(horizontal = ChatInset, vertical = 10.dp), content = content)
             }
         }
-    } else {
-        val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-        PanelSheet(onDismissRequest = close, sheetState = sheet) {
-            Column(Modifier.fillMaxWidth().fillMaxHeight(.84f).padding(horizontal = ChatInset), content = content)
-        }
+        return null
+    }
+    return {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.84f).padding(horizontal = ChatInset), content = content)
     }
 }
 

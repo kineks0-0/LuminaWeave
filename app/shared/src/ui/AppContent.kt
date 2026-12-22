@@ -300,11 +300,9 @@ internal fun AppContent(
                 else -> Unit
             }
         }
-        if (panel != null && detail == null) {
-            PanelContent { ChatPanel(state, panel) { next ->
-                if (panel == Panel.Welcome) onWelcomeClosed()
-                state.panel = next
-            } }
+        ChatPanel(state, panel.takeIf { detail == null }) { next ->
+            if (panel == Panel.Welcome) onWelcomeClosed()
+            state.panel = next
         }
         DetailOverlay(state.characterDraft) { CharacterEditor(state, it) }
         DetailOverlay(state.bookId) { BookPage(state, it) }

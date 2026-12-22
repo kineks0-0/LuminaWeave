@@ -44,6 +44,7 @@ internal fun ServiceForm(
     model: ChatModel? = state.editingModel,
     mode: ServiceMode = ServiceMode.Picker,
     sources: ModelSources = rememberModelSources(state),
+    back: (() -> Unit)? = null,
     done: () -> Unit
 ) {
     val showConnection = mode != ServiceMode.Model || service?.needsKey == true
@@ -69,7 +70,7 @@ internal fun ServiceForm(
     if (mode != ServiceMode.Connection) LaunchedEffect(state) { state.loadCatalog() }
 
     Column(verticalArrangement = Arrangement.spacedBy(RowPadding)) {
-        if (mode == ServiceMode.Picker) PanelTitle(if (model == null) "添加模型服务" else "编辑模型")
+        if (mode == ServiceMode.Picker) PanelTitle(if (model == null) "添加模型服务" else "编辑模型", back)
         if (showConnection) {
             MenuSetting("接口协议", protocol.label) {
                 for (option in if (canUseImages) ServiceProtocol.entries else ServiceProtocol.chatProtocols) {

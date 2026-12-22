@@ -1,7 +1,10 @@
 package io.github.kineks0_0.luminaweave.ui.chat.panels
 
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -14,15 +17,17 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import kotlinx.coroutines.launch
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.ui.art.WallpaperPanel
+import io.github.kineks0_0.luminaweave.ui.components.FadeThrough
+import io.github.kineks0_0.luminaweave.ui.components.motionTween
 import io.github.kineks0_0.luminaweave.ui.components.UnsupportedRow
 import io.github.kineks0_0.luminaweave.ui.components.CheckRow
 import io.github.kineks0_0.luminaweave.ui.components.Action
@@ -41,35 +46,51 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ChatPanel(state: AppState, panel: Panel, go: (Panel?) -> Unit) {
-    if (panel == Panel.Preview) {
-        PromptPreview(state) { go(null) }
-        return
+internal fun ChatPanel(state: AppState, target: Panel?, go: (Panel?) -> Unit) {
+    var history by remember { mutableStateOf(emptyList<Panel>()) }
+    val pages = if (target == null || target == history.lastOrNull()) history
+        else history.takeWhile { it != target } + target
+    val panel = pages.lastOrNull() ?: return
+    val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    if (target != null) {
+        SideEffect { history = pages }
+    } else {
+        LaunchedEffect(sheet) {
+            if (sheet.isVisible) sheet.hide()
+            history = emptyList()
+        }
     }
-    val pickingModel = panel == Panel.Model
-    val sheet = if (pickingModel) rememberBottomSheetState(SheetValue.Hidden)
-        else rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    val expansion = if (pickingModel) rememberSheetExpansion(sheet) else null
+    val previous = pages.getOrNull(pages.lastIndex - 1)
+    val back: (() -> Unit)? = previous?.let { { go(it) } }
+    PanelContent { ChatSheet(state, panel, sheet, back, go) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatSheet(
+    state: AppState, panel: Panel, sheet: SheetState, back: (() -> Unit)?, go: (Panel?) -> Unit
+) {
+    val transition = updateTransition(panel)
+    val preview = if (panel == Panel.Preview || transition.currentState == Panel.Preview) {
+        promptPreviewContent(state, back ?: { go(null) }) ?: return
+    } else null
+    val expansion = rememberSheetExpansion(sheet)
     ModalBottomSheet(
         onDismissRequest = { go(null) },
         sheetState = sheet,
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !pickingModel),
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = back == null),
         containerColor = PanelSurface,
         scrimColor = OverlayScrim,
-        dragHandle = { ChatSheetHandle(expansion) }
+        dragHandle = { ChatSheetHandle(expansion.takeIf { panel == Panel.Model }) }
     ) {
-        val limit = if (expansion != null) {
-            val scope = rememberCoroutineScope()
+        if (back != null) {
             NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = true) {
-                scope.launch {
-                    sheet.hide()
-                    go(null)
-                }
+                back()
             }
-            Modifier.heightIn(max = expansion.contentHeight()).nestedScroll(expansion)
-        } else Modifier
-        Column(limit.verticalScroll(rememberScrollState()).padding(start = PageInset, end = PageInset, bottom = PageInset)) {
-            when (panel) {
+        }
+        transition.ChatSheetPages(expansion, preview) { page ->
+            val pageBack = remember(page) { back }
+            when (page) {
                 Panel.Welcome -> {
                     Text("连接聊天模型", Modifier.padding(top = 11.dp), style = LocalTextStyle.current.merge(WelcomeTitleStyle))
                     Spacer(Modifier.height(26.dp))
@@ -78,7 +99,7 @@ internal fun ChatPanel(state: AppState, panel: Panel, go: (Panel?) -> Unit) {
                         Text("暂时跳过", style = LocalTextStyle.current.merge(SubheadingStyle))
                     }
                 }
-                Panel.Model -> ModelPicker(state, go)
+                Panel.Model -> ModelPicker(state, go, pageBack)
                 Panel.SummaryModel -> MemoryModelPicker(state, "记忆压缩模型", state.library.summaryModel) {
                     state.selectSummaryModel(it)
                     go(null)
@@ -95,7 +116,7 @@ internal fun ChatPanel(state: AppState, panel: Panel, go: (Panel?) -> Unit) {
                 }
                 Panel.Memory -> MemoryPanel(state, go)
                 Panel.Usage -> UsagePanel(state, go)
-                Panel.Service -> ServiceForm(state) { go(null) }
+                Panel.Service -> ServiceForm(state, back = pageBack) { go(null) }
                 Panel.Persona -> PersonaPicker(state, go)
                 Panel.Books -> ChatBooksPanel(state) { go(Panel.Options) }
                 Panel.Regex -> {
@@ -130,7 +151,7 @@ internal fun ChatPanel(state: AppState, panel: Panel, go: (Panel?) -> Unit) {
                 Panel.Preset -> PresetPicker(state, go)
                 Panel.Opening -> {
                     val chat = state.current
-                    PanelTitle("切换开场白") { go(Panel.Options) }
+                    PanelTitle("切换开场白", pageBack)
                     for (opening in chat.openings) {
                         Row(Modifier.fillMaxWidth().clickable {
                             chat.selectOpening(opening)
@@ -152,8 +173,27 @@ internal fun ChatPanel(state: AppState, panel: Panel, go: (Panel?) -> Unit) {
             }
         }
     }
-    if (pickingModel && sheet.hasExpandedState) {
-        LaunchedEffect(sheet) { sheet.expand() }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Transition<Panel>.ChatSheetPages(
+    expansion: SheetExpansion,
+    preview: (@Composable () -> Unit)?, content: @Composable (Panel) -> Unit
+) {
+    val sizeSpec = motionTween<IntSize>(TransitionMillis)
+    FadeThrough(Modifier.fillMaxWidth(), sizeTransform = SizeTransform { _, _ -> sizeSpec }) { page ->
+        if (page == Panel.Preview) {
+            preview?.invoke()
+            return@FadeThrough
+        }
+        val limit = if (page == Panel.Model) {
+            Modifier.heightIn(max = expansion.contentHeight()).nestedScroll(expansion)
+        } else Modifier
+        val scroll = rememberScrollState()
+        Column(limit.verticalScroll(scroll).padding(start = PageInset, end = PageInset, bottom = PageInset)) {
+            content(page)
+        }
     }
 }
 

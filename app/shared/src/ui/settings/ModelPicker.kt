@@ -16,10 +16,10 @@ import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.SectionTextStyle
 
 @Composable
-internal fun ModelPicker(state: AppState, go: (Panel?) -> Unit) {
+internal fun ModelPicker(state: AppState, go: (Panel?) -> Unit, back: (() -> Unit)?) {
     val settings = state.tab == Tab.Settings
     val selected = state.library.models[if (settings) 0 else state.current.id]
-    PanelTitle(if (settings) "聊天模型" else "选择聊天模型")
+    PanelTitle(if (settings) "聊天模型" else "选择聊天模型", back)
     val current = state.library.configs[selected]
     if (current != null) EffortSlider(current.thinking) { state.setChatEffort(current.id, it) }
     ConfiguredModels(state.library, selected, chatPicker = true) { service, model ->

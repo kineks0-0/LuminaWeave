@@ -31,7 +31,10 @@ internal fun <T> FadeThrough(target: T, modifier: Modifier = Modifier, content: 
 }
 
 @Composable
-internal fun <T> Transition<T>.FadeThrough(modifier: Modifier, fromDrawer: Boolean = false, content: @Composable (T) -> Unit) {
+internal fun <T> Transition<T>.FadeThrough(
+    modifier: Modifier, fromDrawer: Boolean = false, sizeTransform: SizeTransform? = null,
+    content: @Composable (T) -> Unit
+) {
     val scale = LocalMotionScale.current
     AnimatedContent(modifier, transitionSpec = {
         if (fromDrawer) {
@@ -40,7 +43,7 @@ internal fun <T> Transition<T>.FadeThrough(modifier: Modifier, fromDrawer: Boole
         }
         val delay = (TransitionMillis - FeedbackMillis) * scale
         val enter = fadeIn(tween(FeedbackMillis * scale, delay)) + scaleIn(tween(FeedbackMillis * scale, delay), initialScale = .985f)
-        (enter togetherWith fadeOut(tween(PressMillis * scale))).using(null)
+        (enter togetherWith fadeOut(tween(PressMillis * scale))).using(sizeTransform)
     }) { content(it) }
 }
 
