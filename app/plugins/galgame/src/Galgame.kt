@@ -1,0 +1,98 @@
+package io.github.kineks0_0.luminaweave.plugins
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import io.github.kineks0_0.luminaweave.sdk.*
+import kotlinx.serialization.json.*
+
+object Galgame : ChatPlugin, OutputPlugin {
+    override val id = "luminaweave.visual-novel"
+    override val name = "剧情阅读"
+    override val chatTitle = "视觉小说"
+    override val replyTitle = "对白卡片"
+    override val optional = setOf("luminaweave.mvu")
+    override val scene = "以当前角色的视角接续眼前的场景，结合上一轮动作和对白，不替用户决定行动。"
+
+    override fun fields() = listOf(OutputField("choices 为两个方向不同、各不超过十二字的用户行动，结合本轮剧情创作。",
+        buildJsonObject { putJsonArray("choices") { add("进去查看"); add("留在门口等候") } }))
+
+    fun choices(data: JsonObject): List<String> = (data["choices"] as? JsonArray)?.mapNotNull {
+        (it as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
+    }?.takeIf { it.size == 2 } ?: emptyList()
+
+    override fun receive(field: OutputField, data: JsonObject) = data.takeIf { choices(it).distinct().size == 2 }
+
+    @Composable
+    private fun Choices(line: Dialogue, choose: (String) -> Unit) {
+        val options = remember(line.extension) {
+            line.extension?.let { runCatching { choices(Json.parseToJsonElement(it).jsonObject) }.getOrNull() }.orEmpty()
+        }
+        if (options.isEmpty()) return
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            options.forEach { option ->
+                FilledTonalButton({ choose(option) }, Modifier.weight(1f)) { Text(option) }
+            }
+        }
+    }
+
+    @Composable
+    override fun Reply(line: Dialogue, portrait: @Composable (Modifier) -> Unit, choose: (String) -> Unit) {
+        Card {
+            portrait(Modifier.fillMaxWidth().height(164.dp))
+            Column(Modifier.padding(16.dp)) {
+                Text(line.text, style = MaterialTheme.typography.bodyLarge)
+                Choices(line, choose)
+            }
+        }
+    }
+
+    @Composable
+    override fun Chat(
+        session: PluginSession, count: Int, line: (Int) -> Dialogue, busy: Boolean, portrait: @Composable (Modifier) -> Unit,
+        panel: @Composable (Int) -> Unit, choose: (Int, String) -> Unit, branches: () -> Unit,
+        original: (Int) -> Unit, send: () -> Unit
+    ) {
+        var index by remember(session.branchId, count) { mutableIntStateOf(count - 1) }
+        val page = line(index)
+        var hidden by remember { mutableStateOf(false) }
+        val ink = Color(0xff161b28)
+        Box(Modifier.fillMaxSize()) {
+            portrait(Modifier.matchParentSize())
+            Surface(color = ink.copy(alpha = .68f), contentColor = Color.White, shape = MaterialTheme.shapes.extraLarge,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) {
+                Row {
+                    TextButton(branches) { Text("分支", color = Color.White) }
+                    TextButton({ original(index) }) { Text("原文", color = Color.White) }
+                    TextButton({ hidden = !hidden }) { Text(if (hidden) "显示对白" else "隐藏对白", color = Color.White) }
+                }
+            }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.78f),
+                verticalArrangement = Arrangement.Bottom) {
+                panel(index)
+                if (!hidden) Column(Modifier.weight(1f, fill = false).fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, ink.copy(.89f), ink)))
+                    .padding(start = 18.dp, end = 18.dp, top = 42.dp)) {
+                    val scroll = key(page.id) { rememberScrollState() }
+                    LaunchedEffect(page.streaming, page.text) { if (page.streaming) scroll.scrollTo(scroll.maxValue) }
+                    Text(page.text, Modifier.weight(1f, fill = false).verticalScroll(scroll),
+                        color = Color.White, style = MaterialTheme.typography.titleMedium)
+                    if (!busy) Choices(page) { choose(index, it) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({ index-- }, enabled = index > 0) { Text("上一幕", color = Color.White.copy(if (index > 0) 1f else .4f)) }
+                        Text("${index + 1} / $count", color = Color.White)
+                        if (index < count - 1) TextButton({ index++ }) { Text("下一幕", color = Color.White) }
+                        else TextButton(send, enabled = !busy) { Text(if (busy) "生成中" else "继续", color = Color.White) }
+                    }
+                }
+            }
+        }
+    }
+}

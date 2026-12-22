@@ -1,0 +1,13 @@
+product:
+  type: kmp/lib
+  platforms: [ jvm, android ]
+
+dependencies:
+  - $compose.runtime
+  - $compose.ui
+  - $compose.foundation
+  - $compose.material3
+  - org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0
+
+settings:
+  compose: enabled

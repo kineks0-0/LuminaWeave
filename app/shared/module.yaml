@@ -3,6 +3,11 @@ product:
   platforms: [ jvm, android ]
 
 dependencies:
+  - //plugin-sdk
+  - //plugins/role-shelf
+  - //plugins/galgame
+  - //plugins/mvu
+  - //plugins/memory
   - $compose.runtime
   - $compose.foundation
   - $compose.material3

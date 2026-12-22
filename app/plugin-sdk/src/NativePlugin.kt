@@ -1,0 +1,80 @@
+package io.github.kineks0_0.luminaweave.sdk
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import kotlinx.serialization.json.JsonObject
+
+interface NativePlugin {
+    val id: String
+    val name: String
+    val required: Set<String> get() = emptySet()
+    val optional: Set<String> get() = emptySet()
+
+    @Composable fun Settings(storage: PluginStorage) {}
+    @Composable fun Panel(session: PluginSession) {}
+}
+
+interface PluginCache {
+    suspend fun read(id: String, input: String, messageId: Int? = null): String?
+    suspend fun write(id: String, input: String, content: String, messageId: Int? = null)
+}
+
+data class Book(val id: String, val name: String)
+
+interface HomePlugin : NativePlugin {
+    @Composable
+    fun Home(books: List<Book>, cover: @Composable (String, Modifier) -> Unit, open: (String) -> Unit)
+}
+
+data class Dialogue(
+    val id: Int, val text: String, val extension: String?, val streaming: Boolean,
+    val variables: JsonObject? = null,
+    val extensions: Map<String, String> = emptyMap()
+)
+
+data class Message(
+    val id: Int, val revision: Int, val fromUser: Boolean, val text: String,
+    val extensions: Map<String, String> = emptyMap()
+)
+
+interface PluginSession {
+    val chatId: Int
+    val branchId: Int
+    val size: Int
+    val storage: PluginStorage
+    fun message(index: Int): Message
+}
+
+interface ChatPlugin : NativePlugin {
+    val chatTitle: String
+    val replyTitle: String
+    val scene: String get() = ""
+
+    @Composable
+    fun Reply(line: Dialogue, portrait: @Composable (Modifier) -> Unit, choose: (String) -> Unit)
+
+    @Composable
+    fun Chat(
+        session: PluginSession, count: Int, line: (Int) -> Dialogue, busy: Boolean, portrait: @Composable (Modifier) -> Unit,
+        panel: @Composable (Int) -> Unit, choose: (Int, String) -> Unit, branches: () -> Unit,
+        original: (Int) -> Unit, send: () -> Unit
+    )
+}
+
+sealed interface RequestGroup {
+    data object Default : RequestGroup
+    data class Named(val name: String) : RequestGroup
+    data object Separate : RequestGroup
+}
+
+data class OutputField(
+    val instruction: String, val example: JsonObject, val group: RequestGroup = RequestGroup.Default,
+    val key: String = "", val history: Int = 2
+)
+
+interface OutputPlugin : NativePlugin {
+    fun fields(): List<OutputField> = emptyList()
+    fun fields(session: PluginSession, input: String): List<OutputField> = fields()
+    suspend fun completed(session: PluginSession) {}
+    fun receive(field: OutputField, data: JsonObject): JsonObject?
+}

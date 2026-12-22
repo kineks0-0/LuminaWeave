@@ -1,4 +1,9 @@
 modules:
   - androidApp
   - desktopApp
+  - plugin-sdk
+  - plugins/galgame
+  - plugins/memory
+  - plugins/mvu
+  - plugins/role-shelf
   - shared
