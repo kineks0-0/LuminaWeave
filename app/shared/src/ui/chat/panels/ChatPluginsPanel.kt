@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.chat.panels
 
 import androidx.compose.foundation.layout.*
+import io.github.kineks0_0.luminaweave.sdk.ChatPlugin
 import io.github.kineks0_0.luminaweave.sdk.MemoryPlugin
 import io.github.kineks0_0.luminaweave.ui.settings.MemoryPanel
 import androidx.compose.material3.*
@@ -71,7 +72,19 @@ internal fun ChatPluginsPanel(state: AppState, back: () -> Unit) {
         if (plugins.active(plugin, chat)) {
             plugin.native?.let { it.Panel(plugins.native.session(it, chat, chat.active, chat.messages.toList())) }
             if (plugin.requests.isNotEmpty()) key(plugin, chat.active) { PluginRequests(state, plugin) }
-            for ((slot, label) in plugin.views) {
+            if (plugin.native is ChatPlugin) {
+                val modes = listOf(null, SelectedView(plugin, ViewSlot.Reply), SelectedView(plugin, ViewSlot.Chat))
+                val selectedMode = modes.indexOf(plugins.selected(chat))
+                val index = selectedMode.coerceAtLeast(0)
+                val inactiveLabel = if (selectedMode < 0) "未使用" else "普通对话"
+                SegmentedTabs(index, modes.size.toFloat()) {
+                    modes.forEachIndexed { i, view ->
+                        SegmentTab(view?.label ?: inactiveLabel, i == index) {
+                            if (i != index) plugins.select(chat, view)
+                        }
+                    }
+                }
+            } else for ((slot, label) in plugin.views) {
                 if (slot == ViewSlot.Home) continue
                 val view = SelectedView(plugin, slot)
                 SwitchRow(label, plugins.selected(chat) == view) {

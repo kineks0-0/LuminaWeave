@@ -1,14 +1,18 @@
 package io.github.kineks0_0.luminaweave.ui.settings
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.enableBuiltIn
 import io.github.kineks0_0.luminaweave.domain.plugin.OutputMode
+import io.github.kineks0_0.luminaweave.domain.plugin.ViewSlot
 import io.github.kineks0_0.luminaweave.plugins.Galgame
 import io.github.kineks0_0.luminaweave.sdk.Dialogue
+import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPluginsPanel
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
@@ -35,6 +39,29 @@ class NativePluginUiTest {
             repeat(30) { scene.render((it + 1) * 16_666_667L).close() }
             assertTrue(text("等待").boundsInRoot.height > 0)
             assertEquals(next, text("继续").boundsInRoot)
+        }
+    }
+
+    @Test fun storyViewsSwitchExclusivelyAndReturnToNormalChat() {
+        val state = AppState(false)
+        runBlocking {
+            state.restore()
+            state.plugins.setOverride(state.plugins.enableBuiltIn("visual-novel"), state.current, true)
+        }
+        ImageComposeScene(360, 640) { Column { ChatPluginsPanel(state) {} } }.use { scene ->
+            var frame = 0L
+            val modes = mapOf("普通对话" to null, "对白卡片" to ViewSlot.Reply, "视觉小说" to ViewSlot.Chat)
+            fun tab(name: String) = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true).single {
+                it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == name
+            }
+            scene.render(frame++).close()
+            assertTrue(tab("普通对话").config[SemanticsProperties.Selected])
+            for (label in listOf("对白卡片", "视觉小说", "对白卡片", "普通对话")) {
+                tab(label).config[SemanticsActions.OnClick].action!!()
+                repeat(3) { scene.render(frame++ * 16_666_667L).close() }
+                assertEquals(modes.getValue(label), state.plugins.selected(state.current)?.slot)
+                assertEquals(listOf(label), modes.keys.filter { tab(it).config[SemanticsProperties.Selected] })
+            }
         }
     }
 
