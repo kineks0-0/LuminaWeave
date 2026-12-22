@@ -46,7 +46,7 @@ internal fun RequestDetails(payload: String, trace: RequestTrace?, inMs: Boolean
     val raw = when (tab) {
         0 -> payload
         1 -> trace?.request
-        else -> if (hasReply && responseTab == 0) trace?.reply else trace?.response
+        else -> if (hasReply && responseTab == 0) trace.reply else trace?.response
     }
     if (raw.isNullOrEmpty()) {
         Text(if (trace == null) "原始数据已清除" else "未收到数据", style = NoteTextStyle, color = Muted)

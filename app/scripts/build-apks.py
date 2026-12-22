@@ -16,7 +16,7 @@ MODULE = Path("androidApp/module.yaml")
 
 
 def build(project, version, variant, abis):
-    wrapper = APP / ("kotlin.bat" if os.name == "nt" else "kotlin")
+    wrapper = project / ("kotlin.bat" if os.name == "nt" else "kotlin")
     subprocess.run([wrapper, "build", "-m", "androidApp", "-p", "android", "-v", "release"],
                    cwd=project, check=True)
     apk = project / "build/tasks/_androidApp_buildAndroidRelease/gradle-project-release.apk"
@@ -40,10 +40,10 @@ def main():
     # Keep ABI filtering isolated from the working tree and normal debug builds.
     with tempfile.TemporaryDirectory() as directory:
         project = Path(directory)
-        for module in ("androidApp", "shared", "desktopApp"):
+        for module in ("androidApp", "desktopApp", "plugin-sdk", "plugins", "shared"):
             shutil.copytree(APP / module, project / module, copy_function=shutil.copyfile)
-        for name in ("project.yaml", "libs.versions.toml", "key.properties"):
-            shutil.copyfile(APP / name, project / name)
+        for name in ("project.yaml", "libs.versions.toml", "key.properties", "kotlin", "kotlin.bat"):
+            shutil.copy(APP / name, project / name)
         (project / MODULE).write_text(config.replace("  android:\n", "  android:\n    abiFilters: [ arm64-v8a ]\n", 1))
         build(project, version, "arm64-v8a", {"arm64-v8a"})
 
