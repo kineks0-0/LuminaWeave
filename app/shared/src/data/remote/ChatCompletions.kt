@@ -252,14 +252,14 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
         val settings = OpenAIClientSettings(baseUrl = service.url,
             chatCompletionsPath = ServiceProtocol.ChatCompletions.path, responsesAPIPath = ServiceProtocol.Responses.path)
         var receivedText = false
-        fun deliver(text: String) {
-            receivedText = true
-            onText(text)
-        }
-
         var retryCount = 0
         while (true) {
             val diagnostics = if (report != null) ReplyDiagnostics(service.protocol, model.modelId, level) else null
+            fun deliver(text: String) {
+                receivedText = true
+                diagnostics?.reply?.append(text)
+                onText(text)
+            }
             try {
                 transport(onSent, diagnostics).use { http ->
                     val transport = http.koogClient(service)

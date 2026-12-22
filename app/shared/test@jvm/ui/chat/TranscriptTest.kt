@@ -100,7 +100,7 @@ class TranscriptTest {
         state.current.active.messages.add(ChatMessage(1, 0, false, "回复", extensions = mapOf(DiagnosticsOwner to details)))
         state.changeDeveloperMode(true)
         val raw = """{"model":"test"}"""
-        state.current.requestLog()!![state.current.id, 1] = RequestTrace(details.payload, raw, "data: first\ndata: second")
+        state.current.requestLog()!![state.current.id, 1] = RequestTrace(details.payload, raw, "data: first\ndata: second", "完整正文")
         var copied: String? = null
         val clipboard = object : ClipboardManager {
             override fun setText(annotatedString: AnnotatedString) { copied = annotatedString.text }
@@ -139,6 +139,12 @@ class TranscriptTest {
             click("复制")
             assertEquals(raw, copied)
             click("响应")
+            assertNotNull(find("完整正文"))
+            assertNull(find("data: first"))
+            click("复制")
+            assertEquals("完整正文", copied)
+            click("原始响应")
+            assertNotNull(find("data: first"))
             val search = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                 .single { SemanticsActions.SetText in it.config }
             search.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("second"))
@@ -146,6 +152,9 @@ class TranscriptTest {
             assertNull(find("data: first"))
             click("复制匹配行")
             assertEquals("data: second", copied)
+            click("最终回复")
+            assertNotNull(find("完整正文"))
+            assertNull(find("data: second"))
             state.changeDeveloperMode(false)
             settle()
             assertNull(find("请求详情"))

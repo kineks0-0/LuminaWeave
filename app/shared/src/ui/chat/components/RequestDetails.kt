@@ -35,16 +35,24 @@ internal fun RequestDetails(payload: String, trace: RequestTrace?, inMs: Boolean
         SegmentTab("请求", tab == 1) { tab = 1 }
         SegmentTab("响应", tab == 2) { tab = 2 }
     }
+    var responseTab by remember(tab) { mutableIntStateOf(0) }
+    val hasReply = !trace?.reply.isNullOrEmpty()
+    if (tab == 2 && hasReply) {
+        SegmentedTabs(responseTab, 2f) {
+            SegmentTab("最终回复", responseTab == 0) { responseTab = 0 }
+            SegmentTab("原始响应", responseTab == 1) { responseTab = 1 }
+        }
+    }
     val raw = when (tab) {
         0 -> payload
         1 -> trace?.request
-        else -> trace?.response
+        else -> if (hasReply && responseTab == 0) trace?.reply else trace?.response
     }
     if (raw.isNullOrEmpty()) {
         Text(if (trace == null) "原始数据已清除" else "未收到数据", style = NoteTextStyle, color = Muted)
         return
     }
-    key(tab) {
+    key(tab, responseTab) {
         val lines = remember(raw, inMs) {
             when (tab) {
                 0 -> overview(Json.parseToJsonElement(raw).jsonObject, inMs)

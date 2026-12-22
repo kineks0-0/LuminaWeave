@@ -17,6 +17,7 @@ internal class ReplyDiagnostics(protocol: ServiceProtocol, model: String, effort
     private val started = TimeSource.Monotonic.markNow()
     private val request = Buffer()
     private val response = Buffer()
+    val reply = StringBuilder()
     private var firstText: Long? = null
     private var firstThought: Long? = null
     private val values = linkedMapOf("protocol" to protocol.label, "requestModel" to model)
@@ -100,6 +101,6 @@ internal class ReplyDiagnostics(protocol: ServiceProtocol, model: String, effort
             val truncated = size > BodyLimit
             return redact(readUtf8(minOf(BodyLimit, size))) + if (truncated) "\n…（仅保留前 1 MiB）" else ""
         }
-        return RequestTrace(overview.toString(), request.bodyText(), response.bodyText())
+        return RequestTrace(overview.toString(), request.bodyText(), response.bodyText(), redact(reply.toString()))
     }
 }

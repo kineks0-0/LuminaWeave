@@ -409,6 +409,7 @@ class ChatCompletionsTest {
         val details = Json.parseToJsonElement(assertNotNull(reply.extension(DiagnosticsOwner))).jsonObject
         val trace = assertNotNull(state.current.requestLog()!![state.current.id, reply.id])
         assertEquals(calls.last(), Json.parseToJsonElement(trace.request))
+        assertEquals("第一段第二段", trace.reply)
         assertTrue("data: " in trace.response && "reasoning_details" in trace.response)
         assertFalse(service.key in trace.request || service.key in trace.response)
         assertTrue(details.getValue("thinkingMs").jsonPrimitive.long >= 0)
@@ -494,6 +495,7 @@ class ChatCompletionsTest {
             assertEquals("19", data["input"]?.jsonPrimitive?.content)
             val trace = assertNotNull(state.current.requestLog()!![state.current.id, message.id])
             assertEquals(calls.last(), Json.parseToJsonElement(trace.request))
+            assertEquals("第一段第二段", trace.reply)
             assertTrue("event: response.reasoning_summary_text.delta" in trace.response)
             assertEquals("模型摘要", message.reasoning()?.text)
             assertFalse(message.interrupted, "effort=$level")
