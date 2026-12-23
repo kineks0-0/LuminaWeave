@@ -12,7 +12,7 @@ internal data class PluginLogEntry(val time: String, val source: String, val lev
 
 /** QuickJS、WebView 和界面线程共用，关闭开发者模式时连同缓存网页的记录一起清空。 */
 internal object PluginLog {
-    private val clock = SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT)
+    private val clock by lazy { SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT) }
     private val buffer = MutableStateFlow<List<PluginLogEntry>>(emptyList())
     val entries = buffer.asStateFlow()
     private var enabled = false

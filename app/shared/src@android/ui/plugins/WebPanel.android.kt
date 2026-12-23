@@ -308,13 +308,15 @@ internal actual fun WebPanelScope(settings: TavernWebSettings, content: @Composa
     if (settings.keepLatestLimit != null && cache != null) LaunchedEffect(cache) {
         snapshotFlow { settings.session?.chat?.messages?.lastOrNull()?.id }.collect { cache.keepLatest(it) }
     }
-    if (settings.performance.prewarm && LocalChatSettled.current) LaunchedEffect(cache, settings.session) {
-        // 聊天首帧完成后只启动引擎，实例数量仍由网页性能设置决定。
-        if (webStartup == null && (cache != null || settings.session?.active() == true && WebDependency.Helper in settings.dependencies)) {
-            withFrameNanos { }
-            awaitWebStartup(context)
+    val web = remember(settings) { settings }
+    if (web.performance.prewarm && LocalChatSettled.current && (web.hasPages || LocalTavernPanel.current?.scripts == true)) {
+        LaunchedEffect(cache, web) {
+            if (webStartup == null) {
+                withFrameNanos { }
+                awaitWebStartup(context)
+            }
+            cache?.prewarm(context, minimum)
         }
-        cache?.prewarm(context, minimum)
     }
     DisposableEffect(cache) {
         val unsubscribe = cache?.let { settings.session?.observeEdits(it::invalidate) }
@@ -323,7 +325,7 @@ internal actual fun WebPanelScope(settings: TavernWebSettings, content: @Composa
             cache?.close()
         }
     }
-    CompositionLocalProvider(LocalTavernWeb provides remember(settings) { settings }, LocalCache provides cache, content = content)
+    CompositionLocalProvider(LocalTavernWeb provides web, LocalCache provides cache, content = content)
 }
 
 private const val LibraryOrigin = "https://scripts.lumina.invalid/"

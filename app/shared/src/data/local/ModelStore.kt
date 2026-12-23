@@ -25,7 +25,7 @@ internal suspend fun ModelDao.readModels(data: LibraryData) {
     for (row in services()) {
         val url = row.url
         data.services[row.id] = ChatService(row.id, row.name, url,
-            decodeServiceKey(url, row.credential), row.requiresKey, protocol = ServiceProtocol.valueOf(row.protocol))
+            lazy { decodeServiceKey(url, row.credential) }, row.requiresKey, protocol = ServiceProtocol.valueOf(row.protocol))
     }
     for (row in modelSettings()) {
         val service = row.service

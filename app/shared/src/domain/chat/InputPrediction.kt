@@ -3,8 +3,11 @@ package io.github.kineks0_0.luminaweave.domain.chat
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal class ReplyPrediction(
+    val service: ChatService,
     val model: ChatModel,
     val presetId: String,
     val instructions: List<PromptPart>,
@@ -28,14 +31,15 @@ internal fun predictionParts(
 
 internal suspend fun ChatClient.predictInput(
     service: ChatService, model: ChatModel, parts: List<PromptPart>, prefix: String
-): String {
+): String = withContext(Dispatchers.IO) {
+    if (service.needsKey) return@withContext ""
     val result = StringBuilder()
     try {
         stream(service, model.copy(maxOutput = minOf(model.maxOutput, 128)), parts, retries = 0,
             onSent = {}, onText = { result.append(it) }, effort = Effort.None.takeIf { it in model.thinking.levels })
     } catch (_: ChatFailure) {
-        return ""
+        return@withContext ""
     }
     val line = result.toString().trimEnd().lineSequence().first()
-    return if (prefix.isEmpty()) line.trimStart() else line.removePrefix(prefix)
+    if (prefix.isEmpty()) line.trimStart() else line.removePrefix(prefix)
 }

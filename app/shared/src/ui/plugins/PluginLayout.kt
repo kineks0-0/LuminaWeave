@@ -51,6 +51,7 @@ internal data class TavernWebSettings(
     val keepLatestLimit: Int? = null
 ) {
     val visiblePages = mutableStateMapOf<Pair<Int, Int>, List<TavernPage>>()
+    var hasPages by mutableStateOf(false)
 }
 
 @Composable

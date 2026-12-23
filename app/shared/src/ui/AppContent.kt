@@ -201,12 +201,14 @@ internal fun AppContent(
                     drawerShape = RectangleShape, drawerContainerColor = PanelSurface
                 ) {
                     if (ready) {
-                        // 原生首页在首帧测量网格，侧栏再等一帧，避免同时布局两份角色列表。
+                        // 首页淡入后再排版侧栏，用户提前侧滑时立即准备。
                         val prepared by produceState(drawer.isOpen) {
                             withFrameNanos { }
-                            if (!state.showingConversation && state.plugins.selected()?.plugin?.native != null) {
-                                withFrameNanos { }
-                            }
+                            if (!state.showingConversation && home?.plugin?.native != null) withFrameNanos { }
+                            snapshotFlow {
+                                navAlpha == 1f && contentAlpha == 1f ||
+                                    drawer.targetValue == DrawerValue.Open || drawer.currentOffset > -drawerWidth
+                            }.first { it }
                             value = true
                         }
                         if (prepared) PanelContent { Sidebar(state, drawer, closeDrawer, navigateFromDrawer) }

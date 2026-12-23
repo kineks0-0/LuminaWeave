@@ -43,6 +43,8 @@ internal fun TavernMessage(
     text: String, message: ChatMessage, pages: List<TavernPage>, source: String,
     replyKey: PageKey?, modifier: Modifier, scrolling: Boolean
 ) {
+    val web = LocalTavernWeb.current
+    SideEffect { web.hasPages = true }
     var opened by remember { mutableStateOf<TavernPage?>(null) }
     var raw by remember { mutableStateOf(false) }
     val style = LocalTextStyle.current.merge(LocalStyles.current.message(false))

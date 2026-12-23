@@ -36,6 +36,9 @@ internal class StorageWriter(builder: RoomDatabase.Builder<ChatDatabase>) {
                 val builtIns = readBuiltInPlugins()
                 startup.mark("built-in-plugins")
                 val saved = db.transaction { restore(builtIns, prefs, startup) }
+                // 后台预读密钥，书架和后续写入无需等待 Android Keystore。
+                val services = saved.library.services.values.toList()
+                launch { services.forEach { it.key } }
                 startup.mark("storage-ready")
                 loaded.complete(saved)
                 for (write in writes) db.write()

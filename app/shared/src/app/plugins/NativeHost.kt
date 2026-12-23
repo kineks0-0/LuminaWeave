@@ -18,7 +18,7 @@ internal class NativeHost(
     private val values = mutableStateMapOf<Triple<Int, String, String>, String>()
     private val logs = mutableMapOf<Int, MemoryLog>()
     val providers get() = plugins.installed.filter { it.native is MemoryPlugin && it.enabled }
-    private val memoryKey = nativePlugins.values.first { it is MemoryPlugin }.id
+    private val memoryKey by lazy { nativePlugins.values.first { it is MemoryPlugin }.id }
 
     fun storage(plugin: String, chat: Int = 0) = object : PluginStorage {
         override val cache by lazy { plugins.cache(plugin, chat) }

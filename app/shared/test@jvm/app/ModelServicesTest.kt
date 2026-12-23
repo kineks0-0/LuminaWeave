@@ -25,6 +25,17 @@ class ModelServicesTest {
         configureModel(model.item(displayName), service, model)
 
     @Test
+    fun restoredServiceOnlyReadsCredentialWhenNeeded() {
+        val credential = lazy { "secret" }
+        val restored = ChatService(service.id, service.name, service.url, credential, requiresKey = true)
+        assertEquals(service.endpoint, restored.endpoint)
+        assertFalse(credential.isInitialized())
+        assertFalse(restored.needsKey)
+        assertEquals("secret", restored.key)
+        assertTrue(ChatService(service.id, service.name, service.url, lazy { "" }, requiresKey = true).needsKey)
+    }
+
+    @Test
     fun tokenizerChoiceSurvivesReopen() = withDatabase { path ->
         val custom = chat.copy(tokenizer = "qwen3")
         reopen(path) { it.add(custom) }

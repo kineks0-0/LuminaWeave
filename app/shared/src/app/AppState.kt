@@ -755,7 +755,7 @@ internal class AppState(
 
     suspend fun loadCatalog() {
         if (catalog != null) return
-        val cached = store?.loaded?.await()?.catalog
+        val cached = store?.writer?.awaitResult { models().catalog() }
         val loaded = if (cached == null) bundledCatalog() else withContext(Dispatchers.Default) { ModelCatalog(cached) }
         if (catalog == null) catalog = loaded
     }

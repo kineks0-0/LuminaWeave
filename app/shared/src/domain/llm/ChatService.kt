@@ -36,11 +36,19 @@ internal class ChatService(
     val id: String,
     val name: String,
     val url: String,
-    val key: String,
-    val requiresKey: Boolean = key.isNotEmpty(),
+    credential: Lazy<String>,
+    val requiresKey: Boolean,
     val preset: ServicePreset? = ServicePreset.forUrl(url),
     val protocol: ServiceProtocol = ServiceProtocol.ChatCompletions
 ) {
+    constructor(
+        id: String, name: String, url: String, key: String,
+        requiresKey: Boolean = key.isNotEmpty(),
+        preset: ServicePreset? = ServicePreset.forUrl(url),
+        protocol: ServiceProtocol = ServiceProtocol.ChatCompletions
+    ) : this(id, name, url, lazyOf(key), requiresKey, preset, protocol)
+
+    val key by credential
     val needsKey get() = (requiresKey || preset != null) && key.isBlank()
     val imageEndpoint get() = "${url.trimEnd('/').withoutImagePath()}/images"
     val endpoint get() = if (protocol == ServiceProtocol.Images) imageEndpoint else "$url/${protocol.path}"

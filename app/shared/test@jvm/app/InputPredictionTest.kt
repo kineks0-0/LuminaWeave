@@ -117,6 +117,18 @@ class InputPredictionTest {
             assertEquals("候选4", predict("今天"))
             assertEquals("只输出中文", requests.last()[1].text)
             assertTrue(requests.last().last().text.endsWith("用户草稿：今天"))
+
+            state.updatePreset(chat.preset, edited)
+            val caller = Thread.currentThread()
+            val missingKey = lazy {
+                assertNotSame(caller, Thread.currentThread())
+                ""
+            }
+            state.library.services[model.serviceId] = ChatService(model.serviceId, "测试", "http://localhost",
+                missingKey, requiresKey = true)
+            assertEquals("", predict())
+            assertTrue(missingKey.isInitialized())
+            assertEquals(4, requests.size)
         }
     }
 

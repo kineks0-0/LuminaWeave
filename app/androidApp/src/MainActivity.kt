@@ -43,12 +43,15 @@ class MainActivity : ComponentActivity() {
                 },
                 onReady = { reportFullyDrawn() },
                 onDarkThemeChanged = { dark ->
-                    darkBars = dark
-                    enableEdgeToEdge(status, navigation)
+                    if (darkBars != dark) {
+                        darkBars = dark
+                        enableEdgeToEdge(status, navigation)
+                    }
                 },
                 onStatusBarIconsChanged = { light ->
+                    val previous = lightStatusIcons ?: darkBars
                     lightStatusIcons = light
-                    enableEdgeToEdge(status, navigation)
+                    if (previous != (light ?: darkBars)) enableEdgeToEdge(status, navigation)
                 }
             ) {
                 preferences.edit().putBoolean("seen", true).apply()

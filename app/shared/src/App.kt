@@ -2,7 +2,6 @@ package io.github.kineks0_0.luminaweave
 
 import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -10,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Color
 import io.github.kineks0_0.luminaweave.ui.theme.StyleColors
@@ -51,16 +51,17 @@ fun LuminaApp(
     onDarkThemeChanged: (Boolean) -> Unit = {}, onStatusBarIconsChanged: (Boolean?) -> Unit = {},
     onWelcomeClosed: () -> Unit = {}
 ) {
-    val context = LocalPlatformContext.current
-    val images = remember(context) { libraryImageLoader(context) }
-    DisposableEffect(images) { onDispose { images.shutdown() } }
     val createStore = chatStoreFactory()
     val state = viewModel {
+        val store = databasePath?.let(createStore)
         databasePath?.let { Tokenizers.configure(java.io.File(it).resolveSibling("tokenizers")) }
-        AppState(showWelcome, databasePath?.let(createStore)).also { app ->
+        AppState(showWelcome, store).also { app ->
             app.viewModelScope.launch { app.restore() }
         }
     }
+    val context = LocalPlatformContext.current
+    val images = remember(context) { lazy { libraryImageLoader(context) } }
+    DisposableEffect(images) { onDispose { if (images.isInitialized()) images.value.shutdown() } }
     DisposableEffect(state, beginModelTask) {
         state.beginModelTask = beginModelTask
         onDispose { state.beginModelTask = null }
@@ -70,15 +71,14 @@ fun LuminaApp(
             withFrameNanos { }
             onReady()
         }
-    }
-    val updates = state.updates
-    val version = appVersionName()
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    if (databasePath != null && version != null && state.startup == StartupState.Ready &&
-        state.panel != Panel.Welcome && updates.preferences.automatic) {
-        LaunchedEffect(lifecycle, updates, updates.preferences.prereleases) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                updates.monitor(version)
+        val updates = state.updates
+        if (state.panel != Panel.Welcome && updates.preferences.automatic) {
+            val version = appVersionName()
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            if (version != null) LaunchedEffect(lifecycle, updates, updates.preferences.prereleases) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    updates.monitor(version)
+                }
             }
         }
     }
@@ -91,12 +91,11 @@ fun LuminaApp(
         fontScale = if (state.followSystemFontScale) system.fontScale else 1f
     )
     // 按缩放前的窗口宽度选布局，避免调整应用缩放时跨档。
-    BoxWithConstraints {
-        CompositionLocalProvider(LocalDensity provides density, LocalCompactLayout provides (maxWidth < 420.dp),
-            LocalMarkdownImages provides state.markdownImages, LocalRenderCache provides remember(state) { RenderCache(state.renderStore) },
-            LocalLibraryImages provides images, LocalStreamingAnimation provides state.streamingAnimation,
-            LocalSmoothStreaming provides state.smoothStreaming, LocalStreamingFollow provides state.streamingFollow) {
-            AppContent(state, dark, recoveryActions, onStatusBarIconsChanged, onWelcomeClosed)
-        }
+    val compact = LocalWindowInfo.current.containerSize.width < with(system) { 420.dp.roundToPx() }
+    CompositionLocalProvider(LocalDensity provides density, LocalCompactLayout provides compact,
+        LocalMarkdownImages provides state.markdownImages, LocalRenderCache provides remember(state) { RenderCache(state.renderStore) },
+        LocalLibraryImages providesComputed { images.value }, LocalStreamingAnimation provides state.streamingAnimation,
+        LocalSmoothStreaming provides state.smoothStreaming, LocalStreamingFollow provides state.streamingFollow) {
+        AppContent(state, dark, recoveryActions, onStatusBarIconsChanged, onWelcomeClosed)
     }
 }
