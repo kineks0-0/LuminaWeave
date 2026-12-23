@@ -24,6 +24,8 @@ def build(project, version, variant, abis):
         actual = {name.split("/")[1] for name in archive.namelist() if name.startswith("lib/") and name.endswith(".so")}
         if actual != abis:
             raise SystemExit(f"Unexpected ABIs for {variant}: {actual}")
+        if not archive.getinfo("assets/dexopt/baseline.prof").file_size:
+            raise SystemExit(f"Empty Baseline Profile for {variant}")
     target = OUTPUT / f"LuminaWeave-v{version}-{variant}.apk"
     shutil.copyfile(apk, target)
     print(target, flush=True)
@@ -35,15 +37,14 @@ def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     config = (APP / MODULE).read_text()
     version = re.search(r'versionName: "([^"]+)"', config).group(1)
-    build(APP, version, "universal", {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"})
-
-    # Keep ABI filtering isolated from the working tree and normal debug builds.
+    # Start clean because Kotlin CLI can reuse an APK after a profile-only change.
     with tempfile.TemporaryDirectory() as directory:
         project = Path(directory)
         for module in ("androidApp", "desktopApp", "plugin-sdk", "plugins", "shared"):
             shutil.copytree(APP / module, project / module, copy_function=shutil.copyfile)
         for name in ("project.yaml", "libs.versions.toml", "key.properties", "kotlin", "kotlin.bat"):
             shutil.copy(APP / name, project / name)
+        build(project, version, "universal", {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"})
         (project / MODULE).write_text(config.replace("  android:\n", "  android:\n    abiFilters: [ arm64-v8a ]\n", 1))
         build(project, version, "arm64-v8a", {"arm64-v8a"})
 

@@ -1,0 +1,38 @@
+# 应用入口与首屏布局
+Lio/github/kineks0_0/luminaweave/MainActivity;
+HSLio/github/kineks0_0/luminaweave/MainActivity**->**(**)**
+Lio/github/kineks0_0/luminaweave/AppKt;
+HSLio/github/kineks0_0/luminaweave/AppKt**->**(**)**
+Lio/github/kineks0_0/luminaweave/ui/AppContentKt;
+HSLio/github/kineks0_0/luminaweave/ui/AppContentKt**->**(**)**
+HSLio/github/kineks0_0/luminaweave/ui/theme/ThemeKt;->LuminaTheme(**)**
+HSLio/github/kineks0_0/luminaweave/ui/components/MotionKt;->FadeThrough(**)**
+
+# 恢复本地状态
+Lio/github/kineks0_0/luminaweave/app/AppState;
+HSLio/github/kineks0_0/luminaweave/app/AppState;-><init>(**)V
+HSLio/github/kineks0_0/luminaweave/app/AppState;->restore(**)**
+HSLio/github/kineks0_0/luminaweave/app/AppState;->applyDisplay(**)**
+HSLio/github/kineks0_0/luminaweave/app/AppState;->applySaved(**)**
+HSLio/github/kineks0_0/luminaweave/app/plugins/DeveloperPlugins;->restore(**)**
+Lio/github/kineks0_0/luminaweave/data/local/StorageWriter;
+HSLio/github/kineks0_0/luminaweave/data/local/StorageWriter**->**(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/ChatStoreKt;->restore(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/LibraryStoreKt;->read*(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/ModelStoreKt;->readModels(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/PresetStoreKt;->readPresets(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/ConversationHistoryKt;->read*(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/PluginArchiveKt;->readBuiltInPlugins(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/PluginStoreKt;->readPlugins(**)**
+
+# 聊天页、输入框与侧栏
+Lio/github/kineks0_0/luminaweave/ui/chat/ChatScreenKt;
+HSLio/github/kineks0_0/luminaweave/ui/chat/ChatScreenKt**->**(**)**
+Lio/github/kineks0_0/luminaweave/ui/chat/components/MessageComposerKt;
+HSLio/github/kineks0_0/luminaweave/ui/chat/components/MessageComposerKt**->**(**)**
+HSLio/github/kineks0_0/luminaweave/ui/sessions/SidebarKt**->**(**)**
+
+# 角色书架首页
+Lio/github/kineks0_0/luminaweave/plugins/RoleShelf;
+HSLio/github/kineks0_0/luminaweave/plugins/RoleShelf**->**(**)**
+HSLio/github/kineks0_0/luminaweave/ui/plugins/PluginHomeKt**->**(**)**

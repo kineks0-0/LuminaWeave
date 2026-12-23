@@ -102,7 +102,9 @@ python3 scripts/run-android.py -s emulator-5554
 python3 scripts/build-apks.py
 ```
 
-脚本从 [androidApp/module.yaml](androidApp/module.yaml) 读取 `versionName`，检查 APK 内的原生库架构并将文件写入 `app/build/release/`。
+脚本从 [androidApp/module.yaml](androidApp/module.yaml) 读取 `versionName`，在临时目录中构建，检查 APK 内的原生库架构和 Baseline Profile 后写入 `app/build/release/`。
+
+[启动规则](androidApp/src/baseline-prof.txt) 覆盖本地数据恢复、聊天页和角色书架。规则使用混淆前的类名和方法名，重命名相关入口时需同步更新。只改规则时也请用发布脚本构建，避免 Kotlin CLI 复用旧 APK。
 
 | 文件名 | 支持的架构 |
 | --- | --- |
