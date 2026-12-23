@@ -76,8 +76,10 @@ internal data class PromptSettings(
     }
 
     // 正文按 ID 共享，顺序、角色和启停属于各自的编排。
-    val texts = ((blocks + compression.blocks + replyBlocks + suffixBlocks).mapNotNull { it.entry } + unusedTexts)
-        .distinctBy { it.id }
+    val texts by lazy {
+        ((blocks + compression.blocks + replyBlocks + suffixBlocks).mapNotNull { it.entry } + unusedTexts)
+            .distinctBy { it.id }
+    }
     val scripts by lazy {
         scriptOverrides ?: texts.filter { it.id.endsWith(":SPresetSettings") }.flatMap { it.text.bindingScripts() }
     }
@@ -107,7 +109,10 @@ internal data class PromptSettings(
     }
 
     fun withLibrary(entries: Collection<PromptText>): PromptSettings {
-        val used = PresetModule.entries.flatMap { order(it) }.mapNotNullTo(mutableSetOf()) { it.entry?.id }
+        val used = mutableSetOf<String>()
+        for (module in PresetModule.entries) {
+            order(module).mapNotNullTo(used) { it.entry?.id }
+        }
         return copy(unusedTexts = entries.filterNot { it.id in used })
     }
 

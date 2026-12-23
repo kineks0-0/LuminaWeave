@@ -2,6 +2,8 @@ package io.github.kineks0_0.luminaweave.app
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import io.github.kineks0_0.luminaweave.data.local.chatJson
+import io.github.kineks0_0.luminaweave.data.local.readPromptSettings
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
@@ -61,6 +63,23 @@ class PromptPresetTest {
             assertTrue(restored.deleteText(text).texts.none { it.id == text.id })
             assertEquals(copied, state.library.settingsFor(PromptPreset.Light))
         }
+    }
+
+    @Test
+    fun predictionOnlyTextsStayLinkedAfterRestore() {
+        val shared = PromptText("格式", "只输出一行")
+        val unused = PromptText("备用", "两行")
+        val block = PromptBlock(BlockType.Text, entry = shared)
+        val settings = PromptSettings(
+            blocks = listOf(PromptBlock(BlockType.Turn)),
+            replyBlocks = listOf(block),
+            suffixBlocks = listOf(block.copy(enabled = false)),
+            unusedTexts = listOf(unused)
+        )
+        val restored = readPromptSettings(settings.chatJson(), 100, true, 20, null)
+        assertEquals(settings, restored)
+        assertSame(restored.replyBlocks.single().entry, restored.suffixBlocks.single().entry)
+        assertEquals(listOf(shared, unused), restored.texts)
     }
 
     @Test

@@ -21,6 +21,11 @@ HSLio/github/kineks0_0/luminaweave/data/local/ChatStoreKt;->restore(**)**
 HSLio/github/kineks0_0/luminaweave/data/local/LibraryStoreKt;->read*(**)**
 HSLio/github/kineks0_0/luminaweave/data/local/ModelStoreKt;->readModels(**)**
 HSLio/github/kineks0_0/luminaweave/data/local/PresetStoreKt;->readPresets(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/PromptSettingsJsonKt;->read*(**)**
+# 预设 JSON 解析，升级 kotlinx.serialization 时复查内部类名。
+HSLkotlinx/serialization/json/internal/JsonTreeReader;->read*(**)**
+HSLkotlinx/serialization/json/internal/StringJsonLexer;->**(**)**
+HSLkotlinx/serialization/json/internal/AbstractJsonLexer;->**(**)**
 HSLio/github/kineks0_0/luminaweave/data/local/ConversationHistoryKt;->read*(**)**
 HSLio/github/kineks0_0/luminaweave/data/local/PluginArchiveKt;->readBuiltInPlugins(**)**
 HSLio/github/kineks0_0/luminaweave/data/local/PluginStoreKt;->readPlugins(**)**
