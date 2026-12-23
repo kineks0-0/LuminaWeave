@@ -18,6 +18,7 @@ import io.github.kineks0_0.luminaweave.data.local.importPreset
 import io.github.kineks0_0.luminaweave.ui.chat.components.ComposerPrediction
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
 import kotlinx.coroutines.*
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.*
 
 class InputPredictionTest {
@@ -176,7 +177,7 @@ class InputPredictionTest {
     }
 
     @Test fun continueAndAcceptHint() = withDatabase { path ->
-        val calls = mutableListOf<String>()
+        val calls = CopyOnWriteArrayList<String>()
         val firstPrediction = CompletableDeferred<Unit>()
         val client = object : ChatClient {
             override suspend fun models(service: ChatService) = emptyList<ListedModel>()
@@ -220,10 +221,14 @@ class InputPredictionTest {
                         scene.render(frame++ * 16_666_667L).close()
                         yield()
                     }
+                    suspend fun awaitCalls(count: Int) {
+                        settle()
+                        withTimeout(5000) { while (calls.size < count) delay(1) }
+                    }
                     settle()
                     assertEquals(listOf("chat"), calls)
                     ready.value = true
-                    settle()
+                    awaitCalls(2)
                     assertEquals(listOf("chat", "predict"), calls)
                     val other = state.chats.first { it.title == "花店的雨天" }
                     state.open(other)
@@ -236,7 +241,7 @@ class InputPredictionTest {
                     state.open(chat)
                     settle()
                     state.open(other)
-                    settle()
+                    awaitCalls(3)
                     assertEquals(listOf("chat", "predict", "predict"), calls)
                     state.open(chat)
                     settle()
@@ -251,7 +256,7 @@ class InputPredictionTest {
                     state.changePredictionTiming(PredictionTiming.Active)
                     settle()
                     chat.draft = ""
-                    settle()
+                    awaitCalls(4)
                     assertEquals(4, calls.size)
                     chat.select(chat.branches.first())
                     settle()
