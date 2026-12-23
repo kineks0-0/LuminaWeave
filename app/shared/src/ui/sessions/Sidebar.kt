@@ -185,25 +185,20 @@ private fun SidebarSessions(
             if (!short) Column(Modifier.padding(horizontal = 18.dp), content = header)
             // 复用滚动位置时，空列表会先把首个可见项重置为 0。
             if (page.loading) return@Column
-            // 隐藏时分帧测量首屏会话，打开侧栏时直接交给 LazyColumn 布局。
-            var prepared by remember {
-                val preload = query == null && role == null && drawer.isClosed &&
-                    drawer.targetValue == DrawerValue.Closed && page.rows.size > 4 && scroll.firstVisibleItemIndex == 0
-                mutableIntStateOf(if (preload) 4 else Int.MAX_VALUE)
+            // 仅在侧栏关闭时分两帧预排最近会话，打开时直接显示整页。
+            var preparing by remember {
+                mutableStateOf(query == null && role == null && drawer.isClosed &&
+                    scroll.firstVisibleItemIndex == 0 && page.rows.size > 4)
             }
-            if (prepared != Int.MAX_VALUE) LaunchedEffect(Unit) {
-                withFrameNanos { prepared = 8 }
-                withFrameNanos { prepared = Int.MAX_VALUE }
-            }
-            val rows = if (prepared < page.rows.size && drawer.targetValue == DrawerValue.Closed)
-                page.rows.subList(0, prepared) else page.rows
+            if (preparing) LaunchedEffect(Unit) { withFrameNanos { preparing = false } }
+            val previewOnly = preparing && drawer.targetValue == DrawerValue.Closed
             LazyColumn(entrance, state = scroll, contentPadding = PaddingValues(bottom = 86.dp)) {
                 if (short) item { Column(Modifier.padding(horizontal = 18.dp), content = header) }
                 if (page.rows.isEmpty()) item {
                     Text(if (query.isNullOrBlank()) "暂无会话" else "没有找到会话",
                         Modifier.padding(18.dp), style = SectionTextStyle)
                 }
-                items(rows, key = { it.first.id }) { (chat, preview) ->
+                items(if (previewOnly) page.rows.take(4) else page.rows, key = { it.first.id }) { (chat, preview) ->
                     val animate = remember { drawer.isOpen || drawer.targetValue == DrawerValue.Open }
                     val modifier = if (animate) fadeInOnInsert() else Modifier
                     Box(modifier.padding(horizontal = 10.dp)) {
@@ -213,7 +208,7 @@ private fun SidebarSessions(
                         }
                     }
                 }
-                if (page.more && rows.size == page.rows.size) item { LaunchedEffect(page.rows.size) { page.next() } }
+                if (page.more && !previewOnly) item { LaunchedEffect(page.rows.size) { page.next() } }
             }
         }
     }

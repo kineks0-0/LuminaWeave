@@ -135,7 +135,7 @@ class ImpeccablePolishTest {
     }
 
     @Test
-    fun hiddenDrawerMeasuresRecentSessionsInBatches() {
+    fun hiddenDrawerExpandsRecentSessionsInOneStep() {
         val state = AppState(false)
         repeat(12) { state.chats.add(state.createChat(state.current.role, "最近 $it", "", state.current.branches)) }
         ImageComposeScene(360, 1200) { AppContent(state, false) {} }.use { scene ->
@@ -143,8 +143,8 @@ class ImpeccablePolishTest {
                 it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text?.startsWith("最近 ") == true
             }
             repeat(4) { if (count() == 0) scene.frame() }
-            assertTrue(count() in 1..4)
-            repeat(4) { scene.frame() }
+            assertEquals(4, count())
+            repeat(4) { if (count() == 4) scene.frame() }
             assertEquals(12, count())
             scene.click(scene.button("打开会话侧边栏"))
             repeat(30) { scene.frame() }
