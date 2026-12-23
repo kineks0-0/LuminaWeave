@@ -474,8 +474,7 @@ class NativeOutputTest {
             reopen(path, client) { state ->
                 val chat = state.prepare()
                 val plugins = state.plugins
-                assertFalse(plugins.mvuEnabled(chat))
-                plugins.enableTavern(true)
+                assertTrue(plugins.tavernEnabled)
                 assertTrue(plugins.mvuEnabled(chat))
                 plugins.enableTavern(false)
                 assertFalse(plugins.mvuEnabled(chat))

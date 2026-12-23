@@ -51,6 +51,8 @@ internal class StorageWriter(builder: RoomDatabase.Builder<ChatDatabase>) {
         }
     }
 
+    suspend fun awaitClosed() = writer.join()
+
     fun close(): Job {
         writes.close()
         return writer

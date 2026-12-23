@@ -52,7 +52,7 @@ class PromptPreviewTest {
         assertTrue(short.traces.any { it.reason == "替换回复格式" && it.input == local.format })
         assertTrue(noHistory.parts.any { it.text == east.text })
         assertTrue(noHistory.parts.none { it.role == "assistant" })
-        assertEquals("出发", noHistory.parts.last().text)
+        assertEquals("出发", noHistory.parts.single { it.purpose == PromptPurpose.Turn }.text)
         assertEquals(main.parts, plan.compose().parts)
     }
 

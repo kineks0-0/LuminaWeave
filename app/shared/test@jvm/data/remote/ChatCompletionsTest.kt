@@ -5,7 +5,7 @@ import io.github.kineks0_0.luminaweave.app.Nan
 import com.sun.net.httpserver.HttpServer
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.sampleState
-import io.github.kineks0_0.luminaweave.data.local.ChatStore
+import io.github.kineks0_0.luminaweave.app.reopen
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
@@ -731,21 +731,10 @@ class ChatCompletionsTest {
     fun sameModelUnderDifferentServicesSurvivesRestart() = localServer { service, config ->
         val dir = createTempDirectory().toFile()
         val path = dir.resolve("test.db").path
-        suspend fun open(check: suspend (AppState) -> Unit) {
-            val store = ChatStore(path)
-            try {
-                val state = AppState(false, store)
-                state.restore()
-                check(state)
-            } finally {
-                store.close().join()
-            }
-            assertFalse(store.failed)
-        }
         try {
             val first = LibraryItem(config.id, Kind.Model, config.modelId)
             val second = first.copy(id = "two")
-            open { state ->
+            reopen(path) { state ->
                 state.changeDeveloperMode(true)
                 state.configureModel(first, service, config)
                 state.current.submit(this, "snapshot")
@@ -756,7 +745,7 @@ class ChatCompletionsTest {
                 state.retryCount(0)
             }
             assertTrue(service.key in dir.resolve("test.db").readBytes().decodeToString())
-            open { state ->
+            reopen(path) { state ->
                 assertEquals(0, state.library.retries)
                 assertEquals(second.id, state.library.models[state.current.id])
                 assertEquals(first.id, state.library.defaultModel)
@@ -777,7 +766,7 @@ class ChatCompletionsTest {
                 assertNull(state.library.defaultModel)
                 assertSame(snapshot, original.lastRequest)
             }
-            open { state ->
+            reopen(path) { state ->
                 assertEquals(service.key, state.library.services.getValue(service.id).key)
                 assertTrue(state.library.services.getValue("other").key.isEmpty())
                 val original = state.chats.single { it.role == Role.Assistant }

@@ -1,11 +1,9 @@
 package io.github.kineks0_0.luminaweave.app
 
-import androidx.lifecycle.viewModelScope
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.data.local.ChatStore
 import kotlin.test.*
-import kotlinx.coroutines.cancel
 
 class DisplayPreferencesTest {
     @Test
@@ -59,8 +57,7 @@ class DisplayPreferencesTest {
             assertEquals(95, state.uiScalePercent)
             assertFalse(state.followSystemFontScale)
         } finally {
-            state.viewModelScope.cancel()
-            store.close().join()
+            store.closeAfter(state)
         }
     }
 

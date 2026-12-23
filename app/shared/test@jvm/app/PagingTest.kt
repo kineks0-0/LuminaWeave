@@ -122,6 +122,7 @@ class PagingTest {
     @Test
     fun singleBranchKeepsAbsolutePositionsAndFollowsOutOfOrderParents() = withDatabase { path ->
         BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("INSERT OR REPLACE INTO preference VALUES('tavernEnabled',0)")
             db.execSQL("INSERT INTO chat VALUES(100,'Lan','顺序','',100,1,0,'Saved'),(101,'Lan','导入','',99,1,0,'Saved')")
             db.execSQL("INSERT INTO branch VALUES(100,1,125,'',0,1,-1,0),(101,1,3,'',0,1,-1,0)")
             db.execSQL("""WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<125)
@@ -145,6 +146,7 @@ class PagingTest {
     @Test
     fun pagesReadOnlyTheirBodiesAndKeepBranchPositions() = withDatabase { path ->
         BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("INSERT OR REPLACE INTO preference VALUES('tavernEnabled',0)")
             db.execSQL("INSERT INTO chat VALUES(100,'Lan','长会话','',100,1,0,'Saved')")
             db.execSQL("INSERT INTO branch VALUES(100,1,10000,'草稿',0,1,-1,0),(100,2,10001,'',0,2,-1,0)")
             db.execSQL("""WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<10000)

@@ -1,7 +1,8 @@
 package io.github.kineks0_0.luminaweave.app
 
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import io.github.kineks0_0.luminaweave.data.local.ChatStore
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
@@ -22,6 +23,11 @@ internal suspend fun AppState.sendFirstMessage() = coroutineScope {
     chat.stop()
 }
 
+internal suspend fun ChatStore.closeAfter(state: AppState) {
+    state.viewModelScope.coroutineContext.job.cancelAndJoin()
+    writer.awaitClosed()
+}
+
 internal suspend fun reopen(path: String, client: ChatClient = ChatCompletions, check: suspend (AppState) -> Unit) {
     val store = ChatStore(path)
     val state = AppState(true, store, client)
@@ -30,8 +36,7 @@ internal suspend fun reopen(path: String, client: ChatClient = ChatCompletions, 
         assertFalse(store.failed)
         check(state)
     } finally {
-        state.viewModelScope.cancel()
-        store.close().join()
+        store.closeAfter(state)
     }
     assertFalse(store.failed)
 }

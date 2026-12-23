@@ -54,6 +54,7 @@ import io.github.kineks0_0.luminaweave.domain.prompt.PromptSettings
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
@@ -340,6 +341,9 @@ internal class AppState(
         if (store == null) {
             library.seed()
             chats.add(newChat(library.roles.first()))
+        } else {
+            // 取消后，酒馆任务仍可能在同步读取历史分页，等它们退出再关闭 Room。
+            viewModelScope.coroutineContext.job.invokeOnCompletion { store.close() }
         }
     }
 
@@ -480,7 +484,6 @@ internal class AppState(
 
     override fun onCleared() {
         PluginLog.enable(false)
-        store?.close()
     }
 
     private fun newChat(role: Role, openingIndex: Int = role.defaultOpening): Conversation {

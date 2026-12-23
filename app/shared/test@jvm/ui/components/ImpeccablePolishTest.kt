@@ -27,6 +27,7 @@ import io.github.kineks0_0.luminaweave.domain.plugin.SelectedView
 import io.github.kineks0_0.luminaweave.domain.plugin.ViewSlot
 import io.github.kineks0_0.luminaweave.ui.AppContent
 import io.github.kineks0_0.luminaweave.ui.chat.ChatScreen
+import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
 import io.github.kineks0_0.luminaweave.ui.sessions.SessionList
 import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
@@ -253,7 +254,7 @@ class ImpeccablePolishTest {
     }
 
     @Test
-    fun longChatTitleStaysBetweenTheHeaderActionsAndComposerHasARealDisabledState() {
+    fun longChatTitleStaysBetweenTheHeaderActionsAndBlankInputOffersContinuation() {
         val state = AppState(showWelcome = false)
         val title = "西岸钟楼最后一位守钟人 · 阿岚"
         state.current.role = CharacterRole("harbor", title)
@@ -261,19 +262,35 @@ class ImpeccablePolishTest {
             CompositionLocalProvider(LocalCompactLayout provides true) { ChatScreen(state, {}, {}) }
         }.use { scene ->
             scene.frame()
-            val role = scene.label(title).boundsInRoot
-            assertTrue(role.left >= scene.button("打开会话侧边栏").boundsInRoot.right)
+            val menu = scene.button("打开会话侧边栏").boundsInRoot
+            val role = scene.nodes().single { node ->
+                val text = node.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text
+                !text.isNullOrEmpty() && title.startsWith(text) && node.boundsInRoot.center.y in menu.top..menu.bottom
+            }.boundsInRoot
+            assertTrue(role.left >= menu.right)
             assertTrue(role.right <= scene.button("提示词预览").boundsInRoot.left)
 
-            val send = scene.button("发送")
-            assertTrue(SemanticsProperties.Disabled in send.config)
-            assertEquals(96f, send.boundsInRoot.width)
+            val continuation = scene.button("继续")
+            assertFalse(SemanticsProperties.Disabled in continuation.config)
+            assertEquals(96f, continuation.boundsInRoot.width)
             state.current.draft = "   "
             scene.frame()
-            assertTrue(SemanticsProperties.Disabled in scene.button("发送").config)
+            assertFalse(SemanticsProperties.Disabled in scene.button("继续").config)
             state.current.draft = "继续看看。"
             scene.frame()
             assertFalse(SemanticsProperties.Disabled in scene.button("发送").config)
+        }
+    }
+
+    @Test
+    fun composerDisablesSendUntilReady() {
+        val chat = AppState(showWelcome = false).current
+        chat.draft = "继续看看。"
+        ImageComposeScene(330, 120) {
+            MessageComposer(chat, false, false, rememberCoroutineScope(), null) {}
+        }.use { scene ->
+            scene.frame()
+            assertTrue(SemanticsProperties.Disabled in scene.button("发送").config)
         }
     }
 

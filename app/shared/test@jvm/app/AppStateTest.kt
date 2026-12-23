@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.app
 
+import androidx.lifecycle.viewModelScope
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.data.local.ChatStore
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
@@ -566,12 +567,35 @@ class AppStateTest {
     }
 
     @Test
+    fun shutdownKeepsHistoryReadableUntilBackgroundTasksFinish() = withDatabase { path ->
+        val store = ChatStore(path)
+        val state = AppState(false, store)
+        state.restore()
+        state.open(state.chats.first { it.title == "东岸来信" })
+        val chat = state.current
+        val message = chat.messages.first()
+        val expected = message.text
+        var result: String? = null
+        state.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                chat.releasePages()
+                result = message.text
+            }
+        }
+        store.closeAfter(state)
+        assertEquals(expected, result)
+        assertNull(store.writer.awaitResult { true })
+    }
+
+    @Test
     fun failedEditDoesNotPublishOrReplaceTheMessage() = withDatabase { path ->
         val store = ChatStore(path)
         val state = AppState(false, store)
         state.restore()
         state.open(state.chats.first { it.title == "东岸来信" })
-        store.close().join()
+        store.closeAfter(state)
         var events = 0
         state.events.subscribe("timeline") { events++ }
         val chat = state.chats.first { it.title == "东岸来信" }
