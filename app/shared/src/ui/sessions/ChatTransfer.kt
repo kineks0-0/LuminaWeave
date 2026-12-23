@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
@@ -38,13 +39,15 @@ internal fun ImportChatButton(state: AppState, role: Role? = null, done: () -> U
     val pickText = rememberFilePicker(FileKind.ChatText) { read(ChatFormat.FurryBar, it) }
     IconButton({ choosing = true }) { Glyph(AppIcons.Upload, "导入聊天记录") }
     if (choosing) CardSheet("选择导入格式", { choosing = false }) {
-        PanelRow(AppIcons.Branch, ChatFormat.LuminaWeave.label) {
-            choosing = false
-            pickJson()
-        }
-        PanelRow(AppIcons.Document, ChatFormat.FurryBar.label) {
-            choosing = false
-            pickText()
+        Row(Modifier.padding(vertical = RowPadding).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(IconGap)) {
+            val button = Modifier.weight(1f).fillMaxHeight().heightIn(min = TouchTarget)
+            val padding = PaddingValues(IconGap)
+            PrimaryButton({ choosing = false; pickJson() }, button, contentPadding = padding) {
+                Text(ChatFormat.LuminaWeave.label, textAlign = TextAlign.Center)
+            }
+            PrimaryButton({ choosing = false; pickText() }, button, contentPadding = padding) {
+                Text(ChatFormat.FurryBar.label, textAlign = TextAlign.Center)
+            }
         }
     }
     error?.let { TransferError(it) { error = null } }
