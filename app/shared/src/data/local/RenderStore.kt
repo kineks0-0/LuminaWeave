@@ -4,8 +4,7 @@ import androidx.room.*
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
-import io.github.kineks0_0.luminaweave.domain.regex.scriptsJson
-import java.security.MessageDigest
+import io.github.kineks0_0.luminaweave.domain.signature
 import kotlinx.serialization.json.*
 
 @Entity(tableName = "render_cache", primaryKeys = ["chat", "message", "stage"])
@@ -45,19 +44,12 @@ internal interface RenderDao {
     suspend fun bytes(): Long
 }
 
-// 阶段算法变化时调整对应版本。摘要只作缓存索引，避免另存一份原文和脚本。
-internal fun signature(text: String, options: JsonArray): String {
-    val digest = MessageDigest.getInstance("MD5")
-    digest.update(options.toString().toByteArray())
-    return digest.digest(text.toByteArray()).toHexString()
-}
-
 internal fun DisplayInput.signature() = signature(text, buildJsonArray {
-    add("regex1")
+    add("regex2")
     add(target.code)
     add(character)
     add(JsonPrimitive(user))
-    add(rules.scriptsJson())
+    rules.forEach { add(it.displayKey) }
 })
 
 internal fun PluginPackage.signature(text: String) = signature(text, buildJsonArray {
@@ -70,10 +62,16 @@ internal class RenderStore(private val writer: StorageWriter) {
     suspend fun pages(chat: Int, message: Int, signature: String) =
         writer.awaitResult { renders().pages(chat, message, signature) }
 
-    fun save(chat: Int, message: ChatMessage, stage: String, signature: String, output: String, markdown: Boolean? = null) {
+    fun save(chat: Int, message: ChatMessage, stage: String, signature: String, output: String) =
+        save(chat, message, stage, output, null) { signature }
+
+    fun saveDisplay(chat: Int, message: ChatMessage, input: DisplayInput, signature: String?, output: String, markdown: Boolean) =
+        save(chat, message, "regex", output, markdown) { signature ?: input.signature() }
+
+    private fun save(chat: Int, message: ChatMessage, stage: String, output: String, markdown: Boolean?, key: () -> String) {
         if (output.length > 256_000) return
         writer.writeTransaction {
-            renders().save(chat, message.id, message.contentRevision, stage, signature, output, markdown)
+            renders().save(chat, message.id, message.contentRevision, stage, key(), output, markdown)
             renders().trim()
         }
     }

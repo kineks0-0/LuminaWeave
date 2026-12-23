@@ -1,7 +1,9 @@
 package io.github.kineks0_0.luminaweave.domain.regex
 
 import io.github.kineks0_0.luminaweave.domain.character.expandNames
+import io.github.kineks0_0.luminaweave.domain.signature
 import kotlin.uuid.Uuid
+import kotlinx.serialization.json.*
 
 internal enum class ScriptSource(val label: String) {
     Global("全局"), Character("角色"), Preset("预设")
@@ -80,6 +82,16 @@ internal data class RegexScript(
     val substitute: Int = 0,
     val runOnEdit: Boolean = true
 ) {
+    // 只记录筛选后仍影响变换的字段。大段替换模板直接参与签名，避免逐条消息转义成 JSON。
+    val displayKey by lazy {
+        signature(replace, buildJsonArray {
+            add(find)
+            add(substitute)
+            add(JsonArray(targets.map(::JsonPrimitive)))
+            add(JsonArray(trim.map(::JsonPrimitive)))
+        })
+    }
+
     private val compiled by lazy { Expression(find) }
     private val scripts by lazy { scriptBlock.findAll(replace).map { it.range }.toList() }
     val error: String? by lazy {

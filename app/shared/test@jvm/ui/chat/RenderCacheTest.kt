@@ -24,7 +24,9 @@ import io.github.kineks0_0.luminaweave.app.withDatabase
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.data.local.signature
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
+import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageItem
 import io.github.kineks0_0.luminaweave.ui.components.*
@@ -279,6 +281,74 @@ class RenderCacheTest {
     }
 
     @Test
+    fun displaySignatureTracksEffectiveRulesAndNames() {
+        val rule = RegexScript(find = "山", replace = "{{char}}")
+        val next = RegexScript(find = "水", replace = "{{user}}")
+        val input = DisplayInput("山水", listOf(rule, next), Target.Reply, "阿岚", "小雨")
+        val key = input.signature()
+        fun changed(first: RegexScript) = input.copy(rules = listOf(first, next)).signature()
+        assertEquals(key, changed(rule.copy(id = "new", name = "改名")))
+        assertNotEquals(key, changed(rule.copy(replace = "海")))
+        assertNotEquals(key, changed(rule.copy(find = "海")))
+        assertNotEquals(key, changed(rule.copy(trim = listOf("山"))))
+        assertNotEquals(key, changed(rule.copy(targets = listOf(Target.Thought.code))))
+        assertNotEquals(key, changed(rule.copy(substitute = 1)))
+        assertNotEquals(key, input.copy(rules = input.rules.reversed()).signature())
+        assertNotEquals(key, input.copy(character = "南星").signature())
+        assertNotEquals(key, input.copy(user = null).signature())
+        assertNotEquals(key, input.copy(target = Target.User).signature())
+        assertNotEquals(key, input.copy(text = "河").signature())
+    }
+
+    @Test
+    fun identicalShortRepliesPersistSeparatelyAcrossChats() = withDatabase { path ->
+        val rule = RegexScript(find = "山", replace = "**海**")
+        repeat(2) { pass ->
+            reopen(path) { state ->
+                val cache = RenderCache(state.renderStore)
+                state.library.globalScripts = listOf(rule)
+                for (title in listOf("东岸来信", "末班渡船")) {
+                    val chat = state.chats.first { it.title == title }
+                    state.open(chat)
+                    if (pass == 0) assertTrue(chat.editMessage(chat.messages.last(), "山"))
+                    val message = chat.messages.last()
+                    if (pass == 1) assertEquals("**海**", message.cachedDisplay?.text)
+                    assertEquals("**海**", MessageDisplay(chat, cache).entry(message, 0).text.value)
+                }
+                assertEquals(if (pass == 0) 1 else 0, cache.regex.misses)
+                if (pass == 0) assertEquals(1, cache.regex.hits)
+                else assertEquals(2, cache.regex.diskHits)
+            }
+        }
+    }
+
+    @Test
+    fun restoringPreviousRulesUpdatesThePersistedResult() = withDatabase { path ->
+        val a = RegexScript(find = "寄信", replace = "收信")
+        val b = a.copy(replace = "读信")
+        repeat(3) { pass ->
+            reopen(path) { state ->
+                val chat = state.chats.first { it.title == "东岸来信" }
+                state.open(chat)
+                val cache = RenderCache(state.renderStore)
+                val message = chat.messages.last()
+                fun show(rule: RegexScript) {
+                    chat.library.globalScripts = listOf(rule)
+                    assertEquals(message.text.replace(rule.find, rule.replace),
+                        MessageDisplay(chat, cache).entry(message, 0).text.value)
+                }
+                show(a)
+                if (pass > 0) assertEquals(1, cache.regex.diskHits)
+                if (pass == 1) {
+                    show(b)
+                    show(a)
+                    assertEquals(1, cache.regex.hits)
+                }
+            }
+        }
+    }
+
+    @Test
     fun upgradeRestartAndEditKeepCacheSeparateFromSource() = withDatabase { path ->
         BundledSQLiteDriver().open(path).use {
             it.execSQL("DROP TABLE IF EXISTS render_cache")
@@ -305,7 +375,8 @@ class RenderCacheTest {
             state.open(chat)
             val message = chat.messages.last()
             assertEquals(text, message.text)
-            val saved = assertNotNull(message.cachedDisplay(signature))
+            val saved = assertNotNull(message.cachedDisplay)
+            assertEquals(signature, saved.signature)
             val output = saved.text
             assertTrue(saved.markdown)
             assertEquals(text.replace("山路", "小径"), output)

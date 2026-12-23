@@ -45,7 +45,7 @@ internal data class ChatMessage(
     ) : this(id, parentId, fromUser, MessageBody(text, extensions), interrupted, contentRevision, null, senderId, sentAt)
 
     private val body get() = content ?: checkNotNull(page).body(id)
-    fun cachedDisplay(signature: String) = body.display?.takeIf { it.signature == signature }
+    val cachedDisplay get() = body.display
     val cachedHeight get() = body.height
     val text get() = body.text
     val extensions get() = body.extensions

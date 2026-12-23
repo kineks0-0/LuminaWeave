@@ -89,6 +89,8 @@ internal data class PageInput(val plugin: PluginPackage, val text: String)
 internal class RenderCache(val store: RenderStore? = null) {
     // 除条数上限外按文本字符数淘汰，语法树单独限制，避免长消息挤掉其他阶段。
     val regex = RenderStage<DisplayInput, String>(512_000) { input, output -> input.text.length + output.length }
+    // 同一输入可供多条消息复用，落库则按会话、消息和正文版本记录最后一次使用的规则。
+    private val savedInputs = RenderStage<Triple<Int, Int, Int>, DisplayInput>(512_000) { _, input -> input.text.length }
     val pages = RenderStage<PageInput, List<TavernPage>>(512_000) { input, pages ->
         input.text.length + pages.sumOf { it.html.length + it.helper.orEmpty().length }
     }
@@ -102,16 +104,26 @@ internal class RenderCache(val store: RenderStore? = null) {
     fun display(input: DisplayInput) = regex.getOrCompute(input) { input.render() }
 
     fun display(input: DisplayInput, chat: Int, message: ChatMessage): String {
-        if (store == null || input.text.length < 10_000) return display(input)
-        regex[input]?.let { return it }
-        val signature = input.signature()
-        val saved = message.cachedDisplay(signature)
-        if (saved != null) {
+        if (store == null) return display(input)
+        val key = Triple(chat, message.id, message.contentRevision)
+        val previous = savedInputs[key]
+        val memory = regex[input]
+        if (memory != null && previous == input) return memory
+
+        // 规则切换后，历史页携带的缓存可能早已被后续写入覆盖。
+        val saved = if (previous == null || previous == input) message.cachedDisplay else null
+        val signature = saved?.let { input.signature() }
+        val result = if (saved != null && saved.signature == signature) {
             regex.store(input, saved.text, 0, fromDisk = true)
             detection.store(saved.text, saved.markdown, 0, fromDisk = true)
-            return saved.text
+            saved.text
+        } else {
+            val text = memory ?: display(input)
+            store.saveDisplay(chat, message, input, signature, text, isMarkdown(text))
+            text
         }
-        return display(input).also { store.save(chat, message, "regex", signature, it, isMarkdown(it)) }
+        savedInputs.store(key, input, 0)
+        return result
     }
 
     fun isMarkdown(text: String) = detection.getOrCompute(text) { hasMarkdown(text) }
