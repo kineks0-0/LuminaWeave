@@ -201,17 +201,17 @@ internal fun AppContent(
                     drawerShape = RectangleShape, drawerContainerColor = PanelSurface
                 ) {
                     if (ready) {
-                        // 首页淡入后再排版侧栏，用户提前侧滑时立即准备。
-                        val prepared by produceState(drawer.isOpen) {
-                            withFrameNanos { }
-                            if (!state.showingConversation && home?.plugin?.native != null) withFrameNanos { }
-                            snapshotFlow {
-                                navAlpha == 1f && contentAlpha == 1f ||
-                                    drawer.targetValue == DrawerValue.Open || drawer.currentOffset > -drawerWidth
-                            }.first { it }
+                        val opening by remember {
+                            derivedStateOf { drawer.targetValue == DrawerValue.Open || drawer.currentOffset > -drawerWidth }
+                        }
+                        // 预排版让出消息列表的首帧，手势或菜单打开时优先响应。
+                        val prepared by produceState(false) {
+                            snapshotFlow { navAlpha == 1f && contentAlpha == 1f || opening }.first { it }
+                            if (!opening) withFrameNanos { }
+                            if (!opening && !state.showingConversation && home?.plugin?.native != null) withFrameNanos { }
                             value = true
                         }
-                        if (prepared) PanelContent { Sidebar(state, drawer, closeDrawer, navigateFromDrawer) }
+                        if (prepared || opening) PanelContent { Sidebar(state, drawer, closeDrawer, navigateFromDrawer) }
                     }
                 }
             }

@@ -11,13 +11,16 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.use
+import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.Lan
 import io.github.kineks0_0.luminaweave.app.sampleState
 import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryStart
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageEditor
 import io.github.kineks0_0.luminaweave.ui.chat.components.PredictionLayout
+import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import io.github.kineks0_0.luminaweave.ui.theme.ComposerTextStyle
 import kotlin.test.*
 
@@ -138,6 +141,26 @@ class LongMessageEditorTest {
             assertEquals(0, count(warning))
             click("收起")
             assertEquals(1, count("发送将新建分支"))
+        }
+    }
+
+    @Test
+    fun messageMenuEditsThreeLinesInlineAndFourInSheet() {
+        for (lines in 3..4) {
+            val chat = AppState(false).current
+            val body = (1..lines).joinToString("\n") { "第 $it 行" }
+            chat.active.messages.add(ChatMessage(1, 0, true, body))
+            ImageComposeScene(360, 720) { Transcript(chat, {}, {}, {}, {}) }.useEditor {
+                settle()
+                nodes().single { SemanticsActions.OnLongClick in it.config }
+                    .config[SemanticsActions.OnLongClick].action!!()
+                settle()
+                click("编辑")
+                assertEquals(body, assertNotNull(control("消息正文"))[SemanticsProperties.EditableText].text)
+                assertEquals(lines == 4, nodes().any { node ->
+                    node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "编辑消息" } == true
+                })
+            }
         }
     }
 

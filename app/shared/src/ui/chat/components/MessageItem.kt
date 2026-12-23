@@ -219,10 +219,13 @@ internal fun ColumnScope.MessageItem(
                     val limit = with(LocalDensity.current) { messageStyle.lineHeight.toPx() * 3 }
                     ParagraphText(text, body.onSizeChanged { size -> shortHeight = size.height.takeIf { it <= limit } }, messageStyle)
                 } else {
+                    // 只有打开菜单时才需要行数来决定能否就地编辑。
                     Text(
                         text, body,
                         style = style,
-                        onTextLayout = { shortHeight = if (it.lineCount <= 3) it.size.height else null }
+                        onTextLayout = if (!menu) null else { layout ->
+                            shortHeight = layout.size.height.takeIf { layout.lineCount <= 3 }
+                        }
                     )
                 }
             }

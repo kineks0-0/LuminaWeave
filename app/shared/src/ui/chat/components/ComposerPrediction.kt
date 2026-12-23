@@ -48,20 +48,22 @@ internal class ComposerPrediction {
 internal fun rememberPrediction(
     chat: Conversation, field: TextFieldValue, ready: Boolean, focused: Boolean, scope: CoroutineScope
 ): ComposerPrediction {
+    // 恢复脚本时后台正在解析同一份预设，首帧读取会等待它完成。
+    if (!ready) return remember { ComposerPrediction() }
     val library = chat.library
+    val model = library.predictionModel ?: library.models[chat.id] ?: return remember { ComposerPrediction() }
     val empty = field.text.isEmpty()
     val timing = library.predictionTiming
     val preset = chat.preset
     val settings = library.settingsFor(preset)
     val blocks = if (empty) settings.replyBlocks else settings.suffixBlocks
-    val enabled = blocks.any { it.enabled && it.text.isNotBlank() } && ready && chat.historyLoaded && !chat.busy && field.atEnd && when {
+    val enabled = blocks.any { it.enabled && it.text.isNotBlank() } && chat.historyLoaded && !chat.busy && field.atEnd && when {
         empty -> library.predictReply && !chat.active.awaitingFirstChunk
         else -> library.predictSuffix && focused && field.text.isNotBlank()
     }
     val last = if (enabled) chat.messages.lastOrNull() else null
-    val model = library.predictionModel ?: library.models[chat.id]
     val prediction = remember(enabled, empty, last, model, chat.historyPosition, preset.id, blocks) { ComposerPrediction() }
-    var wasEmpty by remember(chat.active, chat.historyPosition, ready, timing, model, preset.id, settings.replyBlocks) {
+    var wasEmpty by remember(chat.active, chat.historyPosition, timing, model, preset.id, settings.replyBlocks) {
         mutableStateOf<Boolean?>(null)
     }
     val proactive = empty && timing == PredictionTiming.Active

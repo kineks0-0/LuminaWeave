@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
@@ -55,7 +56,9 @@ internal fun UnsupportedRow(title: String, reason: String, checked: Boolean) {
 @Composable
 internal fun Glyph(asset: DrawableResource, label: String? = null, size: Int? = null, tint: Color = Ink) {
     val color = if (tint == Color.Unspecified && LocalDarkTheme.current && asset !in AppIcons.colorLogos) Ink else tint
-    Icon(painterResource(asset), label, Modifier.size(size?.dp ?: IconSize), tint = color)
+    val vector = AppIcons.vector(asset)
+    val painter = if (vector != null) rememberVectorPainter(vector) else painterResource(asset)
+    Icon(painter, label, Modifier.size(size?.dp ?: IconSize), tint = color)
 }
 
 @Composable

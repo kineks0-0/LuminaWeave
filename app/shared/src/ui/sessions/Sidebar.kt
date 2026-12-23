@@ -34,7 +34,10 @@ internal fun Sidebar(state: AppState, drawer: DrawerState, close: () -> Unit, na
     var exporting by remember { mutableStateOf<Role?>(null) }
     val role = filter?.let { id -> state.library.roles.firstOrNull { it.id == id } }
     val rail = rememberLazyListState()
-    val railEntrance = Modifier.revealOnLoad(state.frequentRoles.isNotEmpty())
+    // 关闭时先准备会话和操作区，下一帧再测量横向角色列表。
+    var railReady by remember { mutableStateOf(drawer.isOpen || drawer.targetValue == DrawerValue.Open) }
+    if (!railReady) LaunchedEffect(Unit) { withFrameNanos { railReady = true } }
+    val railEntrance = Modifier.revealOnLoad(railReady && state.frequentRoles.isNotEmpty(), drawer)
     val recent = rememberLazyListState()
     val filtered = key(role?.id) { rememberLazyListState() }
     LaunchedEffect(drawer.currentValue) {
@@ -52,7 +55,7 @@ internal fun Sidebar(state: AppState, drawer: DrawerState, close: () -> Unit, na
         if (searching) {
             var query by remember { mutableStateOf("") }
             val results = key(query) { rememberLazyListState() }
-            SidebarSessions(state, null, query, results, close) {
+            SidebarSessions(state, null, query, results, drawer, close) {
                 SearchRow("搜索会话标题或角色名", query, { query = it }, autoFocus = true) {
                     TextButton({ searching = false }) { Text("取消") }
                 }
@@ -69,11 +72,11 @@ internal fun Sidebar(state: AppState, drawer: DrawerState, close: () -> Unit, na
                         Portrait(entry, size.sharedElement(rememberSharedContentState(entry.id), visibility)
                             .clip(RoundedCornerShape(GridCardRadius)))
                     }
-                    SidebarSessions(state, selected, null, if (selected == null) recent else filtered, close) {
+                    SidebarSessions(state, selected, null, if (selected == null) recent else filtered, drawer, close) {
                         if (selected == null) {
                             Text("LuminaWeave", Modifier.padding(vertical = 18.dp), style = WelcomeTitleStyle)
                             Text("角色", style = SectionTextStyle)
-                            RoleRail(state, rail, railEntrance, close, { filter = it.id }, { exporting = it }, portrait)
+                            if (railReady) RoleRail(state, rail, railEntrance, close, { filter = it.id }, { exporting = it }, portrait)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("最近会话", Modifier.weight(1f), style = SectionTextStyle)
                                 TextButton({ navigate(Tab.Sessions) }) {
@@ -105,7 +108,8 @@ internal fun Sidebar(state: AppState, drawer: DrawerState, close: () -> Unit, na
 }
 
 @Composable
-private fun Modifier.revealOnLoad(ready: Boolean): Modifier {
+private fun Modifier.revealOnLoad(ready: Boolean, drawer: DrawerState): Modifier {
+    if (remember(ready) { ready && drawer.isClosed && drawer.targetValue == DrawerValue.Closed }) return this
     val progress = remember { Animatable(0f) }
     val spec = motionTween<Float>(TransitionMillis)
     LaunchedEffect(ready) {
@@ -169,33 +173,47 @@ private fun RoleRail(
 
 @Composable
 private fun SidebarSessions(
-    state: AppState, role: Role?, query: String?, scroll: LazyListState, close: () -> Unit,
+    state: AppState, role: Role?, query: String?, scroll: LazyListState, drawer: DrawerState, close: () -> Unit,
     header: @Composable ColumnScope.() -> Unit
 ) {
     val limit = remember(scroll) { scroll.firstVisibleItemIndex + 30 }
     val page = sessionPage(state, query.orEmpty().trim(), role?.id, limit)
-    val entrance = Modifier.revealOnLoad(!page.loading)
+    val entrance = Modifier.revealOnLoad(!page.loading, drawer)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val short = query == null && maxHeight < 420.dp
         Column {
             if (!short) Column(Modifier.padding(horizontal = 18.dp), content = header)
             // 复用滚动位置时，空列表会先把首个可见项重置为 0。
             if (page.loading) return@Column
+            // 隐藏时分帧测量首屏会话，打开侧栏时直接交给 LazyColumn 布局。
+            var prepared by remember {
+                val preload = query == null && role == null && drawer.isClosed &&
+                    drawer.targetValue == DrawerValue.Closed && page.rows.size > 4 && scroll.firstVisibleItemIndex == 0
+                mutableIntStateOf(if (preload) 4 else Int.MAX_VALUE)
+            }
+            if (prepared != Int.MAX_VALUE) LaunchedEffect(Unit) {
+                withFrameNanos { prepared = 8 }
+                withFrameNanos { prepared = Int.MAX_VALUE }
+            }
+            val rows = if (prepared < page.rows.size && drawer.targetValue == DrawerValue.Closed)
+                page.rows.subList(0, prepared) else page.rows
             LazyColumn(entrance, state = scroll, contentPadding = PaddingValues(bottom = 86.dp)) {
                 if (short) item { Column(Modifier.padding(horizontal = 18.dp), content = header) }
                 if (page.rows.isEmpty()) item {
                     Text(if (query.isNullOrBlank()) "暂无会话" else "没有找到会话",
                         Modifier.padding(18.dp), style = SectionTextStyle)
                 }
-                items(page.rows, key = { it.first.id }) { (chat, preview) ->
-                    Box(fadeInOnInsert().padding(horizontal = 10.dp)) {
+                items(rows, key = { it.first.id }) { (chat, preview) ->
+                    val animate = remember { drawer.isOpen || drawer.targetValue == DrawerValue.Open }
+                    val modifier = if (animate) fadeInOnInsert() else Modifier
+                    Box(modifier.padding(horizontal = 10.dp)) {
                         ChatRow(state, chat, showPortrait = role == null, compact = true, preview = preview) {
                             state.requestOpen(chat)
                             close()
                         }
                     }
                 }
-                if (page.more) item { LaunchedEffect(page.rows.size) { page.next() } }
+                if (page.more && rows.size == page.rows.size) item { LaunchedEffect(page.rows.size) { page.next() } }
             }
         }
     }

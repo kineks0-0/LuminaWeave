@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.app
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.viewModelScope
 import androidx.compose.ui.ImageComposeScene
@@ -21,6 +22,24 @@ import kotlin.test.*
 
 class InputPredictionTest {
     private fun field(text: String) = TextFieldValue(text, TextRange(text.length))
+
+    @Test fun composerWaitsForStartupBeforeReadingPreset() {
+        val state = AppState(false)
+        val chat = state.current
+        val ready = mutableStateOf(false)
+        val settings = lazy { PromptSettings() }
+        chat.library.models[chat.id] = "chat"
+        chat.library.settings[chat.preset.id] = settings
+        ImageComposeScene(360, 180) {
+            MessageComposer(chat, ready.value, false, state.viewModelScope, null, submit = state::submit)
+        }.use { scene ->
+            scene.render(0L).close()
+            assertFalse(settings.isInitialized())
+            ready.value = true
+            scene.render(16_666_667L).close()
+            assertTrue(settings.isInitialized())
+        }
+    }
 
     @Test fun spacesAndComposition() {
         val p = ComposerPrediction()
@@ -191,8 +210,9 @@ class InputPredictionTest {
                 assertEquals(original, chat.messages.dropLast(1))
                 assertFalse(chat.messages.last().fromUser)
                 assertEquals(original.last().id, chat.messages.last().parentId)
+                val ready = mutableStateOf(false)
                 ImageComposeScene(360, 180) {
-                    MessageComposer(state.current, true, false, state.viewModelScope, null, submit = state::submit)
+                    MessageComposer(state.current, ready.value, false, state.viewModelScope, null, submit = state::submit)
                 }.use { scene ->
                     var frame = 0L
                     suspend fun settle() = repeat(6) {
@@ -200,6 +220,9 @@ class InputPredictionTest {
                         scene.render(frame++ * 16_666_667L).close()
                         yield()
                     }
+                    settle()
+                    assertEquals(listOf("chat"), calls)
+                    ready.value = true
                     settle()
                     assertEquals(listOf("chat", "predict"), calls)
                     val other = state.chats.first { it.title == "花店的雨天" }

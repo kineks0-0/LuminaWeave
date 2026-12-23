@@ -1,7 +1,13 @@
 package io.github.kineks0_0.luminaweave.ui.theme
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Density
 import io.github.kineks0_0.luminaweave.resources.*
 import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.decodeToImageVector
+import org.jetbrains.compose.resources.getDrawableResourceBytes
+import org.jetbrains.compose.resources.getSystemResourceEnvironment
+import java.util.concurrent.ConcurrentHashMap
 
 internal object AppIcons {
     private val labels = mutableMapOf<DrawableResource, String>()
@@ -69,6 +75,20 @@ internal object AppIcons {
     val LuminaWeave = icon("LuminaWeave", Res.drawable.brand_luminaweave)
     val Compose = icon("Compose", Res.drawable.compose_multiplatform)
     val colorLogos = setOf(Claude, DeepSeek, Gemini, Qwen, SiliconCloud, Zhipu, Compose, LuminaWeave)
+
+    // 首屏图标均为固定 dp 尺寸的 XML。按使用顺序解析，界面无需等待预加载完成。
+    private val vectors = ConcurrentHashMap<DrawableResource, ImageVector>()
+
+    suspend fun preload(density: Density) {
+        val environment = getSystemResourceEnvironment()
+        for (icon in listOf(Chat, List, Book, Settings, Menu, Document, More, ChatOptions, Send, Branch, Search, ChevronRight)) {
+            if (!vectors.containsKey(icon)) {
+                vectors[icon] = getDrawableResourceBytes(environment, icon).decodeToImageVector(density)
+            }
+        }
+    }
+
+    fun vector(icon: DrawableResource) = vectors[icon]
 
     val interfaceIcons by lazy { collect { it.startsWith("ic_") } }
     val brands by lazy { collect { it.startsWith("brand_") || it == "compose_multiplatform" } }

@@ -12,10 +12,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Color
+import io.github.kineks0_0.luminaweave.ui.theme.AppIcons
 import io.github.kineks0_0.luminaweave.ui.theme.StyleColors
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -52,11 +54,13 @@ fun LuminaApp(
     onWelcomeClosed: () -> Unit = {}
 ) {
     val createStore = chatStoreFactory()
+    val system = LocalDensity.current
     val state = viewModel {
         val store = databasePath?.let(createStore)
         databasePath?.let { Tokenizers.configure(java.io.File(it).resolveSibling("tokenizers")) }
         AppState(showWelcome, store).also { app ->
             app.viewModelScope.launch { app.restore() }
+            if (store != null) app.viewModelScope.launch(Dispatchers.Default) { AppIcons.preload(system) }
         }
     }
     val context = LocalPlatformContext.current
@@ -85,7 +89,6 @@ fun LuminaApp(
     val dark = state.appearance.isDark(isSystemInDarkTheme())
     val darkBars = remember(dark, state.styles) { StyleColors(state.styles, dark).ink == Color.White }
     LaunchedEffect(darkBars) { onDarkThemeChanged(darkBars) }
-    val system = LocalDensity.current
     val density = Density(
         density = system.density * (state.uiScalePercent / 100f),
         fontScale = if (state.followSystemFontScale) system.fontScale else 1f

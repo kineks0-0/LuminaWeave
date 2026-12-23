@@ -107,7 +107,7 @@ internal fun MessageComposer(
                 maxLines = if (hint.isNotEmpty()) Int.MAX_VALUE else ComposerLines,
                 cursorBrush = SolidColor(ComposerInk)
             ) { editor ->
-                PredictionLayout(value.text, hint, showFullHint, draftHeight, draftLines, editor)
+                PredictionLayout(value.text, hint, showFullHint, if (hint.isEmpty()) 0 else draftHeight, draftLines, editor)
             }
             if (expanded) {
                 val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))

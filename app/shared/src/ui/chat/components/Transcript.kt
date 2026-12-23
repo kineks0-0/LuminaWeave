@@ -138,7 +138,8 @@ internal fun Transcript(
         editing = null
         autoFollow = initialMessageId == null
         val target = initialMessageId?.let { id -> messages.indexOfFirst { it.id == id } }
-        scroll.requestScrollToItem(target?.takeIf { it >= 0 } ?: bottomIndex)
+        if (target != null && target >= 0) scroll.requestScrollToItem(target)
+        else if (scroll.canScrollForward) scroll.requestScrollToItem(bottomIndex)
     }
 
     val progress = remember(chat.active, tailMessage?.id, receiving) { mutableIntStateOf(0) }

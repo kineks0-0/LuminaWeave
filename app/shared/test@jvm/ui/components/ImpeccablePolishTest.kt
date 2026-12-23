@@ -94,6 +94,65 @@ class ImpeccablePolishTest {
     }
 
     @Test
+    fun chatLaysOutMessagesBeforePreloadingTheDrawer() {
+        val state = AppState(false)
+        state.current.active.messages.add(ChatMessage(1, 0, true, "第一条消息"))
+        state.library.saveRole(CharacterRole("lan", "侧栏角色"))
+        var restored by mutableStateOf(false)
+        ImageComposeScene(360, 780) { if (restored) AppContent(state, false) {} }.use { scene ->
+            fun composed(label: String) = scene.nodes().any {
+                it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == label
+            }
+            scene.frame()
+            restored = true
+            scene.frame()
+            scene.button("消息输入框")
+            assertTrue(composed("第一条消息"))
+            assertFalse(composed("最近会话"))
+            repeat(4) { if (!composed("最近会话")) scene.frame() }
+            assertTrue(composed("最近会话"))
+            assertFalse(composed("侧栏角色"))
+            repeat(4) { scene.frame() }
+            assertTrue(scene.label("侧栏角色").positionInRoot.x < 0)
+        }
+    }
+
+    @Test
+    fun openingDrawerOnFirstChatFrameShowsRecentSessions() {
+        val state = AppState(false)
+        state.current.active.messages.add(ChatMessage(1, 0, true, "首屏消息"))
+        state.chats.add(state.createChat(state.current.role, "首屏会话", "", state.current.branches))
+        var restored by mutableStateOf(false)
+        ImageComposeScene(360, 780) { if (restored) AppContent(state, false) {} }.use { scene ->
+            scene.frame()
+            restored = true
+            scene.frame()
+            scene.click(scene.button("打开会话侧边栏"))
+            repeat(30) { scene.frame() }
+            assertTrue(scene.label("首屏会话").boundsInRoot.width > 0)
+            assertTrue(scene.label("最近会话").boundsInRoot.width > 0)
+        }
+    }
+
+    @Test
+    fun hiddenDrawerMeasuresRecentSessionsInBatches() {
+        val state = AppState(false)
+        repeat(12) { state.chats.add(state.createChat(state.current.role, "最近 $it", "", state.current.branches)) }
+        ImageComposeScene(360, 1200) { AppContent(state, false) {} }.use { scene ->
+            fun count() = scene.nodes().count {
+                it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text?.startsWith("最近 ") == true
+            }
+            repeat(4) { if (count() == 0) scene.frame() }
+            assertTrue(count() in 1..4)
+            repeat(4) { scene.frame() }
+            assertEquals(12, count())
+            scene.click(scene.button("打开会话侧边栏"))
+            repeat(30) { scene.frame() }
+            assertTrue(scene.label("最近 11").boundsInRoot.width > 0)
+        }
+    }
+
+    @Test
     fun sidebarPreparesRecentSessionsBeforeFirstOpen() {
         val state = AppState(false)
         state.chats.add(state.createChat(state.current.role, "已保存的会话", "", state.current.branches))
