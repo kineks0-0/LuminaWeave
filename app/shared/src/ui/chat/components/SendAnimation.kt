@@ -1,7 +1,5 @@
 package io.github.kineks0_0.luminaweave.ui.chat.components
 
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
@@ -18,6 +16,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
@@ -35,9 +36,11 @@ private class Entrance(
 ) {
     val progress = Animatable(0f)
     val compression = Animatable(-.06f)
+    var target by mutableStateOf(Offset.Zero)
+    var layer by mutableStateOf<GraphicsLayer?>(null)
 }
 
-private class SendMotion(val overlay: SharedTransitionScope?) {
+private class SendMotion(val flying: Boolean) {
     var send = Rect.Zero
     var options: Offset? = null
     var bar = Rect.Zero
@@ -49,16 +52,7 @@ private val LocalSendMotion = staticCompositionLocalOf<SendMotion?> { null }
 
 @Composable
 internal fun SendAnimationHost(style: SendAnimation, content: @Composable ((Int) -> Unit) -> Unit) {
-    if (style == SendAnimation.Fly) {
-        SharedTransitionLayout { SendContent(style, this, content) }
-    } else SendContent(style, null, content)
-}
-
-@Composable
-private fun SendContent(
-    style: SendAnimation, overlay: SharedTransitionScope?, content: @Composable ((Int) -> Unit) -> Unit
-) {
-    val motion = remember(overlay) { SendMotion(overlay) }
+    val motion = remember(style) { SendMotion(style == SendAnimation.Fly) }
     val scale = LocalMotionScale.current
     val entrance = motion.entrance
     LaunchedEffect(entrance) {
@@ -77,30 +71,39 @@ private fun SendContent(
         motion.entrance = null
     }
     CompositionLocalProvider(LocalSendMotion provides motion) {
-        content { id ->
+        val sent: (Int) -> Unit = { id ->
             if (scale > 0) motion.entrance = Entrance(id, style, motion.bar, motion.field, motion.send, motion.options)
         }
+        if (!motion.flying) return@CompositionLocalProvider content(sent)
+        // 只有飞出的气泡需要越过列表和输入栏，聊天页本身按普通布局测量。
+        var origin by remember { mutableStateOf(Offset.Zero) }
+        Box(Modifier.onPlaced { origin = it.positionInRoot() }.drawWithContent {
+            drawContent()
+            val layer = entrance?.layer ?: return@drawWithContent
+            val offset = entrance.target - origin
+            translate(offset.x, offset.y) { drawLayer(layer) }
+        }) { content(sent) }
     }
 }
 
 @Composable
 internal fun Modifier.sendTextOrigin(): Modifier {
     val motion = LocalSendMotion.current
-    if (motion?.overlay == null) return this
+    if (motion?.flying != true) return this
     return onPlaced { motion.field = Rect(it.positionInRoot(), it.size.toSize()) }
 }
 
 @Composable
 internal fun Modifier.sendButtonOrigin(): Modifier {
     val motion = LocalSendMotion.current
-    if (motion?.overlay == null) return this
+    if (motion?.flying != true) return this
     return onPlaced { motion.send = Rect(it.positionInRoot(), it.size.toSize()) }
 }
 
 @Composable
 internal fun Modifier.optionsOrigin(): Modifier {
     val motion = LocalSendMotion.current
-    if (motion?.overlay == null) return this
+    if (motion?.flying != true) return this
     DisposableEffect(motion) { onDispose { motion.options = null } }
     return onPlaced { motion.options = it.positionInRoot() + it.size.toSize().center }
 }
@@ -108,7 +111,7 @@ internal fun Modifier.optionsOrigin(): Modifier {
 @Composable
 internal fun Modifier.sendBarOrigin(): Modifier {
     val motion = LocalSendMotion.current
-    if (motion?.overlay == null) return this
+    if (motion?.flying != true) return this
     val bar = onPlaced { motion.bar = Rect(it.positionInRoot(), it.size.toSize()) }
     val entry = motion.entrance ?: return bar
     return bar.graphicsLayer {
@@ -139,9 +142,12 @@ internal fun Modifier.userBubble(id: Int): Modifier {
                 scaleY = if (t < .75f) 1.08f - .12f * t else 1f - .04f * (1f - t)
             }
         }.background(color, shape)
-        SendAnimation.Fly -> with(checkNotNull(motion.overlay)) {
-            // 保持列表中的实际占位，越过输入栏和固定面板绘制同一个气泡。
-            var target by remember(entry) { mutableStateOf(Offset.Zero) }
+        SendAnimation.Fly -> {
+            val layer = rememberGraphicsLayer()
+            DisposableEffect(entry, layer) {
+                entry.layer = layer
+                onDispose { entry.layer = null }
+            }
             val start = entry.origin
             val source = ComposerSurface
             val button = SendColor
@@ -149,8 +155,8 @@ internal fun Modifier.userBubble(id: Int): Modifier {
             val options = painterResource(AppIcons.ChatOptions)
             val arrowTint = ColorFilter.tint(OnSend)
             val optionsTint = ColorFilter.tint(ComposerInk)
-            base.onPlaced { target = it.positionInRoot() }
-                .renderInSharedTransitionScopeOverlay(renderInOverlay = { true })
+            base.onPlaced { entry.target = it.positionInRoot() }
+                .drawWithContent { layer.record { this@drawWithContent.drawContent() } }
                 .graphicsLayer {
                     val t = entry.progress.value
                     val remaining = 1f - t
@@ -160,8 +166,8 @@ internal fun Modifier.userBubble(id: Int): Modifier {
                     transformOrigin = TransformOrigin(bounds.width / (2 * size.width), 1f - bounds.height / (2 * size.height))
                     scaleX = 1f - stretch * .5f
                     scaleY = 1f + stretch * minOf(1f, 140.dp.toPx() / bounds.height)
-                    translationX = (start.left - target.x) * remaining
-                    translationY = (start.bottom - size.height - target.y) * remaining
+                    translationX = (start.left - entry.target.x) * remaining
+                    translationY = (start.bottom - size.height - entry.target.y) * remaining
                 }.drawWithContent {
                     val t = entry.progress.value
                     val bounds = lerp(start.size, size, t)

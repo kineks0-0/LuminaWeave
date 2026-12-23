@@ -1,16 +1,64 @@
 package io.github.kineks0_0.luminaweave.ui.chat
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.*
+import io.github.kineks0_0.luminaweave.ui.chat.components.*
 import io.github.kineks0_0.luminaweave.ui.settings.SendPreviewPage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 class SendAnimationTest {
+    @Test fun flyingBubbleLeavesTheClippedListAndLandsOnce() {
+        val sent = mutableStateOf(false)
+        lateinit var send: (Int) -> Unit
+        ImageComposeScene(240, 360) {
+            Box(Modifier.padding(top = 32.dp)) {
+                SendAnimationHost(SendAnimation.Fly) {
+                    send = it
+                    Box(Modifier.size(240.dp, 300.dp)) {
+                        Box(Modifier.fillMaxWidth().height(72.dp).clipToBounds()) {
+                            if (sent.value) Box(Modifier.userBubble(1)) {
+                                Box(Modifier.size(20.dp).background(Color.Red))
+                            }
+                        }
+                        Box(Modifier.align(Alignment.BottomCenter).size(200.dp, 52.dp).sendBarOrigin()) {
+                            Box(Modifier.padding(12.dp).size(20.dp).sendTextOrigin())
+                        }
+                    }
+                }
+            }
+        }.use { scene ->
+            fun marker(ms: Long): IntRange {
+                Snapshot.sendApplyNotifications()
+                return scene.render(ms * 1_000_000).use { frame ->
+                    val pixels = frame.toComposeImageBitmap().toPixelMap()
+                    val rows = (0 until 360 step 2).filter { y -> (0 until 240 step 4).any { x -> pixels[x, y] == Color.Red } }
+                    rows.first()..rows.last()
+                }
+            }
+            scene.render(0).close()
+            sent.value = true
+            send(1)
+            val frames = (1..32).map { marker(it * 16L) }
+            assertTrue(frames.first().first > 260)
+            assertTrue(frames.any { it.first in 105..250 }, frames.toString())
+            assertTrue(frames.all { it.last - it.first < 32 }, frames.toString())
+            assertTrue(frames.last().first in 32..84)
+        }
+    }
+
     @Test fun selectionSurvivesRestart() = withEmptyDatabase { path ->
         reopen(path) {
             assertEquals(SendAnimation.Fly, it.sendAnimation)

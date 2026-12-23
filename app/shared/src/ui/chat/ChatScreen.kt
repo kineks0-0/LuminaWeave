@@ -46,6 +46,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.kineks0_0.luminaweave.app.AppState
@@ -149,20 +150,20 @@ private fun ChatBody(
             }
         }
     ) { bars ->
+        if (!ready) return@Scaffold
+        // 从列表进入时，首帧先布局标题和输入框，消息列表在淡入前的下一帧测量。
+        val settled = LocalChatSettled.current
+        var showMessages by remember { mutableStateOf(settled) }
+        if (!showMessages) {
+            LaunchedEffect(Unit) { withFrameNanos { showMessages = true } }
+            return@Scaffold
+        }
         val top = bars.calculateTopPadding()
         val bottom = bars.calculateBottomPadding()
         val mvu = LocalTavernPanel.current?.takeIf { it.available }
-        BoxWithConstraints(Modifier.fillMaxSize().then(source?.capture() ?: Modifier)) {
-            if (!ready) return@BoxWithConstraints
-            // 从列表进入时，首帧先布局标题和输入框，消息列表在淡入前的下一帧测量。
-            val settled = LocalChatSettled.current
-            var showMessages by remember { mutableStateOf(settled) }
-            if (!showMessages) {
-                LaunchedEffect(Unit) { withFrameNanos { showMessages = true } }
-                return@BoxWithConstraints
-            }
-            val fixed = mvu?.takeIf { it.layout == TavernPanelLayout.Fixed }
-            val panelHeight = if (fixed == null) 0.dp else minOf(fixed.size().height, (maxHeight - top - bottom).coerceAtLeast(0.dp) * .45f)
+        val fixed = mvu?.takeIf { it.layout == TavernPanelLayout.Fixed }
+        val viewport = Modifier.fillMaxSize().then(source?.capture() ?: Modifier)
+        val messages: @Composable BoxScope.(Dp) -> Unit = { panelHeight ->
             if (chat.messages.isEmpty() && (chat.inHistory || !chat.active.awaitingFirstChunk)) {
                 Text("今天想聊点什么？", Modifier.align(BiasAlignment(0f, -.32f)).padding(bars),
                     style = LocalTextStyle.current.merge(GreetingStyle))
@@ -178,15 +179,20 @@ private fun ChatBody(
                     }
                 }
             }
-            if (fixed != null) {
-                val width = if (fixed.bare) fixed.size().width else maxWidth
-                TavernPanelCard(fixed, Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = bottom).padding(horizontal = ChatInset).width(width).height(panelHeight))
-            } else if (mvu?.layout == TavernPanelLayout.Floating) {
+            if (mvu?.layout == TavernPanelLayout.Floating) {
                 val view = state.plugins.selected(chat)
                 val space = if (view?.slot == ViewSlot.Chat && view.plugin.native is ChatPlugin) 56.dp else 0.dp
                 Box(Modifier.fillMaxSize().padding(bars).padding(top = space)) { FloatingTavernPanel(mvu) }
             }
+        }
+        if (fixed == null) Box(viewport) { messages(0.dp) }
+        else BoxWithConstraints(viewport) {
+            val size = fixed.size()
+            val height = minOf(size.height, (maxHeight - top - bottom).coerceAtLeast(0.dp) * .45f)
+            messages(height)
+            TavernPanelCard(fixed, Modifier.align(Alignment.BottomCenter)
+                .padding(bottom = bottom).padding(horizontal = ChatInset)
+                .width(if (fixed.bare) size.width else maxWidth).height(height))
         }
     }
 }

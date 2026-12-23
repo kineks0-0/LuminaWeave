@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.components
 
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
@@ -217,6 +218,24 @@ class ImpeccablePolishTest {
             assertTrue(scene.nodes().none {
                 it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("返回聊天") == true
             })
+        }
+    }
+
+    @Test
+    fun detailSlidesInFromIdleAndStaysUntilExitFinishes() {
+        var page by mutableStateOf<String?>(null)
+        ImageComposeScene(360, 240) { DetailOverlay(page) { Text(it) } }.use { scene ->
+            scene.frame()
+            page = "详情"
+            repeat(4) { scene.frame() }
+            assertTrue(scene.label("详情").positionInRoot.x > 0)
+            repeat(18) { scene.frame() }
+            assertEquals(0f, scene.label("详情").positionInRoot.x)
+            page = null
+            repeat(4) { scene.frame() }
+            assertTrue(scene.label("详情").positionInRoot.x > 0)
+            repeat(18) { scene.frame() }
+            assertTrue(scene.nodes().none { SemanticsProperties.Text in it.config })
         }
     }
 

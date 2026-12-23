@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.ui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -26,8 +27,10 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 internal fun <T : Any> DetailOverlay(
     page: T?, enterSpec: FiniteAnimationSpec<IntOffset> = tween(TransitionMillis), content: @Composable (T) -> Unit
 ) {
-    // 只在打开和关闭时切页，编辑中的草稿更新保留当前输入焦点。
-    AnimatedContent(page, contentKey = { it != null }, transitionSpec = {
+    // 空闲时跳过叠层布局，关闭时保留内容直到退场结束。
+    val transition = updateTransition(page)
+    if (page == null && transition.currentState == null && !transition.isRunning) return
+    transition.AnimatedContent(contentKey = { it != null }, transitionSpec = {
         (slideInHorizontally(enterSpec) { it } togetherWith
             slideOutHorizontally(tween(TransitionMillis)) { it }).using(null)
     }) { current ->
