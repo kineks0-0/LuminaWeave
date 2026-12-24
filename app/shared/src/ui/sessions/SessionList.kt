@@ -84,19 +84,22 @@ internal fun SessionList(state: AppState, scroll: LazyListState) {
         val page = sessionPage(state, state.search, role, limit, active = state.tab == Tab.Sessions)
         val today = remember(state.tab) { Calendar.getInstance()[Calendar.DAY_OF_YEAR] }
         if (page.loading) return@Column
-        // 首屏和清空搜索时分两帧布局，恢复滚动位置时保留完整分页。
-        var partial by remember(state.search, role) {
-            mutableStateOf(page.rows.size > 4 && scroll.firstVisibleItemIndex == 0)
+        // 淡入时先排 3 行，再排到 6 行，最后填满视口。恢复滚动位置时直接使用完整分页。
+        var initialRows by remember(state.search, role) {
+            mutableStateOf(if (page.rows.size > 3 && scroll.firstVisibleItemIndex == 0) 3 else null)
         }
-        if (partial) LaunchedEffect(state.search, role) { withFrameNanos { partial = false } }
+        if (initialRows != null) LaunchedEffect(state.search, role) {
+            if (page.rows.size > 6) withFrameNanos { initialRows = 6 }
+            withFrameNanos { initialRows = null }
+        }
         // 选中底色向两侧延伸，行内头像仍与标题和搜索框对齐。
         LazyColumn(state = scroll, contentPadding = ListContentPadding) {
             if (page.rows.isEmpty()) item { Text(if (state.sessions.isEmpty()) "暂无会话" else "没有找到会话", Modifier.padding(IconGap), color = Muted) }
-            items(if (partial) page.rows.take(4) else page.rows, key = { it.first.id }) { (chat, preview) ->
+            items(initialRows?.let { page.rows.take(it) } ?: page.rows, key = { it.first.id }) { (chat, preview) ->
                 val time = remember(chat.time, today) { recentTime(chat.time) }
                 ChatRow(state, chat, time = time, preview = preview) { state.requestOpen(chat) }
             }
-            if (!partial && page.more) item { LaunchedEffect(page.rows.size) { page.next() } }
+            if (initialRows == null && page.more) item { LaunchedEffect(page.rows.size) { page.next() } }
         }
     }
 }

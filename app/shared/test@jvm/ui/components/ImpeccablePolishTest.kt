@@ -305,7 +305,6 @@ class ImpeccablePolishTest {
                 scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true)
                     .single { SemanticsActions.SetText in it.config }
                     .config[SemanticsActions.SetText].action!!(AnnotatedString(text))
-                settle()
             }
             settle()
             list().config[SemanticsActions.ScrollToIndex].action!!(23)
@@ -320,10 +319,16 @@ class ImpeccablePolishTest {
             assertEquals(id, list().id)
             assertEquals(offset, list().config[SemanticsProperties.VerticalScrollAxisRange].value())
             search("记录41")
+            settle()
             assertTrue(scene.label("记录41").boundsInRoot.width > 0)
             search("")
+            scene.frame()
+            assertEquals(3, list().children.size)
+            scene.frame()
+            assertEquals(6, list().children.size)
+            scene.frame()
+            assertTrue(list().children.size > 6)
             assertEquals(0f, list().config[SemanticsProperties.VerticalScrollAxisRange].value())
-            assertTrue(list().children.size > 4)
         }
     }
 
