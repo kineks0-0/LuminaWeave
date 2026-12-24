@@ -490,9 +490,19 @@ internal class Conversation(
         }
     }
 
+    private val ChatMessage.displayTarget get() = if (fromUser) Target.User else Target.Reply
+
+    // 先准备末条缓存需要的规则签名，正文仍在显示时按最新状态校验。
+    fun prepareDisplay() {
+        if (scripts.isEmpty()) return
+        val last = messages.lastOrNull() ?: return
+        if (last.cachedDisplay != null) {
+            scripts.forEach { if (it.applies(last.displayTarget, 0, display = true)) it.displayKey }
+        }
+    }
+
     fun displayText(message: ChatMessage, depth: Int, render: (DisplayInput) -> String = DisplayInput::render): String =
-        display(story?.text(message) ?: message.text, if (message.fromUser) Target.User else Target.Reply,
-            depth, message.senderId, render)
+        display(story?.text(message) ?: message.text, message.displayTarget, depth, message.senderId, render)
 
     fun displayReasoning(text: String, depth: Int, render: (DisplayInput) -> String = DisplayInput::render) =
         display(text, Target.Thought, depth, null, render)

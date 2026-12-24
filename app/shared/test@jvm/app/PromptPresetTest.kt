@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.app
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import io.github.kineks0_0.luminaweave.data.local.ChatStore
 import io.github.kineks0_0.luminaweave.data.local.chatJson
 import io.github.kineks0_0.luminaweave.data.local.readPromptSettings
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
@@ -23,6 +24,32 @@ class PromptPresetTest {
         reopen(path) { state ->
             assertEquals(listOf(standard, PromptPreset.Light), state.library.presets.toList())
             assertEquals(standard, state.current.preset)
+        }
+    }
+
+    @Test
+    fun startupOnlyDecodesCurrentPresetOffTheCallingThread() = withDatabase { path ->
+        val store = ChatStore(path)
+        val state = AppState(false, store)
+        try {
+            val saved = checkNotNull(store.loaded.await())
+            val library = saved.library
+            val light = PromptPreset.Light
+            library.presetIds[saved.chats.first().id] = light.id
+            val caller = Thread.currentThread()
+            var decodedOn: Thread? = null
+            library.settings[light.id] = lazy {
+                decodedOn = Thread.currentThread()
+                light.defaults
+            }
+            library.settings[standard.id] = lazy { standard.defaults }
+            state.restore()
+            assertEquals(StartupState.Ready, state.startup)
+            assertEquals(light, state.current.preset)
+            assertNotSame(caller, assertNotNull(decodedOn))
+            assertFalse(library.settings.getValue(standard.id).isInitialized())
+        } finally {
+            store.closeAfter(state)
         }
     }
 

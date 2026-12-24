@@ -350,40 +350,14 @@ internal class AppState(
     suspend fun restore() {
         if (store != null && startup != StartupState.Loading) return
         try {
-            coroutineScope {
-                launch(start = CoroutineStart.UNDISPATCHED) {
-                    plugins.loadFrontend()
-                    store?.startup?.mark("tavern-frontend")
-                }
-                store?.display?.await()?.let { display ->
-                    applyDisplay(display)
-                    startup = StartupState.DisplayReady
-                    store.startup.mark("display-applied")
-                }
-            }
             if (store == null) {
+                plugins.loadFrontend()
                 tavern.start(viewModelScope)
                 if (plugins.installed.isEmpty()) plugins.installed.addAll(readBuiltInPlugins())
                 return
             }
-            val saved = store.loaded.await()
-            if (saved == null) {
-                startup = StartupState.Failed("无法读取本地数据，请重启应用。")
-                return
-            }
-            applySaved(saved, store)
-            // 角色脚本和正则互不依赖，酒馆会话需要两者都准备好。
-            currentOrNull?.let { chat ->
-                withContext(Dispatchers.Default) {
-                    if (chat.tavernFrontend != null) launch { chat.role.tavernHelper }
-                    chat.scripts
-                    if (chat.variablesEnabled) preloadTavernHistory(chat.storyPath)
-                    tavern.session?.let { session ->
-                        session.input
-                        session.needsWorker
-                    }
-                }
-            }
+            restoreStartup(store)
+            if (startup is StartupState.Failed) return
             store.startup.mark("scripts-ready")
             tavern.start(viewModelScope)
             startup = StartupState.Ready
@@ -393,6 +367,45 @@ internal class AppState(
         } catch (e: Exception) {
             e.printStackTrace()
             startup = StartupState.Failed("应用初始化失败，请重启应用。")
+        }
+    }
+
+    private suspend fun restoreStartup(store: ChatStore) = coroutineScope {
+        // 数据一到就解析当前预设，无需等待主线程完成首帧或恢复插图。
+        val rules = launch(Dispatchers.Default) {
+            val saved = store.loaded.await() ?: return@launch
+            val chat = saved.chats.firstOrNull() ?: return@launch
+            if (!saved.choosingRole && chat.status != ChatStatus.Hidden) {
+                saved.library.settingsFor(saved.library.preset(chat.id)).scripts
+            }
+        }
+        val frontend = launch(start = CoroutineStart.UNDISPATCHED) {
+            plugins.loadFrontend()
+            store.startup.mark("tavern-frontend")
+        }
+        store.display.await()?.let { display ->
+            applyDisplay(display)
+            startup = StartupState.DisplayReady
+            store.startup.mark("display-applied")
+        }
+        val saved = store.loaded.await()
+        if (saved == null) {
+            startup = StartupState.Failed("无法读取本地数据，请重启应用。")
+            return@coroutineScope
+        }
+        frontend.join()
+        applySaved(saved, store)
+        val chat = currentOrNull ?: return@coroutineScope
+        withContext(Dispatchers.Default) {
+            val helper = if (chat.tavernFrontend != null) launch { chat.role.tavernHelper } else null
+            if (chat.variablesEnabled) preloadTavernHistory(chat.storyPath)
+            rules.join()
+            chat.prepareDisplay()
+            helper?.join()
+            tavern.session?.let { session ->
+                session.input
+                session.needsWorker
+            }
         }
     }
 

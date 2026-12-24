@@ -33,6 +33,7 @@ class TavernVariablesTest {
             "first_mes":"{{setvar::体力::10}}出发。","alternate_greetings":["{{setvar::体力::3}}返程。"]}""".encodeToByteArray())
         withContext(Dispatchers.Main.immediate) {
             reopen(path, client) { state ->
+                state.plugins.enableTavern(false)
                 assertTrue(state.saveCharacter(card, true))
                 val chat = state.current
                 chat.rename("山路")
