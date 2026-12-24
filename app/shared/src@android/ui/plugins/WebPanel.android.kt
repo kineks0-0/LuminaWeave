@@ -25,6 +25,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.zodWebLibrary
 import io.github.kineks0_0.luminaweave.domain.plugin.parseViewAction
 import io.github.kineks0_0.luminaweave.ui.theme.LocalDarkTheme
 import io.github.kineks0_0.luminaweave.ui.chat.LocalChatSettled
+import io.github.kineks0_0.luminaweave.ui.chat.LocalChatVisible
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -309,6 +310,15 @@ internal actual fun WebPanelScope(settings: TavernWebSettings, content: @Composa
         snapshotFlow { settings.session?.chat?.messages?.lastOrNull()?.id }.collect { cache.keepLatest(it) }
     }
     val web = remember(settings) { settings }
+    DisposableEffect(cache) {
+        val unsubscribe = cache?.let { settings.session?.observeEdits(it::invalidate) }
+        onDispose {
+            unsubscribe?.invoke()
+            cache?.close()
+        }
+    }
+    CompositionLocalProvider(LocalTavernWeb provides web, LocalCache provides cache, content = content)
+    // 预热随转场启停，放在消息内容之后，避免影响已挂载的网页。
     if (web.performance.prewarm && LocalChatSettled.current && (web.hasPages || LocalTavernPanel.current?.scripts == true)) {
         LaunchedEffect(cache, web) {
             if (webStartup == null) {
@@ -318,14 +328,6 @@ internal actual fun WebPanelScope(settings: TavernWebSettings, content: @Composa
             cache?.prewarm(context, minimum)
         }
     }
-    DisposableEffect(cache) {
-        val unsubscribe = cache?.let { settings.session?.observeEdits(it::invalidate) }
-        onDispose {
-            unsubscribe?.invoke()
-            cache?.close()
-        }
-    }
-    CompositionLocalProvider(LocalTavernWeb provides web, LocalCache provides cache, content = content)
 }
 
 private const val LibraryOrigin = "https://scripts.lumina.invalid/"
@@ -410,6 +412,11 @@ internal actual fun WebPanel(
     pageKey: PageKey?, tavern: TavernWebSettings?, bridge: WebBridge?,
     scrolling: Boolean, preloading: Boolean, fallback: @Composable () -> Unit
 ) {
+    // 离开聊天时沿用列表滚出屏幕的回收策略，保留会话内的网页池。
+    if (pageKey != null && !LocalChatVisible.current) {
+        Spacer(Modifier.fillMaxWidth().pageSize(pageKey, ready = false))
+        return
+    }
     val frame = pageKey?.frame
     val session = tavern?.session
     if (frame == null || session == null || preloading) {
@@ -438,9 +445,9 @@ private fun LiveWebPanel(
     val onClick by rememberUpdatedState(click)
     val cache = LocalCache.current
     val inlinePage = pageKey != null
-    // 转场期间 FrameHost 仍能显示快照，结束后再挂载原生网页。
+    // 缓存页直接参与淡入，新网页等转场结束再创建。
     var mounted by remember(pageKey, html) { mutableStateOf(false) }
-    if (pageKey != null && !mounted && !LocalChatSettled.current) {
+    if (pageKey != null && !mounted && !LocalChatSettled.current && cache?.contains(pageKey) != true) {
         Spacer(Modifier.fillMaxWidth().pageSize(pageKey, ready = false))
         return
     }

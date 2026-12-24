@@ -243,7 +243,7 @@ class ImpeccablePolishTest {
             val closed = scene.label("最近会话").positionInRoot.x
             val progress = (open - atSwitch) / (open - closed)
             assertTrue(progress >= .8f && progress < 1f, "切页时侧栏收起进度 $progress")
-            assertTrue(scene.nodes().none {
+            assertTrue(scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true).none {
                 it.config.getOrNull(SemanticsProperties.ContentDescription)?.any { name ->
                     name == "返回聊天" || name == "打开会话侧边栏"
                 } == true
@@ -254,6 +254,37 @@ class ImpeccablePolishTest {
             scene.click(scene.button("聊天"))
             repeat(24) { scene.frame() }
             assertEquals(Tab.Chat, state.tab)
+        }
+    }
+
+    @Test
+    fun bottomTabsKeepTranscriptPositionAndLibrarySection() {
+        val state = AppState(false)
+        repeat(30) { state.current.active.messages.add(ChatMessage(it + 1, it, true, "消息 $it")) }
+        ImageComposeScene(360, 780) { AppContent(state, false) {} }.use { scene ->
+            fun settle() = repeat(24) { scene.frame() }
+            fun transcript() = scene.nodes().single {
+                SemanticsActions.ScrollToIndex in it.config && it.positionInRoot.x >= 0 &&
+                    SemanticsProperties.VerticalScrollAxisRange in it.config
+            }
+            settle()
+            transcript().config[SemanticsActions.ScrollToIndex].action!!(5)
+            settle()
+            val chat = transcript().id
+            val offset = transcript().config[SemanticsProperties.VerticalScrollAxisRange].value()
+            assertTrue(offset > 0f)
+            scene.click(scene.button("资料库"))
+            settle()
+            scene.click(scene.label("我的身份"))
+            settle()
+            val identity = scene.button("新建身份").id
+            scene.click(scene.button("聊天"))
+            settle()
+            assertEquals(chat, transcript().id)
+            assertEquals(offset, transcript().config[SemanticsProperties.VerticalScrollAxisRange].value())
+            scene.click(scene.button("资料库"))
+            settle()
+            assertEquals(identity, scene.button("新建身份").id)
         }
     }
 

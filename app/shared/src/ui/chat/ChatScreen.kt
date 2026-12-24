@@ -73,6 +73,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+internal val LocalChatVisible = compositionLocalOf { true }
 internal val LocalChatSettled = compositionLocalOf { true }
 
 @Composable
@@ -123,6 +124,9 @@ private fun ChatBody(
         state.panel = next
     }
     val barColors = LocalChatBars.current ?: chatBarColors(null, null)
+    // 转场状态只决定首次布局时机，后续切页不让消息子树重新订阅它。
+    val settled = LocalChatSettled.current
+    var showMessages by remember { mutableStateOf(settled) }
     val source = rememberBarSource()
     Scaffold(
         containerColor = Color.Transparent,
@@ -152,8 +156,6 @@ private fun ChatBody(
     ) { bars ->
         if (!ready) return@Scaffold
         // 从列表进入时，首帧先布局标题和输入框，消息列表在淡入前的下一帧测量。
-        val settled = LocalChatSettled.current
-        var showMessages by remember { mutableStateOf(settled) }
         if (!showMessages) {
             LaunchedEffect(Unit) { withFrameNanos { showMessages = true } }
             return@Scaffold

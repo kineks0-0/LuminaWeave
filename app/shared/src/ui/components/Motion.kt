@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,8 +17,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.zIndex
+import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 internal val LocalMotionScale = staticCompositionLocalOf { 1 }
@@ -32,19 +38,54 @@ internal fun <T> FadeThrough(target: T, modifier: Modifier = Modifier, content: 
 
 @Composable
 internal fun <T> Transition<T>.FadeThrough(
-    modifier: Modifier, fromDrawer: Boolean = false, sizeTransform: SizeTransform? = null,
+    modifier: Modifier, sizeTransform: SizeTransform? = null,
     content: @Composable (T) -> Unit
 ) {
     val scale = LocalMotionScale.current
     AnimatedContent(modifier, transitionSpec = {
-        if (fromDrawer) {
-            val enter = fadeIn(tween(360 * scale, easing = LinearOutSlowInEasing))
-            return@AnimatedContent (enter togetherWith fadeOut(tween(200 * scale))).using(null)
-        }
         val delay = (TransitionMillis - FeedbackMillis) * scale
         val enter = fadeIn(tween(FeedbackMillis * scale, delay)) + scaleIn(tween(FeedbackMillis * scale, delay), initialScale = .985f)
         (enter togetherWith fadeOut(tween(PressMillis * scale))).using(sizeTransform)
     }) { content(it) }
+}
+
+@Composable
+internal fun Transition<Tab>.TabPages(
+    modifier: Modifier, fromDrawer: Boolean = false, retainChat: Boolean = true, retainLibrary: Boolean = true,
+    content: @Composable (Tab) -> Unit
+) {
+    val scale = LocalMotionScale.current
+    Box(modifier) {
+        for (tab in Tab.entries) key(tab) {
+            val selected = targetState == tab
+            val opacity by animateFloat(transitionSpec = {
+                when {
+                    // 两页同步交叉淡化，避免旧页消失后短暂露出纯色背景。
+                    !fromDrawer -> tween(FeedbackMillis * scale)
+                    targetState == tab -> tween(360 * scale, easing = LinearOutSlowInEasing)
+                    else -> tween(200 * scale)
+                }
+            }) { if (it == tab) 1f else 0f }
+            val visible by remember { derivedStateOf { opacity > 0f } }
+            val retain = tab == Tab.Library && retainLibrary || tab == Tab.Chat && retainChat
+            var visited by remember(retain) { mutableStateOf(selected) }
+            if (selected && retain && !visited) SideEffect { visited = true }
+            val page = when {
+                selected || visible -> Modifier.zIndex(if (selected) 1f else 0f).graphicsLayer {
+                    alpha = opacity
+                    if (selected && !fromDrawer) {
+                        scaleX = .985f + .015f * opacity
+                        scaleY = scaleX
+                    }
+                }
+                // 仅保留已访问的聊天和资料库，离屏后不测量、不放置子树。
+                retain && visited -> Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                    .layout { _, constraints -> layout(constraints.maxWidth, constraints.maxHeight) {} }
+                else -> null
+            }
+            if (page != null) Box(Modifier.fillMaxSize().then(page)) { content(tab) }
+        }
+    }
 }
 
 @Composable

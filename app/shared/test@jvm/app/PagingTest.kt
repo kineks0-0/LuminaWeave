@@ -13,7 +13,7 @@ import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.ui.AppContent
 import io.github.kineks0_0.luminaweave.ui.chatSettled
-import io.github.kineks0_0.luminaweave.ui.components.FadeThrough
+import io.github.kineks0_0.luminaweave.ui.components.TabPages
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -33,7 +33,7 @@ class PagingTest {
         ImageComposeScene(360, 780) {
             val tabs = updateTransition(target.value)
             val settled = tabs.chatSettled
-            tabs.FadeThrough(Modifier) { tab ->
+            tabs.TabPages(Modifier) { tab ->
                 if (tab == Tab.Chat && settled) LaunchedEffect(Unit) { starts++ }
             }
         }.use { scene ->

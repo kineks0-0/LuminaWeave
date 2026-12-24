@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import io.github.kineks0_0.luminaweave.ui.chat.LocalChatSettled
+import io.github.kineks0_0.luminaweave.ui.chat.LocalChatVisible
 import androidx.compose.animation.core.animateFloatAsState
 import io.github.kineks0_0.luminaweave.ui.settings.StoragePage
 import androidx.compose.foundation.*
@@ -53,7 +54,7 @@ import io.github.kineks0_0.luminaweave.ui.plugins.rememberTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.WebMonitor
 import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPanel
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
-import io.github.kineks0_0.luminaweave.ui.components.FadeThrough
+import io.github.kineks0_0.luminaweave.ui.components.TabPages
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.components.motionTween
@@ -115,6 +116,7 @@ internal fun AppContent(
         }
         val ready = startup == StartupState.Ready
         val home = state.plugins.selected()
+        val conversation = home == null || state.showingConversation
         val showChat = state.tab == Tab.Chat && home == null && state.currentOrNull != null
         val contentAlpha by animateFloatAsState(if (ready || showChat) 1f else .3f, fade)
         // 隐藏底栏时，聊天留在底层，当前选中的页面叠在上面。
@@ -165,7 +167,7 @@ internal fun AppContent(
             if (state.tab == Tab.Chat) state.showingConversation = false
             else state.tab = Tab.Chat
         }
-        val chat = state.currentOrNull?.takeIf { ready && root == Tab.Chat && (home == null || state.showingConversation) }
+        val chat = state.currentOrNull?.takeIf { ready && root == Tab.Chat && conversation }
         val wall = chat?.let { state.art.wallpaper(it) ?: state.art.wallpaper(it, true) }
         var samples by remember(wall?.picture) { mutableStateOf<Pair<Color, Color>?>(null) }
         val wallpaper = if (wall?.picture != null) rememberBarSource() else null
@@ -180,6 +182,7 @@ internal fun AppContent(
                     }
                     if (home != null && !state.showingConversation) PluginHome(state, home, openDrawer)
                     else CompositionLocalProvider(LocalChatSettled provides chatSettled, LocalTavernPanel provides tavernPanel,
+                        LocalChatVisible provides (tabs.currentState == Tab.Chat || root == Tab.Chat),
                         LocalChatBars provides bars) {
                         ChatScreen(state, overview = { state.panel = Panel.Overview }, openDrawer = openDrawer)
                     }
@@ -218,7 +221,7 @@ internal fun AppContent(
         ) {
             LuminaTheme(chatColors) {
                 val edgeChat = state.currentOrNull != null &&
-                    (home == null || state.showingConversation) && !state.storageFailed && !state.operationFailed
+                    conversation && !state.storageFailed && !state.operationFailed
                 val safeSides = when {
                     !edgeChat -> WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical
                     else -> WindowInsetsSides.Horizontal
@@ -241,11 +244,11 @@ internal fun AppContent(
                         val page = Modifier.weight(1f).fillMaxWidth()
                         val showBottomBar = state.showNav && !softKeyboardVisible()
                         val content = if (showBottomBar) page.consumeWindowInsets(bottomInset) else page
-                        tabs.FadeThrough(content.graphicsLayer { alpha = contentAlpha },
-                            fromDrawer = root == drawerTab) { tab ->
+                        tabs.TabPages(content.graphicsLayer { alpha = contentAlpha },
+                            fromDrawer = root == drawerTab, retainChat = conversation, retainLibrary = state.showNav) { tab ->
                             if (!ready && (tab != Tab.Chat || !showChat)) {
                                 LoadingContent()
-                                return@FadeThrough
+                                return@TabPages
                             }
                             // 转场时两页各自处理顶部安全区，避免聊天列表跟着目标页下移。
                             if (tab == Tab.Chat) tabContent(tab)
@@ -319,7 +322,7 @@ internal fun AppContent(
         DetailOverlay(state.scriptOwner) { ScriptPage(state, it) }
         if (tavernPanel != null) TavernScripts(state, tavernPanel, chatSettled,
             chatSettled && !editing && panel == null && !drawer.isOpen && drawer.targetValue == DrawerValue.Closed &&
-                (home == null || state.showingConversation))
+                conversation)
         WebMonitor(state.webPreferences, state.developerMode)
         CharacterImportError(state)
         SessionDialogs(state)
