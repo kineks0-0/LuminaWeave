@@ -81,7 +81,8 @@ internal object AppIcons {
 
     suspend fun preload(density: Density) {
         val environment = getSystemResourceEnvironment()
-        for (icon in listOf(Chat, List, Book, Settings, Menu, Document, More, ChatOptions, Send, Branch, Search, ChevronRight)) {
+        for (icon in listOf(Chat, List, Book, Settings, Menu, Document, More, ChatOptions, Send, Branch, Search, ChevronRight,
+            Upload, Plus, Grid, ChevronDown)) {
             if (!vectors.containsKey(icon)) {
                 vectors[icon] = getDrawableResourceBytes(environment, icon).decodeToImageVector(density)
             }

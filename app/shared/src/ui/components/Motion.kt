@@ -51,7 +51,7 @@ internal fun <T> Transition<T>.FadeThrough(
 
 @Composable
 internal fun Transition<Tab>.TabPages(
-    modifier: Modifier, fromDrawer: Boolean = false, retainChat: Boolean = true, retainLibrary: Boolean = true,
+    modifier: Modifier, fromDrawer: Boolean = false, retainChat: Boolean = true, retainLists: Boolean = true,
     content: @Composable (Tab) -> Unit
 ) {
     val scale = LocalMotionScale.current
@@ -67,7 +67,11 @@ internal fun Transition<Tab>.TabPages(
                 }
             }) { if (it == tab) 1f else 0f }
             val visible by remember { derivedStateOf { opacity > 0f } }
-            val retain = tab == Tab.Library && retainLibrary || tab == Tab.Chat && retainChat
+            val retain = when (tab) {
+                Tab.Chat -> retainChat
+                Tab.Library, Tab.Sessions -> retainLists
+                Tab.Settings -> false
+            }
             var visited by remember(retain) { mutableStateOf(selected) }
             if (selected && retain && !visited) SideEffect { visited = true }
             val page = when {
@@ -78,7 +82,7 @@ internal fun Transition<Tab>.TabPages(
                         scaleY = scaleX
                     }
                 }
-                // 仅保留已访问的聊天和资料库，离屏后不测量、不放置子树。
+                // 仅保留已访问的聊天和列表，离屏后不测量、不放置子树。
                 retain && visited -> Modifier.clearAndSetSemantics { hideFromAccessibility() }
                     .layout { _, constraints -> layout(constraints.maxWidth, constraints.maxHeight) {} }
                 else -> null

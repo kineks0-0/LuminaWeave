@@ -245,7 +245,7 @@ internal fun AppContent(
                         val showBottomBar = state.showNav && !softKeyboardVisible()
                         val content = if (showBottomBar) page.consumeWindowInsets(bottomInset) else page
                         tabs.TabPages(content.graphicsLayer { alpha = contentAlpha },
-                            fromDrawer = root == drawerTab, retainChat = conversation, retainLibrary = state.showNav) { tab ->
+                            fromDrawer = root == drawerTab, retainChat = conversation, retainLists = state.showNav) { tab ->
                             if (!ready && (tab != Tab.Chat || !showChat)) {
                                 LoadingContent()
                                 return@TabPages

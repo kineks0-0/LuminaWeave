@@ -1,6 +1,9 @@
 package io.github.kineks0_0.luminaweave.ui.library
 
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
@@ -74,12 +77,37 @@ class CharacterShelfTest {
     }
 
     @Test
+    fun firstRolePageFillsTheViewportAfterTheHeader() {
+        val state = AppState(showWelcome = false)
+        state.library.roles.addAll(List(12) { Role("extra$it", "测试角色$it") })
+        val first = state.library.roles.first().title
+        val fifth = state.library.roles[4].title
+        val open = mutableStateOf(false)
+        ImageComposeScene(440, 900) {
+            LaunchedEffect(Unit) { withFrameNanos { open.value = true } }
+            if (open.value) Library(state)
+        }.use { scene ->
+            fun has(label: String) = scene.nodes().any {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true
+            }
+            scene.frames()
+            assertTrue(has("角色"))
+            assertFalse(has(first))
+            scene.frames()
+            assertTrue(has(first))
+            assertFalse(has(fifth))
+            scene.frames()
+            assertTrue(has(fifth))
+        }
+    }
+
+    @Test
     fun returningFromAnotherTabKeepsTheVisibleRoleRows() {
         val state = AppState(showWelcome = false)
         state.library.roles.addAll(List(24) { Role("extra$it", "测试角色$it") })
         val title = state.library.roles[10].title
         ImageComposeScene(440, 650) { Library(state) }.use { scene ->
-            scene.frames()
+            scene.frames(2)
             val list = scene.nodes().single { SemanticsProperties.VerticalScrollAxisRange in it.config }
             list.config[SemanticsActions.ScrollToIndex].action!!(10)
             scene.frames(4)
@@ -106,7 +134,7 @@ class CharacterShelfTest {
         state.library.roles.addAll(List(24) { Role("extra$it", "测试角色$it") })
         val title = state.library.roles[10].title
         ImageComposeScene(440, 650) { Library(state) }.use { scene ->
-            scene.frames()
+            scene.frames(2)
             val list = scene.nodes().single { SemanticsProperties.VerticalScrollAxisRange in it.config }
             list.config[SemanticsActions.ScrollToIndex].action!!(10)
             scene.frames(4)

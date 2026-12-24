@@ -35,12 +35,15 @@ import java.util.Locale
 internal class SessionPage(val rows: List<Pair<Conversation, String?>>, val more: Boolean, val loading: Boolean, val next: () -> Unit)
 
 @Composable
-internal fun sessionPage(state: AppState, query: String, role: String?, initialLimit: Int = 30): SessionPage =
+internal fun sessionPage(
+    state: AppState, query: String, role: String?, initialLimit: Int = 30, active: Boolean = true
+): SessionPage =
     key(query, role) {
         var limit by remember { mutableIntStateOf(initialLimit) }
         var page by remember { mutableStateOf<List<SessionPreview>?>(null) }
         var local by remember { mutableStateOf(!state.persistent) }
-        LaunchedEffect(limit) {
+        LaunchedEffect(limit, active) {
+            if (!active) return@LaunchedEffect
             state.sessionPage(query, role, limit + 1)?.collect { page = it } ?: run { local = true }
         }
         val sessions = state.sessions
@@ -61,29 +64,45 @@ internal fun sessionPage(state: AppState, query: String, role: String?, initialL
 internal fun SessionList(state: AppState, scroll: LazyListState) {
     Column {
         Column(Modifier.padding(horizontal = PageInset)) { Heading(state, Tab.Sessions) { ImportChatButton(state) } }
+        val showSearch by produceState(false) { withFrameNanos { value = true } }
+        if (!showSearch) return@Column
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = PageInset)) {
             val stacked = maxWidth < with(LocalDensity.current) { 300.sp.toDp() }
             Column(horizontalAlignment = Alignment.End) {
-                SearchRow("搜索会话", state.search, { state.search = it }) {
-                    if (!stacked) RoleFilter(state, Modifier.widthIn(max = 140.dp))
+                SearchRow("搜索会话", state.search, {
+                    state.search = it
+                    scroll.requestScrollToItem(0)
+                }) {
+                    if (!stacked) RoleFilter(state, scroll, Modifier.widthIn(max = 140.dp))
                 }
-                if (stacked) RoleFilter(state)
+                if (stacked) RoleFilter(state, scroll)
             }
         }
-        val page = sessionPage(state, state.search, state.filter?.id)
+        val role = state.filter?.id
+        val limit = remember(scroll) { scroll.firstVisibleItemIndex + 30 }
+        // 离屏保留已排版的会话，停止订阅消息写入引起的数据库更新。
+        val page = sessionPage(state, state.search, role, limit, active = state.tab == Tab.Sessions)
+        val today = remember(state.tab) { Calendar.getInstance()[Calendar.DAY_OF_YEAR] }
+        if (page.loading) return@Column
+        // 首屏和清空搜索时分两帧布局，恢复滚动位置时保留完整分页。
+        var partial by remember(state.search, role) {
+            mutableStateOf(page.rows.size > 4 && scroll.firstVisibleItemIndex == 0)
+        }
+        if (partial) LaunchedEffect(state.search, role) { withFrameNanos { partial = false } }
         // 选中底色向两侧延伸，行内头像仍与标题和搜索框对齐。
         LazyColumn(state = scroll, contentPadding = ListContentPadding) {
-            if (!page.loading && page.rows.isEmpty()) item { Text(if (state.sessions.isEmpty()) "暂无会话" else "没有找到会话", Modifier.padding(IconGap), color = Muted) }
-            items(page.rows, key = { it.first.id }) { (chat, preview) ->
-                ChatRow(state, chat, showTime = true, preview = preview) { state.requestOpen(chat) }
+            if (page.rows.isEmpty()) item { Text(if (state.sessions.isEmpty()) "暂无会话" else "没有找到会话", Modifier.padding(IconGap), color = Muted) }
+            items(if (partial) page.rows.take(4) else page.rows, key = { it.first.id }) { (chat, preview) ->
+                val time = remember(chat.time, today) { recentTime(chat.time) }
+                ChatRow(state, chat, time = time, preview = preview) { state.requestOpen(chat) }
             }
-            if (page.more) item { LaunchedEffect(page.rows.size) { page.next() } }
+            if (!partial && page.more) item { LaunchedEffect(page.rows.size) { page.next() } }
         }
     }
 }
 
 @Composable
-private fun RoleFilter(state: AppState, modifier: Modifier = Modifier) {
+private fun RoleFilter(state: AppState, scroll: LazyListState, modifier: Modifier = Modifier) {
     var selecting by remember { mutableStateOf(false) }
     Box(modifier) {
         TextButton({ selecting = true },
@@ -94,7 +113,10 @@ private fun RoleFilter(state: AppState, modifier: Modifier = Modifier) {
         }
         PopupMenu(selecting, { selecting = false }) {
             for (role in listOf(null) + state.library.roles) {
-                Option(role?.title ?: "全部角色", role == state.filter) { state.filter = role }
+                Option(role?.title ?: "全部角色", role == state.filter) {
+                    state.filter = role
+                    scroll.requestScrollToItem(0)
+                }
             }
         }
     }
@@ -102,7 +124,7 @@ private fun RoleFilter(state: AppState, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun ChatRow(state: AppState, chat: Conversation, showPortrait: Boolean = true,
-                    showTime: Boolean = false, compact: Boolean = false, preview: String? = null, open: () -> Unit) {
+                    time: String? = null, compact: Boolean = false, preview: String? = null, open: () -> Unit) {
     var expanded by remember(chat.id) { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(SessionRadius))
@@ -116,7 +138,7 @@ internal fun ChatRow(state: AppState, chat: Conversation, showPortrait: Boolean 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(chat.title, Modifier.weight(1f), fontWeight = Title, style = RowTextStyle,
                     overflow = TextOverflow.Ellipsis, maxLines = 1)
-                if (showTime) Text(remember(chat.time) { recentTime(chat.time) }, Modifier.padding(start = IconGap), style = NoteTextStyle)
+                if (time != null) Text(time, Modifier.padding(start = IconGap), style = NoteTextStyle)
             }
             val message = chat.sessionPreview ?: preview ?: "暂无消息"
             if (compact) {

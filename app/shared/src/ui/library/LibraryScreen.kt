@@ -116,6 +116,9 @@ internal fun Library(state: AppState) {
             }
         }
         UnderlineTabs(sections.map { it.label }, pager, edgePadding = PageInset)
+        // 标题和标签先参与淡入，下一帧再组合搜索栏和分页内容。
+        val showPages by produceState(false) { withFrameNanos { value = true } }
+        if (!showPages) return@Column
         TabPager(pager, Modifier.fillMaxSize(), retainedPage = LibrarySection.Character.ordinal) { index ->
             val section = sections[index]
             val (page, menu) = shelf(state, section)
@@ -179,12 +182,17 @@ private fun CharacterShelf(
             setGrid(!grid)
         }
     }
+    var firstPage by remember { mutableStateOf(true) }
     if (roles.isEmpty()) {
         Text("没有找到角色", Modifier.padding(horizontal = PageInset, vertical = RowPadding), color = Muted)
         return
     }
+    // 首次收到角色时分两帧测量，搜索和切换布局时保持完整列表。
+    if (firstPage) LaunchedEffect(Unit) { withFrameNanos { firstPage = false } }
     FadeThrough(grid, Modifier.fillMaxSize()) { showGrid ->
-        CharacterItems(roles, previews, showGrid, if (showGrid) gridScroll else listScroll, show, menu)
+        val scroll = if (showGrid) gridScroll else listScroll
+        val items = if (firstPage && scroll.firstVisibleItemIndex == 0) roles.take(4) else roles
+        CharacterItems(items, previews, showGrid, scroll, show, menu)
     }
 }
 

@@ -289,6 +289,45 @@ class ImpeccablePolishTest {
     }
 
     @Test
+    fun sessionTabKeepsScrolledRowsAndRestartsAtTopForNewSearch() {
+        val state = AppState(false)
+        val role = state.current.role
+        val paths = state.current.branches
+        repeat(42) { state.chats.add(state.createChat(role, "记录$it", "昨天", paths)) }
+        state.tab = Tab.Sessions
+        ImageComposeScene(360, 780) { AppContent(state, false) {} }.use { scene ->
+            fun settle() = repeat(24) { scene.frame() }
+            fun list() = scene.nodes().single {
+                SemanticsActions.ScrollToIndex in it.config && !it.boundsInRoot.isEmpty && it.positionInRoot.x >= 0 &&
+                    SemanticsProperties.VerticalScrollAxisRange in it.config
+            }
+            fun search(text: String) {
+                scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true)
+                    .single { SemanticsActions.SetText in it.config }
+                    .config[SemanticsActions.SetText].action!!(AnnotatedString(text))
+                settle()
+            }
+            settle()
+            list().config[SemanticsActions.ScrollToIndex].action!!(23)
+            settle()
+            val id = list().id
+            val offset = list().config[SemanticsProperties.VerticalScrollAxisRange].value()
+            assertTrue(offset > 0f)
+            scene.click(scene.button("聊天"))
+            settle()
+            scene.click(scene.button("会话列表"))
+            settle()
+            assertEquals(id, list().id)
+            assertEquals(offset, list().config[SemanticsProperties.VerticalScrollAxisRange].value())
+            search("记录41")
+            assertTrue(scene.label("记录41").boundsInRoot.width > 0)
+            search("")
+            assertEquals(0f, list().config[SemanticsProperties.VerticalScrollAxisRange].value())
+            assertTrue(list().children.size > 4)
+        }
+    }
+
+    @Test
     fun openingSessionDismissesTheSessionList() {
         val state = AppState(false)
         state.showNav = false
