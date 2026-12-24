@@ -11,6 +11,21 @@ settings:
   android:
     namespace: io.github.kineks0_0.luminaweave
     applicationId: io.github.kineks0_0.luminaweave
+    # MVU 使用浏览器单文件包，酒馆动态加载 Zod 的 JS 和 CJS 模块。
+    resourcePackaging:
+      excludes:
+        - "META-INF/resources/webjars/**/*.{map,ts,cts,mjs}"
+        - "META-INF/resources/webjars/**/{README.md,CHANGELOG.md,HISTORY.md,package.json}"
+        - "META-INF/resources/webjars/mathjs/*/{lib/cjs,lib/esm,bin,main,types}/**"
+        - "META-INF/resources/webjars/zod/*/src/**"
+        - "META-INF/resources/webjars/{jsonrepair,js-yaml,json5}/*/{bin,lib/cjs,lib/esm}/**"
+        - "META-INF/resources/webjars/{json5,js-yaml}/*/lib/**"
+        - "META-INF/resources/webjars/{json5,js-yaml,fast-json-patch,jsonrepair}/**/{index,js-yaml,fast-json-patch,jsonrepair}.js"
+        - "META-INF/resources/webjars/jquery/*/{jquery.js,jquery.slim*.js}"
+        - "META-INF/resources/webjars/lodash/*/{fp/**,core.js,lodash.js}"
+        - "META-INF/resources/webjars/fast-json-patch/*/{commonjs,module}/**"
+        - "META-INF/resources/webjars/{argparse,babel__runtime,complex.js,decimal.js,escape-latex,fraction.js,javascript-natural-sort,regenerator-runtime,seedrandom,tiny-emitter,typed-function}/**/*.js"
+        - "META-INF/resources/webjars/seedrandom/*/coverage/**"
     versionName: "0.2.1"
     versionCode: 6
     signing:
