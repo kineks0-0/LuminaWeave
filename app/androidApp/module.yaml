@@ -26,8 +26,8 @@ settings:
         - "META-INF/resources/webjars/fast-json-patch/*/{commonjs,module}/**"
         - "META-INF/resources/webjars/{argparse,babel__runtime,complex.js,decimal.js,escape-latex,fraction.js,javascript-natural-sort,regenerator-runtime,seedrandom,tiny-emitter,typed-function}/**/*.js"
         - "META-INF/resources/webjars/seedrandom/*/coverage/**"
-    versionName: "0.2.1"
-    versionCode: 6
+    versionName: "0.2.2"
+    versionCode: 7
     signing:
       enabled: true
       propertiesFile: ../key.properties
