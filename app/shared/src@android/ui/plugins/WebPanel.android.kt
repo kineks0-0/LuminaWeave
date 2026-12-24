@@ -472,9 +472,11 @@ private fun LiveWebPanel(
         val loading = if (cached == null && pageKey != null && cache != null) {
             val complete = remember { CompletableDeferred<Unit>() }
             var granted by remember { mutableStateOf(false) }
+            val panel = LocalTavernPanel.current
             if (granted || !scrolling || !cache.options.defer) LaunchedEffect(Unit) {
                 cache.loads.withPermit {
                     awaitWebStartup(context)
+                    if (cache.options.stagger && panel?.scripts == true) panel.session.awaitScriptFrame()
                     cache.awaitCreationFrame()
                     granted = true
                     complete.await()
@@ -512,6 +514,7 @@ private fun LiveWebPanel(
     }
     if (page == null || page.failed.value) {
         LaunchedEffect(Unit) {
+            if (bridge?.background == true) tavern?.session?.allowInlinePages()
             PluginLog.write(log, "网页加载失败，已回退", "ERROR")
             val address = pageKey?.frame
             if (address != null && tavern?.session?.frames?.sizes?.containsKey(address) == true) {
@@ -644,6 +647,7 @@ private fun LiveWebPanel(
                                 if (page.retired) return
                                 stats.visualNanos = System.nanoTime() - stats.start
                                 page.visualReady.value = true
+                                if (bridge?.background == true) session?.allowInlinePages()
                             }
                         })
                     }

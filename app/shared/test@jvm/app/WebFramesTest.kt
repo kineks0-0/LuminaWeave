@@ -10,9 +10,35 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import kotlin.test.*
 
 class WebFramesTest {
+    @Test
+    fun scriptFrameReleasesOnlyPagesInTheSameSession() = runBlocking {
+        val state = AppState(false)
+        val session = TavernSession(state)
+        fun waitForFrame(owner: TavernSession) = async(start = CoroutineStart.UNDISPATCHED) {
+            owner.awaitScriptFrame()
+        }
+        val first = waitForFrame(session)
+        val second = waitForFrame(session)
+        assertFalse(first.isCompleted)
+        assertFalse(second.isCompleted)
+        session.allowInlinePages()
+        yield()
+        assertTrue(first.isCompleted)
+        assertTrue(second.isCompleted)
+        assertTrue(waitForFrame(session).isCompleted)
+
+        val other = TavernSession(state)
+        val timeout = waitForFrame(other)
+        assertFalse(timeout.isCompleted)
+        timeout.await()
+        assertTrue(waitForFrame(other).isCompleted)
+    }
+
     @Test
     fun restoreOnlyStartsWhenAllowed() {
         val web = WebPreview(mode = WebRestore.Dwell, seconds = 4)

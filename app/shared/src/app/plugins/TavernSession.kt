@@ -14,8 +14,10 @@ import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.plugins.MvuPlugin
 import io.github.kineks0_0.luminaweave.sdk.VariableInput
 import io.github.kineks0_0.luminaweave.sdk.VariableMessage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 
 private val bookAccess = Regex("worldbook|lorebook", RegexOption.IGNORE_CASE)
@@ -193,6 +195,18 @@ internal class TavernSession(
     var showVariables by mutableStateOf(false)
     var panelFullscreen by mutableStateOf(false)
     var scriptInteractive = false
+    private val inlineStart = CompletableDeferred<Unit>()
+
+    // 角色脚本可能没有成功挂载，超时后本会话的网页都直接放行。
+    suspend fun awaitScriptFrame() {
+        if (inlineStart.isCompleted) return
+        withTimeoutOrNull(300L) { inlineStart.await() } ?: allowInlinePages()
+    }
+
+    fun allowInlinePages() {
+        inlineStart.complete(Unit)
+    }
+
     val loading get() = active() && (engine != null || needsWorker) && prepared == null && state.tavern.error == null
 
     private var revision by mutableIntStateOf(0)

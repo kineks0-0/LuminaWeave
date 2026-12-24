@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
 import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameKey
@@ -131,7 +132,12 @@ internal fun FrameHost(
         }
         val bytes = session.frames.read(key, html)
         image = bytes?.let { withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(it, 0, it.size) } }
-        if (image != null) WebStats.frameHits++
+        if (image != null) {
+            WebStats.frameHits++
+            if (stored != null && id.reply.height(id.index, width) == null) {
+                id.reply.record(id.index, IntSize(width, stored.height))
+            }
+        }
         checked = true
         if (image == null && !manual && preview.loadMissing) started = true
     }
