@@ -8,12 +8,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import coil3.size.Precision
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.platform.FileKind
@@ -40,13 +43,22 @@ internal fun rememberCoverPicker(onImage: (LibraryImage?) -> Unit): () -> Unit {
 }
 
 @Composable
-internal fun LibraryCover(title: String, source: LibraryImage?, modifier: Modifier, role: Role? = null) {
+internal fun LibraryCover(
+    title: String, source: LibraryImage?, modifier: Modifier, role: Role? = null, decodeSize: Dp? = null
+) {
     val image = source ?: role?.avatar
     var loaded by remember(image) { mutableStateOf(false) }
     Box(modifier, contentAlignment = Alignment.Center) {
         if (image != null) {
+            val model = if (decodeSize == null) image else {
+                val context = LocalPlatformContext.current
+                val pixels = with(LocalDensity.current) { decodeSize.roundToPx() }
+                remember(context, image, pixels) {
+                    ImageRequest.Builder(context).data(image).size(pixels).precision(Precision.INEXACT).build()
+                }
+            }
             AsyncImage(
-                model = image, contentDescription = null, imageLoader = LocalLibraryImages.current,
+                model = model, contentDescription = null, imageLoader = LocalLibraryImages.current,
                 modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop,
                 onState = { loaded = it is AsyncImagePainter.State.Success }
             )
@@ -63,12 +75,12 @@ internal fun LibraryCover(title: String, source: LibraryImage?, modifier: Modifi
 }
 
 @Composable
-internal fun Portrait(role: Role, modifier: Modifier) {
+internal fun Portrait(role: Role, modifier: Modifier, decodeSize: Dp? = null) {
     if (role.avatar == null && role.id == Role.Assistant.id) {
         Box(modifier.background(AssistantBackground), contentAlignment = Alignment.Center) {
             Icon(painterResource(AppIcons.Sparkle), null, Modifier.fillMaxSize(.62f), Palette.White)
         }
     } else {
-        LibraryCover(role.title, null, modifier, role)
+        LibraryCover(role.title, null, modifier, role, decodeSize)
     }
 }

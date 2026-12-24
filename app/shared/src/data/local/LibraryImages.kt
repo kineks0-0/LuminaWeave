@@ -11,7 +11,8 @@ import coil3.key.Keyer
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
-import okio.Buffer
+import okio.buffer
+import okio.source
 
 internal fun libraryImageLoader(context: PlatformContext) = ImageLoader.Builder(context)
     .diskCache(null)
@@ -27,7 +28,7 @@ internal fun libraryImageLoader(context: PlatformContext) = ImageLoader.Builder(
             Fetcher {
                 val bytes = image.read() ?: return@Fetcher null
                 SourceFetchResult(
-                    source = ImageSource(Buffer().write(bytes), options.fileSystem),
+                    source = ImageSource(bytes.inputStream().source().buffer(), options.fileSystem),
                     mimeType = null,
                     dataSource = if (image is LibraryImage.Stored) DataSource.DISK else DataSource.MEMORY
                 )

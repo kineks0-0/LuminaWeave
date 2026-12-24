@@ -133,7 +133,11 @@ internal fun ChatRow(state: AppState, chat: Conversation, showPortrait: Boolean 
             .padding(horizontal = IconGap, vertical = if (compact) 6.dp else RowPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (showPortrait) Portrait(chat.role, Modifier.padding(end = IconGap).size(if (compact) 36.dp else ListPortraitSize).clip(CircleShape))
+        // 侧栏沿用列表的解码尺寸，切页时复用同一张头像。
+        if (showPortrait) Portrait(
+            chat.role, Modifier.padding(end = IconGap).size(if (compact) 36.dp else ListPortraitSize).clip(CircleShape),
+            decodeSize = if (compact) ListPortraitSize else null
+        )
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(chat.title, Modifier.weight(1f), fontWeight = Title, style = RowTextStyle,
