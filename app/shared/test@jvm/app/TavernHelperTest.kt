@@ -10,6 +10,7 @@ import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.library.ChatBooks
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class TavernHelperTest {
@@ -82,7 +83,7 @@ class TavernHelperTest {
             api.eventClearEvent(event)
             await api.eventEmitAndWait(event)
             await mvu.replaceCurrentMvuData({stat_data:{页:3}})
-            JSON.stringify([events, actions, mvu.getMvuData({type:"message"}).stat_data.页])
+            JSON.stringify([events, actions, mvu.getCurrentMvuData().stat_data.页])
         """)
         assertEquals("""[["开始",2],[{"messages":{"0":{"stat_data":{"页":3}}}}],3]""", result)
     }
@@ -241,6 +242,132 @@ class TavernHelperTest {
             assertContains(chat, "\"finalItems\":[\"罗盘\"]")
         } finally {
             worker.close()
+        }
+    }
+
+    @Test
+    fun messageAndScriptVariablesAndListenersHaveSeparateOwners() = runBlocking {
+        val plugin = readTavernFrontend()
+        val helper = assertNotNull(plugin.tavernPages("<div>船票</div>", "测试").single().helper)
+        val result = plugin.runScript("测试", """
+            const window = {addEventListener() {}}, log = [], actions = []
+            const initial = {variables:{n:3}, scopes:{preset:{p:1},global:{n:1},character:{n:2}},
+                messages:[{id:10,text:'a',data:{a:1}}, {id:11,text:'b',data:{n:4}},
+                    {id:12,text:'c',data:{n:5}}, {id:13,text:'d',is_hidden:true,data:{n:6}}]}
+            const update = ($helper)(initial, 11, a => actions.push(a))
+            const a = update.scriptApi('a','A'), b = update.scriptApi('b','B')
+            const latest = {type:'message',message_id:'latest'}
+            log.push(window.getAllVariables(),window.getVariables(latest).n,window.getVariables({type:'message',message_id:-1}).n)
+            window.replaceVariables({n:7},latest)
+            const shared = () => log.push('a')
+            a.eventOn('x', () => { throw Error('one') })
+            a.eventOn('x',shared)
+            b.eventOn('x',shared)
+            b.eventClearAll()
+            b.eventOnce('x', () => log.push('b'))
+            await update.emit('x')
+            await update.emit('x')
+            for (const name of ['generation_started','generation_stopped']) {
+                await update.emit(name,'normal')
+                log.push(window.builtin.duringGenerating())
+            }
+            log.push(actions[0].messages)
+            JSON.stringify(log)
+        """)
+        assertEquals("""[{"n":4,"a":1},5,6,"a","b","a",true,false,{"3":{"n":7}}]""", result)
+    }
+
+    @Test
+    fun slashPipesAndSwipesMatchHelperReadsImmediately() = runBlocking {
+        val plugin = readTavernFrontend()
+        val helper = assertNotNull(plugin.tavernPages("<div>船票</div>", "测试").single().helper)
+        val result = plugin.runScript("测试", """
+            const window = {addEventListener() {}}, actions = [], log = []
+            const update = ($helper)({variables:{},messages:[{id:1,text:'a',data:{}}]}, 1, a => actions.push(a))
+            const h = window.TavernHelper
+            log.push(h.substitudeMacros('{{setglobalvar::v::1}}{{incglobalvar::v}}{{setvar::bag::[]}}{{addvar::bag::b}}{{getvar::bag}}'))
+            log.push(await h.triggerSlash('/getglobalvar v | /setvar key=n | /incvar n | /echo "值={{pipe}}"'))
+            log.push(await h.triggerSlash('/setvar key=obj index=x as=number 4 | /getvar index=x obj'))
+            const received = []
+            h.eventOn(h.tavern_events.MESSAGE_RECEIVED, async (i,type) => {
+                await Promise.resolve()
+                received.push(i + ':' + type)
+            })
+            await h.createChatMessages([{role:'system',is_hidden:true,message:'hide'},{role:'assistant',message:'b'}])
+            if (received.join() !== '1:extension,2:extension') throw Error('消息事件')
+            await h.setChatMessages([{message_id:-1,swipes:['b','c'],swipes_data:[{x:1},{x:2}],swipe_id:1}])
+            log.push(h.getChatMessages(99)[0].data.x,h.getChatMessages(-99)[0].message,
+                h.getChatMessages('0-2',{hide_state:'hidden',role:'system'}).length)
+            await h.deleteChatMessages([1])
+            log.push(h.getChatMessages(-1,{include_swipes:true})[0].swipes, h.getLastMessageId())
+            await h.triggerSlash('/send 还剩{{getvar::n}} | /trigger')
+            await Promise.resolve()
+            const batch = actions.at(-1)
+            log.push(batch.send.map(operation => [operation.at, operation.remove, operation.rows[0]?.text]), batch.trigger)
+            JSON.stringify(log)
+        """)
+        assertEquals("""["2[\"b\"]","值=3","4",2,"a",1,["b","c"],1,[[1,1,null],[2,0,"还剩3"]],true]""", result)
+    }
+
+    @Test
+    fun messageEditsAndLinkedWorldbookStayOnTheirBranch() = withDatabase { path ->
+        val card = readCharacterCard("""{"name":"向导","description":"行程","first_mes":"出发",
+            "character_book":{"name":"航线","entries":[{"comment":"码头","content":"旧码头","constant":true}]},
+            "extensions":{"tavern_helper":{"scripts":[{"id":"book","content":"getWorldbookNames()"}]}}}
+        """.encodeToByteArray())
+        reopen(path) { state ->
+            state.plugins.enableTavern(true)
+            assertTrue(state.saveCharacter(card, true))
+            state.panel = null
+            val chat = state.current
+            val session = assertNotNull(state.tavern.session)
+            val start = chat.messages.first()
+            val add = """{"send":[{"at":1,"remove":0,"rows":[{"role":"user","text":"去码头"},
+                {"role":"assistant","text":"抵达","data":{"pos":2}}]}]}"""
+            assertFalse(session.write(null, Json.parseToJsonElement(add).jsonObject))
+            assertEquals(1, chat.messages.size)
+            assertTrue(session.apply(start, add))
+            val change = """{"chat":{"route":"dock"},"send":[{"at":1,"remove":1,"rows":[{"role":"system","text":"记录","is_hidden":true}]}]}"""
+            assertTrue(session.apply(start, change))
+            assertFalse(session.apply(start, add))
+            assertEquals("dock", chat.storyVariables["route"])
+            assertContains(TavernSession(state).input!!["changes"].toString(), "message_updated")
+            val next = TavernSession(state)
+            val book = next.input!!.getValue("books").jsonArray.single().jsonObject
+            val name = book.getValue("name")
+            val entry = book.getValue("entries").jsonArray.single().jsonObject
+            assertEquals("same_as_global", entry["strategy"]!!.jsonObject["scan_depth"]!!.jsonPrimitive.content)
+            val edited = JsonObject(entry + ("content" to JsonPrimitive("新码头")))
+            next.apply(start, """{"books":{$name:[$edited]}}""")
+            assertTrue(chat.buildPrompt().any { "新码头" in it.text })
+            assertFalse(chat.buildPrompt().any { "记录" == it.text })
+            assertContains(next.input!!["messages"].toString(), """"pos":2""")
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            assertEquals(listOf("出发","记录","抵达"), chat.messages.map { it.text })
+            assertTrue(chat.buildPrompt().any { "新码头" in it.text })
+            chat.select(chat.branches.first())
+            assertNull(chat.storyVariables["route"])
+            assertEquals(listOf("出发","去码头","抵达"), chat.messages.map { it.text })
+            assertTrue(chat.buildPrompt().any { "旧码头" in it.text })
+        }
+    }
+
+    @Test
+    fun globalMacrosAreNotReplayedAcrossRestarts() = withDatabase { path ->
+        val card = readCharacterCard("""{"name":"向导","description":"行程",
+            "first_mes":"{{incglobalvar::trips}}{{setvar::bag::[]}}{{addvar::bag::票}}"}""".encodeToByteArray())
+        repeat(2) { i ->
+            reopen(path) { state ->
+                if (i == 0) {
+                    state.plugins.enableTavern(true)
+                    assertTrue(state.saveCharacter(card, true))
+                }
+                repeat(2) { state.tavern.refresh() }
+                assertEquals("1", state.tavern.scopes.getValue("global")["trips"]!!.jsonPrimitive.content)
+                assertEquals("""["票"]""", state.current.storyVariables["bag"])
+            }
         }
     }
 }

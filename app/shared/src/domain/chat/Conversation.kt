@@ -20,10 +20,14 @@ import io.github.kineks0_0.luminaweave.domain.plugin.ReplyExtensions
 import io.github.kineks0_0.luminaweave.domain.plugin.ReplyOutput
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernRow
+import io.github.kineks0_0.luminaweave.domain.plugin.cardEvents
+import io.github.kineks0_0.luminaweave.domain.plugin.tavernMetadata
 import io.github.kineks0_0.luminaweave.domain.plugin.supportsMvuAnalysis
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernStopped
 import io.github.kineks0_0.luminaweave.domain.plugin.tavernPageOwner
 import io.github.kineks0_0.luminaweave.domain.plugin.withVariableCommands
+import io.github.kineks0_0.luminaweave.domain.plugin.withTavernEntries
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.prompt.RequestSnapshot
 import io.github.kineks0_0.luminaweave.domain.prompt.RequestScope
@@ -41,6 +45,7 @@ import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptOwner
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Clock
 import kotlin.time.TimeSource
@@ -294,10 +299,10 @@ internal class Conversation(
         }
     }
 
-    suspend fun saveExtension(messageId: Int, owner: String, data: MessageExtension): Boolean {
+    suspend fun saveExtension(messageId: Int, owner: String, data: MessageExtension, globals: String? = null): Boolean {
         if (tree.node(messageId).message.contentRevision != data.basedOnRevision) return false
         if (generatingBranch?.messages?.lastOrNull()?.id == messageId) return false
-        if (store?.saveExtension(id, messageId, owner, data) == false) return false
+        if (store?.saveExtension(id, messageId, owner, data, globals) == false) return false
         // 扩展写入不占用正文编辑锁。提交后从最新节点合并，保留并行完成的其他扩展。
         val current = tree.node(messageId).message
         if (current.contentRevision != data.basedOnRevision) return false
@@ -403,25 +408,52 @@ internal class Conversation(
         return result.await()
     }
 
-    // /send 仅追加用户楼层，不占用输入栏，也不依赖模型配置。
-    suspend fun appendFromCard(text: String): Boolean {
-        if (busy || text.isBlank()) return false
-        val path = messages.toList()
-        val sender = library.persona(this, path)
+    // 编辑共同历史时只复用未变化的前缀。修改的后缀作为新分支一次落盘。
+    suspend fun saveCardRows(
+        start: Int, rows: List<TavernRow>, patch: (List<ChatMessage>, String) -> MessageExtension?
+    ): Boolean {
+        if (busy) return false
         val origin = active
         val position = cursor
-        val branch = if (position == 0) origin else fork(path, origin, position, sender)
-        val message = ChatMessage(nextMessageId++, path.lastOrNull()?.id ?: 0, true, text,
-            senderId = sender, sentAt = messageTime())
-        val inherited = if (origin == branch) emptyMap() else library.personas.filterKeys { it.chat == id && it.branch == branch.id }
+        val path = messages.take(start)
+        val sender = library.persona(this, messages)
+        val split = position != 0 || start < messages.size
+        val target = if (split) branches.last().id + 1 else origin.id
+        val keys = mutableMapOf<String, String>()
+        var parent = path.lastOrNull()?.id ?: 0
+        val added = rows.mapTo(mutableListOf()) { row ->
+            row.message(nextMessageId++, parent, sender, origin.id, target, keys).also { parent = it.id }
+        }
+        if (added.isNotEmpty()) {
+            val owner = tavernPageOwner(target)
+            patch(path + added, owner)?.let { extra ->
+                val tip = added.last()
+                added[added.lastIndex] = tip.copy(tip.extensions + (owner to extra))
+            }
+        }
+        val changes = if (split) rows.cardEvents(start, messages.size) else null
+        val branch = if (split) fork(path, origin, position, sender) else origin
+        if (split) {
+            branch.cardChanges = changes
+            for ((i, row) in rows.withIndex()) {
+                val old = row.original ?: continue
+                val persona = library.personas[PersonaUse(id, origin.id, old.id)] ?: continue
+                library.personas[PersonaUse(id, branch.id, added[i].id)] = persona
+            }
+        }
+        val inherited = if (!split) emptyMap() else library.personas.filterKeys { it.chat == id && it.branch == branch.id }
         savingMessage = true
         try {
-            branch.messages.add(message)
+            branch.messages.addAll(added)
             branch.awaitingFirstChunk = false
             branch.error = null
-            if (store?.saveBranch(id, branch, message, select = origin != branch, inherited = inherited,
-                    copyHistory = origin != branch)?.await() == false) {
-                branch.messages.remove(message)
+            if (store?.saveBranch(id, branch, null, select = split, inherited = inherited,
+                    copyHistory = split, additions = added)?.await() == false) {
+                if (split) {
+                    if (active === branch) moveTo(origin, position)
+                    branches.remove(branch)
+                    inherited.keys.forEach { library.personas.remove(it) }
+                } else branch.messages.removeAll(added.toSet())
                 notice = "保存失败，请重试"
                 return false
             }
@@ -505,10 +537,10 @@ internal class Conversation(
         val sender = library.persona(this, path)
         prepareRequest(scope, path, continuing = path.lastOrNull()?.fromUser == false) {
             if (message.fromUser && origin.messages.lastOrNull()?.id == message.id) {
-                generate(scope, origin, message, it, newBranch = false)
+                generate(scope, origin, message, it, regeneration = true)
             } else {
                 val target = fork(path, origin, position, sender)
-                generate(scope, target, path.lastOrNull(), it, newBranch = true)
+                generate(scope, target, path.lastOrNull(), it, newBranch = true, regeneration = true)
             }
         }
     }
@@ -579,14 +611,16 @@ internal class Conversation(
         val settings = library.settingsFor(preset)
         val persona = personaId?.let { library.profiles[it] }
         val uses = library.bookUses(this, persona?.id).filterNot { it.disabled }
-        val books = uses.mapNotNull { library.worldBooks[it.id] }
         val summary = branch.summaryAt(path.size)
-        val recent = path.drop(summary?.covered ?: 0)
+        fun hidden(m: ChatMessage) = m.tavernMetadata?.get("is_hidden") == JsonPrimitive(true)
+        val visible = path.filterNot(::hidden)
+        val recent = if (summary == null) visible else path.drop(summary.covered).filterNot(::hidden)
         val snapshot = when {
             !variablesEnabled -> null
             branch == active && path == messages -> story
             else -> TavernStory(path, branch.id, branch.tavernFrames)
         }
+        val books = uses.mapNotNull { library.worldBooks[it.id]?.withTavernEntries(snapshot?.books?.get(it.id)) }
         val local = experience(this) ?: localPrompt
         val query = input.ifEmpty { path.lastOrNull()?.takeIf { it.fromUser }?.text.orEmpty() }
         val output = replyExtensions?.plan(this, branch, path, query, preset.id)
@@ -595,7 +629,7 @@ internal class Conversation(
         return PromptPlan(role, persona, recent, input, books, settings, prompt,
             library.profiles.toMap(), bookSources = uses.associate { it.id to it.label }, scanDepth = library.scanDepth,
             summary = summary?.part, scripts = scripts, story = snapshot,
-            scan = ScanOptions(path.toList(), id, library.recursionSteps, library.bookBudget,
+            scan = ScanOptions(visible, id, library.recursionSteps, library.bookBudget,
                 memory.chatModel, chatFeatures.scanAfterRegex, plotOnly = separateMvu))
     }
 
@@ -755,7 +789,8 @@ internal class Conversation(
         request: Request?,
         newBranch: Boolean = false,
         clearDraftOf: Int? = null,
-        originalDraft: String? = null
+        originalDraft: String? = null,
+        regeneration: Boolean = false
     ) {
         val parentId = userMessage?.id ?: 0
         val variables = tavernEnabled
@@ -786,12 +821,17 @@ internal class Conversation(
                 ensureActive()
             }
             val activations = request?.activations ?: promptPlan(branch.messages, "", branch).compose().activations
-            if (variables) branch.tavernEvent("generation_started", JsonPrimitive(if (newBranch && userMessage == null) "regenerate" else "normal"))
+            if (variables) {
+                val type = JsonPrimitive(if (regeneration) "regenerate" else "normal")
+                val options = JsonObject(emptyMap())
+                branch.tavernEvent("generation_started", type, options, JsonPrimitive(false))
+                branch.tavernEvent("GENERATION_AFTER_COMMANDS", type, options, JsonPrimitive(false))
+            }
             var replyId = -branch.id
             val onText = { chunk: String ->
                 appendReply(branch, parentId, chunk, activations)
                 replyId = branch.messages.last().id
-                if (variables) branch.tavernEvent("stream_token_received", JsonPrimitive(chunk))
+                if (variables) branch.tavernEvent("stream_token_received", JsonPrimitive(branch.messages.last().text))
             }
             val structured = request?.structured
             val decoder = if (structured != null) StructuredReply(onText) else null
@@ -837,7 +877,7 @@ internal class Conversation(
                 if (library.predictReply && branch == active && !inHistory && draft.isEmpty()) {
                     pendingPrediction = branch.messages.last()
                 }
-                if (variables) branch.tavernEvent("generation_ended", JsonPrimitive(branch.messages.lastIndex))
+                if (variables) branch.tavernEvent("generation_ended", JsonPrimitive(branch.messages.size))
                 if (storedTitle.isEmpty() && userMessage?.fromUser == true) {
                     val input = branch.messages.first { it.fromUser }.text
                     val reply = branch.messages.last().text

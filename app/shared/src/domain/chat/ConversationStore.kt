@@ -10,7 +10,7 @@ internal interface ConversationStore {
     fun select(chat: Int, id: Int, node: Int, visited: Long)
     fun rename(chat: Int, title: String)
     suspend fun edit(chat: Int, message: ChatMessage): Boolean
-    suspend fun saveExtension(chat: Int, message: Int, owner: String, data: MessageExtension): Boolean
+    suspend fun saveExtension(chat: Int, message: Int, owner: String, data: MessageExtension, globals: String? = null): Boolean
     fun clearPersona(use: PersonaUse)
     fun draft(chat: Int, id: Int, text: String)
     fun request(chat: Int, snapshot: RequestSnapshot)
@@ -25,6 +25,7 @@ internal interface ConversationStore {
         select: Boolean = false,
         clearDraftOf: Int? = null,
         inherited: Map<PersonaUse, String> = emptyMap(),
-        copyHistory: Boolean = false
+        copyHistory: Boolean = false,
+        additions: List<ChatMessage> = emptyList()
     ): Deferred<Boolean>
 }

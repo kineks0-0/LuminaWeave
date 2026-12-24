@@ -1,5 +1,7 @@
 package io.github.kineks0_0.luminaweave.domain.prompt
 
+import kotlinx.serialization.json.jsonPrimitive
+import io.github.kineks0_0.luminaweave.domain.plugin.tavernMetadata
 import io.github.kineks0_0.luminaweave.domain.character.Role
 
 internal object ChatComponents {
@@ -54,7 +56,7 @@ internal object ChatComponents {
     val history = PromptComponent { input ->
         input.summary?.let { add(it, "累计摘要") }
         for ((index, message) in input.history.withIndex()) {
-            val author = if (message.fromUser) "user" else "assistant"
+            val author = message.tavernMetadata?.get("role")?.jsonPrimitive?.content ?: if (message.fromUser) "user" else "assistant"
             val body = input.promptHistory[index]
             val source = "消息 ${message.id}"
             if (body.isBlank()) skip(source, "正则移除", message.text)

@@ -83,37 +83,58 @@ function createTavernRuntime(initialState, messageId, post) {
         };
     }
 
-    function subscribe(name, fn, once, order) {
-        const list = listeners.get(name) || new Map();
-        if (order) list.delete(fn);
-        const entry = {once, id: window.getScriptId, script: window.getScriptName};
-        if (order === 'first') listeners.set(name, new Map([[fn, entry], ...list]));
+    const owner = () => window.getScriptId?.();
+    function subscribe(name, fn, once, order, id) {
+        const list = listeners.get(name) || new Set();
+        const entry = {once, id, fn, script: window.getScriptName};
+        const remove = () => eventRemoveListener(name, fn, id);
+        if (order) remove();
+        if (order === 'first') listeners.set(name, new Set([entry, ...list]));
         else {
-            list.set(fn, entry);
+            list.add(entry);
             listeners.set(name, list);
         }
-        return {stop: () => eventRemoveListener(name, fn)};
+        return {stop: remove};
     }
-    const eventOn = (name, fn) => subscribe(name, fn, false);
-    const eventOnce = (name, fn) => subscribe(name, fn, true);
-    const eventMakeFirst = (name, fn) => subscribe(name, fn, false, 'first');
-    const eventMakeLast = (name, fn) => subscribe(name, fn, false, 'last');
-    function eventRemoveListener(name, fn) {
-        if (listeners.has(name)) listeners.get(name).delete(fn);
+    function eventRemoveListener(name, fn, id) {
+        const list = listeners.get(name);
+        if (!list) return;
+        for (const entry of list.keys()) {
+            if (entry.id === id && (!fn || entry.fn === fn)) list.delete(entry);
+        }
     }
-    function eventClearListener(fn) {
-        for (const list of listeners.values()) list.delete(fn);
+    function eventsFor(getId) {
+        const clear = fn => { for (const name of listeners.keys()) eventRemoveListener(name, fn, getId()); };
+        return {
+            eventOn: (name, fn) => subscribe(name, fn, false, null, getId()),
+            eventOnce: (name, fn) => subscribe(name, fn, true, null, getId()),
+            eventMakeFirst: (name, fn) => subscribe(name, fn, false, 'first', getId()),
+            eventMakeLast: (name, fn) => subscribe(name, fn, false, 'last', getId()),
+            eventRemoveListener: (name, fn) => eventRemoveListener(name, fn, getId()),
+            eventClearListener: clear, eventClearEvent: name => eventRemoveListener(name, null, getId()),
+            eventClearAll: () => clear()
+        };
     }
-    const eventClearEvent = name => listeners.delete(name);
-    const eventClearAll = () => listeners.clear();
+    const eventApi = eventsFor(owner);
+    const {eventOnce} = eventApi;
+    let generating = false, generationType = 'normal';
     async function eventEmit(name, ...args) {
-        for (const [fn, entry] of Array.from(listeners.get(name) || [])) {
-            if (entry.once) eventRemoveListener(name, fn);
+        if (name === events.GENERATION_STARTED) {
+            generating = true;
+            generationType = args[0];
+        }
+        if (name === events.GENERATION_ENDED || name === events.GENERATION_STOPPED) generating = false;
+        const list = listeners.get(name);
+        if (!list) return;
+        for (const entry of [...list]) {
+            if (!list.has(entry)) continue;
+            if (entry.once) list.delete(entry);
             const id = window.getScriptId, script = window.getScriptName;
-            if (entry.id) { window.getScriptId = entry.id; window.getScriptName = entry.script; }
-            try { await fn(...args); }
+            if (entry.script) { window.getScriptId = () => entry.id; window.getScriptName = entry.script; }
+            try { await (0, entry.fn)(...args); }
+            catch (error) { console.error(name, error); }
             finally {
-                if (entry.id) { window.getScriptId = id; window.getScriptName = script; }
+                if (entry.script) { window.getScriptId = id; window.getScriptName = script; }
             }
         }
     }
@@ -148,14 +169,33 @@ function createTavernRuntime(initialState, messageId, post) {
     }
 
     // 同一按键可能同时选择路线、扣除体力并填写输入框，只提交一次。
-    let pending;
+    let pending, creating = 0;
+    function flush() {
+        if (!pending || creating) return;
+        const batch = pending;
+        pending = null;
+        post(batch);
+    }
+    async function created(at, rows) {
+        creating++;
+        try {
+            for (const [offset, row] of rows.entries()) {
+                const user = row.role === 'user';
+                const i = at + offset;
+                await eventEmit(user ? events.MESSAGE_SENT : events.MESSAGE_RECEIVED, i, 'extension');
+                await eventEmit(user ? events.USER_MESSAGE_RENDERED : events.CHARACTER_MESSAGE_RENDERED, i);
+            }
+        } finally {
+            creating--;
+            Promise.resolve().then(() => Promise.resolve().then(flush));
+        }
+    }
     function action() {
         if (!pending) {
             pending = {};
             // await createChatMessages() 后紧接的 /trigger 仍属于同一次点击。
             Promise.resolve().then(() => {
-                const flush = () => { post(pending); pending = null; };
-                if (pending.send && !pending.trigger) Promise.resolve().then(flush);
+                if (pending?.send && !pending.trigger) Promise.resolve().then(flush);
                 else flush();
             });
         }
@@ -164,12 +204,10 @@ function createTavernRuntime(initialState, messageId, post) {
 
     function messageIndex(option, writing = false) {
         const id = option.message_id;
-        if (id == null || id === 'latest') {
-            const current = getCurrentMessageId();
-            if (current >= 0 && (writing || Object.keys(state.messages[current].data).length)) return current;
-            return getLastMessageId();
-        }
-        const i = index(id);
+        const latest = id == null || id === 'latest';
+        let i = latest ? getLastMessageId() : index(id);
+        if (latest && !writing) while (i >= 0 && state.messages[i].is_hidden) i--;
+        if (latest && !writing && i < 0) return -1;
         if (!state.messages[i]) throw new RangeError('无效的消息楼层');
         return i;
     }
@@ -180,8 +218,17 @@ function createTavernRuntime(initialState, messageId, post) {
         throw new Error('未知的变量范围');
     }
 
+    let beforeWrite;
+    function splice(at, remove, rows) {
+        if (!beforeWrite) {
+            beforeWrite = state;
+            state = {...state, messages: state.messages.slice()};
+        }
+        state.messages.splice(at, remove, ...rows);
+    }
+
     function boot(helper, mvu) {
-        window.addEventListener('DOMContentLoaded', () => {
+        window.addEventListener('DOMContentLoaded', async () => {
             // 部分卡片通过父页面的酒馆输入框提交选项。在 WebView 中父页面就是当前文档。
             if (typeof document !== 'undefined' && !document.querySelector('#send_form, #send_textarea, #send_but')) {
                 const form = document.createElement('form');
@@ -193,18 +240,22 @@ function createTavernRuntime(initialState, messageId, post) {
                 form.onsubmit = e => { e.preventDefault(); helper.fill(input.value); };
                 document.body.appendChild(form);
             }
-            eventEmit(events.APP_READY);
-            eventEmit(events.CHAT_CHANGED, state.chatId);
+            await eventEmit(events.APP_READY);
+            await eventEmit(events.CHAT_CHANGED, state.chatId);
+            if (messageId == null) for (const event of state.changes || []) await eventEmit(...event);
             if (mvu) mvu.onDomReady();
-            if (state.swipes) eventEmit(events.MESSAGE_SWIPED, 0);
-            if (messageId != null) eventEmit(events.CHARACTER_MESSAGE_RENDERED, getCurrentMessageId());
+            if (state.swipes && !state.changes) await eventEmit(events.MESSAGE_SWIPED, 0);
+            if (messageId != null) await eventEmit(events.CHARACTER_MESSAGE_RENDERED, getCurrentMessageId());
         }, {once: true});
 
         const update = async next => {
-            const prev = state;
+            const prev = beforeWrite || state;
+            const local = beforeWrite && state;
+            beforeWrite = null;
             const prepared = mvu && mvu.prepare(next);
             if (prepared && typeof prepared.then === 'function') await prepared;
             state = next;
+            if (next.messages.length < prev.messages.length) await eventEmit(events.MESSAGE_DELETED, next.messages.length);
             for (const [i, m] of next.messages.entries()) {
                 const old = prev.messages[i];
                 const before = old || prev.messages[prev.messages.length - 1];
@@ -212,13 +263,20 @@ function createTavernRuntime(initialState, messageId, post) {
                     before && JSON.stringify(before.data) !== JSON.stringify(m.data)) {
                     await mvu.onMessageDataChange(m, before, i);
                 }
-                if (old && old.id === m.id && old.text === m.text) continue;
+                if (old && (m.swipe_id ?? (i === 0 ? next.swipe : 0) ?? 0) !== (old.swipe_id ?? (i === 0 ? prev.swipe : 0) ?? 0)) {
+                    await eventEmit(events.MESSAGE_SWIPED, i);
+                    continue;
+                }
+                if (old && old.id === m.id && old.text === m.text && old.is_hidden === m.is_hidden) continue;
                 if (m.stopped) continue;
+                const added = local?.messages[i];
+                if (added?.announced && added.text === m.text && added.user === m.user) continue;
                 if (old && old.id === m.id) {
                     await eventEmit(events.MESSAGE_EDITED, i);
                     await eventEmit(events.MESSAGE_UPDATED, i);
                 }
-                else await eventEmit(m.user ? events.MESSAGE_SENT : events.MESSAGE_RECEIVED, i);
+                else if (m.user) await eventEmit(events.MESSAGE_SENT, i);
+                else await eventEmit(events.MESSAGE_RECEIVED, i, m.origin || generationType);
                 await eventEmit(m.user ? events.USER_MESSAGE_RENDERED : events.CHARACTER_MESSAGE_RENDERED, i);
             }
         };
@@ -232,9 +290,9 @@ function createTavernRuntime(initialState, messageId, post) {
 
     return {
         get state() { return state; },
-        messageId, clone, index, getCurrentMessageId, getLastMessageId, currentMessage, messageIndex, scopeKey,
-        events, iframeEvents, getIframeName, listeners, errorCatched, eventOn, eventOnce, eventMakeFirst, eventMakeLast,
-        eventRemoveListener, eventClearListener, eventClearEvent, eventClearAll, eventEmit, emitToChat,
+        messageId, splice, created, clone, index, getCurrentMessageId, getLastMessageId, currentMessage, messageIndex, scopeKey,
+        events, iframeEvents, getIframeName, listeners, errorCatched, eventsFor, ...eventApi, eventEmit, emitToChat,
+        duringGenerating: () => generating,
         initializeGlobal, waitGlobalInitialized, action, boot,
         validateStat: stat => stat,
         messageVariables: null

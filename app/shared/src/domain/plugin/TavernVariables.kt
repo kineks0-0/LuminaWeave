@@ -17,9 +17,10 @@ internal data class TavernFrames(
     fun stat(message: ChatMessage?) = if (message == null) initial else stats[message.variableKey]
 }
 
+internal const val GlobalResults = "luminaweave.tavern:global-results"
 private const val VariablesOwner = "luminaweave.tavern:variables"
 private val variableMacro = Regex(
-    """\{\{(?:(?:setvar|addvar)::[^{}:]+::[^{}]*|(?:getvar|incvar|decvar|hasvar|varexists|deletevar|flushvar)::[^{}:]+)\}\}""",
+    """\{\{(?:(?:set|add)(?:global)?var::[^{}:]+::[^{}]*|(?:(?:get|inc|dec|has|delete|flush)(?:global)?var|varexists)::[^{}:]+)\}\}""",
     RegexOption.IGNORE_CASE
 )
 
@@ -29,11 +30,13 @@ private fun Map<String, String>.readVariable(action: String, key: String): Strin
     else -> null
 }
 
-private fun Map<String, String>.expandReads(text: String): String {
+private fun Map<String, String>.expandReads(text: String, globals: Map<String, String>): String {
     if ("{{" !in text) return text
     return variableMacro.replace(text) {
         val token = it.value.substring(2, it.value.length - 2)
-        readVariable(token.substringBefore("::").lowercase(), token.substringAfter("::").trim()) ?: it.value
+        val op = token.substringBefore("::").lowercase()
+        val source = if ("global" in op) globals else this
+        source.readVariable(op.replace("global", ""), token.substringAfter("::").trim()) ?: it.value
     }
 }
 
@@ -53,10 +56,24 @@ internal fun MutableMap<String, String>.applyVariable(token: String, typed: Muta
                 else -> value
             }
             val current = this[key].orEmpty()
-            val number = current.ifEmpty { "0" }.toDoubleOrNull()
-            val amount = delta.toDoubleOrNull()
-            this[key] = if (number != null && amount != null) (number + amount).toString().removeSuffix(".0")
-                else current + delta
+            val array = if (current.trimStart().startsWith("[")) runCatching {
+                Json.parseToJsonElement(current) as? JsonArray
+            }.getOrNull() else null
+            if (array != null) {
+                val items = JsonArray(array + if (action == "addvar") JsonPrimitive(value) else JsonPrimitive(delta.toInt()))
+                this[key] = items.toString()
+                typed?.remove(key)
+                return if (action == "addvar") "" else items.joinToString(",") { it.variableText() }
+            }
+            val number = current.trim().ifEmpty { "0" }.toDoubleOrNull()
+            val amount = delta.trim().ifEmpty { "0" }.toDoubleOrNull()
+            if (number != null && amount != null) {
+                val sum = number + amount
+                this[key] = sum.toString().removeSuffix(".0")
+                typed?.set(key, getValue(key).toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(sum))
+                return if (action == "addvar") "" else getValue(key)
+            }
+            this[key] = current + delta
         }
         else -> return readVariable(action, key)
     }
@@ -81,12 +98,18 @@ internal fun ChatMessage.withVariableCommands(): ChatMessage {
 internal fun tavernPageOwner(branch: Int) = "luminaweave.tavern:page:$branch"
 internal val ChatMessage.variableKey get() = "$id:$contentRevision"
 
+private fun JsonElement.variableText() = if (this is JsonPrimitive) content else toString()
+
 /** 只沿给定路径读取已完成的回复。历史正文按当时的值展开，当前值供状态栏和下一轮提示词使用。 */
 internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val frames: TavernFrames = TavernFrames()) {
-    private val latest = path.lastOrNull { !it.interrupted }
+    private val latest = path.lastOrNull { !it.interrupted && it.tavernMetadata?.get("is_hidden") != JsonPrimitive(true) }
+    val globals = frames.scopes["global"]?.jsonObject.orEmpty().mapValues { it.value.variableText() }.toMutableMap()
+    private val globalTypes = frames.scopes["global"]?.jsonObject.orEmpty().toMutableMap()
+    val pendingGlobals = mutableListOf<Triple<ChatMessage, MessageExtension, JsonObject>>()
     private val typed = mutableMapOf<String, JsonElement>()
     private val updates = mutableMapOf<String, String>()
     fun update(message: ChatMessage) = updates[message.variableKey]
+    val books = mutableMapOf<String, JsonArray>()
     private val messageData = mutableMapOf<String, JsonElement>()
     fun data(message: ChatMessage) = messageData[message.variableKey] ?: JsonObject(emptyMap())
     val variables get() = JsonObject(values.mapValues { (key, value) -> typed[key] ?: JsonPrimitive(value) })
@@ -99,13 +122,14 @@ internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val
             val changes = message.extension(tavernPageOwner(branch)) ?: continue
             val patch = Json.parseToJsonElement(changes).jsonObject
             patch["analysis"]?.jsonPrimitive?.contentOrNull?.let { updates[message.variableKey] = it }
+            patch["books"]?.jsonObject?.forEach { (id, entries) -> books[id] = entries.jsonArray }
             messageData.putAll(patch["messages"]?.jsonObject.orEmpty())
             for ((key, value) in patch["chat"]?.jsonObject.orEmpty()) {
                 if (value == JsonNull) {
                     remove(key)
                     typed.remove(key)
                 } else {
-                    this[key] = if (value is JsonPrimitive) value.content else value.toString()
+                    this[key] = value.variableText()
                     typed[key] = value
                 }
             }
@@ -114,13 +138,15 @@ internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val
 
     private fun MutableMap<String, String>.render(message: ChatMessage) {
         if (message.fromUser) {
-            val text = expandReads(message.text)
+            val text = expandReads(message.text, globals)
             if (text != message.text) rendered[message.id] = text
             return
         }
         val commands = message.extension(VariablesOwner)?.let { Json.parseToJsonElement(it).jsonObject }
             ?: if (message.parentId == 0) message.variableCommands() else return
         if (commands.isEmpty()) return
+        val saved = message.extension(GlobalResults)?.let { Json.parseToJsonElement(it).jsonObject }
+        val results = mutableMapOf<String, JsonElement>()
         var start = 0
         rendered[message.id] = buildString {
             for ((offset, item) in commands) {
@@ -128,11 +154,23 @@ internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val
                 val index = offset.toInt()
                 append(message.text, start, index)
                 val command = token.substring(2, token.length - 2)
-                append(applyVariable(command, typed) ?: token)
+                val op = command.substringBefore("::").lowercase()
+                if ("globalvar" in op) {
+                    val value = saved?.get(offset)?.jsonPrimitive?.content ?: globals.applyVariable(
+                        op.replace("global", "") + "::" + command.substringAfter("::"), globalTypes
+                    ) ?: token
+                    if (saved == null && op !in setOf("getglobalvar", "hasglobalvar")) results[offset] = JsonPrimitive(value)
+                    append(value)
+                } else append(applyVariable(command, typed) ?: token)
                 start = index + token.length
             }
             append(message.text, start, message.text.length)
         }.trim()
+        if (results.isNotEmpty()) {
+            val marker = MessageExtension(message.contentRevision, JsonObject(results).toString())
+            val data = JsonObject(globals.mapValues { (key, value) -> globalTypes[key] ?: JsonPrimitive(value) })
+            pendingGlobals.add(Triple(message, marker, data))
+        }
     }
 
     fun text(message: ChatMessage) = rendered[message.id] ?: message.text
@@ -149,7 +187,7 @@ internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val
         }
     }
 
-    fun expand(text: String, message: ChatMessage? = latest) = expandTyped(values.expandReads(text), message)
+    fun expand(text: String, message: ChatMessage? = latest) = expandTyped(values.expandReads(text, globals), message)
 
     // 模型输入和剧情对白只移除成功处理的更新。正则仍然可以命中完整回复，原始消息始终保留。
     fun clean(message: ChatMessage, body: String): String {

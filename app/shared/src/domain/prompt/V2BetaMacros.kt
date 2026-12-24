@@ -10,6 +10,7 @@ internal val PromptText.isTavern get() = id.startsWith("v2:") || id.startsWith("
 /** 按启用顺序解析酒馆预设的文本变量，作用域只在本次合成内。 */
 internal fun PromptInput.renderTavernTexts(): Map<String, String> = buildMap {
     val variables = story?.values.orEmpty().toMutableMap()
+    val globals = story?.globals.orEmpty().toMutableMap()
     fun historyText(user: Boolean? = null): String {
         val message = history.lastOrNull { user == null || it.fromUser == user } ?: return ""
         return story?.prompt(message) ?: message.text
@@ -22,7 +23,10 @@ internal fun PromptInput.renderTavernTexts(): Map<String, String> = buildMap {
         val body = macro.replace(story?.expandTyped(entry.text) ?: entry.text) { match ->
             val token = match.groupValues[1].trim()
             val args = token.substringAfter("::")
-            variables.applyVariable(token) ?: when {
+            val op = token.substringBefore("::").lowercase()
+            val value = if (op.endsWith("globalvar")) globals.applyVariable(op.replace("global", "") + "::" + args)
+                else variables.applyVariable(token)
+            value ?: when {
                 token == "lastmessage" -> turn.ifBlank { historyText() }
                 token == "description" -> expand(role?.bio.orEmpty())
                 token == "personality" -> expand(role?.personality.orEmpty())

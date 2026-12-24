@@ -79,7 +79,7 @@ private fun scriptDocument(scripts: List<TavernScript>): String = buildString {
             Object.assign(w, api, {TavernHelper:api});
             if (api.getScriptButtons && api.getScriptButtons().length) api.replaceScriptButtons(api.getScriptButtons());
             for (const key of ['Mvu','SillyTavern','jQuery','$','_','jsyaml','YAML','jsonpatch','toastr','z','Zod']) {
-                if (key in window) w[key] = window[key];
+                if (key in window && !(key in api)) w[key] = window[key];
             }
             const script = w.document.createElement("script");
             script.type = "module";

@@ -24,7 +24,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 
 private val bookAccess = Regex("worldbook|lorebook", RegexOption.IGNORE_CASE)
-private val swipeAccess = Regex("include_swipes", RegexOption.IGNORE_CASE)
+private val swipeAccess = Regex("swipe|getChatMessages|SillyTavern", RegexOption.IGNORE_CASE)
 private val macro = Regex("""\{\{(user|char|lastMessageId|lastMessage|lastUserMessage|lastCharMessage|messageId|getvar::([^{}]+))\}\}|<(user|char)>""", RegexOption.IGNORE_CASE)
 
 /** 当前分支的网页共用一份已完成消息快照。楼层号只对应可见路径，不包含其他分支或生成中的文本。 */
@@ -42,6 +42,7 @@ internal class TavernSession(
     val pageSizes get() = state.tavern.pageSizes
     val frontend = chat.tavernFrontend
     private val position = chat.historyPosition
+    private val changes = branch.cardChanges.takeIf { background == null }
     private val bridge = frontend != null && frontend.allows(FillDraft) && frontend.allows(WriteExtension)
     val scripts = if (bridge) chat.role.tavernScripts.filter { state.plugins.scriptEnabled(chat, it) } else emptyList()
     // 自定义解析器、Zod 和事件监听器可在脚本执行时动态注册。每次重放只选择一个引擎。
@@ -67,6 +68,9 @@ internal class TavernSession(
         chat.scripts.any { pattern.containsMatchIn(it.replace) }
     private val includeBooks = bridge && uses(bookAccess)
     private val includeSwipes = bridge && uses(swipeAccess)
+    private fun List<ChatMessage>.usesInline(pattern: Regex) = bridge && any {
+        it.text.contains("<script", true) && pattern.containsMatchIn(it.text)
+    }
 
     private fun currentPath() = state.chats.firstOrNull() === chat && chat.active === branch &&
         position == chat.historyPosition && chat.tavernFrontend === frontend
@@ -83,36 +87,28 @@ internal class TavernSession(
         val persona = library.persona(chat, path, branch)
         val user = library.name(persona) ?: "用户"
         val books = library.bookUses(chat, persona).filterNot { it.disabled }
+        fun book(id: String) = library.worldBooks[id]?.withTavernEntries(story.books[id])
         buildJsonObject {
             put("chatId", "${chat.id}:${branch.id}")
             put("user", user)
             put("character", chat.role.title)
+            changes?.let { put("changes", it) }
             putJsonObject("buttons") { for (script in scripts) script.buttons?.let { put(script.id, it) } }
             put("variables", story.variables)
-            if (includeSwipes && branch.opening in chat.role.openingIds) {
+            if (branch.opening in chat.role.openingIds && (includeSwipes || path.usesInline(swipeAccess))) {
                 put("swipe", chat.role.openingIds.indexOf(branch.opening))
                 putJsonArray("swipes") {
                     for (i in chat.role.openings.indices) add(chat.role.greeting(i, user))
                 }
             }
-            if (includeBooks) putJsonArray("books") {
+            if (includeBooks || path.usesInline(bookAccess)) putJsonArray("books") {
                 for (use in books) {
                     val book = library.worldBooks[use.id] ?: continue
                     addJsonObject {
+                        put("id", book.id)
                         put("name", book.title)
                         putJsonArray("sources") { for (source in use.sources) add(source.name) }
-                        putJsonArray("entries") {
-                            for ((i, entry) in book.entries.withIndex()) addJsonObject {
-                                put("uid", entry.rules.originalIndex ?: i)
-                                put("name", entry.title)
-                                put("content", entry.text)
-                                put("enabled", entry.enabled && entry.unsupported == null)
-                                putJsonObject("strategy") {
-                                    put("type", if (entry.constant) "constant" else "selective")
-                                    putJsonArray("keys") { for (key in entry.keys) add(key) }
-                                }
-                            }
-                        }
+                        put("entries", story.books[book.id] ?: book.tavernEntries())
                     }
                 }
             }
@@ -122,7 +118,7 @@ internal class TavernSession(
             // [initvar] 通常关闭提示词注入，仍作为角色卡的初始数据使用。
             val primary = books.firstOrNull { BookSource.Character in it.sources }?.id
             val initial = books.filter { BookSource.Global in it.sources || BookSource.Character in it.sources }
-                .mapNotNull { library.worldBooks[it.id] }
+                .mapNotNull { book(it.id) }
                 .map { book -> book to book.entries.filter { it.title.contains("[initvar]", ignoreCase = true) } }
                 .filter { it.second.isNotEmpty() }
             putJsonArray("initvarBooks") { for ((book, _) in initial) add(book.title) }
@@ -140,6 +136,10 @@ internal class TavernSession(
                     put("name", if (message.fromUser) library.name(message.senderId) ?: user else chat.role.title)
                     put("user", message.fromUser)
                     put("text", message.text)
+                    message.tavernMetadata?.let { metadata ->
+                        metadata.forEach { (key, value) -> put(key, value) }
+                        put("origin", "extension")
+                    }
                     story.update(message)?.let { put("update", it) }
                     put("data", story.data(message))
                 }
@@ -304,7 +304,16 @@ internal class TavernSession(
         if (!active()) return false
         val action = Json.parseToJsonElement(payload).jsonObject
         val messages = action["messages"]?.jsonObject
-        if (messages != null && needsWorker && !state.tavern.validate(this, messages)) {
+        val edits = action["send"] as? JsonArray
+        val validation = buildJsonObject {
+            messages?.forEach { (key, data) -> put(key, data) }
+            edits?.forEachIndexed { i, op ->
+                op.jsonObject.getValue("rows").jsonArray.forEachIndexed { j, row ->
+                    row.jsonObject["data"]?.let { put("row:$i:$j", it.jsonObject) }
+                }
+            }
+        }
+        if (validation.isNotEmpty() && needsWorker && !state.tavern.validate(this, validation)) {
             revision++
             if (active()) chat.notice = "网页变量校验失败，已保留原值"
             return false
@@ -320,9 +329,10 @@ internal class TavernSession(
         if (source == null) action["buttons"]?.jsonObject?.forEach { (id, items) ->
             if (scripts.any { it.id == id && !it.browser }) buttons = buttons + (id to items.jsonArray.visibleNames())
         }
-        val text = action["send"]?.jsonPrimitive?.content?.trim()
+        val edits = action["send"] as? JsonArray
+        val text = (action["send"] as? JsonPrimitive)?.content?.trim()
         val trigger = action["trigger"] == JsonPrimitive(true)
-        val sending = text != null || trigger
+        val sending = text != null || edits != null || trigger
         if (sending && branch.analysis != null) {
             chat.notice = "请等待变量解析完成或停止解析"
             return false
@@ -330,6 +340,7 @@ internal class TavernSession(
         if (sending && (!interactive || !active() || frontend?.allows(TavernSend) != true ||
                 state.tab != Tab.Chat || state.panel != null || chat.busy || text?.isEmpty() == true)) return false
         val path = chat.storyPath
+        if (edits != null && (edits.isEmpty() || path.size != chat.messages.size)) return false
         action["opening"]?.jsonPrimitive?.intOrNull?.let { index ->
             if (source == null || path.firstOrNull()?.parentId != 0) return false
             val opening = chat.role.openingIds.getOrNull(index) ?: return false
@@ -344,29 +355,54 @@ internal class TavernSession(
             chat.notice = "请先处理当前草稿。"
             return false
         }
+        val books = action["books"]?.jsonObject.orEmpty().entries.associate { (name, entries) ->
+            if (!active()) return false
+            val linked = input?.get("books")?.jsonArray?.firstOrNull { it.jsonObject["name"] == JsonPrimitive(name) }
+                ?: return false
+            val id = linked.jsonObject.getValue("id").jsonPrimitive.content
+            val book = chat.library.worldBooks[id] ?: return false
+            book.withTavernEntries(entries.jsonArray)
+            id to entries
+        }
+        val changes = action["chat"]?.jsonObject.orEmpty()
+        val variables = action["messages"]?.jsonObject.orEmpty()
+        val hasPatch = changes.isNotEmpty() || variables.isNotEmpty() || books.isNotEmpty()
+        fun patch(result: List<ChatMessage>, key: String): MessageExtension? {
+            if (!hasPatch) return null
+            val tip = result.last()
+            val previous = tip.extension(key)?.let { Json.parseToJsonElement(it).jsonObject }
+            val messages = variables.entries.associate { (index, value) ->
+                result[index.toInt()].variableKey to value.jsonObject
+            }
+            val data = buildJsonObject {
+                previous?.forEach { (field, value) -> put(field, value) }
+                if (books.isNotEmpty()) put("books", JsonObject(previous?.get("books")?.jsonObject.orEmpty() + books))
+                if (changes.isNotEmpty()) put("chat", JsonObject(previous?.get("chat")?.jsonObject.orEmpty() + changes))
+                if (messages.isNotEmpty()) put("messages", JsonObject(previous?.get("messages")?.jsonObject.orEmpty() + messages))
+            }
+            return MessageExtension(tip.contentRevision, data.toString())
+        }
+        val rows = when {
+            edits != null -> path.applyTavernEdits(edits)
+            text != null -> listOf(TavernRow(null, buildJsonObject { put("role", "user"); put("text", text) }))
+            else -> null
+        }
+        val size = if (text != null) path.size + 1 else rows?.size ?: path.size
+        if (hasPatch && (size == 0 || variables.keys.any { it.toInt() !in 0 until size })) return false
         val scopes = action["scopes"]?.jsonObject.orEmpty().entries.associate { (name, value) ->
             keys.getValue(name) to value.jsonObject
         }
         if (scopes.isNotEmpty() && !state.tavern.save(scopes)) return false
-        if (!current()) return false
-        val tip = path.lastOrNull()
-        val changes = action["chat"]?.jsonObject.orEmpty()
-        val messages = action["messages"]?.jsonObject.orEmpty().entries.associate { (index, value) ->
-            requireNotNull(path.getOrNull(index.toInt())).variableKey to value.jsonObject
+        if (!current() || chat.storyPath != path) return false
+        if (rows != null) {
+            val start = edits?.minOf { it.jsonObject.getValue("at").jsonPrimitive.int } ?: path.size
+            val prefix = if (hasPatch) minOf(start, size - 1) else start
+            if (!chat.saveCardRows(prefix, if (edits != null) rows.drop(prefix) else rows, ::patch)) return false
+        } else if (hasPatch) {
+            if (!chat.saveExtension(path.last().id, owner, requireNotNull(patch(path, owner)))) return false
+            if (!current() || chat.storyPath.lastOrNull()?.id != path.last().id) return false
         }
-        if (changes.isNotEmpty() || messages.isNotEmpty()) {
-            if (tip == null) return false
-            val previous = tip.extension(owner)?.let { Json.parseToJsonElement(it).jsonObject }
-            val patch = buildJsonObject {
-                previous?.forEach { (key, value) -> put(key, value) }
-                put("chat", JsonObject(previous?.get("chat")?.jsonObject.orEmpty() + changes))
-                put("messages", JsonObject(previous?.get("messages")?.jsonObject.orEmpty() + messages))
-            }
-            if (!chat.saveExtension(tip.id, owner, MessageExtension(tip.contentRevision, patch.toString()))) return false
-        }
-        if (!current() || chat.storyPath.lastOrNull()?.id != tip?.id) return false
         if (sending) {
-            if (text != null && !chat.appendFromCard(text)) return false
             if (trigger) {
                 if (!state.modelReady) chat.notice = "请先选择聊天模型"
                 else chat.triggerFromCard(state.viewModelScope)

@@ -147,6 +147,7 @@ Android 在酒馆网页的脚本前加载随应用提供的 jQuery、Lodash、js
 - `errorCatched(fn)` 包装同步或异步回调，向网页控制台记录异常并继续抛出原错误。开启开发者模式后可在日志查看器查看。
 - `getChatMessages` 支持从 0 开始的楼层号、负数、区间和角色筛选。`getCurrentMessageId` 返回网页所在楼层，`getLastMessageId` 返回当前路径最后一层。`SillyTavern` 直接展开并同时通过 `getContext()` 提供名字、消息、变量、扩展设置和事件。另提供版本查询、角色/人设/世界书读取与 `builtin` 辅助接口。
 - `getVariables`、`replaceVariables`、`updateVariablesWith`、`insertOrAssignVariables`、`insertVariables` 和 `deleteVariable` 支持多作用域深合并与路径删除。聊天变量可用 `{{getvar::名称}}` 读入后续提示词。`eventOn`、`eventOnce` 和 `eventOnButton` 可订阅 `tavern_events`、`iframe_events` 与按钮事件。
+- 楼层变量省略 `message_id` 或指定 `latest` 时读取末条可见消息，写入末楼。网页读写自身楼层时传入 `getCurrentMessageId()`。`getAllVariables()` 在网页中叠加截至该楼层的变量，角色脚本中合并全局、角色、脚本和聊天变量。
 - `getScriptButtons`、`replaceScriptButtons`、`updateScriptButtonsWith`、`appendInexistentScriptButtons` 管理当前脚本按钮。`eventOnButton` 按脚本 ID 隔离同名按钮。QuickJS 脚本的按钮显示在「会话插件」，网页脚本的按钮显示在脚本面板。
 - `eventOn(tavern_events.CHAT_COMPLETION_SETTINGS_READY, async request => …)` 可在发送前修改 `request.messages` 中的角色和文本。宿主等待回调完成，再核算输入。消息、生成和流式事件仅作通知。
 - `triggerSlash('/setinput …')` 或通过 `#send_textarea` 与 `#send_but` 填写空草稿。`triggerSlash('/send …')` 和单条用户 `createChatMessages` 只追加消息，`triggerSlash('/trigger')` 单独请求生成。组合指令 `/send … | /trigger` 等价于下例中的连续调用。
@@ -157,6 +158,12 @@ eventOnButton('出航', async () => {
   await triggerSlash('/trigger')
 })
 ```
+
+内置适配包 1.11.0 支持以下操作。
+
+- `createChatMessages`、`setChatMessages` 和 `deleteChatMessages` 支持批量操作。增删消息和修改正文需要点击授权，修改已有剧情会新建分支。候选回复只包含卡片提供的开场白或当前分支写入的候选项。
+- `getWorldbook`、`replaceWorldbook`、`updateWorldbookWith`、`createWorldbookEntries` 和 `deleteWorldbookEntries` 只处理已关联、已启用的世界书。变更随分支存档，资料库原书保持不变。
+- `triggerSlash('/setvar key=n 2 | /incvar n | /echo {{pipe}}')` 返回字符串 `3`。支持局部和全局变量命令、索引、管道，以及 `/send`、`/sendas`、`/sys`、`/setinput` 和 `/trigger`。其他未接入的命令会报错。
 
 内置适配包 1.9.0 增加 `tavern.send`。发送和生成要求在当前会话点击按钮，加载、定时器和后台通知不能触发。生成请求可能计费。旧版只读包及仅声明读取、写入扩展和填草稿的适配包保留原权限。
 

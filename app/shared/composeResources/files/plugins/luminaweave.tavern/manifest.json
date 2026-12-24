@@ -1,7 +1,7 @@
 {
   "id": "luminaweave.tavern",
   "name": "酒馆兼容",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "sdk": 1,
   "scope": "session",
   "modules": ["pages.js", "runtime.js", "helper.js", "mvu.js"],
@@ -14,7 +14,7 @@
     },
     {
       "name": "extension.write",
-      "purpose": "会话脚本和网页可更新楼层、聊天、角色、预设、脚本及全局变量。"
+      "purpose": "会话脚本和网页可更新楼层、聊天、角色、预设、脚本和全局变量，以及当前分支的关联世界书条目。"
     },
     {
       "name": "draft.fill",
@@ -22,7 +22,7 @@
     },
     {
       "name": "tavern.send",
-      "purpose": "点击网页或脚本按钮时可直接发送消息或生成回复，模型请求可能产生费用。"
+      "purpose": "点击网页或脚本按钮时可直接增删改消息或生成回复，模型请求可能产生费用。"
     }
   ]
 }

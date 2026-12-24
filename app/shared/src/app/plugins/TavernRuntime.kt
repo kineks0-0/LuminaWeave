@@ -7,6 +7,8 @@ import io.github.kineks0_0.luminaweave.data.local.saveTavernScopes
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
+import io.github.kineks0_0.luminaweave.domain.plugin.GlobalResults
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
 import kotlinx.serialization.json.*
@@ -54,7 +56,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
             coroutineScope {
                 launch {
                     snapshotFlow { session }.collectLatest { current ->
-                        if (current != null) current.branch.tavernEvents.collect { event -> dispatch(current, event) }
+                        if (current != null) current.branch.scriptEvents.collect { event -> dispatch(current, event) }
                     }
                 }
                 snapshotFlow { session?.let { it to it.input } }.collect { refresh() }
@@ -179,6 +181,16 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         val current = session
         if (owner !== current) dispose()
         if (current == null) return@withLock
+        // 全局增减与楼层执行结果一同保存，重放、预览和切换分支都不重复执行。
+        if (current.active() && current.chat.story?.pendingGlobals?.isNotEmpty() == true) {
+            val frames = current.branch.tavernFrames
+            val latest = frames.copy(scopes = buildJsonObject { scopes["global"]?.let { put("global", it) } })
+            val story = TavernStory(current.chat.storyPath, current.branch.id, latest)
+            for ((message, marker, next) in story.pendingGlobals) {
+                if (!current.active() || !current.chat.saveExtension(message.id, GlobalResults, marker, next.toString())) return@withLock
+                scopes["global"] = next
+            }
+        }
         val data = current.input ?: return@withLock
         if (data == previous) return@withLock
         val needsWorker = current.needsWorker
@@ -202,6 +214,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
             if (current !== session || current.input != data) return@withLock
             previous = data
             current.publish(data, frames)
+            current.branch.cardChanges = null
             for (action in actions) current.write(null, action)
         } catch (e: Exception) {
             if (e is CancellationException && e !is TimeoutCancellationException) throw e

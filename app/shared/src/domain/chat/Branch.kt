@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.onSubscription
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -26,14 +27,15 @@ internal class Branch(
     var tavernFrames by mutableStateOf(TavernFrames())
     val tavernEvents = MutableSharedFlow<JsonArray>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
+    var cardChanges: JsonArray? = null
     var generationStart: JsonArray? = null
         private set
 
     // 角色脚本可能晚于首段回复挂载，只向新订阅者补发当前轮次的开始事件。
     val scriptEvents get() = tavernEvents.onSubscription { generationStart?.let { emit(it) } }
 
-    fun tavernEvent(name: String, arg: JsonPrimitive? = null) {
-        val event = JsonArray(listOfNotNull(JsonPrimitive(name), arg))
+    fun tavernEvent(name: String, vararg args: JsonElement) {
+        val event = JsonArray(listOf(JsonPrimitive(name), *args))
         when (name) {
             "generation_started" -> generationStart = event
             "generation_ended", "generation_stopped" -> generationStart = null

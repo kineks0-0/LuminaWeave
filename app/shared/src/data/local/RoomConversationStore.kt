@@ -48,7 +48,8 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         }
     }
 
-    override suspend fun saveExtension(chat: Int, message: Int, owner: String, data: MessageExtension) = writer.commit {
+    override suspend fun saveExtension(chat: Int, message: Int, owner: String, data: MessageExtension, globals: String?) = writer.commit {
+        if (globals != null) plugins().putTavernScope(TavernScopeRow("global", globals))
         conversations().insertMessageExtension(owner, data.payload, chat, message, data.basedOnRevision)
     }
 
@@ -100,7 +101,8 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         select: Boolean,
         clearDraftOf: Int?,
         inherited: Map<PersonaUse, String>,
-        copyHistory: Boolean
+        copyHistory: Boolean,
+        additions: List<ChatMessage>
     ): Deferred<Boolean> {
         // 入队前读取可变状态，避免后台执行时读到下一次编辑的草稿或分支末尾。
         val tip = branch.messages.lastOrNull()?.id ?: 0
@@ -116,7 +118,8 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         } else emptyList()
         return writer.enqueueTransaction {
             val dao = conversations()
-            if (message != null && (message.fromUser || message.interrupted)) dao.setStatus(chat, "Saved")
+            if (additions.isNotEmpty() || message != null && (message.fromUser || message.interrupted)) dao.setStatus(chat, "Saved")
+            for (row in additions) saveMessage(chat, row)
             if (message != null) saveMessage(chat, message)
             dao.putBranch(BranchRow(chat, branch.id, tip, draft, waiting, visited, opening, position))
             if (select) dao.activateBranch(branch.id, chat)
