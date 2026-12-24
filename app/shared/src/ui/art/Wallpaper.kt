@@ -12,6 +12,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -80,7 +81,8 @@ internal fun WallpaperLayer(wall: Wallpaper, sampled: (Pair<Color, Color>) -> Un
 internal class BarSource(val layer: GraphicsLayer) {
     var origin by mutableStateOf(Offset.Zero)
 
-    fun capture() = Modifier.onGloballyPositioned { origin = it.positionInRoot() }.drawWithContent {
+    fun capture(offscreen: Boolean = false) = Modifier.onGloballyPositioned { origin = it.positionInRoot() }.drawWithContent {
+        layer.compositingStrategy = if (offscreen) CompositingStrategy.Offscreen else CompositingStrategy.Auto
         layer.record { this@drawWithContent.drawContent() }
         drawLayer(layer)
     }
@@ -124,7 +126,7 @@ internal fun Modifier.barBackdrop(
             bars.wallpaper?.let { paint(it) }
             paint(source)
         }
-        masked.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+        masked.compositingStrategy = CompositingStrategy.Offscreen
         masked.record {
             drawLayer(blurred)
             drawRect(mask, blendMode = BlendMode.DstIn)

@@ -69,6 +69,7 @@ import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.plugins.PluginContent
 import io.github.kineks0_0.luminaweave.ui.plugins.WebPanelScope
 import io.github.kineks0_0.luminaweave.ui.plugins.TavernWebSettings
+import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -164,18 +165,22 @@ private fun ChatBody(
         val bottom = bars.calculateBottomPadding()
         val mvu = LocalTavernPanel.current?.takeIf { it.available }
         val fixed = mvu?.takeIf { it.layout == TavernPanelLayout.Fixed }
-        val viewport = Modifier.fillMaxSize().then(source?.capture() ?: Modifier)
+        val pageHeight = state.pageHeight.takeIf { state.inlinePages && chat.tavernEnabled }
+        val web = state.webPreferences
+        val settings = TavernWebSettings(pageHeight, state.restrictTavernNetwork, state.tavern.session,
+            web.dependencies, web.performance, web.preview, web.keepLatestLimit.takeIf { web.keepLatest })
+        val pages = remember(chat.active, settings) { settings }
+        // 让上下栏复用已合成的聊天画面，避免同一帧反复绘制 WebView。
+        val composite = supportsWebPanels && pageHeight != null && pages.hasPages &&
+            (barColors.topBlur > 0f || barColors.bottomBlur > 0f)
+        val viewport = Modifier.fillMaxSize().then(source?.capture(offscreen = composite) ?: Modifier)
         val messages: @Composable BoxScope.(Dp) -> Unit = { panelHeight ->
             if (chat.messages.isEmpty() && (chat.inHistory || !chat.active.awaitingFirstChunk)) {
                 Text("今天想聊点什么？", Modifier.align(BiasAlignment(0f, -.32f)).padding(bars),
                     style = LocalTextStyle.current.merge(GreetingStyle))
             } else key(chat.id, chat.active) {
-                val height = state.pageHeight.takeIf { state.inlinePages && chat.tavernEnabled }
-                val session = state.tavern.session
-                val web = state.webPreferences
                 Box(Modifier.fillMaxSize().padding(bottom = if (fixed == null) 0.dp else bottom + panelHeight)) {
-                    WebPanelScope(TavernWebSettings(height, state.restrictTavernNetwork, session,
-                        web.dependencies, web.performance, web.preview, web.keepLatestLimit.takeIf { web.keepLatest })) {
+                    WebPanelScope(pages) {
                         ConversationContent(state, chat, overview, editInComposer,
                             if (fixed == null) bars else PaddingValues(top = top)) { panel(Panel.Opening) }
                     }

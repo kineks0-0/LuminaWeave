@@ -309,7 +309,6 @@ internal actual fun WebPanelScope(settings: TavernWebSettings, content: @Composa
     if (settings.keepLatestLimit != null && cache != null) LaunchedEffect(cache) {
         snapshotFlow { settings.session?.chat?.messages?.lastOrNull()?.id }.collect { cache.keepLatest(it) }
     }
-    val web = remember(settings) { settings }
     DisposableEffect(cache) {
         val unsubscribe = cache?.let { settings.session?.observeEdits(it::invalidate) }
         onDispose {
@@ -317,10 +316,10 @@ internal actual fun WebPanelScope(settings: TavernWebSettings, content: @Composa
             cache?.close()
         }
     }
-    CompositionLocalProvider(LocalTavernWeb provides web, LocalCache provides cache, content = content)
+    CompositionLocalProvider(LocalTavernWeb provides settings, LocalCache provides cache, content = content)
     // 预热随转场启停，放在消息内容之后，避免影响已挂载的网页。
-    if (web.performance.prewarm && LocalChatSettled.current && (web.hasPages || LocalTavernPanel.current?.scripts == true)) {
-        LaunchedEffect(cache, web) {
+    if (settings.performance.prewarm && LocalChatSettled.current && (settings.hasPages || LocalTavernPanel.current?.scripts == true)) {
+        LaunchedEffect(cache, settings) {
             if (webStartup == null) {
                 withFrameNanos { }
                 awaitWebStartup(context)
