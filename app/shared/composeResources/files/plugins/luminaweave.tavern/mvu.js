@@ -27,209 +27,73 @@ function createTavernMvu(rt, helper) {
         return Boolean(list && list.size > 0);
     };
     const hasMvuListeners = () => mvuHookEvents.some(hasListener);
-    const isVwd = value => Array.isArray(value) && value.length === 2 && typeof value[1] === 'string' && !Array.isArray(value[0]);
-    const opAlias = {remove: 'delete', unset: 'delete', assign: 'insert', push: 'insert'};
-    const parsedCommandsSet = new WeakSet();
+    const isVwd = value => !schema && Array.isArray(value) && value.length === 2 && typeof value[1] === 'string' && !Array.isArray(value[0]);
     const notifiedInit = new WeakSet();
     const notifiedUpdate = new WeakSet();
     let initializedEmitted = false;
 
-    function parseInitVar(text, snapshot) {
-        const yaml = window.jsyaml;
-        const wrapped = /<initvar\b[^>]*>([\s\S]*?)<\/initvar>/i.exec(text);
-        const obj = yaml.load((wrapped ? wrapped[1] : text).trim().replace(/^```(?:yaml|json)?\s*|\s*```$/gi, ''), {schema: yaml.JSON_SCHEMA});
-        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
-        const expandName = (match, token) => {
-            const value = token.toLowerCase() === 'user' ? snapshot.user : snapshot.character;
-            return value == null ? match : JSON.stringify(String(value)).slice(1, -1);
-        };
-        const expanded = JSON.stringify(obj)
-            .replace(/\{\{(user|char)\}\}/gi, expandName)
-            .replace(/<(user|char)>/gi, expandName);
-        return JSON.parse(expanded);
-    }
-
-    // 初始状态只作为读取时的默认值，加载网页不会把它写入聊天记录。
-    function initialVariables(snapshot) {
-        let initial;
-        for (const text of snapshot.initvars || []) {
-            try {
-                const obj = parseInitVar(text, snapshot);
-                if (obj) initial = window._.merge(initial || {}, obj);
-            } catch (error) {
-                console.warn('[initvar] 解析失败', error.mark ? error.mark.line + 1 : error.name);
-            }
+    const literal = raw => MvuOperations.literal(raw, true);
+    function pathOf(raw) {
+        const path = MvuOperations.unquote(raw).replace(/^(?:stat_data|status_current_variables)\./, '');
+        const keys = window._.toPath(path);
+        for (const key of keys) {
+            MvuOperations.safeKey(key);
+            if (key.startsWith('_')) throw Error('路径无效');
         }
-        return initial;
+        return keys;
     }
 
-    // 旧版 MVU 命令只解析数据参数，不执行回复里的 JavaScript。
-    function legacyCommands(text) {
-        const calls = /_\.(set|add|assign|insert|remove|delete|unset|push)\s*\(/g;
-        const result = [];
-        let match;
-        while ((match = calls.exec(text))) {
-            let quote, end = calls.lastIndex;
-            for (; end < text.length; end++) {
-                const ch = text[end];
-                if (quote) {
-                    if (ch === '\\') end++;
-                    else if (ch === quote) quote = null;
-                } else if (ch === '"' || ch === "'") quote = ch;
-                else if (ch === ')') break;
-            }
-            if (end === text.length) throw Error('未闭合的命令');
-            const args = window.jsyaml.load('[' + text.slice(calls.lastIndex, end) + ']', {schema: window.jsyaml.JSON_SCHEMA});
-            let tail = end + 1;
-            if (text[tail] === ';') tail++;
-            const note = /^\s*\/\/([^\r\n]*)/.exec(text.slice(tail));
-            const reason = note ? note[1].trim() : '';
-            if (note) tail += note[0].length;
-            const cmd = {type: opAlias[match[1]] || match[1], full_match: text.slice(match.index, tail), args, reason};
-            parsedCommandsSet.add(cmd);
-            result.push(cmd);
-            calls.lastIndex = tail;
-        }
-        return result;
-    }
-
-    function parseLiteral(value) {
-        if (typeof value !== 'string') return value;
-        const trimmed = value.trim();
-        if (trimmed === 'true') return true;
-        if (trimmed === 'false') return false;
-        if (trimmed === 'null') return null;
-        if (trimmed === 'undefined') return undefined;
-        try { return JSON.parse(trimmed); } catch (_) { /* 尝试 YAML 标量。 */ }
-        if (trimmed.startsWith("'") && trimmed.endsWith("'")) {
-            try { return window.jsyaml.load(trimmed, {schema: window.jsyaml.JSON_SCHEMA}); } catch (_) {}
-        }
-        return value;
-    }
-
-    function trimPath(raw) {
-        const parsed = parseLiteral(raw);
-        const text = typeof parsed === 'string' ? parsed : String(raw == null ? '' : raw);
-        return text.replace(/^[\\"'` ]*(.*?)[\\"'` ]*$/, '$1');
-    }
-
-    function coerceNumber(before, value) {
-        return typeof before === 'number' && value !== null && typeof value === 'string' &&
-            value.trim() !== '' && Number.isFinite(Number(value))
-            ? Number(value) : value;
-    }
-
-    function applyCommand(stat, cmd) {
+    // Zod 以完整快照校验每条命令。根对象合并回原值，只有显式删除才移除原有字段。
+    function applyZod(stat, cmd, floor) {
         const _ = window._;
-        const rawType = cmd.type || cmd.op;
-        const type = opAlias[rawType] || rawType;
-        const isParsed = parsedCommandsSet.has(cmd);
-        const rawArgs = cmd.args || [];
-        if (!rawArgs.length) return stat;
-        const args = isParsed ? rawArgs : rawArgs.map((arg, idx) => idx === 0 ? trimPath(arg) : parseLiteral(arg));
-        const pathStr = isParsed ? String(args[0] == null ? '' : args[0]).replace(/^[\\"'` ]*(.*?)[\\"'` ]*$/, '$1') : args[0];
-        const path = pathStr === '' ? [] : _.toPath(pathStr);
-        if (path.some(key => ['__proto__', 'constructor', 'prototype'].includes(key))) throw Error('路径无效');
-        const current = path.length ? _.get(stat, path) : stat;
-        const value = args[args.length - 1];
+        const {type, args} = cmd;
+        const path = pathOf(args[0]);
+        let candidate = clone(stat);
+        const current = path.length ? _.get(candidate, path) : candidate;
+        let parsed;
         if (type === 'set' || type === 'add') {
-            if (args.length < 2) throw Error('参数不足');
-            if (current === undefined) {
-                if (type === 'set') {
-                    console.warn('MVU 变量不存在，已跳过', pathStr);
-                    return stat;
-                }
-                throw Error('变量不存在');
+            let value = literal(args[type === 'set' && args.length === 3 ? 2 : 1]);
+            if (type === 'add') {
+                if (typeof current !== 'number') throw Error('无法相加');
+                value = current + Number(value);
             }
-            const pair = isVwd(current);
-            const before = pair ? current[0] : current;
-            if (type === 'add' && (!Number.isFinite(before) || !Number.isFinite(Number(value)))) throw Error('无法相加');
-            const next = type === 'add' ? before + Number(value) : coerceNumber(before, value);
-            if (!path.length) return next;
-            if (pair && !Array.isArray(next)) current[0] = next;
-            else _.set(stat, path, next);
+            if (path.length) _.set(candidate, path, value);
+            else candidate = value;
         } else if (type === 'insert') {
-            if (Array.isArray(current)) current.splice(args.length === 3 ? Number(args[1]) : current.length, 0, value);
-            else if (args.length === 3) _.set(stat, [...path, args[1]], value);
-            else if (current && typeof current === 'object' && value && typeof value === 'object') _.merge(current, value);
-            else throw Error('无法插入');
-        } else if (type === 'delete') {
-            const key = args.length === 1 ? path.pop() : args[1];
-            const parent = path.length ? _.get(stat, path) : stat;
-            if (Array.isArray(parent) && /^\d+$/.test(String(key))) parent.splice(Number(key), 1);
-            else if (parent) delete parent[key];
-        } else if (type === 'move') {
-            const to = _.toPath(String(args[1] == null ? '' : args[1]));
-            if (to.some(key => ['__proto__', 'constructor', 'prototype'].includes(key))) throw Error('路径无效');
-            if (current !== undefined && to.length) {
-                _.set(stat, to, current);
-                const key = path.pop();
-                const parent = path.length ? _.get(stat, path) : stat;
-                if (Array.isArray(parent) && /^\d+$/.test(String(key))) parent.splice(Number(key), 1);
-                else if (parent) delete parent[key];
+            const key = args.length === 2 ? undefined : literal(args[1]);
+            MvuOperations.safeKey(key);
+            const value = literal(args.at(-1));
+            function insert(target) {
+                if (Array.isArray(target)) target.splice(args.length === 2 || key === '-' ? target.length : key, 0, value);
+                else if (!_.isPlainObject(target)) throw Error('无法插入');
+                else if (args.length === 2) _.assign(target, value);
+                else target[String(key)] = value;
+                return target;
             }
-        }
-        return stat;
+            if (current == null) {
+                _.set(candidate, path, insert({}));
+                const object = schema.safeParse(candidate);
+                if (object.success) parsed = object.data;
+                else _.set(candidate, path, insert([]));
+            } else insert(current);
+        } else if (type === 'delete' || type === 'move') {
+            const from = type === 'delete' && args.length > 1
+                ? pathOf(args.map(MvuOperations.unquote).join('.')) : path;
+            if (type === 'move' && !_.has(candidate, from)) throw Error('移动路径无效');
+            const parent = _.get(candidate, from.slice(0, -1));
+            if (Array.isArray(parent)) _.pullAt(parent, Number(from.at(-1)));
+            else _.unset(candidate, from);
+            parsed = validate(candidate, floor);
+            if (type === 'move') {
+                _.set(parsed, pathOf(args[1]), literal(current));
+                parsed = validate(parsed, floor);
+            }
+            if (!_.has(parsed, from)) _.unset(stat, from);
+        } else throw Error('未知命令');
+        return {...stat, ...(parsed ?? validate(candidate, floor))};
     }
 
-    function applyPatch(stat, op) {
-        const copy = {...op};
-        if (copy.op === 'insert') copy.op = 'add';
-        if (copy.op === 'move' && copy.to) copy.path = copy.to;
-        if (copy.op === 'delta') {
-            const current = window.jsonpatch.getValueByPointer(stat, copy.path);
-            const pair = isVwd(current);
-            const before = pair ? current[0] : current;
-            if (!Number.isFinite(before) || !Number.isFinite(Number(copy.value))) throw Error('delta');
-            if (pair) {
-                current[0] = before + Number(copy.value);
-                return stat;
-            }
-            copy.op = 'replace';
-            copy.value = before + Number(copy.value);
-        }
-        if (copy.op === 'replace' && !Array.isArray(copy.value)) {
-            const current = window.jsonpatch.getValueByPointer(stat, copy.path);
-            if (isVwd(current)) {
-                current[0] = coerceNumber(current[0], copy.value);
-                return stat;
-            }
-        }
-        return window.jsonpatch.applyOperation(stat, copy, true).newDocument;
-    }
-
-    function parseBlock(text) {
-        const patchTag = /<json_?patch\b[^>]*>([\s\S]*?)<\/json_?patch>/gi;
-        const patches = [];
-        let hasPatchTag = false, match;
-        while ((match = patchTag.exec(text))) {
-            hasPatchTag = true;
-            const raw = match[1].trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
-            if (!raw) continue;
-            const ops = JSON.parse(raw);
-            if (!Array.isArray(ops)) throw Error('JSONPatch');
-            // 点路径补丁由 COMMAND_PARSED 监听器（自定义范式脚本）接管。
-            const isPointer = value => typeof value === 'string' && (value === '' || value.startsWith('/'));
-            if (ops.every(op => op && typeof op === 'object' && (isPointer(op.path) || (op.op === 'move' && isPointer(op.to))))) {
-                patches.push(...ops);
-            }
-        }
-        const cleaned = text
-            .replace(/<Analysis\b[^>]*>[\s\S]*?<\/Analysis>/gi, '')
-            .replace(/<initvar\b[^>]*>[\s\S]*?<\/initvar>/gi, '')
-            .replace(/<json_?patch\b[^>]*>[\s\S]*?<\/json_?patch>/gi, '')
-            .replace(/<!--[\s\S]*?-->/g, '')
-            .trim()
-            .replace(/^```(?:json)?\s*|\s*```$/gi, '');
-        if (!hasPatchTag && cleaned.startsWith('[')) {
-            const ops = JSON.parse(cleaned);
-            if (!Array.isArray(ops)) throw Error('JSONPatch');
-            return {legacy: [], patches: ops};
-        }
-        return {legacy: legacyCommands(cleaned), patches};
-    }
-
-    let schema;
+    let schema, schemaFactory;
     const manualData = new WeakMap();
     function validate(stat, floor) {
         if (!schema) return stat;
@@ -245,17 +109,24 @@ function createTavernMvu(rt, helper) {
         throw new Error('MVU 变量校验未通过');
     }
 
-    function registerMvuSchema(value) {
-        const validator = typeof value === 'function' ? value() : value;
+    function refreshSchema() {
+        const validator = schemaFactory();
         if (!validator || typeof validator.safeParse !== 'function') throw TypeError('需要 Zod Schema');
-        schema = validator;
+        schema = window.z && validator instanceof window.z.ZodObject
+            ? window.z.looseObject(validator.shape) : validator;
+        if (window.z) helper.api.registerVariableSchema(window.z.object({stat_data: schema}), {type: 'message'});
+    }
+
+    function registerMvuSchema(value) {
+        schemaFactory = typeof value === 'function' ? value : () => value;
+        refreshSchema();
         frames = prepareMessages(rt.state);
     }
 
     // display_data 和 delta_data 从相邻楼层派生，不随网页写入重复保存整棵变量树。
-    function withChanges(data, before) {
+    function withChanges(data, before, internal) {
         if (!data.stat_data || !window._) return data;
-        const delta = {};
+        const delta = internal?.delta_data || {};
         const formatVal = v => typeof v === 'string' ? v : JSON.stringify(v);
         function compare(prev, next, path) {
             if (window._.isEqual(prev, next)) return;
@@ -271,7 +142,7 @@ function createTavernMvu(rt, helper) {
         compare(before || data.stat_data, data.stat_data, []);
         if (!data.delta_data) Object.defineProperty(data, 'delta_data', {value: delta, writable: true, configurable: true});
         if (!data.display_data) Object.defineProperty(data, 'display_data', {
-            value: window._.merge(clone(data.stat_data), delta), writable: true, configurable: true
+            value: window._.merge(internal?.display_data || clone(data.stat_data), delta), writable: true, configurable: true
         });
         return data;
     }
@@ -296,66 +167,77 @@ function createTavernMvu(rt, helper) {
         await walk(beforeStat || {}, nextStat || {}, '');
     }
 
-    // 一个更新块对应一次提交。解析或执行失败时保留先前的完整状态。
-    function patchVariables(stat, text, floor, snapshot, applied) {
-        const blocks = /<UpdateVariable\b[^>]*>([\s\S]*?)<\/UpdateVariable>/gi;
-        let block;
-        while ((block = blocks.exec(text))) {
-            try {
-                const {legacy, patches} = parseBlock(expandMacros(block[1], snapshot));
-                if (!legacy.length && !patches.length) continue;
-                let next = clone(stat || {});
-                for (const cmd of legacy) next = applyCommand(next, cmd);
-                for (const op of patches) next = applyPatch(next, op);
-                if (!next || typeof next !== 'object' || Array.isArray(next)) throw Error('stat_data');
-                stat = validate(next, floor);
-                if (applied) (applied[floor] || (applied[floor] = [])).push(block[0]);
-            } catch (error) {
-                console.warn('MVU 更新失败，保留原值', floor, error.name);
+    const blocksOf = text => window.MvuSyntax?.blocks(text) || [];
+
+    function parseUpdates(text, snapshot, blocks = blocksOf(text)) {
+        const commands = [], owners = new Map(), empty = new Set();
+        let invalid = false;
+        for (const [index, block] of blocks.entries()) {
+            const parsed = window.MvuSyntax.parse(expandMacros(block, snapshot));
+            if (parsed.invalid) invalid = true;
+            if (parsed.empty) empty.add(index);
+            for (const cmd of parsed.commands) {
+                owners.set(cmd, index);
+                commands.push(cmd);
             }
         }
-        return stat;
+        return {blocks, commands, owners, empty, invalid};
     }
 
-    async function applyMessageUpdate(data, before, text, floor, snapshot, applied) {
-        const source = text || '';
-        const expanded = expandMacros(source, snapshot);
+    // 同层只触发一次 COMMAND_PARSED。普通 MVU 在每条命令后等待监听器，Zod 接管整组命令。
+    function* applyCommands(data, update, floor, snapshot, applied) {
+        const {blocks, commands, owners, empty, invalid} = update;
+        const strict = snapshot.messages?.[floor]?.strict;
+        if (!blocks.length || (strict && invalid)) return;
+        if (schemaFactory) refreshSchema();
+        const accepted = new Set(empty);
+        for (const cmd of commands) {
+            let event;
+            try {
+                if (schema) data.stat_data = applyZod(data.stat_data, cmd, floor);
+                else {
+                    event = MvuOperations.apply(data, cmd);
+                    if (!event) continue;
+                }
+                accepted.add(owners.get(cmd) ?? 0);
+            } catch (error) {
+                const path = cmd?.type === 'insert' && cmd.args.length === 3
+                    ? cmd.args[0] + '[' + cmd.args[1] + ']' : cmd?.args?.[0];
+                console.warn('MVU 跳过无效指令', floor, path, error.name);
+                if (strict) return;
+            }
+            if (event?.length && hasListener(mvuEvents.SINGLE_VARIABLE_UPDATED)) yield event;
+        }
+        if (accepted.size && applied) applied[floor] = blocks.filter((_, i) => accepted.has(i));
+    }
+
+    async function applyMessageUpdate(data, before, text, floor, snapshot, applied, blocks) {
+        const expanded = expandMacros(text, snapshot);
+        const update = parseUpdates(text, snapshot, blocks);
         if (!data.stat_data) data.stat_data = {};
+        if (!schema && !data.schema) data.schema = MvuOperations.reconcile(data.stat_data);
+        // 旧脚本在更新回调里通过 $internal 读写显示值，这些临时数据不能写进存档。
+        const internal = {display_data: clone(data.stat_data), delta_data: {}};
+        data.stat_data.$internal = internal;
         if (hasListener(mvuEvents.VARIABLE_UPDATE_STARTED)) {
             await eventEmit(mvuEvents.VARIABLE_UPDATE_STARTED, data, false);
         }
-        const blocks = /<UpdateVariable\b[^>]*>([\s\S]*?)<\/UpdateVariable>/gi;
-        let block;
-        while ((block = blocks.exec(source))) {
-            try {
-                const {legacy, patches} = parseBlock(expandMacros(block[1], snapshot));
-                if (hasListener(mvuEvents.COMMAND_PARSED)) {
-                    await eventEmit(mvuEvents.COMMAND_PARSED, data, legacy, expanded);
-                }
-                if (!legacy.length && !patches.length) continue;
-                let next = clone(data.stat_data || {});
-                for (const cmd of legacy) next = applyCommand(next, cmd);
-                for (const op of patches) next = applyPatch(next, op);
-                if (!next || typeof next !== 'object' || Array.isArray(next)) throw Error('stat_data');
-                data.stat_data = validate(next, floor);
-                if (applied) (applied[floor] || (applied[floor] = [])).push(block[0]);
-            } catch (error) {
-                console.warn('MVU 更新失败，保留原值', floor, error.name);
-            }
+        if (hasListener(mvuEvents.COMMAND_PARSED)) {
+            await eventEmit(mvuEvents.COMMAND_PARSED, data, update.commands, expanded);
         }
+        for (const event of applyCommands(data, update, floor, snapshot, applied)) {
+            await eventEmit(mvuEvents.SINGLE_VARIABLE_UPDATED, data.stat_data, ...event);
+        }
+        delete data.stat_data.$internal;
         delete data.delta_data;
         delete data.display_data;
-        withChanges(data, before.stat_data);
-        if (hasListener(mvuEvents.SINGLE_VARIABLE_UPDATED) && window._) {
-            await emitSingleUpdates(before.stat_data, data.stat_data, data.stat_data);
-        }
+        withChanges(data, before.stat_data, internal);
         if (hasListener(mvuEvents.VARIABLE_UPDATE_ENDED)) {
+            data.stat_data.$internal = internal;
             await eventEmit(mvuEvents.VARIABLE_UPDATE_ENDED, data, before);
-            if (data.stat_data !== undefined) {
-                try { data.stat_data = validate(data.stat_data, floor); }
-                catch (_) { data.stat_data = before.stat_data; }
-            }
+            if (data.stat_data) delete data.stat_data.$internal;
         }
+        if (!schema) data.schema = MvuOperations.reconcile(data.stat_data, data.schema);
         if (hasListener(mvuEvents.BEFORE_MESSAGE_UPDATE)) {
             await eventEmit(mvuEvents.BEFORE_MESSAGE_UPDATE, {
                 variables: data,
@@ -369,27 +251,16 @@ function createTavernMvu(rt, helper) {
 
     function prepareMessages(snapshot, provider, withHooks = false) {
         if (snapshot.prepared) return;
-        let stat = initialVariables(snapshot);
         const messages = snapshot.messages || [];
         const first = messages[0];
-        if (first && !first.user && !first.stopped && /<initvar\b/i.test(first.text || '')) {
-            let override;
-            const blocks = /<initvar\b[^>]*>[\s\S]*?<\/initvar>/gi;
-            let match;
-            while ((match = blocks.exec(first.text))) {
-                try {
-                    const parsed = parseInitVar(match[0], snapshot);
-                    if (parsed) override = window._.merge(override || {}, parsed);
-                } catch (error) {
-                    console.warn('[initvar] 解析失败', error.mark ? error.mark.line + 1 : error.name);
-                }
-            }
-            if (override) stat = override;
-        }
-        const changes = {}, applied = {};
+        const opening = first && !first.user && !first.stopped ? first.text || '' : '';
+        const seed = window.MvuSyntax?.initial({...snapshot, opening});
+        let stat = seed?.stat, rules = seed?.schema;
+        const changes = {}, applied = {}, details = {};
         if (schema) {
-            try { stat = validate(stat || {}, '[initvar]'); }
-            catch (_) { stat = undefined; }
+            refreshSchema();
+            try { stat = {...stat, ...validate(stat || {}, '[initvar]')}; }
+            catch (_) { /* 保留原始初值，后续命令可修正无效字段。 */ }
         }
         if (stat !== undefined) changes.initial = stat;
         function accept(i, m, before, updated, extras) {
@@ -406,14 +277,21 @@ function createTavernMvu(rt, helper) {
                 if (updated && updated.display_data) {
                     Object.defineProperty(merged, 'display_data', {value: updated.display_data, writable: true, configurable: true});
                 }
+                // 脚本可以自定义差量和显示文本，宿主不能只凭 stat_data 还原它们。
+                if (updated && (updated.delta_data || updated.display_data)) {
+                    details[i] = {delta_data: updated.delta_data, display_data: updated.display_data};
+                }
                 m.data = merged;
             }
         }
         function finish() {
+            if (seed?.applied.length) applied[0] = [...(applied[0] || []), ...seed.applied];
+            if (Object.keys(details).length) changes.details = details;
             if (Object.keys(applied).length) changes.applied = applied;
             return changes;
         }
-        const hasUpdates = messages.some(m => !m.user && !m.stopped && /<UpdateVariable\b/i.test(m.text || ''));
+        const blocks = messages.map(m => m.user || m.stopped ? [] : blocksOf(m.update || m.text));
+        const hasUpdates = blocks.some(list => list.length);
         const asyncHooks = withHooks && (hasUpdates || (stat !== undefined && hasListener(mvuEvents.VARIABLE_INITIALIZED)));
         if (provider || asyncHooks) return (async () => {
             let initExtras;
@@ -422,35 +300,38 @@ function createTavernMvu(rt, helper) {
                 await eventEmit(mvuEvents.VARIABLE_INITIALIZED, initData, snapshot.swipe || 0);
                 initializedEmitted = true;
                 if (initData.stat_data !== undefined) {
-                    try { stat = validate(initData.stat_data, '[initvar]'); }
-                    catch (_) {}
+                    stat = initData.stat_data;
                     changes.initial = stat;
                 }
                 const {stat_data: _ignored, ...rest} = initData;
                 if (Object.keys(rest).length) initExtras = rest;
             }
             for (const [i, m] of messages.entries()) {
-                const before = stat;
+                const before = m.trialBase ?? stat;
                 if (!manualData.has(m)) manualData.set(m, m.data);
                 m.data = manualData.get(m);
                 let updated;
-                if (!m.user && !m.stopped && /<UpdateVariable\b/i.test(m.text || '')) {
+                if (blocks[i].length) {
                     if (provider) {
                         // 角色卡显式发布的解析器独占这个更新块。失败时不能再用内置解析器处理一次。
                         try {
-                            const data = await provider.parseMessage(m.text, {stat_data: clone(stat || {})});
+                            const data = await provider.parseMessage(m.update || m.text, {stat_data: clone(before || {})});
                             if (data && data.stat_data) {
                                 stat = validate(data.stat_data, i);
-                                applied[i] = m.text.match(/<UpdateVariable\b[^>]*>[\s\S]*?<\/UpdateVariable>/gi) || [];
+                                updated = data;
+                                applied[i] = blocks[i];
                             }
                         } catch (error) {
                             console.warn('角色卡 MVU 解析失败', i, error.name);
                         }
                     } else {
-                        const base = {...(i === 0 ? initExtras : null), ...m.data, stat_data: clone(stat || {})};
+                        const base = {...(i === 0 ? initExtras : null), ...m.data, schema: rules, stat_data: clone(before || {})};
                         const beforeData = clone(base);
-                        updated = await applyMessageUpdate(base, beforeData, m.text, i, snapshot, applied);
-                        if (!window._ || !window._.isEqual(before, updated.stat_data)) stat = updated.stat_data;
+                        updated = await applyMessageUpdate(base, beforeData, m.update || m.text, i, snapshot, applied, blocks[i]);
+                        if (applied[i] || !m.strict) {
+                            stat = updated.stat_data;
+                            rules = updated.schema;
+                        }
                         notifiedUpdate.add(m);
                     }
                 }
@@ -460,11 +341,17 @@ function createTavernMvu(rt, helper) {
             return finish();
         })();
         for (const [i, m] of messages.entries()) {
-            const before = stat;
+            const before = m.trialBase ?? stat;
             if (!manualData.has(m)) manualData.set(m, m.data);
             m.data = manualData.get(m);
-            if (!m.user && !m.stopped && /<UpdateVariable\b/i.test(m.text || '')) {
-                stat = patchVariables(stat, m.text, i, snapshot, applied);
+            if (blocks[i].length) {
+                const data = {stat_data: clone(before || {}), schema: rules};
+                const update = parseUpdates(m.update || m.text, snapshot, blocks[i]);
+                applyCommands(data, update, i, snapshot, applied).next();
+                if (applied[i]) {
+                    stat = data.stat_data;
+                    if (!schema) rules = MvuOperations.reconcile(stat, rules);
+                }
             }
             accept(i, m, before);
         }
@@ -503,30 +390,21 @@ function createTavernMvu(rt, helper) {
 
     async function reloadInitVar(data = {}) {
         const state = rt.state;
-        const defaults = state.initial || initialVariables(state);
+        const defaults = state.initial || window.MvuSyntax?.initial(state).stat;
         if (!defaults) return false;
         const sources = data.initialized_lorebooks || (data.initialized_lorebooks = {});
         const names = state.initvarBooks || ['[initvar]'];
         if (names.every(name => name in sources)) return false;
-        data.stat_data = validate(window._.merge(clone(defaults), data.stat_data || {}), '[initvar]');
+        data.stat_data = validate({...clone(defaults), ...data.stat_data}, '[initvar]');
         for (const name of names) sources[name] = [];
         await eventEmit(mvuEvents.VARIABLE_INITIALIZED, data, state.swipe || 0);
         return true;
     }
 
-    function parsedCommands(text) {
-        const ops = [], blocks = /<UpdateVariable\b[^>]*>([\s\S]*?)<\/UpdateVariable>/gi;
-        let match;
-        while ((match = blocks.exec(text))) {
-            try { ops.push(...parseBlock(expandMacros(match[1], rt.state)).legacy); } catch (_) { /* 无效块不会生成命令。 */ }
-        }
-        return ops;
-    }
-
     async function notifyVariables(data, before, text, floor) {
         withChanges(data, before.stat_data);
         if (hasListener(mvuEvents.VARIABLE_UPDATE_STARTED)) await eventEmit(mvuEvents.VARIABLE_UPDATE_STARTED, data, false);
-        if (hasListener(mvuEvents.COMMAND_PARSED)) await eventEmit(mvuEvents.COMMAND_PARSED, data, parsedCommands(text || ''), expandMacros(text || '', rt.state));
+        if (hasListener(mvuEvents.COMMAND_PARSED)) await eventEmit(mvuEvents.COMMAND_PARSED, data, parseUpdates(text || '', rt.state).commands, expandMacros(text || '', rt.state));
         if (hasListener(mvuEvents.SINGLE_VARIABLE_UPDATED) && window._) {
             await emitSingleUpdates(before.stat_data, data.stat_data, data.stat_data);
         }
@@ -550,7 +428,7 @@ function createTavernMvu(rt, helper) {
         getCurrentMvuData: () => mvuData(currentMessage()),
         replaceCurrentMvuData: async value => replaceVariables(value, currentMessage()),
         parseMessage, reloadInitVar, getMvuVariable, setMvuVariable, getRecordFromMvuData: record,
-        isDuringExtraAnalysis: () => false
+        isDuringExtraAnalysis: () => !!rt.state.analyzing
     };
     const cardProvider = () => window.Mvu && typeof window.Mvu.parseMessage === 'function' &&
         window.Mvu.parseMessage !== parseMessage ? window.Mvu : null;

@@ -11,7 +11,8 @@ internal data class TavernFrames(
     val initial: JsonObject? = null,
     val stats: Map<String, JsonObject> = emptyMap(),
     val scopes: JsonObject = JsonObject(emptyMap()),
-    val applied: Map<String, List<String>> = emptyMap()
+    val applied: Map<String, List<String>> = emptyMap(),
+    val details: Map<String, JsonObject> = emptyMap()
 ) {
     fun stat(message: ChatMessage?) = if (message == null) initial else stats[message.variableKey]
 }
@@ -84,6 +85,8 @@ internal val ChatMessage.variableKey get() = "$id:$contentRevision"
 internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val frames: TavernFrames = TavernFrames()) {
     private val latest = path.lastOrNull { !it.interrupted }
     private val typed = mutableMapOf<String, JsonElement>()
+    private val updates = mutableMapOf<String, String>()
+    fun update(message: ChatMessage) = updates[message.variableKey]
     private val messageData = mutableMapOf<String, JsonElement>()
     fun data(message: ChatMessage) = messageData[message.variableKey] ?: JsonObject(emptyMap())
     val variables get() = JsonObject(values.mapValues { (key, value) -> typed[key] ?: JsonPrimitive(value) })
@@ -95,6 +98,7 @@ internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val
             render(message)
             val changes = message.extension(tavernPageOwner(branch)) ?: continue
             val patch = Json.parseToJsonElement(changes).jsonObject
+            patch["analysis"]?.jsonPrimitive?.contentOrNull?.let { updates[message.variableKey] = it }
             messageData.putAll(patch["messages"]?.jsonObject.orEmpty())
             for ((key, value) in patch["chat"]?.jsonObject.orEmpty()) {
                 if (value == JsonNull) {
@@ -136,7 +140,7 @@ internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val
     fun expandTyped(text: String, message: ChatMessage? = latest) = expandTavernVariables(text) { type ->
         when (type) {
             "message" -> {
-                val data = message?.let { data(it).jsonObject }.orEmpty()
+                val data = message?.let { data(it).jsonObject + frames.details[it.variableKey].orEmpty() }.orEmpty()
                 val stat = frames.stat(message)
                 JsonObject(if (stat == null) data else data + ("stat_data" to stat))
             }

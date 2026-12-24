@@ -1,6 +1,9 @@
 package io.github.kineks0_0.luminaweave.app.plugins
 
 import androidx.compose.runtime.*
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
@@ -12,10 +15,10 @@ import io.github.kineks0_0.luminaweave.domain.library.BookSource
 import io.github.kineks0_0.luminaweave.domain.library.bookUses
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.plugins.MvuPlugin
+import io.github.kineks0_0.luminaweave.plugins.MvuSyntax
 import io.github.kineks0_0.luminaweave.sdk.VariableInput
 import io.github.kineks0_0.luminaweave.sdk.VariableMessage
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
@@ -26,7 +29,7 @@ private val macro = Regex("""\{\{(user|char|lastMessageId|lastMessage|lastUserMe
 
 /** 当前分支的网页共用一份已完成消息快照。楼层号只对应可见路径，不包含其他分支或生成中的文本。 */
 internal class TavernSession(
-    private val state: AppState,
+    val state: AppState,
     val chat: Conversation = state.current,
     val branch: Branch = chat.active,
     private val background: List<ChatMessage>? = null
@@ -44,7 +47,7 @@ internal class TavernSession(
     // 自定义解析器、Zod 和事件监听器可在脚本执行时动态注册。每次重放只选择一个引擎。
     private val engine = if (state.plugins.mvuEnabled(chat) && scripts.none { !it.browser })
         MvuPlugin.engine(state.plugins.cache(MvuPlugin.id, chat.id)) else null
-    private val writes = Mutex()
+    private val writes get() = branch.variableWrites
 
     // 网页和自动脚本使用同一组逻辑名，宿主只允许访问当前角色、预设和已开启的脚本。
     private val keys = buildMap {
@@ -84,6 +87,7 @@ internal class TavernSession(
             put("chatId", "${chat.id}:${branch.id}")
             put("user", user)
             put("character", chat.role.title)
+            putJsonObject("buttons") { for (script in scripts) script.buttons?.let { put(script.id, it) } }
             put("variables", story.variables)
             if (includeSwipes && branch.opening in chat.role.openingIds) {
                 put("swipe", chat.role.openingIds.indexOf(branch.opening))
@@ -116,11 +120,18 @@ internal class TavernSession(
                 for ((name, key) in keys) (state.tavern.scopes[key] ?: defaults[name])?.let { put(name, it) }
             }
             // [initvar] 通常关闭提示词注入，仍作为角色卡的初始数据使用。
-            val initial = books.filter { BookSource.Character in it.sources }.mapNotNull { library.worldBooks[it.id] }
-                .associate { book -> book.title to book.entries.filter { it.title.contains("[initvar]", ignoreCase = true) } }
-                .filterValues { it.isNotEmpty() }
-            putJsonArray("initvarBooks") { for (name in initial.keys) add(name) }
-            putJsonArray("initvars") { for (entries in initial.values) for (entry in entries) add(entry.text) }
+            val primary = books.firstOrNull { BookSource.Character in it.sources }?.id
+            val initial = books.filter { BookSource.Global in it.sources || BookSource.Character in it.sources }
+                .mapNotNull { library.worldBooks[it.id] }
+                .map { book -> book to book.entries.filter { it.title.contains("[initvar]", ignoreCase = true) } }
+                .filter { it.second.isNotEmpty() }
+            putJsonArray("initvarBooks") { for ((book, _) in initial) add(book.title) }
+            putJsonArray("initvars") { for ((_, entries) in initial) for (entry in entries) add(entry.text) }
+            putJsonArray("initvarIds") {
+                initial.forEachIndexed { index, (book, entries) ->
+                    repeat(entries.size) { add(if (book.id == primary) 0 else index + 1) }
+                }
+            }
             putJsonArray("messages") {
                 for (message in path) addJsonObject {
                     put("id", message.id)
@@ -129,6 +140,7 @@ internal class TavernSession(
                     put("name", if (message.fromUser) library.name(message.senderId) ?: user else chat.role.title)
                     put("user", message.fromUser)
                     put("text", message.text)
+                    story.update(message)?.let { put("update", it) }
                     put("data", story.data(message))
                 }
             }
@@ -138,9 +150,9 @@ internal class TavernSession(
     val needsWorker by derivedStateOf {
         if (engine != null || frontend == null) return@derivedStateOf false
         scripts.any { !it.browser } || input?.get("initvars")?.jsonArray?.isNotEmpty() == true ||
+            input?.get("messages")?.jsonArray?.any { "update" in it.jsonObject } == true ||
             (background ?: chat.storyPath).any {
-                !it.fromUser && '<' in it.text &&
-                    (it.text.contains("<UpdateVariable", true) || it.text.contains("<initvar", true))
+                !it.fromUser && (MvuSyntax.hasUpdates(it.text) || it.text.contains("<initvar", true))
             }
     }
 
@@ -150,8 +162,9 @@ internal class TavernSession(
             val row = item.jsonObject
             VariableMessage(
                 row.getValue("id").jsonPrimitive.int, row.getValue("key").jsonPrimitive.content.substringAfter(':').toInt(),
-                row.getValue("text").jsonPrimitive.content, row.getValue("user").jsonPrimitive.boolean,
-                row["stopped"]?.jsonPrimitive?.boolean == true, row.getValue("data").jsonObject["stat_data"] as? JsonObject
+                (row["update"] ?: row.getValue("text")).jsonPrimitive.content, row.getValue("user").jsonPrimitive.boolean,
+                row["stopped"]?.jsonPrimitive?.boolean == true, row.getValue("data").jsonObject["stat_data"] as? JsonObject,
+                strict = row["strict"] == JsonPrimitive(true), trialBase = row["trialBase"] as? JsonObject
             )
         }
         val variables = data.getValue("variables").jsonObject
@@ -159,7 +172,8 @@ internal class TavernSession(
         val user = data.getValue("user").jsonPrimitive.content
         val character = data.getValue("character").jsonPrimitive.content
         val initial = data.getValue("initvars").jsonArray.map { it.jsonPrimitive.content }
-        val frames = native.replay(VariableInput(initial, user, character, messages) { block, stat ->
+        val ids = data.getValue("initvarIds").jsonArray.map { it.jsonPrimitive.int }
+        val frames = native.replay(VariableInput(initial, user, character, messages, ids, variables) { block, stat ->
             if ("{{" !in block && '<' !in block) return@VariableInput block
             val text = expandTavernVariables(block) { type ->
                 when (type) {
@@ -188,6 +202,32 @@ internal class TavernSession(
                 messages.forEachIndexed { i, message ->
                     frames.applied[message.id]?.let { put(i.toString(), JsonArray(it.map(::JsonPrimitive))) }
                 }
+            }
+        }
+    }
+
+    val waitForBrowserHook get() = io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels &&
+        WebDependency.Helper in state.webPreferences.dependencies &&
+        scripts.any { it.browser && it.code.contains("chat_completion_settings_ready", true) }
+    var browserRequest by mutableStateOf<(suspend (JsonObject) -> JsonArray)?>(null)
+    var buttons by mutableStateOf(buildMap {
+        for (script in scripts.filterNot { it.browser }) script.buttons?.let { put(script.id, it.visibleNames()) }
+    })
+        private set
+
+    private fun JsonArray.visibleNames() = mapNotNull {
+        val button = it.jsonObject
+        if (button["visible"] == JsonPrimitive(false)) null else button["name"]?.jsonPrimitive?.content
+    }.distinct()
+
+    fun click(script: String, name: String) {
+        state.panel = null
+        state.viewModelScope.launch {
+            try {
+                state.tavern.click(this@TavernSession, script, name)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                chat.notice = "脚本按钮执行失败"
             }
         }
     }
@@ -225,7 +265,10 @@ internal class TavernSession(
             val message = data.getValue("messages").jsonArray[index.toInt()].jsonObject
             message.getValue("key").jsonPrimitive.content to blocks.jsonArray.map { it.jsonPrimitive.content }
         }
-        branch.tavernFrames = TavernFrames(initial, stats, data.getValue("scopes").jsonObject, applied)
+        val details = changes["details"]?.jsonObject.orEmpty().entries.associate { (index, extra) ->
+            data.getValue("messages").jsonArray[index.toInt()].jsonObject.getValue("key").jsonPrimitive.content to extra.jsonObject
+        }
+        branch.tavernFrames = TavernFrames(initial, stats, data.getValue("scopes").jsonObject, applied, details)
         prepared = data
     }
 
@@ -234,12 +277,14 @@ internal class TavernSession(
         val data = prepared ?: return@derivedStateOf input?.toString()
         val messages = data.getValue("messages").jsonArray.map { item ->
             val row = item.jsonObject
-            val stat = branch.tavernFrames.stats[row.getValue("key").jsonPrimitive.content] ?: return@map row
-            val vars = JsonObject(row.getValue("data").jsonObject + ("stat_data" to stat))
+            val key = row.getValue("key").jsonPrimitive.content
+            val stat = branch.tavernFrames.stats[key] ?: return@map row
+            val vars = JsonObject(row.getValue("data").jsonObject + branch.tavernFrames.details[key].orEmpty() + ("stat_data" to stat))
             JsonObject(row + ("data" to vars))
         }
         buildJsonObject {
             data.forEach { (key, value) -> put(key, value) }
+            put("analyzing", branch.analysis != null)
             put("revision", revision)
             put("prepared", true)
             put("relay", true)
@@ -254,7 +299,7 @@ internal class TavernSession(
         if ((event.firstOrNull() as? JsonPrimitive)?.isString == true) branch.tavernEvents.tryEmit(event)
     }
 
-    // 网页只能提交草稿和变量。一次点击的变更记在可见路径末端，回看更早的节点时不会提前生效。
+    // 一次点击的变更记在可见路径末端，回看更早的节点时不会提前生效。
     suspend fun apply(source: ChatMessage?, payload: String): Boolean {
         if (!active()) return false
         val action = Json.parseToJsonElement(payload).jsonObject
@@ -272,6 +317,18 @@ internal class TavernSession(
             else active() && state.tab == Tab.Chat && state.panel == null && !chat.busy &&
                 chat.storyPath.any { it.id == source.id && it.contentRevision == source.contentRevision && !it.fromUser }
         if (!current()) return false
+        if (source == null) action["buttons"]?.jsonObject?.forEach { (id, items) ->
+            if (scripts.any { it.id == id && !it.browser }) buttons = buttons + (id to items.jsonArray.visibleNames())
+        }
+        val text = action["send"]?.jsonPrimitive?.content?.trim()
+        val trigger = action["trigger"] == JsonPrimitive(true)
+        val sending = text != null || trigger
+        if (sending && branch.analysis != null) {
+            chat.notice = "请等待变量解析完成或停止解析"
+            return false
+        }
+        if (sending && (!interactive || !active() || frontend?.allows(TavernSend) != true ||
+                state.tab != Tab.Chat || state.panel != null || chat.busy || text?.isEmpty() == true)) return false
         val path = chat.storyPath
         action["opening"]?.jsonPrimitive?.intOrNull?.let { index ->
             if (source == null || path.firstOrNull()?.parentId != 0) return false
@@ -292,20 +349,31 @@ internal class TavernSession(
         }
         if (scopes.isNotEmpty() && !state.tavern.save(scopes)) return false
         if (!current()) return false
-        val tip = path.lastOrNull() ?: return false
+        val tip = path.lastOrNull()
         val changes = action["chat"]?.jsonObject.orEmpty()
         val messages = action["messages"]?.jsonObject.orEmpty().entries.associate { (index, value) ->
             requireNotNull(path.getOrNull(index.toInt())).variableKey to value.jsonObject
         }
         if (changes.isNotEmpty() || messages.isNotEmpty()) {
+            if (tip == null) return false
             val previous = tip.extension(owner)?.let { Json.parseToJsonElement(it).jsonObject }
             val patch = buildJsonObject {
+                previous?.forEach { (key, value) -> put(key, value) }
                 put("chat", JsonObject(previous?.get("chat")?.jsonObject.orEmpty() + changes))
                 put("messages", JsonObject(previous?.get("messages")?.jsonObject.orEmpty() + messages))
             }
             if (!chat.saveExtension(tip.id, owner, MessageExtension(tip.contentRevision, patch.toString()))) return false
         }
-        if (draft == null || !current() || chat.draft.isNotEmpty() || chat.storyPath.last().id != tip.id) return false
+        if (!current() || chat.storyPath.lastOrNull()?.id != tip?.id) return false
+        if (sending) {
+            if (text != null && !chat.appendFromCard(text)) return false
+            if (trigger) {
+                if (!state.modelReady) chat.notice = "请先选择聊天模型"
+                else chat.triggerFromCard(state.viewModelScope)
+            }
+            return true
+        }
+        if (draft == null || chat.draft.isNotEmpty()) return false
         chat.draft = draft
         true
     }

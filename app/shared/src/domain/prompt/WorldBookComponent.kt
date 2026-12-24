@@ -14,7 +14,8 @@ internal const val BookEvents = "host:worldBook"
 
 internal data class ScanOptions(
     val path: List<ChatMessage> = emptyList(), val chat: Int = 0,
-    val recursion: Int = 0, val budget: Int = 0, val model: ChatModel? = null, val afterRegex: Boolean = false
+    val recursion: Int = 0, val budget: Int = 0, val model: ChatModel? = null, val afterRegex: Boolean = false,
+    val plotOnly: Boolean = false
 ) {
     // 只记录真正收到回复的轮次。分叉沿用共同前缀，预览和重新生成不推进计数。
     val turns by lazy { path.count { !it.fromUser && it.parentId != 0 } }
@@ -115,6 +116,10 @@ internal fun worldBookComponent(
         val label = (scope?.let { "$source（$it）" } ?: source) + "$location · ${book.title} · ${entry.title}"
         if (input.story != null && entry.title.contains("[initvar]", ignoreCase = true)) {
             skip(label, "已用作变量初始值")
+            continue
+        }
+        if (scan.plotOnly && entry.title.contains("[mvu_update]", true) && !entry.title.contains("[mvu_plot]", true)) {
+            skip(label, "仅用于 MVU 解析")
             continue
         }
         if (entry.groupPosition in disabledGroups) {

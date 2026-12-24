@@ -6,11 +6,13 @@ import kotlinx.serialization.json.JsonObject
 /** 消息按当前分支的可见顺序排列，不含正在生成的正文。 */
 data class VariableMessage(
     val id: Int, val revision: Int, val text: String,
-    val fromUser: Boolean = false, val stopped: Boolean = false, val override: JsonObject? = null
+    val fromUser: Boolean = false, val stopped: Boolean = false, val override: JsonObject? = null,
+    val strict: Boolean = false, val trialBase: JsonObject? = null
 )
 
 data class VariableInput(
     val initial: List<String>, val user: String, val character: String, val messages: List<VariableMessage>,
+    val bookIds: List<Int> = emptyList(), val variables: JsonObject? = null,
     val expand: (String, JsonObject?) -> String = { text, _ -> text }
 )
 

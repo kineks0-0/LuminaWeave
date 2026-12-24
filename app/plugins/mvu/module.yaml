@@ -9,7 +9,12 @@ dependencies:
   - $compose.foundation
   - $compose.material3
   - org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0
-  - org.yaml:snakeyaml:2.4
+  - io.github.dokar3:quickjs-kt:1.1.3
+  - org.webjars.npm:lodash:4.18.1
+  - org.webjars.npm:mathjs:12.4.2
+  - org.webjars.npm:json5:2.2.3
+  - org.webjars.npm:jsonrepair:3.14.0
+  - org.webjars.npm:js-yaml:4.3.3
 
 settings:
   compose: enabled

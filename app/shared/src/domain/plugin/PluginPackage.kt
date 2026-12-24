@@ -5,6 +5,7 @@ import io.github.kineks0_0.luminaweave.sdk.NativePlugin
 import kotlinx.serialization.json.*
 
 internal const val ReadRoles = "role.list"
+internal const val TavernSend = "tavern.send"
 internal const val FillDraft = "draft.fill"
 internal const val EditEvents = "message.edited"
 internal const val ReadMessage = "message.read"
@@ -25,6 +26,7 @@ internal val PluginPermissions = mapOf(
     ReadMessage to "读取消息正文",
     WriteExtension to "写入插件自身数据",
     ReadRoles to "读取角色名称与封面",
+    TavernSend to "点击酒馆按钮发送消息或请求生成",
     FillDraft to "点击选项填入草稿",
     ComposePrompt to "编排提示词",
     RequestModel to "单独请求聊天模型"
@@ -36,7 +38,8 @@ internal object TavernCompatibility {
 }
 
 internal data class ChatFeatures(
-    val scanAfterRegex: Boolean = false, val tavern: Boolean = false, val frontend: PluginPackage? = null, val mvu: Boolean = false
+    val scanAfterRegex: Boolean = false, val tavern: Boolean = false, val frontend: PluginPackage? = null, val mvu: Boolean = false,
+    val separateMvu: Boolean = false
 )
 
 internal data class PluginPackage(
@@ -86,10 +89,12 @@ internal data class PluginPackage(
     fun allows(permission: String) = permission in PluginPermissions && permission in declarations
 
     init {
+        require(tavernPages || TavernSend !in declarations) { "发送酒馆消息仅限酒馆适配包。" }
         if (tavernPages) {
             require(info["tavernPages"] == JsonPrimitive(true) && name == TavernCompatibility.name &&
                 scope == "session" && views.isEmpty() &&
-                (declarations.keys == setOf(ReadMessage) || declarations.keys == setOf(ReadMessage, FillDraft, WriteExtension)) &&
+                (declarations.keys == setOf(ReadMessage) || declarations.keys == setOf(ReadMessage, FillDraft, WriteExtension) ||
+                    declarations.keys == setOf(ReadMessage, FillDraft, WriteExtension, TavernSend)) &&
                 sessionEvents.isEmpty() && requests.isEmpty() && prompt == null) { "此标识仅用于酒馆网页适配包。" }
         }
         require(!scanAfterRegex || (supportsChats && ComposePrompt in declarations)) { "世界书扫描需声明编排提示词的能力。" }

@@ -11,6 +11,8 @@ import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.app.plugins.DeveloperPlugins
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.TavernRuntime
+import io.github.kineks0_0.luminaweave.app.plugins.MvuAnalysis
+import io.github.kineks0_0.luminaweave.domain.prompt.RequestSnapshot
 import io.github.kineks0_0.luminaweave.app.plugins.PluginPreview
 import io.github.kineks0_0.luminaweave.app.plugins.executeRequest
 import io.github.kineks0_0.luminaweave.data.local.*
@@ -116,6 +118,13 @@ internal class AppState(
     val art = Artwork(store)
     val imageTasks = ImageTasks(this, viewModelScope, client, ::trackModelTask)
     val tavern = TavernRuntime(this, store)
+    val mvu = MvuAnalysis(this, viewModelScope, client)
+
+    private fun completed(chat: Conversation, branch: Branch, message: ChatMessage,
+                          snapshot: RequestSnapshot?) {
+        mvu.completed(chat, branch, message)
+        imageTasks.completed(chat, branch, message, snapshot)
+    }
     val updates = UpdateChecker(store)
     private var nextChatId = 1
     var exportingChat by mutableStateOf<Conversation?>(null)
@@ -486,8 +495,8 @@ internal class AppState(
                     lastRequest = chat.lastRequest,
                     pendingPreview = chat.pendingPreview, status = chat.status, hasDraft = ::hasDraft,
                     experience = plugins::prompt, replyExtensions = plugins.native,
-                    syncTavern = tavern::sync,
-                    requestLog = { requestLog }, features = plugins::features, onReplyCompleted = imageTasks::completed
+                    syncTavern = tavern::sync, prepareTavern = tavern::prepareRequest,
+                    requestLog = { requestLog }, features = plugins::features, onReplyCompleted = ::completed
                 )
             })
             if (panel != Panel.DataTransfer) panel = null
@@ -513,8 +522,8 @@ internal class AppState(
         library.defaultPersona?.let { library.personas[PersonaUse(id)] = it }
         library.defaultModel?.let { library.models[id] = it }
         return Conversation(id, role, title, time, paths, active, store, client, library, events, status = status, hasDraft = ::hasDraft,
-            trackModelTask = ::trackModelTask, experience = plugins::prompt, replyExtensions = plugins.native, syncTavern = tavern::sync,
-            requestLog = { requestLog }, features = plugins::features, onReplyCompleted = imageTasks::completed)
+            trackModelTask = ::trackModelTask, experience = plugins::prompt, replyExtensions = plugins.native, syncTavern = tavern::sync, prepareTavern = tavern::prepareRequest,
+            requestLog = { requestLog }, features = plugins::features, onReplyCompleted = ::completed)
     }
 
     private var opening: Job? = null

@@ -102,6 +102,7 @@ private class WebPage(val web: WebView, val html: String, val scripts: Boolean, 
     var shown = false
     var frame: Pair<PageKey, TavernSession>? = null
     var action: ((String) -> Unit)? = null
+    var requestResult: CompletableDeferred<JsonArray>? = null
     var data: String? = null
     val loaded = mutableStateOf(false)
     val visualReady = mutableStateOf(false)
@@ -570,6 +571,25 @@ private fun LiveWebPanel(
             web.loadDataWithBaseURL(origin, content, "text/html", "UTF-8", null)
             stats.submitNanos = System.nanoTime() - start
         }
+        if (loaded && bridge?.background == true && scripts && session?.waitForBrowserHook == true) DisposableEffect(page, session) {
+            session.browserRequest = { data ->
+                val result = CompletableDeferred<JsonArray>()
+                page.requestResult = result
+                web.evaluateJavascript("""(async () => {
+                    const request = ${data.toString().asScriptData()};
+                    try {
+                        await window.__lwUpdate.emit('chat_completion_settings_ready', request);
+                        location.href = "lumina://prepared?messages=" + encodeURIComponent(JSON.stringify(request.messages));
+                    } catch (_) { location.href = "lumina://prepared"; }
+                })()""", null)
+                try { result.await() }
+                finally { page.requestResult = null }
+            }
+            onDispose {
+                session.browserRequest = null
+                page.requestResult?.completeExceptionally(IllegalStateException("脚本已卸载"))
+            }
+        }
         if (loaded && bridge != null && scripts && session != null) LaunchedEffect(page, session) {
             val events = if (bridge.background) session.branch.scriptEvents else session.branch.tavernEvents
             events.collect { event ->
@@ -666,7 +686,12 @@ private fun LiveWebPanel(
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         if (page.retired || !request.isForMainFrame || !view.isAttachedToWindow || stats.status == "预加载") return true
                         val uri = request.url
-                        if (uri.scheme == "lumina" && uri.host == "signal" && bridge != null) {
+                        if (uri.scheme == "lumina" && uri.host == "prepared") {
+                            page.requestResult?.let { result ->
+                                runCatching { Json.parseToJsonElement(requireNotNull(uri.getQueryParameter("messages"))).jsonArray }
+                                    .fold(result::complete, result::completeExceptionally)
+                            }
+                        } else if (uri.scheme == "lumina" && uri.host == "signal" && bridge != null) {
                             uri.getQueryParameter("event")?.let { session?.relay(it) }
                         } else if (request.hasGesture() || bridge?.background == true) {
                             if (uri.scheme == "lumina" && uri.host == "tavern") {
@@ -674,7 +699,7 @@ private fun LiveWebPanel(
                                     if (request.hasGesture()) page.action?.invoke(payload)
                                     else {
                                         val values = runCatching { Json.parseToJsonElement(payload).jsonObject }.getOrNull()
-                                        if (values != null) page.action?.invoke(JsonObject(values - "draft" - "opening").toString())
+                                        if (values != null) page.action?.invoke(JsonObject(values - "draft" - "opening" - "send" - "trigger").toString())
                                     }
                                 }
                             } else parseViewAction(uri.toString())?.let { onClick?.invoke(it) }

@@ -7,6 +7,7 @@ import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.function
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
+import io.github.kineks0_0.luminaweave.plugins.MvuSyntax
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
@@ -14,8 +15,8 @@ internal fun webLibrary(file: String) = requireNotNull(
     TavernWorker::class.java.getResourceAsStream("/META-INF/resources/webjars/$file")
 ).bufferedReader().use { it.readText() }
 
-internal val lodashLibrary by lazy { webLibrary("lodash/4.18.1/lodash.min.js") }
-internal val yamlLibrary by lazy { webLibrary("js-yaml/4.3.3/dist/js-yaml.min.js") }
+internal val lodashLibrary get() = MvuSyntax.lodash
+internal val yamlLibrary get() = MvuSyntax.library
 internal val patchLibrary by lazy { webLibrary("fast-json-patch/3.1.1/dist/fast-json-patch.min.js") }
 internal val tavernLibraries by lazy { listOf(lodashLibrary, yamlLibrary, patchLibrary) }
 
@@ -146,6 +147,21 @@ internal class TavernWorker(private val label: String) {
 
     suspend fun event(name: String, args: JsonArray = JsonArray(emptyList())) {
         evaluate("eventEmit(${JsonPrimitive(name)}, ...$args)")
+    }
+
+    suspend fun prepareRequest(payload: JsonObject): JsonArray {
+        input = payload.toString()
+        return try {
+            val result = evaluate("""
+                await (async request => {
+                    await eventEmit('chat_completion_settings_ready', request);
+                    return JSON.stringify(request.messages);
+                })(JSON.parse(readSnapshot()))
+            """.trimIndent())
+            Json.parseToJsonElement(result as String).jsonArray
+        } finally {
+            input = ""
+        }
     }
 
     suspend fun validate(messages: JsonObject): Boolean {

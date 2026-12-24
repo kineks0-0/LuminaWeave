@@ -3,7 +3,8 @@ package io.github.kineks0_0.luminaweave.domain.plugin
 import kotlinx.serialization.json.*
 
 internal data class TavernScript(
-    val id: String, val name: String, val code: String, val enabled: Boolean, val data: JsonObject? = null
+    val id: String, val name: String, val code: String, val enabled: Boolean, val data: JsonObject? = null,
+    val buttons: JsonArray? = null
 ) {
     val key get() = "${TavernCompatibility.id}:script:$id"
     val browser by lazy {
@@ -53,7 +54,8 @@ internal fun readTavernHelper(original: String?): TavernHelper {
                 }
                 val code = value("content")?.takeIf { it.isNotBlank() } ?: continue
                 val id = value("id")?.takeIf { it.isNotBlank() } ?: "script-$size"
-                add(TavernScript(id, value("name").orEmpty().ifBlank { "脚本 ${size + 1}" }, code, enabled, item["data"] as? JsonObject))
+                add(TavernScript(id, value("name").orEmpty().ifBlank { "脚本 ${size + 1}" }, code, enabled, item["data"] as? JsonObject,
+                    (item["button"] as? JsonObject)?.takeUnless { it["enabled"] == JsonPrimitive(false) }?.get("buttons") as? JsonArray))
             }
         }
         collect(rawScripts, true)

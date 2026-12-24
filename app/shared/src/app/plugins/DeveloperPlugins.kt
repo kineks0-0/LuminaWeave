@@ -98,7 +98,8 @@ internal class DeveloperPlugins(
         scanAfterRegex = tavernEnabled || chatPlugins.any {
             it.scanAfterRegex && it.allows(ComposePrompt) && active(it, chat)
         },
-        tavern = tavernEnabled, frontend = frontend, mvu = mvuEnabled(chat)
+        tavern = tavernEnabled, frontend = frontend, mvu = mvuEnabled(chat),
+        separateMvu = native.storage("luminaweave.mvu").get("separate:${chat.preset.id}") == "true"
     )
 
     fun select(chat: Conversation?, view: SelectedView?) {

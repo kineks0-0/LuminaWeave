@@ -16,6 +16,10 @@ LuminaWeave 的 [MIT 许可证](LICENSE) 适用于项目自身代码。下表列
 | --- | --- | --- |
 | [Tailwind CSS Browser](https://github.com/tailwindlabs/tailwindcss/tree/v4.1.12) | 4.1.12 | [MIT](app/shared/composeResources/files/TailwindCSS-LICENSE.txt) |
 | [jQuery](https://github.com/jquery/jquery/tree/3.7.1) | 3.7.1 | [MIT](app/shared/composeResources/files/jQuery-LICENSE.txt) |
+| [MagVarUpdate](https://github.com/MagicalAstrogy/MagVarUpdate/tree/d8c59bf) | d8c59bf | [MIT](app/shared/composeResources/files/MagVarUpdate-LICENSE.txt) |
+| [JSON5](https://github.com/json5/json5) | 2.2.3 | MIT |
+| [jsonrepair](https://github.com/josdejong/jsonrepair) | 3.14.0 | ISC |
+| [math.js](https://github.com/josdejong/mathjs) | 12.4.2 | Apache-2.0 |
 | [Lodash](https://github.com/lodash/lodash) | 4.18.1 | MIT |
 | [js-yaml](https://github.com/nodeca/js-yaml) | 4.3.3 | MIT |
 | [fast-json-patch](https://github.com/Starcounter-Jack/JSON-Patch) | 3.1.1 | MIT |
@@ -24,7 +28,7 @@ LuminaWeave 的 [MIT 许可证](LICENSE) 适用于项目自身代码。下表列
 | [QuickJS](https://github.com/bellard/quickjs/tree/25197744030a9659b5a6e6f861ae78981b5fce07) | quickjs-kt 所用版本 | [MIT](app/shared/composeResources/files/QuickJS-LICENSE.txt) |
 | [c-vector](https://github.com/eteran/c-vector/tree/774773d4cb1e66dd736e90e7f482d4f22af464c6) | quickjs-kt 所用版本 | [MIT](app/shared/composeResources/files/c-vector-LICENSE.txt) |
 
-Lodash、js-yaml、fast-json-patch、Zod 及 js-yaml 依赖的 argparse 随 WebJars 分发。各自的许可文件位于包内 `META-INF/resources/webjars/<组件>/<版本>/`。
+JSON5、jsonrepair、math.js、Lodash、js-yaml、fast-json-patch、Zod 及 js-yaml 依赖的 argparse 随 WebJars 分发。各自的许可文件位于包内 `META-INF/resources/webjars/<组件>/<版本>/`。
 
 ## 客户端与模型接入
 

@@ -2,11 +2,21 @@ package io.github.kineks0_0.luminaweave.domain.llm
 
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 
-/** 只暴露模型列表与回复流，各服务的请求格式和鉴权由实现处理。 */
+internal enum class MvuFormat(val label: String) {
+    Text("聊天消息"), Tool("工具调用"), Json("格式化输出"), V4("格式化输出（v4 兼容）")
+}
+
 internal interface ChatClient {
     fun withDiagnostics(report: (RequestTrace) -> Unit): ChatClient = this
 
     suspend fun models(service: ChatService): List<ListedModel>
+
+    suspend fun mvu(service: ChatService, model: ChatModel, parts: List<PromptPart>, format: MvuFormat): String {
+        val output = StringBuilder()
+        stream(service, model, parts, retries = 0, onSent = {}, onText = { output.append(it) },
+            effort = model.thinking.chatEffort)
+        return output.toString()
+    }
 
     suspend fun stream(
         service: ChatService,

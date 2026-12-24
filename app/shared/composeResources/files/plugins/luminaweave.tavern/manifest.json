@@ -1,7 +1,7 @@
 {
   "id": "luminaweave.tavern",
   "name": "酒馆兼容",
-  "version": "1.8.0",
+  "version": "1.10.0",
   "sdk": 1,
   "scope": "session",
   "modules": ["pages.js", "runtime.js", "helper.js", "mvu.js"],
@@ -19,6 +19,10 @@
     {
       "name": "draft.fill",
       "purpose": "点击网页选项填入草稿，由你确认发送。"
+    },
+    {
+      "name": "tavern.send",
+      "purpose": "点击网页或脚本按钮时可直接发送消息或生成回复，模型请求可能产生费用。"
     }
   ]
 }

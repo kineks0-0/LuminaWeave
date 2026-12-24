@@ -35,9 +35,25 @@ class TavernHelperTest {
             api.updateVariablesWith(v => ({...v, 体力: Number(v.体力) - 2}))
             window.insertOrAssignVariables({票: "甲板"}, {type: "message", message_id: 0})
             await window.triggerSlash("/send 剩下{{getvar::体力}} | /trigger")
+            await Promise.resolve()
             JSON.stringify(actions)
         """)
-        assertEquals("""[{"chat":{"体力":8},"messages":{"0":{"票":"甲板"}},"draft":"剩下8"}]""", result)
+        assertEquals("""[{"chat":{"体力":8},"messages":{"0":{"票":"甲板"}},"send":"剩下8","trigger":true}]""", result)
+    }
+
+    @Test
+    fun draftAndTriggerCanBeIssuedSeparately() = runBlocking {
+        val plugin = readTavernFrontend()
+        val helper = assertNotNull(plugin.tavernPages("<div>船票</div>", "测试").single().helper)
+        val result = plugin.runScript("测试", """
+            const window = {addEventListener() {}}, actions = []
+            const update = ($helper)({messages: [], variables: {}}, null, action => actions.push(action))
+            await window.triggerSlash("/setinput 待编辑")
+            await window.triggerSlash("/trigger")
+            await Promise.resolve()
+            JSON.stringify(actions)
+        """)
+        assertEquals("""[{"draft":"待编辑"},{"trigger":true}]""", result)
     }
 
     @Test
@@ -167,7 +183,7 @@ class TavernHelperTest {
             await Promise.resolve()
             JSON.stringify([window.Mvu === undefined, update.frames(), update.validate({}), actions])
         """)
-        assertEquals("""[true,{},true,[{"chat":{"体力":8},"draft":"前进 8"}]]""", result)
+        assertEquals("""[true,{},true,[{"chat":{"体力":8},"send":"前进 8"}]]""", result)
     }
 
     @Test

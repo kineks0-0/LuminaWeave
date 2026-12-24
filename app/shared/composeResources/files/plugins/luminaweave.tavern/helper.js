@@ -167,21 +167,63 @@ function createTavernHelper(rt) {
         ...entry, comment: entry.name, keys: entry.strategy.keys, constant: entry.strategy.type === 'constant'
     }));
     const getCurrentChatId = () => rt.state.chatId;
-    const getButtonEvent = name => 'script_button_' + name;
+    const buttons = clone(rt.state.buttons || {});
+    const scriptId = () => window.getScriptId ? window.getScriptId() : '';
+    const buttonEvent = (id, name) => 'script_button_' + id + ':' + name;
+    const getButtonEvent = name => buttonEvent(scriptId(), name);
+    const getScriptButtons = (id = scriptId()) => clone(buttons[id] || []);
+    function replaceScriptButtons(list, id = scriptId()) {
+        buttons[id] = list.map(({name, visible}) => ({name, visible: visible !== false}));
+        if (typeof document !== 'undefined') {
+            let bar = document.getElementById('script-buttons-' + id);
+            if (!bar) {
+                bar = document.createElement('div');
+                bar.id = 'script-buttons-' + id;
+                document.body.appendChild(bar);
+            }
+            bar.textContent = '';
+            for (const {name, visible} of buttons[id]) if (visible) {
+                const button = document.createElement('button');
+                button.textContent = name;
+                button.onclick = () => rt.eventEmit(buttonEvent(id, name));
+                bar.appendChild(button);
+            }
+        } else {
+            const batch = action();
+            if (!batch.buttons) batch.buttons = {};
+            batch.buttons[id] = buttons[id];
+        }
+    }
+    function updateScriptButtonsWith(fn, id = scriptId()) {
+        const value = fn(getScriptButtons(id));
+        const save = next => { replaceScriptButtons(next, id); return next; };
+        return value && typeof value.then === 'function' ? value.then(save) : save(value);
+    }
+    function appendInexistentScriptButtons(list, id = scriptId()) {
+        const all = getScriptButtons(id);
+        for (const item of list) if (!all.some(b => b.name === item.name)) all.push(item);
+        replaceScriptButtons(all, id);
+    }
     const fill = text => { action().draft = String(text); };
 
     async function triggerSlash(command) {
-        if (/^\/trigger\s*$/i.test(command.trim())) return '';
-        if (/^\/echo\s+/i.test(command.trim())) { console.info(command); return ''; }
-        const match = /^\/(send|setinput|input)\s+([\s\S]+?)(?:\s*\|\s*\/trigger)?$/i.exec(String(command).trim());
-        if (!match || /\|\s*\//.test(match[2])) throw new Error('仅支持填写草稿的指令');
-        fill(substitudeMacros(match[2].replace(/\\([|{}\\])/g, '$1')));
+        const parts = String(command).trim().split(/\s*\|\s*(?=\/)/);
+        const call = parts.shift();
+        if (parts.length && (parts.length !== 1 || parts[0] !== '/trigger')) throw Error('不支持此命令组合');
+        if (call === '/trigger') { action().trigger = true; return ''; }
+        if (/^\/echo\s+/i.test(call)) { console.info(call); return ''; }
+        const match = /^\/(send|setinput|input)\s+([\s\S]+)$/i.exec(call);
+        if (!match) throw Error('不支持此酒馆命令');
+        const text = substitudeMacros(match[2].replace(/\\([|{}\\])/g, '$1'));
+        if (match[1].toLowerCase() === 'send') action().send = text;
+        else fill(text);
+        if (parts.length) action().trigger = true;
         return '';
     }
 
     async function createChatMessages(messages) {
-        if (messages.length !== 1 || messages[0].role !== 'user') throw new Error('仅支持一条用户草稿');
-        fill(messages[0].message);
+        if (messages.length !== 1 || messages[0].role !== 'user') throw Error('仅支持追加一条用户消息');
+        action().send = messages[0].message != null ? messages[0].message : messages[0].content;
     }
 
     const getTavernHelperVersion = () => '4.13.1';
@@ -225,7 +267,7 @@ function createTavernHelper(rt) {
         },
         get chatMetadata() { return {variables: getVariables()}; },
         variables: {local: {get: key => getVariables()[key], set: (key, v) => insertOrAssignVariables({[key]: v})}},
-        substituteParams: substitudeMacros, sendMessageAsUser: fill,
+        substituteParams: substitudeMacros, sendMessageAsUser: text => { action().send = text; },
         executeSlashCommandsWithOptions: async cmd => ({pipe: await triggerSlash(cmd)}),
         get extensionSettings() { return extensionSettings; },
         set extensionSettings(value) { extensionSettings = value || {}; },
@@ -241,6 +283,7 @@ function createTavernHelper(rt) {
         getCharLorebooks: getCharWorldbookNames, getCurrentCharPrimaryLorebook, getLorebooks: getWorldbookNames,
         getChatLorebook: getChatWorldbookName, getLorebookEntries,
         getLorebookSettings: () => ({selected_global_lorebooks: getGlobalWorldbookNames()}),
+        getScriptButtons, replaceScriptButtons, updateScriptButtonsWith, appendInexistentScriptButtons,
         getCurrentChatId, getButtonEvent, getIframeName, setChatMessages, getChatMessages,
         getCurrentMessageId, getMessageId: getCurrentMessageId, getLastMessageId,
         registerVariableSchema, getVariables, replaceVariables, updateVariablesWith,
@@ -268,6 +311,12 @@ function createTavernHelper(rt) {
         const local = option => option && option.type === 'script' && !option.script_id ? {...option, script_id: id} : option;
         return {
             ...api,
+            getButtonEvent: name => buttonEvent(id, name),
+            eventOnButton: (name, fn) => eventOn(buttonEvent(id, name), fn),
+            getScriptButtons: () => getScriptButtons(id),
+            replaceScriptButtons: list => replaceScriptButtons(list, id),
+            updateScriptButtonsWith: fn => updateScriptButtonsWith(fn, id),
+            appendInexistentScriptButtons: list => appendInexistentScriptButtons(list, id),
             getScriptId: () => id,
             getScriptName: () => name,
             getIframeName: () => 'TH-script--' + name + '--' + id,

@@ -33,6 +33,7 @@ internal fun TavernVariablePage(session: TavernSession, close: () -> Unit) {
     DetailPage("MVU 变量", close, actions = {
         TextButton({ changes = !changes }) { Text(if (changes) "查看全部" else "只看变化") }
     }) {
+        if (index == path.lastIndex) MvuActions(session)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton({ floor = index - 1 }, enabled = index >= 0) { Text("上一楼") }

@@ -146,7 +146,7 @@ class TavernRealCardTest {
                     }
                 });
                 eventOn('mag_variable_updated', (_stat, path, oldVal, newVal) => {
-                    if (path === '时间' && Number(newVal.split(':')[0]) < Number(oldVal.split(':')[0])) {
+                    if (path === '["时间"]' && Number(newVal.split(':')[0]) < Number(oldVal.split(':')[0])) {
                         rolled = true;
                     }
                 });
@@ -220,6 +220,8 @@ class TavernRealCardTest {
             assertEquals("keep", stat0.getValue("blocked").jsonPrimitive.content)
             assertEquals("给 旅人 写信", stat0.getValue("心情").jsonArray[0].jsonPrimitive.content)
             val stat1 = frames.getValue("1").jsonObject
+            val display = frames.getValue("details").jsonObject.getValue("1").jsonObject.getValue("display_data")
+            assertEquals("03月15日->3月16日(推进)", display.jsonObject.getValue("日期").jsonPrimitive.content)
             assertEquals("01:00", stat1.getValue("时间").jsonArray[0].jsonPrimitive.content)
             assertEquals("3月16日", stat1.getValue("日期").jsonArray[0].jsonPrimitive.content)
             val chat = worker.drain().firstNotNullOf { it["chat"] }.jsonObject
@@ -301,6 +303,8 @@ class TavernRealCardTest {
             assertEquals("3月16日", stat1.getValue("日期").jsonArray[0].jsonPrimitive.content)
             val chat = worker.drain().firstNotNullOf { it["chat"] }.jsonObject
             val probeData = chat.getValue("probe").jsonObject
+            val details = frames.getValue("details").jsonObject.getValue("1").jsonObject
+            assertEquals(probeData["display1Date"], details.getValue("display_data").jsonObject["日期"])
             assertNotNull(probeData["delta0"]?.takeUnless { it is JsonNull })
             assertEquals("09:00->01:00", probeData["delta1Time"]?.jsonPrimitive?.contentOrNull)
             assertEquals("03月15日->3月16日(日期推进)", probeData["display1Date"]?.jsonPrimitive?.contentOrNull)

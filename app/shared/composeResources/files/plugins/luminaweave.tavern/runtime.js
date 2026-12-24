@@ -16,6 +16,7 @@ function createTavernRuntime(initialState, messageId, post) {
         GENERATION_AFTER_COMMANDS: 'GENERATION_AFTER_COMMANDS',
         GENERATION_STARTED: 'generation_started', GENERATION_ENDED: 'generation_ended',
         GENERATION_STOPPED: 'generation_stopped', STREAM_TOKEN_RECEIVED: 'stream_token_received',
+        CHAT_COMPLETION_SETTINGS_READY: 'chat_completion_settings_ready',
         CHAT_COMPLETION_PROMPT_READY: 'chat_completion_prompt_ready', CHARACTER_EDITED: 'character_edited',
         PRESET_CHANGED: 'preset_changed', SETTINGS_UPDATED: 'settings_updated',
         EXTENSIONS_FIRST_LOAD: 'extensions_first_load', EXTENSION_SETTINGS_LOADED: 'extension_settings_loaded',
@@ -151,7 +152,12 @@ function createTavernRuntime(initialState, messageId, post) {
     function action() {
         if (!pending) {
             pending = {};
-            Promise.resolve().then(() => { post(pending); pending = null; });
+            // await createChatMessages() 后紧接的 /trigger 仍属于同一次点击。
+            Promise.resolve().then(() => {
+                const flush = () => { post(pending); pending = null; };
+                if (pending.send && !pending.trigger) Promise.resolve().then(flush);
+                else flush();
+            });
         }
         return pending;
     }

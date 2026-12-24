@@ -59,22 +59,7 @@ internal fun ReplyFormatPage(state: AppState, preset: PromptPreset, back: () -> 
                     storage.put("judge:${preset.id}", it.toString())
                 }
                 if (selected == OutputMode.Independent || judge && storage.get("judge:${preset.id}") == "true") {
-                    var picking by remember { mutableStateOf(false) }
-                    val key = "model:${preset.id}"
-                    val model = storage.get(key).orEmpty()
-                    val label = if (model.isBlank()) "当前聊天模型" else state.library.name(model) ?: "请重新选择"
-                    PanelRow(AppIcons.Sliders, "独立模型", label) { picking = true }
-                    Text("独立请求可能产生额外费用", style = NoteTextStyle)
-                    if (picking) CardSheet("独立模型", { picking = false }) {
-                        PanelRow(AppIcons.Document, "当前聊天模型", selected = model.isBlank()) {
-                            storage.put(key, "")
-                            picking = false
-                        }
-                        ConfiguredModels(state.library, model) { _, config ->
-                            storage.put(key, config.id)
-                            picking = false
-                        }
-                    }
+                    IndependentModel(state, storage, preset.id)
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 16.dp))
@@ -84,6 +69,26 @@ internal fun ReplyFormatPage(state: AppState, preset: PromptPreset, back: () -> 
                     host.plan(it, it.active, it.messages, it.draft.trim(), preset.id).format).filter { text -> text.isNotBlank() }.joinToString("\n")
             }
             Text(preview?.ifBlank { "本轮无需额外格式" } ?: "暂无会话", style = RowTextStyle)
+        }
+    }
+}
+
+@Composable
+internal fun IndependentModel(state: AppState, storage: PluginStorage, preset: String) {
+    var picking by remember { mutableStateOf(false) }
+    val key = "model:$preset"
+    val model = storage.get(key).orEmpty()
+    val label = if (model.isBlank()) "当前聊天模型" else state.library.name(model) ?: "请重新选择"
+    PanelRow(AppIcons.Sliders, "独立模型", label) { picking = true }
+    Text("独立请求可能产生额外费用", style = NoteTextStyle)
+    if (picking) CardSheet("独立模型", { picking = false }) {
+        PanelRow(AppIcons.Document, "当前聊天模型", selected = model.isBlank()) {
+            storage.put(key, "")
+            picking = false
+        }
+        ConfiguredModels(state.library, model) { _, config ->
+            storage.put(key, config.id)
+            picking = false
         }
     }
 }

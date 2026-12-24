@@ -25,6 +25,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.Effort
 import io.github.kineks0_0.luminaweave.domain.llm.EffortSupport
 import io.github.kineks0_0.luminaweave.domain.llm.ListedModel
 import io.github.kineks0_0.luminaweave.domain.llm.Modality
+import io.github.kineks0_0.luminaweave.domain.llm.MvuFormat
 import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.domain.llm.withoutImagePath
@@ -192,6 +193,25 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
         } catch (e: Exception) {
             ensureActive()
             throw e.toChatFailure(service.preset)
+        }
+    }
+
+    override suspend fun mvu(service: ChatService, model: ChatModel, parts: List<PromptPart>, format: MvuFormat): String {
+        if (format == MvuFormat.Text) return super.mvu(service, model, parts, format)
+        if (service.protocol == ServiceProtocol.Images) throw ChatFailure("OpenAI Images 服务不支持聊天")
+        return withContext(Dispatchers.IO) {
+            try {
+                val request = mvuRequest(service, model, parts, format)
+                val body = transport().use { client ->
+                    client.koogClient(service).use { api ->
+                        api.post(service.protocol.path, request, JsonObject::class, String::class)
+                    }
+                }
+                mvuResult(service.protocol, format, Json.parseToJsonElement(body).jsonObject)
+            } catch (e: Exception) {
+                ensureActive()
+                throw e.toChatFailure(service.preset)
+            }
         }
     }
 

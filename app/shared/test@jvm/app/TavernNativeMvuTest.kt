@@ -2,6 +2,8 @@ package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.plugins.MvuPlugin
+import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
+import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,9 +24,35 @@ class TavernNativeMvuTest {
     }
 
     @Test
+    fun openingOverridesOnlyThePrimaryBookAndKeepsGlobalVariables() = withDatabase { path ->
+        val card = readCharacterCard("""{"name":"向导","description":"路线","first_mes":"<initvar>power: 20</initvar><think><initvar>power: 99</initvar></think>",
+            "character_book":{"name":"路线","entries":[{"comment":"[initvar]","enabled":false,"content":"power: 10\nother: 1"}]},
+            "extensions":{"tavern_helper":{"scripts":[{"id":"log","content":"void 0"}]}}}""".encodeToByteArray())
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path) { state ->
+                assertTrue(state.saveCharacter(card, true))
+                val book = WorldBook("global", "全局", listOf(
+                    WorldEntry("[InitVar]", "power: 5\nbag: [a,b]", enabled = false),
+                    WorldEntry("[InitVar]", "bag: [c]", enabled = false)
+                ))
+                state.library.worldBooks[book.id] = book
+                state.library.globalBooks.add(book.id)
+                state.enableMvu()
+                for (enabled in listOf(false, true)) {
+                    state.plugins.enableTavern(enabled)
+                    state.assertPower(20)
+                    val stat = state.current.active.tavernFrames.initial!!
+                    assertEquals("""["c"]""", stat["bag"].toString())
+                    assertNull(stat["other"])
+                }
+            }
+        }
+    }
+
+    @Test
     fun nativeOnlyFollowsRevisionsOpeningsAndRestartWithoutAWebBridge() = withDatabase { path ->
         val card = readCharacterCard("""{"name":"向导","description":"剩余 {{get_message_variable::stat_data.power}}",
-            "first_mes":"启程<UpdateVariable>_.add('power', -2)</UpdateVariable>",
+            "first_mes":"启程<UpdateVariable>_.add('power', -2);</UpdateVariable>",
             "alternate_greetings":["休息<initvar>power: 20</initvar>"],
             "character_book":{"name":"路线","entries":[{"comment":"[initvar]","enabled":false,"content":"power: 10"}]}}
         """.encodeToByteArray())
@@ -47,7 +75,7 @@ class TavernNativeMvuTest {
                 state.assertPower(20)
                 chat.select(origin)
                 state.assertPower(8)
-                assertTrue(chat.editMessage(chat.messages.first(), "上山<UpdateVariable>_.add('power', -3)</UpdateVariable>"))
+                assertTrue(chat.editMessage(chat.messages.first(), "上山<UpdateVariable>_.add('power', -3);</UpdateVariable>"))
                 state.assertPower(7)
             }
             reopen(path) { state ->
@@ -64,7 +92,7 @@ class TavernNativeMvuTest {
             data.stat_data.power += 3
             return data
         }})"""
-        val body = "<UpdateVariable>_.add('power', 1)</UpdateVariable>"
+        val body = "<UpdateVariable>_.add('power', 1);</UpdateVariable>"
         val card = readCharacterCard("""{"name":"港口","description":"航海","first_mes":"出发$body",
             "character_book":{"name":"海图","entries":[{"comment":"[initvar]","enabled":false,"content":"power: 5"}]},
             "extensions":{"tavern_helper":{"scripts":[{"id":"custom","content":${JsonPrimitive(script)}}]}}}""".encodeToByteArray())

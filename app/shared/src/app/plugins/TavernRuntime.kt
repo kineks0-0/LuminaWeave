@@ -7,8 +7,12 @@ import io.github.kineks0_0.luminaweave.data.local.saveTavernScopes
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,10 +29,12 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         return true
     }
 
+    // 首次发送将草稿会话改为已保存，仍沿用同一个脚本环境。
+    private val currentChat by derivedStateOf(referentialEqualityPolicy()) { state.currentOrNull }
     val session by derivedStateOf {
-        val chat = state.currentOrNull ?: return@derivedStateOf null
+        val chat = currentChat ?: return@derivedStateOf null
         if (chat.tavernFrontend == null && !state.plugins.mvuEnabled(chat)) return@derivedStateOf null
-        TavernSession(state)
+        TavernSession(state, chat)
     }
     private val lock = Mutex()
     private var worker: TavernWorker? = null
@@ -77,6 +83,53 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         }
     }
 
+    suspend fun click(current: TavernSession, script: String, name: String) {
+        val actions = lock.withLock {
+            val js = worker?.takeIf { current === owner && current === session } ?: return
+            if (name !in current.buttons[script].orEmpty() || !current.active()) return
+            withContext(Dispatchers.Default) {
+                js.drain()
+                js.event("script_button_$script:$name")
+                js.drain()
+            }
+        }
+        for (action in actions) current.write(null, action, interactive = true)
+    }
+
+    suspend fun prepareRequest(chat: Conversation, branch: Branch, parts: List<PromptPart>): List<PromptPart> {
+        val current = session?.takeIf { it.chat === chat && it.branch === branch && it.active() } ?: return parts
+        if (current.scripts.isEmpty()) return parts
+        val original = buildJsonArray {
+            for (part in parts.modelMessages()) addJsonObject { put("role", part.role); put("content", part.text) }
+        }
+        fun request(messages: JsonArray) = buildJsonObject {
+            put("messages", messages)
+            put("model", chat.memory.chatModel?.modelId.orEmpty())
+            put("stream", true)
+        }
+        val messages = lock.withLock {
+            val js = worker?.takeIf { current === owner } ?: return@withLock original
+            val (updated, actions) = withContext(Dispatchers.Default) {
+                js.prepareRequest(request(original)) to js.drain()
+            }
+            for (action in actions) current.write(null, action)
+            updated
+        }
+        val final = if (current.waitForBrowserHook) {
+            withTimeout(4000) {
+                val prepare = snapshotFlow { current.browserRequest }.filterNotNull().first()
+                prepare(request(messages))
+            }
+        } else messages
+        if (original == final) return parts
+        return final.map {
+            val row = it.jsonObject
+            val role = row.getValue("role").jsonPrimitive.content
+            require(role in setOf("system", "user", "assistant"))
+            PromptPart(role, row.getValue("content").jsonPrimitive.content, "角色卡脚本")
+        }
+    }
+
     private suspend fun dispose() {
         val old = worker
         worker = null
@@ -98,18 +151,20 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         val path = branch.messages.filterNot { it.interrupted }
         val detached = TavernSession(state, chat, branch, path)
         val data = detached.input ?: return
-        val frames = withContext(Dispatchers.Default) {
-            if (!detached.needsWorker) return@withContext detached.variableFrames(data)
-            val plugin = requireNotNull(state.plugins.tavernEngine)
-            val engine = TavernWorker("酒馆变量 · 会话 ${chat.id}")
-            try {
-                engine.start(plugin, detached.scripts.filterNot(TavernScript::browser), data.toString())
-                engine.frames()
-            } finally {
-                engine.close()
-            }
-        }
+        val frames = replay(detached, data)
         if (path == branch.messages && session?.branch !== branch && data == detached.input) detached.publish(data, frames)
+    }
+
+    suspend fun replay(detached: TavernSession, data: JsonObject) = withContext(Dispatchers.Default) {
+        if (!detached.needsWorker) return@withContext detached.variableFrames(data)
+        val plugin = requireNotNull(state.plugins.tavernEngine)
+        val engine = TavernWorker("酒馆变量 · 会话 ${detached.chat.id}")
+        try {
+            engine.start(plugin, detached.scripts.filterNot(TavernScript::browser), data.toString())
+            engine.frames()
+        } finally {
+            engine.close()
+        }
     }
 
     suspend fun validate(current: TavernSession, messages: JsonObject): Boolean {

@@ -147,10 +147,27 @@ Android 在酒馆网页的脚本前加载随应用提供的 jQuery、Lodash、js
 - `errorCatched(fn)` 包装同步或异步回调，向网页控制台记录异常并继续抛出原错误。开启开发者模式后可在日志查看器查看。
 - `getChatMessages` 支持从 0 开始的楼层号、负数、区间和角色筛选。`getCurrentMessageId` 返回网页所在楼层，`getLastMessageId` 返回当前路径最后一层。`SillyTavern` 直接展开并同时通过 `getContext()` 提供名字、消息、变量、扩展设置和事件。另提供版本查询、角色/人设/世界书读取与 `builtin` 辅助接口。
 - `getVariables`、`replaceVariables`、`updateVariablesWith`、`insertOrAssignVariables`、`insertVariables` 和 `deleteVariable` 支持多作用域深合并与路径删除。聊天变量可用 `{{getvar::名称}}` 读入后续提示词。`eventOn`、`eventOnce` 和 `eventOnButton` 可订阅 `tavern_events`、`iframe_events` 与按钮事件。
-- 点击时可用 `triggerSlash('/send …')` 或 `createChatMessages([{role: 'user', message: '…'}])` 填写空草稿。向 `#send_textarea` 写入内容并点击 `#send_but` 也会填写草稿。宿主不会替用户发送消息或触发生成。
+- `getScriptButtons`、`replaceScriptButtons`、`updateScriptButtonsWith`、`appendInexistentScriptButtons` 管理当前脚本按钮。`eventOnButton` 按脚本 ID 隔离同名按钮。QuickJS 脚本的按钮显示在「会话插件」，网页脚本的按钮显示在脚本面板。
+- `eventOn(tavern_events.CHAT_COMPLETION_SETTINGS_READY, async request => …)` 可在发送前修改 `request.messages` 中的角色和文本。宿主等待回调完成，再核算输入。消息、生成和流式事件仅作通知。
+- `triggerSlash('/setinput …')` 或通过 `#send_textarea` 与 `#send_but` 填写空草稿。`triggerSlash('/send …')` 和单条用户 `createChatMessages` 只追加消息，`triggerSlash('/trigger')` 单独请求生成。组合指令 `/send … | /trigger` 等价于下例中的连续调用。
 
-角色世界书中标题含 `[initvar]` 的条目（或开场白中的 `<initvar>`）提供初始 `stat_data`。条目可关闭提示词注入，整本书在会话中停用后不再读取。引擎按当前分支的角色消息重放 `<UpdateVariable>` 内的旧版命令与 `<JSONPatch>`/`<Json_patch>`，并支持卡片脚本、MVU 事件回调与 `registerMvuSchema` Zod 校验。
+```js
+eventOnButton('出航', async () => {
+  await createChatMessages([{role: 'user', message: '出航'}])
+  await triggerSlash('/trigger')
+})
+```
+
+内置适配包 1.9.0 增加 `tavern.send`。发送和生成要求在当前会话点击按钮，加载、定时器和后台通知不能触发。生成请求可能计费。旧版只读包及仅声明读取、写入扩展和填草稿的适配包保留原权限。
+
+内置适配包 1.10.0 使用随应用提供的 [MVU 解析器](../plugins/mvu/resources/mvu/syntax.js)。全局世界书与角色世界书中标题含 `[initvar]` 的条目提供初始 `stat_data`。同一本书内按条目顺序合并，数组整体替换。跨书的同名顶层字段以先加载的为准。开场白中的 `<initvar>` 覆盖主角色世界书的初值，仍可从其他书补充字段。
+
+旧版命令以分号结束，例如 `_.add('金币', 2);`。独立的 `<JSONPatch>` 与 `<UpdateVariable>` 内的补丁均按原文顺序转换为命令。一次楼层更新触发一次 `mag_command_parsed`，监听器可以增删、修改或重排命令。普通 MVU 按命令触发 `mag_variable_updated`。注册 `registerMvuSchema` 后由 Zod 接管命令，逐条校验，保留根对象的扩展字段，不额外触发单变量事件。
+
+[普通变量更新](../plugins/mvu/resources/mvu/operations.js)从 `$meta` 和 `$arrayMeta` 提取扩展、必填和模板规则。初值支持 `{{user}}`、`{{char}}`、`{{getvar::键}}` 和 YAML 合并键。数值参数支持纯数学表达式，日期增量的单位为毫秒。
 
 正则替换模板中的 `<script>` 保留 `$$`，选择器 `$` 和 `$$` 可在同一页使用。`$1`、`$2` 等捕获组照常替换。
 
-导入[雾港领航员](tavern-page.json)并启用酒馆兼容，点「登船」后，状态栏应显示目的地，输入框应出现带航程的草稿。
+角色主世界书的 `[mvu_plot]` 和 `[mvu_update]` 标记启用[额外模型解析选项](../../docs/guide/tavern.md#使用额外模型解析变量)。支持聊天消息、工具调用、格式化输出和 v4 兼容格式，使用应用内已配置的聊天模型。自动解析默认关闭，重试和并发请求可能分别计费。
+
+导入[雾港领航员](tavern-page.json)并启用酒馆兼容，点「登船」后，状态栏应显示目的地，并新增一条带航程的用户消息。草稿保持不变。

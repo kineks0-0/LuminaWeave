@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.app
 
+import androidx.compose.runtime.snapshotFlow
 import io.github.kineks0_0.luminaweave.app.plugins.TavernWorker
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
@@ -49,6 +50,19 @@ class TavernWorkerTest {
     }
 
     @Test
+    fun importedButtonsCanBeReadDuringSessionObservation() = withDatabase { path ->
+        val card = readCharacterCard("""{"name":"船员","first_mes":"出航","description":"向导",
+            "extensions":{"tavern_helper":{"scripts":[{"id":"trip","content":"eventOnButton('登船', () => {})",
+            "button":{"enabled":true,"buttons":[{"name":"登船","visible":true},{"name":"靠岸","visible":false}]}}]}}}
+        """.encodeToByteArray())
+        reopen(path) { state ->
+            assertTrue(state.saveCharacter(card, true))
+            val buttons = snapshotFlow { state.tavern.session?.buttons }.first()
+            assertEquals(listOf("登船"), buttons?.get("trip"))
+        }
+    }
+
+    @Test
     fun scriptActivationAndSwitchesAreScopedToTheChat() = withDatabase { path ->
         val card = readCharacterCard("""{"name":"港口","description":"海路","first_mes":"登船",
             "extensions":{"tavern_helper":{"scripts":[{"id":"port","name":"码头","enabled":true,
@@ -75,6 +89,38 @@ class TavernWorkerTest {
             val chat = state.current
             assertFalse(state.plugins.scriptEnabled(chat, chat.role.tavernScripts.single()))
             assertEquals("east", chat.storyVariables["port"])
+        }
+    }
+
+    @Test
+    fun sameNamedButtonsAndAsyncRequestListenersUseTheirOwnScript() = runBlocking {
+        val engine = TavernWorker("航线")
+        val code = """
+            appendInexistentScriptButtons([{name:'登船'}, {name:'登船'}])
+            await updateScriptButtonsWith(async list => [...list, {name:'退票', visible:false}])
+            eventOnButton('登船', async () => {
+                await createChatMessages([{role:'user', message:getScriptId()}])
+                await triggerSlash('/trigger')
+            })
+            eventOn(tavern_events.CHAT_COMPLETION_SETTINGS_READY, async request => {
+                await Promise.resolve()
+                request.messages[0].content += getScriptId()
+            })
+        """
+        try {
+            val scripts = listOf("a", "b").map { TavernScript(it, it, code, true) }
+            engine.start(readTavernFrontend(), scripts, """{"variables":{},"messages":[]}""")
+            val buttons = engine.drain().flatMap { it.getValue("buttons").jsonObject.entries }.associate { it.key to it.value }
+            assertEquals(setOf("a", "b"), buttons.keys)
+            for (value in buttons.values) assertEquals(
+                """[{"name":"登船","visible":true},{"name":"退票","visible":false}]""", value.toString())
+            engine.event("script_button_a:登船")
+            assertEquals("""{"send":"a","trigger":true}""", engine.drain().single().toString())
+            val payload = Json.parseToJsonElement("""{"messages":[{"role":"user","content":"航线"}]}""").jsonObject
+            assertEquals("""[{"role":"user","content":"航线ab"}]""", engine.prepareRequest(payload).toString())
+            assertTrue(engine.drain().isEmpty())
+        } finally {
+            engine.close()
         }
     }
 
@@ -123,7 +169,7 @@ class TavernWorkerTest {
                 eventOn(tavern_events[name], arg => order.push(arg))
             }
             eventOn(tavern_events.GENERATION_ENDED, async () => {
-                const next = await Mvu.parseMessage("<UpdateVariable>_.add('distance',2)</UpdateVariable>", Mvu.getCurrentMvuData())
+                const next = await Mvu.parseMessage("<UpdateVariable>_.add('distance',2);</UpdateVariable>", Mvu.getCurrentMvuData())
                 if (Mvu.getMvuVariable(next, 'distance', {category:'delta'}) !== '3->5') throw Error('delta')
                 if (substitudeMacros('{{get_message_variable::stat_data.distance}}') !== '3') throw Error('macro')
                 await Mvu.setMvuVariable(next, 'distance', 6)
@@ -146,7 +192,7 @@ class TavernWorkerTest {
             assertEquals("""{"entry":"起点","name":"返航","order":["normal","文字",2]}""",
                 actions.firstNotNullOf { it["chat"] }.toString())
             assertEquals(1, actions.firstNotNullOf { it["opening"] }.jsonPrimitive.int)
-            assertEquals("齐备", actions.single { "draft" in it }["draft"]!!.jsonPrimitive.content)
+            assertEquals("齐备", actions.single { "send" in it }["send"]!!.jsonPrimitive.content)
         } finally {
             worker.close()
         }
@@ -183,8 +229,8 @@ class TavernWorkerTest {
             }})
         """, true)
         val data = """{"variables":{},"initvars":["hp: 5"],"messages":[
-            {"id":1,"data":{},"text":"<UpdateVariable>_.add('hp',1)</UpdateVariable>"},
-            {"id":2,"data":{},"text":"skip<UpdateVariable>_.add('hp',1)</UpdateVariable>"}
+            {"id":1,"data":{},"text":"<UpdateVariable>_.add('hp',1);</UpdateVariable>"},
+            {"id":2,"data":{},"text":"skip<UpdateVariable>_.add('hp',1);</UpdateVariable>"}
         ]}"""
         try {
             js.start(readTavernFrontend(), listOf(script), data)

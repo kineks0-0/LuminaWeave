@@ -7,16 +7,91 @@ import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
+import io.github.kineks0_0.luminaweave.plugins.MvuPlugin
+import io.github.kineks0_0.luminaweave.sdk.VariableInput
+import io.github.kineks0_0.luminaweave.sdk.VariableMessage
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class TavernMvuTest {
     @Test
-    fun blocksCommitAsAUnitAndIgnoreIncompleteUserAndStoppedOutput() = runBlocking {
+    fun bothEnginesRespectOriginalCommandAndPatchBoundaries() = runBlocking {
+        val initial = "cash: 0\nbag: [a, b, c]\nname: {{user}}"
+        val first = "<UpdateVariable>_.set('cash', 10); // 收入</UpdateVariable>"
+        val ignored = """<UpdateVariable>
+            _.add('cash', 1, 200);
+            _.remove('name');
+            _.insert('bag','d');
+            <JSONPatch>[{"op":"delta","path":"/cash","value":300},{"op":"remove"}]</JSONPatch>
+            <JSONPatch>[{"op":"copy","from":"/cash","path":"/name"},
+                {"op":"move","from":"/cash","path":"/name"}]</JSONPatch>
+        </UpdateVariable>"""
+        val bare = """<UpdateVariable>[{"op":"delta","path":"/cash","value":100}]</UpdateVariable>"""
+        val last = """<JSONPatch>[{"op":"test","path":"/cash","value":0},{"op":"delta","path":"/cash"},
+            {"op":"delta","path":"/cash","value":1}]</JSONPatch>"""
+        val invalid = """<JSONPatch>[{"op":"delta","path":"/cash","value":1},
+            {"op":"remove","path":"/name"}]</JSONPatch>"""
+        val text = first + ignored + bare + "<UpdateVariable>" + last
+        val expected = """{"cash":11,"bag":["a","b","c"],"name":"旅人"}"""
+        val native = MvuPlugin.engine(null).replay(VariableInput(listOf(initial), "旅人", "", listOf(
+            VariableMessage(1, 0, text), VariableMessage(2, 0, invalid, strict = true)
+        )))
+        assertEquals(expected, native.changes[1].toString())
+        assertEquals(mapOf(1 to listOf(first, last)), native.applied)
+        val worker = TavernWorker("命令边界")
+        try {
+            worker.start(readTavernFrontend(), emptyList(), """{"user":"旅人","variables":{},"initvars":[${JsonPrimitive(initial)}],
+                "messages":[{"id":1,"data":{},"text":${JsonPrimitive(text)}},
+                {"id":2,"data":{},"strict":true,"text":${JsonPrimitive(invalid)}}]}""")
+            val frames = worker.frames()
+            assertEquals(expected, frames["0"].toString())
+            assertEquals(buildJsonObject { putJsonArray("0") { add(first); add(last) } }, frames["applied"])
+            assertNull(frames["1"])
+        } finally {
+            worker.close()
+        }
+    }
+
+    @Test
+    fun bothEnginesRespectMarkupOrderAndTolerateStructuredData() = runBlocking {
+        val initial = "cash: 380\nname: ''"
+        val text = """
+            <think><UpdateVariable>_.set('cash', 800);</UpdateVariable></think>
+            <UpdateVariable>
+              <Analysis><JSONPatch>[{"op":"replace","path":"/cash","value":900}]</JSONPatch></Analysis>
+              <JSONPatch>[{op:'replace',path:'cash',value:380,}]</JSONPatch>
+              _.add('cash', 2);
+            </UpdateVariable>
+            <Json_patch>
+              - op: replace
+                path: /name
+                value: 'A</Json_patch>B'
+            </Json_patch>
+            <JSONPatch>[{"op":"delta" "path":"/cash","value":1}]</JSONPatch>
+            _.add('cash', 5);
+            <UpdateVariable>_.add('cash', 10)</UpdateVariable>
+        """.trimIndent()
+        val expected = """{"cash":388,"name":"A</Json_patch>B"}"""
+        val native = MvuPlugin.engine(null).replay(VariableInput(listOf(initial), "", "", listOf(VariableMessage(1, 0, text))))
+        assertEquals(expected, native.changes[1].toString())
+        assertEquals(4, native.applied.getValue(1).size)
+        val worker = TavernWorker("更新顺序")
+        try {
+            worker.start(readTavernFrontend(), emptyList(), """{"variables":{},"initvars":[${JsonPrimitive(initial)}],
+                "messages":[{"id":1,"data":{},"text":${JsonPrimitive(text)}}]}""")
+            assertEquals(expected, worker.frames()["0"].toString())
+            assertEquals(4, worker.frames()["applied"]!!.jsonObject["0"]!!.jsonArray.size)
+        } finally {
+            worker.close()
+        }
+    }
+
+    @Test
+    fun skipsInvalidOperationsAndIgnoresIncompleteUserAndStoppedOutput() = runBlocking {
         val engine = TavernWorker("楼层")
         val data = buildJsonObject {
-            putJsonArray("initvars") { add("power: 10\nbag: [a, b]\nport: [1, distance]") }
+            putJsonArray("initvars") { add("power: 10\nbag: [a, b, '\$__META_EXTENSIBLE__\$']\nport: [1, distance]") }
             putJsonArray("messages") {
                 fun message(body: String, user: Boolean = false, stopped: Boolean = false) = addJsonObject {
                     put("user", user)
@@ -24,22 +99,28 @@ class TavernMvuTest {
                     put("text", "<UpdateVariable>$body</UpdateVariable>")
                     putJsonObject("data") {}
                 }
-                message("""[{"op":"delta","path":"/power","value":-2}]""")
+                message("""<JSONPatch>[{"op":"delta","path":"/power","value":-2}]</JSONPatch>""")
                 message("""<Analysis>ignore</Analysis><JSONPatch>[
                     {"op":"insert","path":"/bag/-","value":"c"},
                     {"op":"move","from":"/bag/1","to":"/bag/0"}]</JSONPatch>""")
                 message("_.set('power', 8, 7); _.add('port', 2); _.remove('bag', 1); _.insert('bag', 'd');")
-                message("""[{"op":"delta","path":"/power","value":10},{"op":"remove","path":"/missing"}]""")
+                message("""<JSONPatch>[
+                    {"op":"delta","path":"/power","value":10},
+                    {"op":"remove","path":"/missing"},
+                    {"op":"delta","path":"/power","value":1}]</JSONPatch>""")
                 message("_.add('power', 3)", user = true)
                 message("_.add('power', 3)", stopped = true)
                 message("_.add('power', 4")
+                message("""[{"op":"replace","path":"/missing","value":1}]""")
+                message("""[{"op":"delta","path":"/power","value":1},{"op":"test","path":"/power","value":0}]""")
             }
         }.toString()
         try {
             engine.start(readTavernFrontend(), emptyList(), data)
             val frames = engine.frames()
-            assertEquals(setOf("initial", "0", "1", "2", "applied"), frames.keys)
-            assertEquals("""{"power":7,"bag":["b","c","d"],"port":[3,"distance"]}""", frames["2"].toString())
+            assertEquals(setOf("initial", "0", "1", "2", "3", "applied"), frames.keys)
+            assertEquals(JsonPrimitive(18), frames.getValue("3").jsonObject["power"])
+            assertEquals("""{"power":7,"bag":["a","c","d"],"port":[3,"distance"]}""", frames["2"].toString())
             engine.update(data)
             assertEquals(frames, engine.frames())
             assertTrue(engine.drain().isEmpty())
@@ -125,13 +206,13 @@ class TavernMvuTest {
                 assertFalse(next.any { "<UpdateVariable>" in it.text })
                 val first = chat.active
                 assertEquals(reply, first.messages.last().text)
-                reply = "<UpdateVariable>_.add('power', -1)</UpdateVariable>"
+                reply = "<UpdateVariable>_.add('power', -1);</UpdateVariable>"
                 chat.regenerate(this, first.messages.last())
                 assertEquals(9, state.power())
                 assertEquals(preview.map { it.text }, sent.last().map { it.text })
                 chat.select(first, first.messages.first().id)
                 assertEquals(10, state.power())
-                assertTrue(chat.editMessage(chat.messages.first(), "<UpdateVariable>_.add('power', 2)</UpdateVariable>"))
+                assertTrue(chat.editMessage(chat.messages.first(), "<UpdateVariable>_.add('power', 2);</UpdateVariable>"))
                 chat.select(first)
                 assertEquals(9, state.power())
                 assertContains(state.tavern.session!!.snapshot!!, """"stat_data":{"power":9}""")
@@ -143,7 +224,7 @@ class TavernMvuTest {
     @Test
     fun stoppedReplyKeepsItsTextButNeverAppliesItsUpdateEvenAfterRestart() = withDatabase { path ->
         val received = CompletableDeferred<Unit>()
-        val reply = "等待<UpdateVariable>_.add('power', -1)</UpdateVariable>"
+        val reply = "等待<UpdateVariable>_.add('power', -1);</UpdateVariable>"
         val client = object : ChatClient {
             override suspend fun models(service: ChatService) = emptyList<ListedModel>()
             override suspend fun stream(service: ChatService, model: ChatModel, parts: List<PromptPart>,

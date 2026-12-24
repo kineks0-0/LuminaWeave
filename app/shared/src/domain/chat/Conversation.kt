@@ -20,6 +20,7 @@ import io.github.kineks0_0.luminaweave.domain.plugin.ReplyExtensions
 import io.github.kineks0_0.luminaweave.domain.plugin.ReplyOutput
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
+import io.github.kineks0_0.luminaweave.domain.plugin.supportsMvuAnalysis
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernStopped
 import io.github.kineks0_0.luminaweave.domain.plugin.tavernPageOwner
 import io.github.kineks0_0.luminaweave.domain.plugin.withVariableCommands
@@ -74,7 +75,8 @@ internal class Conversation(
     status: ChatStatus = ChatStatus.Saved,
     val onReplyCompleted: (Conversation, Branch, ChatMessage, RequestSnapshot?) -> Unit = { _, _, _, _ -> },
     val trackModelTask: (Job) -> Unit = {},
-    val replyExtensions: ReplyExtensions? = null
+    val replyExtensions: ReplyExtensions? = null,
+    private val prepareTavern: suspend (Conversation, Branch, List<PromptPart>) -> List<PromptPart> = { _, _, parts -> parts }
 ) {
     var status by mutableStateOf(status)
         private set
@@ -91,6 +93,7 @@ internal class Conversation(
     val preset get() = library.preset(id)
     private val chatFeatures by derivedStateOf { features(this) }
     val tavernEnabled get() = chatFeatures.tavern
+    val separateMvu get() = chatFeatures.mvu && chatFeatures.separateMvu && supportsMvuAnalysis()
     val variablesEnabled get() = tavernEnabled || chatFeatures.mvu
     val tavernFrontend get() = if (tavernEnabled) chatFeatures.frontend else null
     val storyPath by derivedStateOf(structuralEqualityPolicy()) { messages.filterNot { it.interrupted } }
@@ -192,6 +195,7 @@ internal class Conversation(
         branches.forEach {
             it.compression?.result?.cancel()
             it.backgroundCheck?.cancel()
+            it.analysis?.cancel()
             it.replyPrediction?.result?.cancel()
         }
         titleJob?.cancel()
@@ -399,7 +403,59 @@ internal class Conversation(
         return result.await()
     }
 
+    // /send 仅追加用户楼层，不占用输入栏，也不依赖模型配置。
+    suspend fun appendFromCard(text: String): Boolean {
+        if (busy || text.isBlank()) return false
+        val path = messages.toList()
+        val sender = library.persona(this, path)
+        val origin = active
+        val position = cursor
+        val branch = if (position == 0) origin else fork(path, origin, position, sender)
+        val message = ChatMessage(nextMessageId++, path.lastOrNull()?.id ?: 0, true, text,
+            senderId = sender, sentAt = messageTime())
+        val inherited = if (origin == branch) emptyMap() else library.personas.filterKeys { it.chat == id && it.branch == branch.id }
+        savingMessage = true
+        try {
+            branch.messages.add(message)
+            branch.awaitingFirstChunk = false
+            branch.error = null
+            if (store?.saveBranch(id, branch, message, select = origin != branch, inherited = inherited,
+                    copyHistory = origin != branch)?.await() == false) {
+                branch.messages.remove(message)
+                notice = "保存失败，请重试"
+                return false
+            }
+            status = ChatStatus.Saved
+            return branch === active
+        } finally {
+            savingMessage = false
+        }
+    }
+
+    fun triggerFromCard(scope: CoroutineScope) {
+        val branch = active
+        val path = messages.toList()
+        val position = cursor
+        prepareRequest(scope, path, continuing = path.lastOrNull()?.fromUser != true) { request ->
+            if (active !== branch || position != cursor || path != messages) return@prepareRequest
+            val target = if (position == 0) branch else fork(path, branch, position, library.persona(this, path))
+            generate(scope, target, path.lastOrNull(), request, newBranch = target !== branch)
+        }
+    }
+
     fun send(scope: CoroutineScope, onSent: (Int) -> Unit = {}) {
+        val pending = active.analysis
+        if (pending != null && !busy) {
+            val branch = active
+            val position = cursor
+            val input = draft
+            checkingBudget = true
+            budgetJob = scope.launch {
+                try { pending.join() } finally { checkingBudget = false }
+                if (branch === active && cursor == position && draft == input) send(scope, onSent)
+            }
+            return
+        }
         val prompt = draft.trim()
         val origin = active
         val position = cursor
@@ -540,7 +596,7 @@ internal class Conversation(
             library.profiles.toMap(), bookSources = uses.associate { it.id to it.label }, scanDepth = library.scanDepth,
             summary = summary?.part, scripts = scripts, story = snapshot,
             scan = ScanOptions(path.toList(), id, library.recursionSteps, library.bookBudget,
-                memory.chatModel, chatFeatures.scanAfterRegex))
+                memory.chatModel, chatFeatures.scanAfterRegex, plotOnly = separateMvu))
     }
 
     // 普通预览与发送共用当前草稿的最终消息。调试明细仅由预览页持有。
@@ -623,7 +679,7 @@ internal class Conversation(
                     plan.input.checkBudget(parts, model, summaryModel, path.size - covered)
                 }
                 fun changed() = experience(this@Conversation) !== selected ||
-                    chatFeatures.scanAfterRegex != plan.input.scan.afterRegex ||
+                    chatFeatures.scanAfterRegex != plan.input.scan.afterRegex || separateMvu != plan.input.scan.plotOnly ||
                     variablesEnabled != (plan.input.story != null) ||
                     !model.matchesExceptThinking(memory.chatModel) || library.services[model.serviceId] !== service ||
                     (input.isNotEmpty() && input != branch.draft.trim())
@@ -661,12 +717,19 @@ internal class Conversation(
                     composed
                 }
                 // 继续指令只发给模型，不创建用户节点。重试和重新生成沿用同一条路径。
-                val finalParts = if (continuing) {
+                val outgoing = if (continuing) {
                     result.parts.toMutableList().apply {
                         val position = if (lastOrNull()?.purpose == PromptPurpose.Format) lastIndex else size
                         add(position, PromptPart("user", "请继续当前对话，发出下一条回复，不要代替用户发言。"))
                     }
                 } else result.parts
+                val finalParts = if (!tavernEnabled) outgoing else try {
+                    prepareTavern(this@Conversation, branch, outgoing)
+                } catch (e: Exception) {
+                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                    notice = "角色卡脚本未能完成请求处理"
+                    return@launch
+                }
                 val tokens = if (finalParts === parts) budget.tokens else withContext(Dispatchers.Default) {
                     countInput(model, finalParts)
                 }

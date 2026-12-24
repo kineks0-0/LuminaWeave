@@ -77,6 +77,7 @@ private fun scriptDocument(scripts: List<TavernScript>): String = buildString {
             const w = frame.contentWindow;
             const api = window.__lwUpdate.scriptApi(id, name);
             Object.assign(w, api, {TavernHelper:api});
+            if (api.getScriptButtons && api.getScriptButtons().length) api.replaceScriptButtons(api.getScriptButtons());
             for (const key of ['Mvu','SillyTavern','jQuery','$','_','jsyaml','YAML','jsonpatch','toastr','z','Zod']) {
                 if (key in window) w[key] = window[key];
             }

@@ -33,6 +33,11 @@ internal fun ChatPluginsPanel(state: AppState, back: () -> Unit) {
             }
         }
         val session = state.tavern.session
+        if (session != null && session.active()) {
+            for ((script, names) in session.buttons) for (name in names) {
+                OutlinedButton({ session.click(script, name) }, enabled = !chat.busy) { Text(name) }
+            }
+        }
         if (supportsWebPanels && WebDependency.Helper in state.webPreferences.dependencies &&
             session != null && session.active() && session.scripts.any { it.browser }) {
             OutlinedButton({
@@ -43,6 +48,11 @@ internal fun ChatPluginsPanel(state: AppState, back: () -> Unit) {
         }
         state.tavern.error?.let { Text(it, style = NoteTextStyle, color = MaterialTheme.colorScheme.error) }
         Spacer(Modifier.height(GroupSpacing))
+    }
+    if (plugins.mvuEnabled(chat)) {
+        var settings by remember(chat) { mutableStateOf(false) }
+        PanelRow(AppIcons.Sliders, "MVU 变量更新", if (chat.separateMvu) "额外模型解析" else "随回复更新") { settings = true }
+        if (settings) io.github.kineks0_0.luminaweave.ui.settings.MvuSheet(state) { settings = false }
     }
     if (plugins.native.providers.isNotEmpty()) MemoryPanel(state)
     for (plugin in plugins.chatPlugins.filterNot { it.native is MemoryPlugin }) key(chat.id, plugin.id) {
