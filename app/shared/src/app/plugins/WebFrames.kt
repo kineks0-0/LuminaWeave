@@ -48,7 +48,7 @@ internal class WebFrames(private val state: AppState, private val store: ChatSto
     }
 
     suspend fun clear(): Boolean {
-        pending.values.forEach { it.cancel() }
+        pending.values.toList().forEach { it.cancel() }
         pending.clear()
         if (store != null && !store.deleteFrames()) {
             // 未完成的截图可能占用了已有快照的位置，按实际落盘结果恢复。
@@ -79,7 +79,7 @@ internal class WebFrames(private val state: AppState, private val store: ChatSto
     ): Job? {
         if (store == null || !state.webPreferences.preview.enabled) return null
         pending.remove(key)?.cancel()
-        sizes.remove(key)
+        val previous = sizes.remove(key)
         sizes[key] = size
         trim(state.webPreferences.preview.capacity)
         val job = state.viewModelScope.launch {
@@ -91,6 +91,14 @@ internal class WebFrames(private val state: AppState, private val store: ChatSto
             pending.remove(key)
         }
         pending[key] = job
+        // 首次截图可能在回收前被取消，只有未被新任务接替时才还原尺寸。
+        job.invokeOnCompletion { cause ->
+            if (cause != null && pending[key] === job) {
+                pending.remove(key)
+                if (previous != null && previous.bytes > 0) sizes[key] = previous else sizes.remove(key)
+                updateUsage()
+            }
+        }
         return job
     }
 

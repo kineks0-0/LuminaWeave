@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -101,6 +102,7 @@ private class WebPage(val web: WebView, val html: String, val scripts: Boolean, 
     var discard = false
     var shown = false
     var frame: Pair<PageKey, TavernSession>? = null
+    private var initialCapture: Job? = null
     var action: ((String) -> Unit)? = null
     var requestResult: CompletableDeferred<JsonArray>? = null
     var data: String? = null
@@ -113,15 +115,25 @@ private class WebPage(val web: WebView, val html: String, val scripts: Boolean, 
             "window.dispatchEvent(new CustomEvent('lumina:visibility',{detail:{visible:$visible,running:$running}}))", null)
     }
 
+    fun bindFrame(key: PageKey, session: TavernSession) {
+        if (frame != null) return
+        frame = key to session
+        // 等首屏按网页实际高度完成布局，再读取尺寸。
+        web.postOnAnimation {
+            if (!retired && !failed.value) initialCapture = captureFrame(web, key, html, session, stats)
+        }
+    }
+
     fun release(done: () -> Unit = { web.disposePage() }) {
         retired = true
+        initialCapture?.cancel()
         stats.reload = null
         stats.release = null
         val target = frame
         if (target == null || failed.value || !visualReady.value) return done()
         stats.status = "回收中"
         web.onPause()
-        captureFrame(web, target.first, html, target.second, stats, done)
+        captureFrame(web, target.first, html, target.second, stats, done) ?: done()
     }
 }
 
@@ -549,7 +561,7 @@ private fun LiveWebPanel(
         }
         val session = tavern?.session
         if (pageKey?.frame != null && session != null && !preloading && page.visualReady.value) {
-            SideEffect { page.frame = pageKey to session }
+            SideEffect { page.bindFrame(pageKey, session) }
             LaunchedEffect(page) { onReady?.invoke() }
         }
         LaunchedEffect(web) {

@@ -10,6 +10,8 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import kotlin.test.*
@@ -84,6 +86,44 @@ class WebFramesTest {
             assertFalse(picture.isCompleted)
             ready.complete(Unit)
             assertContentEquals(bytes, picture.await())
+        }
+    }
+
+    @Test
+    fun cancellingAnUnfinishedSnapshotKeepsOnlyStoredSizes() = withDatabase { path ->
+        reopen(path) { state ->
+            val frames = state.tavern.frames
+            val size = WebFrameSize(320, 220, "layout")
+            suspend fun cancelCapture() {
+                val job = frames.save(frame, size.copy(height = 360), html, prepare = { awaitCancellation() }) { bytes }
+                assertNotNull(job).cancelAndJoin()
+            }
+            cancelCapture()
+            assertFalse(frame in frames.sizes)
+            assertEquals(0 to 0L, frames.usage.value)
+
+            frames.save(frame, size, html) { bytes }
+            assertContentEquals(bytes, frames.read(frame, html))
+            cancelCapture()
+            assertEquals(size.copy(bytes = bytes.size), frames.sizes[frame])
+            assertEquals(1 to 3L, frames.usage.value)
+        }
+    }
+
+    @Test
+    fun releaseUpdatesTheFirstSnapshot() = withDatabase { path ->
+        reopen(path) { state ->
+            val frames = state.tavern.frames
+            val initial = WebFrameSize(320, 220, "layout")
+            frames.save(frame, initial, html) { bytes }
+            assertContentEquals(bytes, frames.read(frame, html))
+
+            val updated = initial.copy(height = 360)
+            val picture = byteArrayOf(1, 2, 3, 4)
+            frames.save(frame, updated, html) { picture }
+            assertContentEquals(picture, frames.read(frame, html))
+            assertEquals(updated.copy(bytes = picture.size), frames.sizes[frame])
+            assertEquals(1 to 4L, frames.usage.value)
         }
     }
 

@@ -26,6 +26,7 @@ import io.github.kineks0_0.luminaweave.domain.plugin.WebPreview
 import io.github.kineks0_0.luminaweave.ui.theme.SectionTextStyle
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -59,24 +60,23 @@ private object FrameBuffers {
     }
 }
 
-// 回收时先登记尺寸和待写任务，快速滚回时直接等这一帧，避免重新加载。
+// 先登记尺寸和待写任务，快速滚回时直接等这一帧，避免重新加载。
 internal fun captureFrame(
-    web: WebView, id: PageKey, html: String, session: TavernSession, stats: PageStats, done: () -> Unit
-) {
-    val key = id.frame ?: return done()
+    web: WebView, id: PageKey, html: String, session: TavernSession, stats: PageStats, done: () -> Unit = {}
+): Job? {
+    val key = id.frame ?: return null
     val width = web.width
     val height = web.height
-    if (width <= 0 || height <= 0 || web.contentHeight == 0) return done()
+    if (width <= 0 || height <= 0 || web.contentHeight == 0) return null
     // 批量退出时优先保存最近使用的网页，避免整池 WebView 等待压缩。
     if (FrameBuffers.waiting >= 8) {
         WebStats.skippedFrames++
-        return done()
+        return null
     }
     val size = WebFrameSize(width, height, id.reply.profile)
     val scale = minOf(1f, 960f / width, 1440f / height)
     val metrics = stats.snapshot
     var buffer: Bitmap? = null
-    FrameBuffers.waiting++
     fun finishCapture() {
         FrameBuffers.waiting--
         done()
@@ -105,10 +105,12 @@ internal fun captureFrame(
             metrics.encode = System.nanoTime() - begin
             it.toByteArray()
         }
-    } ?: return finishCapture()
+    } ?: return null
+    FrameBuffers.waiting++
     job.invokeOnCompletion {
         buffer?.let(FrameBuffers::release) ?: finishCapture()
     }
+    return job
 }
 
 @Composable
