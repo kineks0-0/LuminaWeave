@@ -22,7 +22,11 @@ internal expect fun portraitPng(image: ByteArray?, initial: String): ByteArray
 
 /** 取消选择时保持当前草稿，读取失败时回调 null。 */
 @Composable
-internal expect fun rememberFilePicker(kind: FileKind, onFile: (ByteArray?) -> Unit): () -> Unit
+internal fun rememberFilePicker(kind: FileKind, onFile: (ByteArray?) -> Unit): () -> Unit =
+    rememberFilePicker(kind, {}, onFile)
+
+@Composable
+internal expect fun rememberFilePicker(kind: FileKind, onReading: () -> Unit, onFile: (ByteArray?) -> Unit): () -> Unit
 
 internal fun InputStream.readSelection(kind: FileKind): ByteArray =
     if (kind == FileKind.Plugin) readLimited(3 * 1024 * 1024) else readBytes()

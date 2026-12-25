@@ -20,6 +20,7 @@ import io.github.kineks0_0.luminaweave.ui.components.AppTextField
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.LibraryCover
 import io.github.kineks0_0.luminaweave.ui.components.rememberCoverPicker
+import io.github.kineks0_0.luminaweave.ui.components.rememberAvatarPicker
 import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
 import io.github.kineks0_0.luminaweave.ui.components.CheckRow
 import io.github.kineks0_0.luminaweave.ui.theme.*
@@ -45,13 +46,14 @@ internal fun CardSheet(
 @Composable
 internal fun ProfileFields(
     label: String, name: String, image: LibraryImage?, rename: (String) -> Unit, pick: (LibraryImage) -> Unit,
-    fallbackRole: Role? = null
+    fallbackRole: Role? = null, avatar: Boolean = false
 ) {
     var failed by remember { mutableStateOf(false) }
-    val choose = rememberCoverPicker { data ->
+    val onImage: (LibraryImage?) -> Unit = { data ->
         failed = data == null
         if (data != null) pick(data)
     }
+    val choose = if (avatar) rememberAvatarPicker(onImage) else rememberCoverPicker(onImage)
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(84.dp).clickable(onClick = choose)) {
             LibraryCover(name, image, Modifier.fillMaxSize().clip(CircleShape), fallbackRole)

@@ -7,12 +7,14 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.*
 
 @Composable
-internal actual fun rememberFilePicker(kind: FileKind, onFile: (ByteArray?) -> Unit): () -> Unit {
+internal actual fun rememberFilePicker(kind: FileKind, onReading: () -> Unit, onFile: (ByteArray?) -> Unit): () -> Unit {
     val resolver = LocalContext.current.contentResolver
     val callback by rememberUpdatedState(onFile)
+    val reading by rememberUpdatedState(onReading)
     val scope = rememberCoroutineScope()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
+            reading()
             val bytes = withContext(Dispatchers.IO) {
                 runCatching { resolver.openInputStream(uri)?.use { it.readSelection(kind) } }.getOrNull()
             }

@@ -24,7 +24,7 @@ import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.ui.art.CharacterArt
 import io.github.kineks0_0.luminaweave.ui.components.inputBackground
-import io.github.kineks0_0.luminaweave.ui.components.rememberCoverPicker
+import io.github.kineks0_0.luminaweave.ui.components.rememberAvatarPicker
 import io.github.kineks0_0.luminaweave.ui.components.PanelRow
 import io.github.kineks0_0.luminaweave.ui.components.DetailPage
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
@@ -58,7 +58,7 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
     val nameTaken = state.library.roles.any { it.id != role.id && it.title == name }
     val canSave = name.isNotEmpty() && !(editing && nameTaken) && !state.saving && !state.storageFailed
     val scroll = rememberScrollState()
-    val pickAvatar = rememberCoverPicker { image ->
+    val pickAvatar = rememberAvatarPicker { image ->
         if (image != null) {
             state.characterDraft = draft.copy(role = role.copy(avatar = image))
             failure = null

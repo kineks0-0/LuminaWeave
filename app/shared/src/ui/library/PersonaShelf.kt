@@ -97,7 +97,7 @@ internal fun PersonaEditor(state: AppState, original: Persona, close: () -> Unit
         }, enabled = name.isNotEmpty() && !duplicate && !state.saving) { Text("保存") }
     }) {
         ProfileFields("名称", profile.name, profile.avatar, { profile = profile.copy(name = it) },
-            { profile = profile.copy(avatar = it) })
+            { profile = profile.copy(avatar = it) }, avatar = true)
         if (duplicate) Text("已有同名身份", color = MaterialTheme.colorScheme.error)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("身份描述", Modifier.weight(1f), fontWeight = Title)
