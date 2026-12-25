@@ -41,7 +41,7 @@ import io.github.kineks0_0.luminaweave.ui.components.rememberTabPagerState
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 private enum class LibrarySection(val label: String) {
-    Character("角色"), Book("世界书"), Persona("我的身份"), Scripts("正则"), Plugins("我的插件")
+    Character("角色"), Book("世界书"), Scripts("正则"), Persona("我的身份"), Plugins("我的插件")
 }
 
 @Composable
