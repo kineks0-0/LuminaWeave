@@ -74,6 +74,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+internal val LocalChatNavigationPadding = compositionLocalOf { PaddingValues(0.dp) }
 internal val LocalChatVisible = compositionLocalOf { true }
 internal val LocalChatSettled = compositionLocalOf { true }
 
@@ -141,7 +142,8 @@ private fun ChatBody(
         },
         bottomBar = {
             val backdrop = Modifier.barBackdrop(false, barColors, source)
-            Column(backdrop.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
+            Column(backdrop.padding(LocalChatNavigationPadding.current)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
                 val budget = if (ready) rememberDraftBudget(chat) else null
                 if (ready) ComposerNotices(chat, budget) { panel(Panel.Usage) }
                 MessageComposer(chat, ready, state.compactComposer, state.viewModelScope,

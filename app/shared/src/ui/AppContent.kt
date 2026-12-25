@@ -5,6 +5,7 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
+import io.github.kineks0_0.luminaweave.ui.chat.LocalChatNavigationPadding
 import io.github.kineks0_0.luminaweave.ui.chat.LocalChatSettled
 import io.github.kineks0_0.luminaweave.ui.chat.LocalChatVisible
 import androidx.compose.animation.core.animateFloatAsState
@@ -231,7 +232,6 @@ internal fun AppContent(
                     contentAlignment = Alignment.TopCenter) {
                     val bounds = Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()
                     if (wall != null) Box(bounds.then(wallpaper?.capture() ?: Modifier)) { WallpaperLayer(wall) { samples = it } }
-                    val bottomInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
                     Column(bounds) {
                         if (ready && state.storageFailed) {
                             Text("本地保存失败，请先保留未保存的内容。", Modifier.padding(12.dp), color = colors.error)
@@ -241,29 +241,38 @@ internal fun AppContent(
                                 TextButton(state::dismissStorageError) { Text("关闭") }
                             }
                         }
-                        val page = Modifier.weight(1f).fillMaxWidth()
                         val showBottomBar = state.showNav && !softKeyboardVisible()
-                        val content = if (showBottomBar) page.consumeWindowInsets(bottomInset) else page
-                        tabs.TabPages(content.graphicsLayer { alpha = contentAlpha },
-                            fromDrawer = root == drawerTab, retainChat = conversation, retainLists = state.showNav) { tab ->
-                            if (!ready && (tab != Tab.Chat || !showChat)) {
-                                LoadingContent()
-                                return@TabPages
+                        Scaffold(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            containerColor = Color.Transparent,
+                            contentWindowInsets = WindowInsets(0),
+                            bottomBar = {
+                                AnimatedVisibility(
+                                    showBottomBar,
+                                    Modifier.graphicsLayer { alpha = navAlpha }
+                                ) {
+                                    val tint = if (wall?.style?.bottom == null) Muted
+                                        else bars.bottom.compositeOver(PageSurface).foreground()
+                                    Navigation(state.tab, if (edgeChat && root == Tab.Chat) Color.Transparent else bars.bottom, tint) {
+                                        focus.clearFocus()
+                                        if (it == Tab.Chat) state.showingConversation = false
+                                        state.tab = it
+                                    }
+                                }
                             }
-                            // 转场时两页各自处理顶部安全区，避免聊天列表跟着目标页下移。
-                            if (tab == Tab.Chat) tabContent(tab)
-                            else Box(Modifier.fillMaxSize().safeDrawingPadding()) { tabContent(tab) }
-                        }
-                        AnimatedVisibility(
-                            showBottomBar,
-                            Modifier.graphicsLayer { alpha = navAlpha }
-                        ) {
-                            val tint = if (wall?.style?.bottom == null) Muted
-                                else bars.bottom.compositeOver(PageSurface).foreground()
-                            Navigation(state.tab, bars.bottom, tint) {
-                                focus.clearFocus()
-                                if (it == Tab.Chat) state.showingConversation = false
-                                state.tab = it
+                        ) { navigation ->
+                            tabs.TabPages(Modifier.fillMaxSize().consumeWindowInsets(navigation).graphicsLayer { alpha = contentAlpha },
+                                fromDrawer = root == drawerTab, retainChat = conversation, retainLists = state.showNav) { tab ->
+                                if (!ready && (tab != Tab.Chat || !showChat)) {
+                                    LoadingContent()
+                                    return@TabPages
+                                }
+                                // 聊天页只给输入控件留位，让消息和模糊背景延伸到导航栏下方。
+                                if (tab == Tab.Chat && edgeChat) {
+                                    CompositionLocalProvider(LocalChatNavigationPadding provides navigation) { tabContent(tab) }
+                                } else {
+                                    Box(Modifier.fillMaxSize().padding(navigation).safeDrawingPadding()) { tabContent(tab) }
+                                }
                             }
                         }
                     }
