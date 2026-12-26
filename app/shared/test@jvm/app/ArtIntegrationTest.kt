@@ -16,6 +16,7 @@ import io.github.kineks0_0.luminaweave.domain.library.*
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
+import io.github.kineks0_0.luminaweave.plugins.IllustrationPlugin
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import kotlin.test.*
@@ -65,16 +66,44 @@ class ArtIntegrationTest {
     @Test
     fun groupsMatchOnceAndSkipUnnecessaryJudgement() = runBlocking {
         val plugin = readBuiltInPlugins().single { it.id == ArtPluginId }
+        assertSame(IllustrationPlugin, plugin.native)
+        assertTrue(plugin.script.isEmpty())
+        assertEquals(setOf(ReadMessage, ReplyEvents, ComposePrompt, RequestModel, GenerateImage), plugin.declarations.keys)
         val groups = listOf(ArtGroup(count = 2, tag = true, interval = 5),
             ArtGroup(judge = true, interval = 5, all = true), ArtGroup(tag = true, judge = true),
             ArtGroup(enabled = false, interval = 1))
         val tagged = "<image>远景</image>雨夜<image>特写</image>"
-        val plans = plugin.replyImages(2, tagged, 5, groups, emptyList()).plans.map { it.jsonObject }
-        assertEquals(listOf("0", "1", "2"), plans.map { it.string("index") })
-        assertEquals(listOf(false, true, false), plans.map { it.flag("judge") })
-        assertTrue(plans.none { "prompts" in it })
+        val plans = plugin.replyImages(2, tagged, 5, groups, emptyList()).plans
+        assertEquals(listOf(0, 1, 2), plans.map { it.index })
+        assertEquals(listOf(false, true, false), plans.map { it.judge })
         assertEquals(2, plugin.replyImages(2, tagged, 3, groups, emptyList()).plans.size)
-        assertTrue(plugin.replyImages(2, "雨", 3, groups, emptyList()).plans.single().jsonObject.flag("judge"))
+        assertTrue(plugin.replyImages(2, "雨", 3, groups, emptyList()).plans.single().judge)
+    }
+
+    @Test
+    fun shortcutFollowsTheReadingPositionAndBranch() = runBlocking {
+        val chat = sampleState().chats.first { it.title == "东岸来信" }
+        val branch = chat.active
+        val first = branch.messages.last()
+        val latest = ChatMessage(4, 3, false, "走进屋内")
+        branch.messages.addAll(listOf(ChatMessage(3, first.id, true, "进门"), latest,
+            ChatMessage(5, 4, true, "然后呢？"), ChatMessage(6, 5, false, "中断", interrupted = true),
+            ChatMessage(7, 6, false, "隐藏", extensions = hiddenExtension(0)),
+            ChatMessage(8, 7, false, "停止", extensions = mapOf(StoppedReply to MessageExtension(0, "1")))))
+        assertSame(latest, chat.illustrationTarget())
+        chat.select(branch, 3)
+        assertSame(first, chat.illustrationTarget())
+        chat.select(branch, 1)
+        assertNull(chat.illustrationTarget())
+        chat.select(chat.branches.last())
+        assertSame(chat.messages.last(), chat.illustrationTarget())
+        chat.draft = "继续"
+        chat.send(this)
+        assertTrue(chat.generating)
+        assertNull(chat.illustrationTarget())
+        chat.select(branch)
+        assertSame(latest, chat.illustrationTarget())
+        chat.stop()
     }
 
     @Test
@@ -141,6 +170,7 @@ class ArtIntegrationTest {
                     state.open(state.chats.first { it.title == "东岸来信" })
                     val chat = state.current
                     val plugin = state.plugins.enableBuiltIn("illustration")
+                    assertTrue(state.imageTasks.enabled())
                     assertFalse(state.imageTasks.automatic(chat))
                     state.plugins.setOverride(plugin, chat, true)
                     state.configureModel(model.item("test"), service, model)
@@ -176,6 +206,7 @@ class ArtIntegrationTest {
                 reopen(path, client) { state ->
                     state.open(state.chats.first { it.title == "东岸来信" })
                     val chat = state.current
+                    assertTrue(state.imageTasks.automatic(chat))
                     assertEquals(2, state.art.list(chat.id, chat.messages.last().id).size)
                     assertFalse(state.imageTasks.busy)
                     assertEquals(2, requests.get())
@@ -296,13 +327,18 @@ class ArtIntegrationTest {
                 state.configureModel(model.item("test"), service, model)
                 val art = state.art
                 state.addImageService("http://localhost")
-                art.setRules(listOf(ArtGroup("A", interval = 1), ArtGroup("B", judge = true)))
-                val jobs = ImageTasks(state, this, client, {}, ImageClient { _, _, _ -> byteArrayOf(1) })
+                art.setRules(listOf(ArtGroup("A", interval = 1), ArtGroup("B", judge = true, ratio = ImageRatio.Tall)))
+                val ratios = mutableListOf<ImageRatio>()
+                val jobs = ImageTasks(state, this, client, {}, ImageClient { endpoint, _, _ ->
+                    ratios.add(endpoint.ratio)
+                    byteArrayOf(1)
+                })
                 jobs.completed(chat, chat.active, msg, null)
                 withTimeout(5000) { while (jobs.busy) delay(10) }
                 assertTrue(jobs.errors.isEmpty(), jobs.errors.toString())
                 val saved = art.list(chat.id, msg.id)
                 assertEquals(listOf("A", "B"), saved.map { it.group })
+                assertEquals(listOf(ImageRatio.Auto, ImageRatio.Tall), ratios)
                 assertEquals(msg.text, chat.messages.last().text)
                 assertNull(chat.lastRequest)
                 art.setWall(chat, Wallpaper(art.image(saved.first().image)), true)
@@ -318,6 +354,7 @@ class ArtIntegrationTest {
                 assertEquals("B", state.art.list(chat.id, chat.messages.last().id).single().group)
                 assertContentEquals(byteArrayOf(1), state.art.wallpaper(chat, true)?.picture?.read())
                 assertEquals(2, state.art.groups.size)
+                assertEquals(ImageRatio.Tall, state.art.groups.last().ratio)
                 assertTrue(!state.imageTasks.busy)
             }
         }

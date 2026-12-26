@@ -139,12 +139,13 @@ class ArtRegressionTest {
         assertEquals(listOf<LibraryImage>(base, ref), refs.available(role))
         assertEquals(listOf<LibraryImage>(ref), refs.selected(role))
         val calls = mutableListOf<List<Int>>()
-        val tasks = ImageTasks(state, this, ChatCompletions, {}, ImageClient { _, _, images ->
+        val tasks = ImageTasks(state, this, ChatCompletions, {}, ImageClient { endpoint, _, images ->
+            assertEquals(ImageRatio.Landscape, endpoint.ratio)
             calls.add(images.map { it.single().toInt() })
             if (calls.size == 1) error("网络错误")
             byteArrayOf(3)
         })
-        val item = Illustration(1, 2, 0, "风景")
+        val item = Illustration(1, 2, 0, "风景", ratio = ImageRatio.Landscape)
         assertFailsWith<IllegalArgumentException> { tasks.submit(item, emptyList(), count = MaxImageBatch + 1) }
         tasks.submit(item, refs.pictures, base)
         withTimeout(5000) { while (tasks.busy) yield() }
@@ -153,6 +154,7 @@ class ArtRegressionTest {
         assertSame(base, failed.base)
         assertEquals(refs.pictures, failed.references)
         val restored = Illustration.read(failed.record())
+        assertEquals(item.ratio, restored.ratio)
         assertTrue(restored.missingInputs(null, refs.pictures))
         assertTrue(restored.missingInputs(base, emptyList()))
         assertFalse(restored.missingInputs(base, refs.pictures))

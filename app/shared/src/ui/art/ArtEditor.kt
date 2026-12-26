@@ -1,6 +1,9 @@
 package io.github.kineks0_0.luminaweave.ui.art
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -24,6 +27,7 @@ import io.github.kineks0_0.luminaweave.data.remote.ImageFailure
 import io.github.kineks0_0.luminaweave.domain.character.*
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
+import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
 import io.github.kineks0_0.luminaweave.platform.cropAvatar
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.chat.components.ReasoningLabel
@@ -141,6 +145,10 @@ internal fun ArtEditor(
         refs = refs - it
     }
     var count by remember { mutableIntStateOf(1) }
+    var ratio by remember {
+        mutableStateOf(original?.ratio ?: if (message == null) ImageRatio.Auto
+            else ImageRatio.read(state.illustrationSettings.get("ratio")))
+    }
     var rule by remember { mutableStateOf(ArtGroup()) }
     var preview by remember { mutableStateOf<LibraryImage.Bytes?>(null) }
     var offset by remember { mutableFloatStateOf(.5f) }
@@ -191,6 +199,7 @@ internal fun ArtEditor(
             val withImages = base != null || refs.isNotEmpty()
             val model = state.library.imageModel
             ImageServiceLink(state, withImages)
+            RatioSetting(ratio) { ratio = it }
             ArtPromptPicker(state, rule) { selected -> rule = selected; direct = false }
             val instruction = rule.entry(state.library)?.text
             if (instruction != null) Text(instruction, style = NoteTextStyle, maxLines = 4)
@@ -205,8 +214,10 @@ internal fun ArtEditor(
                     }
                 }
             }
+            // 输入框先滚动，外层只接住到达边界后剩下的手势。
             AppTextField(prompt, { prompt = it; direct = true },
-                Modifier.fillMaxWidth().semantics { contentDescription = promptLabel },
+                Modifier.fillMaxWidth().scrollable(rememberScrollableState { it }, Orientation.Vertical)
+                    .semantics { contentDescription = promptLabel },
                 readOnly = busy, minLines = 3, maxLines = 6)
             PictureSources("底图", choose, rolePictures.isNotEmpty()) { chooseBase = true }
             base?.let {
@@ -222,8 +233,9 @@ internal fun ArtEditor(
             if (message != null && original == null) CountField(count, "生成数量") { count = it }
             PrimaryButton({
                 if (chat != null && message != null) run {
-                    val item = retry?.copy(prompt = prompt)
-                        ?: Illustration(chat.id, message.id, message.contentRevision, prompt)
+                    if (original == null) state.illustrationSettings.put("ratio", ratio.name)
+                    val item = retry?.copy(prompt = prompt, ratio = ratio)
+                        ?: Illustration(chat.id, message.id, message.contentRevision, prompt, ratio = ratio)
                     val group = rule.copy(count = count)
                     if (direct) state.imageTasks.submit(item, refs, base, count)
                     else state.imageTasks.submit(item, refs, base, count) {
@@ -234,7 +246,7 @@ internal fun ArtEditor(
                     val inputs = listOfNotNull(base) + refs
                     if (!avatar && !direct) preparePrompt()
                     val input = if (avatar) listOfNotNull(instruction, prompt).joinToString("\n") else prompt
-                    preview = LibraryImage.Bytes(state.imageTasks.generate(input, inputs))
+                    preview = LibraryImage.Bytes(state.imageTasks.generate(input, inputs, ratio))
                 }
             }, Modifier.fillMaxWidth().height(ActionHeight), enabled = !busy && !missing && count in 1..MaxImageBatch && prompt.isNotBlank() &&
                 model != null && model.modalities.supportsImage(withImages) && rule.instruction(state.library) != null) {
@@ -251,7 +263,7 @@ internal fun ArtEditor(
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         imageError?.let { ImageErrorDialog(it) { imageError = null } }
     }
-    if (avatar || message != null) ArtSheet(title, close) { editor() }
+    if (avatar || message != null) ArtSheet(title, close, generation = true) { editor() }
     else {
         PanelTitle(title, close)
         Column(Modifier.fillMaxWidth().imePadding(), verticalArrangement = Arrangement.spacedBy(4.dp)) { editor() }

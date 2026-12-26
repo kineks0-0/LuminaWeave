@@ -10,10 +10,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import io.github.kineks0_0.luminaweave.app.*
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
 import io.github.kineks0_0.luminaweave.platform.portraitPng
 import io.github.kineks0_0.luminaweave.platform.rememberFileWriter
 import io.github.kineks0_0.luminaweave.ui.chat.components.ChatHint
@@ -44,14 +47,26 @@ internal fun ReplyArt(chat: Conversation, message: ChatMessage) {
         ChatHint { Text(if (showOld) "返回当前插图" else "编辑前插图 · ${old.size}") }
     }
     val visible = if (showOld && old.isNotEmpty()) old else current
+    val fitHeight = state.fitArtHeight
+    val ratio = state.artDisplayRatio
+    val scale = when {
+        ratio != ImageRatio.Auto -> ContentScale.Crop
+        fitHeight -> ContentScale.FillHeight
+        else -> ContentScale.FillWidth
+    }
     if (visible.isNotEmpty()) LazyRow(Modifier.fillMaxWidth().padding(top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(visible, key = { it.id }) { item ->
-            val frame = Modifier.fillParentMaxWidth(if (visible.size == 1) 1f else .82f).height(224.dp)
-                .clip(RoundedCornerShape(PanelRadius)).background(Quiet)
+            val width = Modifier.fillParentMaxWidth(if (visible.size == 1) 1f else .82f)
+            val frame = Modifier.clip(RoundedCornerShape(PanelRadius)).background(Quiet)
             if (item.image.isNotBlank()) {
-                Picture(art.image(item.image), frame.clickable { selected = item })
-            } else Column(frame, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                val fit = if (fitHeight) Modifier.height(224.dp) else width
+                val size = if (ratio == ImageRatio.Auto) fit else
+                    fit.aspectRatio(ratio.width.toFloat() / ratio.height, matchHeightConstraintsFirst = fitHeight)
+                AsyncImage(art.image(item.image), "插图", imageLoader = LocalLibraryImages.current,
+                    modifier = size.then(frame).clickable { selected = item }, contentScale = scale)
+            } else Column(width.height(224.dp).then(frame), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
                 if (item.pending) {
                     CircularProgressIndicator(Modifier.size(24.dp))
                     TextButton({ tasks.cancel(item) }) { Text("取消生成") }
@@ -71,7 +86,10 @@ internal fun ReplyArt(chat: Conversation, message: ChatMessage) {
         val scope = rememberCoroutineScope()
         val export = rememberFileWriter("png") { failed = true }
         ArtSheet(item.group.ifBlank { "插图" }, { selected = null }) {
-            Picture(image, Modifier.fillMaxWidth().height(384.dp))
+            if (fitHeight) Picture(image, Modifier.fillMaxWidth().height(384.dp))
+            else AsyncImage(image, "插图", imageLoader = LocalLibraryImages.current,
+                modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+            IllustrationFit(state)
             if (item.detail.isNotEmpty()) Text(item.detail, style = NoteTextStyle)
             Text(item.prompt, style = SectionTextStyle)
             FlowRow {

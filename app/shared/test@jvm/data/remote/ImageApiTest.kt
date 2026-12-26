@@ -6,6 +6,7 @@ import io.github.kineks0_0.luminaweave.data.local.CharacterExport
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
+import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
 import io.github.kineks0_0.luminaweave.domain.llm.ListedModel
 import io.github.kineks0_0.luminaweave.domain.llm.Modality
 import io.github.kineks0_0.luminaweave.domain.llm.RequestLog
@@ -14,12 +15,59 @@ import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
 import io.github.kineks0_0.luminaweave.platform.cropAvatar
 import io.github.kineks0_0.luminaweave.platform.portraitPng
 import kotlinx.coroutines.runBlocking
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import javax.imageio.ImageIO
 import kotlin.io.encoding.Base64
 import kotlin.test.*
 
 class ImageApiTest {
+    @Test
+    fun fixedSizesAreLearnedPerModelAndOperationAndCroppedToTheRequestedRatio() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val calls = CopyOnWriteArrayList<String>()
+        val sizes = "auto, 256x256, 512x512, 1024x1024, 1536x1024, 1024x1536, 1792x1024, 1024x1792"
+        server.createContext("/") { request ->
+            val body = request.requestBody.readBytes().decodeToString()
+            val size = Regex("""\d+x\d+""").find(body)!!.value
+            calls.add(size)
+            val accepted = size in sizes.split(", ") || "custom" in body
+            val response = if (accepted) {
+                val (w, h) = size.split('x').map(String::toInt)
+                val png = ByteArrayOutputStream().apply {
+                    ImageIO.write(BufferedImage(w, h, BufferedImage.TYPE_INT_RGB), "png", this)
+                }
+                """{"data":[{"b64_json":"${Base64.encode(png.toByteArray())}"}]}"""
+            } else """{"error":{"message":"size must be one of $sizes"}}"""
+            request.sendResponseHeaders(if (accepted) 200 else 400, 0)
+            request.responseBody.use { it.write(response.encodeToByteArray()) }
+        }
+        server.start()
+        try {
+            val service = ChatService("test", "test", "http://127.0.0.1:${server.address.port}/v1", "")
+            suspend fun draw(ratio: ImageRatio, model: String = "fixed", refs: List<ByteArray> = emptyList()) {
+                val bytes = ImageApi.generate(ImageEndpoint(service, model, ratio = ratio), "灯塔", refs)
+                val image = ImageIO.read(bytes.inputStream())
+                assertEquals(image.width * ratio.height, image.height * ratio.width)
+                if (ratio == ImageRatio.Widescreen && model == "fixed") {
+                    assertEquals(1792, image.width)
+                    assertEquals(1008, image.height)
+                }
+            }
+            draw(ImageRatio.Widescreen)
+            draw(ImageRatio.Vertical)
+            draw(ImageRatio.Wide)
+            draw(ImageRatio.Tall)
+            assertEquals(listOf("1536x864", "1792x1024", "1024x1792", "1536x1024", "1024x1536"), calls.toList())
+            calls.clear()
+            draw(ImageRatio.Widescreen, model = "custom")
+            draw(ImageRatio.Widescreen, refs = listOf(portraitPng(null, "雨")))
+            assertEquals(listOf("1536x864", "1536x864", "1792x1024"), calls.toList())
+        } finally { server.stop(0) }
+    }
+
     @Test
     fun imageModelDiscoveryUsesOperationsAndFallsBackOnlyForMissingRoutes() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -122,6 +170,7 @@ class ImageApiTest {
             assertEquals("/v1/images/generations", calls[0].first)
             assertEquals("Bearer secret", calls[0].second)
             assertContains(calls[0].third, "art-model")
+            assertFalse("\"size\"" in calls[0].third)
             assertEquals("/v1/images/edits", calls[1].first)
             assertContains(calls[1].third, "image0.png")
             assertFalse(calls[1].third.contains("tEXtchara"))
@@ -132,11 +181,14 @@ class ImageApiTest {
             assertEquals("生图请求失败（HTTP 400）\nPrompt too long", failure.message)
             assertFailsWith<IllegalStateException> { ImageApi.generate(endpoint, "invalid", emptyList()) }
             val dedicated = ImageEndpoint(ChatService("art", "Images", "$base/v1/images/", "images-key",
-                protocol = ServiceProtocol.Images), "model")
+                protocol = ServiceProtocol.Images), "model", ratio = ImageRatio.Portrait)
             assertContentEquals(image, ImageApi.generate(dedicated, "雪景", emptyList()))
             assertContentEquals(image, ImageApi.generate(dedicated, "下雪", listOf(card)))
             assertEquals(listOf("/v1/images/generations", "/v1/images/edits", "/image"), calls.drop(7).map { it.first })
             assertEquals("Bearer images-key", calls[7].second)
+            assertContains(calls[7].third, "\"size\":\"1024x1536\"")
+            assertContains(calls[8].third, "name=size")
+            assertContains(calls[8].third, "1024x1536")
             assertNull(calls.last().second)
             assertTrue(cropAvatar(image, .5f).isNotEmpty())
             val broken = assertFailsWith<ImageFailure> { ImageApi.generate(endpoint, "broken", emptyList()) }

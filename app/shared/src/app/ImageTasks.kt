@@ -59,14 +59,15 @@ internal class ImageTasks(
             return ImageEndpoint(service, model.modelId, state.requestLog)
         }
 
-        suspend fun generate(prompt: String, refs: List<LibraryImage>) = queue.withPermit {
+        suspend fun generate(prompt: String, refs: List<LibraryImage>, ratio: ImageRatio) = queue.withPermit {
             val pictures = refs.map { checkNotNull(it.read()) { "无法读取参考图，请重新选择" } }
             check(refs.all { art.available(it, state.library) }) { "角色图片已更改，请重新选择" }
-            api.generate(endpoint(pictures.size), prompt, pictures)
+            api.generate(endpoint(pictures.size).copy(ratio = ratio), prompt, pictures)
         }
     }
 
-    suspend fun generate(prompt: String, refs: List<LibraryImage>) = Target().generate(prompt, refs)
+    suspend fun generate(prompt: String, refs: List<LibraryImage>, ratio: ImageRatio = ImageRatio.Auto) =
+        Target().generate(prompt, refs, ratio)
 
     fun cancel(item: Illustration) {
         pending.remove(item.id)?.cancel()
@@ -112,7 +113,7 @@ internal class ImageTasks(
         val task = art.update(item.copy(error = "", image = "", inputs = refs, inputCount = refs.size))
         launch(task.id) {
             val result = try {
-                val bytes = this@enqueue.generate(task.prompt, refs)
+                val bytes = this@enqueue.generate(task.prompt, refs, task.ratio)
                 currentCoroutineContext().ensureActive()
                 art.update(task.copy(inputs = emptyList(), inputCount = 0, hasBase = false), bytes)
             } catch (e: CancellationException) {
@@ -169,10 +170,10 @@ internal class ImageTasks(
                 }
                 if (!active() || !plugin.allows(GenerateImage)) return@launch
                 fun create(prompt: String, name: String, selected: List<LibraryImage>, detail: String = "",
-                    task: String = artId(), hasBase: Boolean = false) {
+                    task: String = artId(), hasBase: Boolean = false, ratio: ImageRatio = ImageRatio.Auto) {
                     check(prompt.isNotBlank()) { "绘画提示词为空" }
                     target.enqueue(Illustration(chat.id, message.id, message.contentRevision, prompt, name,
-                        "chat:${chat.id}:art:$task", detail = detail, plugin = plugin.id, hasBase = hasBase), selected, plugin)
+                        "chat:${chat.id}:art:$task", detail = detail, plugin = plugin.id, hasBase = hasBase, ratio = ratio), selected, plugin)
                 }
                 if (plugin.id != ArtPluginId) {
                     check(requests.requests.size <= minOf(remaining, MaxImageBatch)) { "超出插图数量限制" }
@@ -185,9 +186,7 @@ internal class ImageTasks(
                     }
                     return@launch
                 }
-                for (plan in requests.plans) {
-                    val spec = plan.jsonObject
-                    val index = spec.getValue("index").jsonPrimitive.int
+                for ((index, judge) in requests.plans) {
                     val group = groups[index]
                     try {
                         check(group.count in 1..MaxImageBatch) { "每组最多生成 $MaxImageBatch 张图" }
@@ -200,7 +199,6 @@ internal class ImageTasks(
                             !chat.restrictsPrompts && path.none { it.hiddenFromPrompt } &&
                                 it.scope == RequestScope(branch.id, preset, provider.endpoint, current)
                         }
-                        val judge = spec.flag("judge")
                         val separate = judge && chat.library.separateJudge(TaskModel.Illustration)
                         if (separate) {
                             val task = DecisionTask(buildJsonObject {
@@ -216,7 +214,7 @@ internal class ImageTasks(
                         target.endpoint(refs.size)
                         check(prompts.size <= minOf(group.count, remaining)) { "超出插图数量限制" }
                         remaining -= prompts.size
-                        for (prompt in prompts) create(prompt, group.name, refs, detail)
+                        for (prompt in prompts) create(prompt, group.name, refs, detail, ratio = group.ratio)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

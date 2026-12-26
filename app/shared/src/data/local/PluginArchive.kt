@@ -1,6 +1,5 @@
 package io.github.kineks0_0.luminaweave.data.local
 
-import io.github.kineks0_0.luminaweave.domain.plugin.BuiltInPluginDefaults
 import io.github.kineks0_0.luminaweave.domain.plugin.nativePlugins
 import io.github.kineks0_0.luminaweave.domain.plugin.asPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
@@ -13,9 +12,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
-internal suspend fun readBuiltInPlugins() = BuiltInPluginDefaults.map { (id, enabled) -> nativePlugins[id]?.asPackage() ?: bundled(id, enabled) }
-
-internal suspend fun readTavernFrontend() = bundled(TavernCompatibility.id, false)
+internal fun readBuiltInPlugins() = nativePlugins.values.map { it.asPackage() }
 
 private fun manifestScripts(manifest: String): List<String> {
     val info = Json.parseToJsonElement(manifest).jsonObject
@@ -24,13 +21,14 @@ private fun manifestScripts(manifest: String): List<String> {
     return info.pluginScripts(entry)
 }
 
-private suspend fun bundled(id: String, enabled: Boolean): PluginPackage {
+internal suspend fun readTavernFrontend(): PluginPackage {
+    val id = TavernCompatibility.id
     val path = "files/plugins/$id"
     val manifest = Res.readBytes("$path/manifest.json").decodeToString()
     val script = manifestScripts(manifest).map { name ->
         Res.readBytes("$path/$name").decodeToString()
     }.joinToString("\n")
-    return PluginPackage(manifest, script, enabled).also { check(it.id == id && it.entry == "main.js") }
+    return PluginPackage(manifest, script).also { check(it.id == id && it.entry == "main.js") }
 }
 
 /** SDK 1 只读取包内的清单与根目录脚本，不把压缩包里的路径写入文件系统。 */

@@ -6,7 +6,7 @@ import kotlinx.serialization.json.*
 
 internal expect val openUI: MarkdownBlockPlugin?
 
-internal val nativePlugins = listOfNotNull<NativePlugin>(RoleShelf, Galgame, MvuPlugin, LongTermMemory, openUI).let { entries ->
+internal val nativePlugins = listOfNotNull<NativePlugin>(IllustrationPlugin, RoleShelf, Galgame, MvuPlugin, LongTermMemory, openUI).let { entries ->
     entries.associateBy { it.id }.also { require(it.size == entries.size) { "原生插件 ID 重复" } }
 }
 internal val requirements = nativePlugins.mapValues { it.value.required } +
@@ -51,6 +51,12 @@ internal fun NativePlugin.asPackage(): PluginPackage {
             if (this@asPackage is HomePlugin) declare(ReadRoles) else declare(ReadMessage)
             if (canGenerateSummaries) declare(GenerateSummaries)
             if (canReadMemory) declare(ReadMemory)
+            if (this@asPackage === IllustrationPlugin) {
+                declare(ReplyEvents)
+                declare(ComposePrompt)
+                declare(RequestModel)
+                declare(GenerateImage)
+            }
             if (this@asPackage is MarkdownBlockPlugin) {
                 declare(RequestModel)
                 declare(FillDraft)

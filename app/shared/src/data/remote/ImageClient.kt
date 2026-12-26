@@ -1,10 +1,12 @@
 package io.github.kineks0_0.luminaweave.data.remote
 
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
+import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
 import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.domain.llm.RequestLog
 import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
+import io.github.kineks0_0.luminaweave.platform.cropImage
 import io.github.kineks0_0.luminaweave.platform.portraitPng
 import io.github.kineks0_0.luminaweave.platform.isReadableImage
 import io.ktor.client.*
@@ -18,7 +20,9 @@ import kotlinx.serialization.json.*
 import java.util.concurrent.TimeUnit
 import kotlin.io.encoding.Base64
 
-internal data class ImageEndpoint(val service: ChatService, val model: String, val log: RequestLog? = null)
+internal data class ImageEndpoint(
+    val service: ChatService, val model: String, val log: RequestLog? = null, val ratio: ImageRatio = ImageRatio.Auto
+)
 
 internal fun interface ImageClient {
     suspend fun generate(endpoint: ImageEndpoint, prompt: String, images: List<ByteArray>): ByteArray
@@ -27,25 +31,42 @@ internal fun interface ImageClient {
 internal object ImageApi : ImageClient {
     override suspend fun generate(endpoint: ImageEndpoint, prompt: String, images: List<ByteArray>) =
         withContext(Dispatchers.IO) {
+            val (service, model, log, ratio) = endpoint
             val purpose = if (images.isEmpty()) "图片生成" else "图片编辑"
-            modelRequest(endpoint.log, endpoint.service, endpoint.model, purpose, protocol = ServiceProtocol.Images) { diagnostics ->
-                generate(endpoint.service, endpoint.model, prompt, images, diagnostics)
+            val key = model to images.isNotEmpty()
+            suspend fun request(size: String) = modelRequest(log, service, model, purpose, protocol = ServiceProtocol.Images) {
+                generate(endpoint, prompt, images, size, it)
+            }
+            val size = ratio.requestSize(service.imageSizes[key])
+            try {
+                request(size)
+            } catch (e: ImageFailure) {
+                if (service.preset == ServicePreset.OpenRouter || ratio == ImageRatio.Auto) throw e
+                val allowed = e.allowedSizes() ?: throw e
+                val compatible = ratio.requestSize(allowed)
+                if (compatible == size || compatible !in allowed) throw e
+                service.imageSizes[key] = allowed
+                request(compatible)
             }
         }
 
     private suspend fun generate(
-        service: ChatService, model: String, prompt: String, images: List<ByteArray>, diagnostics: ReplyDiagnostics?
+        endpoint: ImageEndpoint, prompt: String, images: List<ByteArray>, size: String, diagnostics: ReplyDiagnostics?
     ): ByteArray {
+        val (service, model, _, ratio) = endpoint
         val router = service.preset == ServicePreset.OpenRouter
         val path = if (images.isEmpty() || router) "generations" else "edits"
         val description = buildJsonObject {
             put("model", model)
             put("prompt", prompt)
+            if (ratio != ImageRatio.Auto) {
+                if (router) put("aspect_ratio", ratio.label) else put("size", size)
+            }
             if (images.isNotEmpty()) putJsonArray(if (router) "input_references" else if (images.size > 1) "image[]" else "image") {
                 for (i in images.indices) add("image$i.png")
             }
-        }.toString()
-        diagnostics?.imageRequest("images/$path", description)
+        }
+        diagnostics?.imageRequest("images/$path", description.toString())
         var stage = "生图请求"
         var status: Int? = null
         try {
@@ -57,18 +78,19 @@ internal object ImageApi : ImageClient {
                     if (service.key.isNotBlank()) bearerAuth(service.key)
                     if (images.isEmpty()) {
                         contentType(ContentType.Application.Json)
-                        setBody(description)
+                        setBody(description.toString())
                     } else if (router) {
                         contentType(ContentType.Application.Json)
                         stage = "处理参考图"
                         val references = images.map { portraitPng(it, "") }
                         diagnostics?.inputImages?.addAll(references)
-                        setBody(openRouterImageRequest(model, prompt, references))
+                        setBody(openRouterImageRequest(description, references))
                         stage = "生图请求"
                     } else {
                         setBody(MultiPartFormDataContent(formData {
                             append("model", model)
                             append("prompt", prompt)
+                            if (ratio != ImageRatio.Auto) append("size", size)
                             images.forEachIndexed { i, image ->
                                 stage = "处理参考图"
                                 // 只上传重新编码的图像，移除 PNG 中的角色卡数据。
@@ -112,8 +134,9 @@ internal object ImageApi : ImageClient {
                 }
                 stage = "读取图片"
                 check(bytes.isNotEmpty() && isReadableImage(bytes)) { "生图服务返回的图片无法读取" }
-                diagnostics?.outputImage = bytes
-                bytes
+                val result = if (size != ratio.size) cropImage(bytes, ratio) else bytes
+                diagnostics?.outputImage = result
+                result
             }
         } catch (e: CancellationException) {
             throw e
@@ -125,9 +148,15 @@ internal object ImageApi : ImageClient {
     }
 }
 
-internal class ImageFailure(stage: String, status: Int?, detail: String, cause: Throwable) :
+internal class ImageFailure(private val stage: String, private val status: Int?, private val detail: String, cause: Throwable) :
     IllegalStateException("${stage}失败" + (status?.let { "（HTTP $it）" } ?: "") + "\n$detail", cause) {
     val summary = message.orEmpty().substringBefore('\n')
+
+    fun allowedSizes(): Set<String>? {
+        if (stage != "生图请求" || status != 400) return null
+        val list = detail.lowercase().substringAfter("size must be one of", "")
+        return Regex("""\b\d+x\d+\b""").findAll(list).map { it.value }.toSet().ifEmpty { null }
+    }
 }
 
 private fun JsonObject.imageError(): String? {

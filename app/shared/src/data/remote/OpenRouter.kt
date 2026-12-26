@@ -27,10 +27,9 @@ internal fun openRouterImages(body: String): Map<String, ListedModel> =
             maxReferences = refs?.get("max")?.jsonPrimitive?.intOrNull)
     }
 
-internal fun openRouterImageRequest(model: String, prompt: String, references: List<ByteArray>) = buildJsonObject {
-    put("model", model)
-    put("prompt", prompt)
-    if (references.isNotEmpty()) putJsonArray("input_references") {
+internal fun openRouterImageRequest(description: JsonObject, references: List<ByteArray>) = buildJsonObject {
+    for ((key, value) in description) put(key, value)
+    putJsonArray("input_references") {
         for (image in references) addJsonObject {
             put("type", "image_url")
             putJsonObject("image_url") {

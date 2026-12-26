@@ -3,6 +3,7 @@ modules:
   - desktopApp
   - plugin-sdk
   - plugins/galgame
+  - plugins/illustration
   - plugins/memory
   - plugins/mvu
   - plugins/openui

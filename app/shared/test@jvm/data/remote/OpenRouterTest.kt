@@ -163,14 +163,17 @@ data: [DONE]
             assertTrue(judge.modalities.decisions && !judge.modalities.chat)
             val task = DecisionTask(buildJsonObject {}, buildJsonObject { put("show", yesNo("显示？")) })
             assertTrue(task.decode(client.decisions(service, judge, task), DecisionMode.decision).yes("show"))
-            assertContentEquals(png, ImageApi.generate(ImageEndpoint(service, "art", log), "雨景", emptyList()))
-            assertContentEquals(png, ImageApi.generate(ImageEndpoint(service, "edit", log), "雪景", listOf(png)))
+            assertContentEquals(png, ImageApi.generate(ImageEndpoint(service, "art", log, ImageRatio.Widescreen), "雨景", emptyList()))
+            assertContains(requests.last().second, "\"aspect_ratio\":\"16:9\"")
+            assertContentEquals(png, ImageApi.generate(ImageEndpoint(service, "edit", log, ImageRatio.Vertical), "雪景", listOf(png)))
             val protocols = log.records.value.asReversed().map {
                 Json.parseToJsonElement(it.trace!!.overview).jsonObject.getValue("protocol").jsonPrimitive.content
             }
             assertEquals(listOf("OpenAI Chat Completions", "OpenAI Images", "OpenAI Chat Completions",
                 "Decisions", "OpenAI Images", "OpenAI Images"), protocols)
             val body = Json.parseToJsonElement(requests.last().second).jsonObject
+            assertEquals("9:16", body.getValue("aspect_ratio").jsonPrimitive.content)
+            assertFalse("size" in body)
             val ref = body.getValue("input_references").jsonArray.single().jsonObject
             assertEquals("image_url", ref.getValue("type").jsonPrimitive.content)
             assertTrue(ref.getValue("image_url").jsonObject.getValue("url").jsonPrimitive.content.startsWith("data:image/png;base64,"))

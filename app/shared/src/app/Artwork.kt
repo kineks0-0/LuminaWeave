@@ -6,7 +6,10 @@ import io.github.kineks0_0.luminaweave.domain.character.ArtReferences
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.library.*
+import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
+import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptText
+import io.github.kineks0_0.luminaweave.plugins.IllustrationPlugin
 import kotlinx.serialization.json.*
 import kotlin.uuid.Uuid
 
@@ -17,11 +20,18 @@ internal const val MaxImageBatch = 8
 internal const val MaxReplyImages = 16
 internal const val DefaultArtPrompt = "根据剧情选取最有表现力的画面，保持角色外貌、服装和场景一致。描述人物动作、环境、光线和构图。"
 
+internal fun Conversation.illustrationTarget(): ChatMessage? {
+    if (generatingBranch === active) return null
+    return messages.lastOrNull { !it.fromUser && !it.interrupted && !it.hiddenFromPrompt && StoppedReply !in it.extensions }
+}
+
 internal data class ArtGroup(
     val name: String = "剧情插图", val count: Int = 1,
-    val tag: Boolean = false, val interval: Int = 0, val judge: Boolean = false, val all: Boolean = false,
-    val snapshot: Boolean = true, val preset: String = "", val text: String = "", val enabled: Boolean = true
-) {
+    override val tag: Boolean = false, override val interval: Int = 0,
+    override val judge: Boolean = false, override val all: Boolean = false,
+    val snapshot: Boolean = true, val preset: String = "", val text: String = "", override val enabled: Boolean = true,
+    val ratio: ImageRatio = ImageRatio.Auto
+) : IllustrationPlugin.Rule {
     fun entry(library: LibraryData): PromptText? = library.presets.find { it.id == preset }
         ?.let { library.settingsFor(it).texts.find { item -> item.id == text } }
 
@@ -31,12 +41,14 @@ internal data class ArtGroup(
         put("name", name); put("count", count); put("tag", tag); put("interval", interval)
         put("judge", judge); put("all", all); put("snapshot", snapshot)
         put("preset", preset); put("text", text); put("enabled", enabled)
+        put("ratio", ratio.name)
     }
 
     companion object {
         fun read(row: JsonObject) = with(row) {
             ArtGroup(string("name"), string("count").toInt(), flag("tag"), string("interval").toInt(),
-                flag("judge"), flag("all"), !containsKey("snapshot") || flag("snapshot"), string("preset"), string("text"), flag("enabled"))
+                flag("judge"), flag("all"), !containsKey("snapshot") || flag("snapshot"), string("preset"), string("text"),
+                flag("enabled"), ImageRatio.read(string("ratio")))
         }
     }
 }
@@ -58,7 +70,8 @@ internal data class Illustration(
     val chat: Int, val message: Int, val revision: Int, val prompt: String, val group: String = "",
     val id: String = "chat:$chat:art:${artId()}", val image: String = "", val error: String = "",
     val detail: String = "", val plugin: String = "",
-    val inputs: List<LibraryImage> = emptyList(), val inputCount: Int = 0, val hasBase: Boolean = false
+    val inputs: List<LibraryImage> = emptyList(), val inputCount: Int = 0, val hasBase: Boolean = false,
+    val ratio: ImageRatio = ImageRatio.Auto
 ) {
     val base get() = if (hasBase) inputs.firstOrNull() else null
     val references get() = if (hasBase) inputs.drop(1) else inputs
@@ -70,6 +83,7 @@ internal data class Illustration(
         put("message", message); put("revision", revision); put("prompt", prompt); put("group", group)
         put("inputCount", inputCount); put("hasBase", hasBase)
         put("error", error); put("detail", detail); put("plugin", plugin)
+        put("ratio", ratio.name)
     }.toString())
 
     companion object {
@@ -77,7 +91,8 @@ internal data class Illustration(
             val error = string("error").ifEmpty { if (row.image.isEmpty()) "任务已中断" else "" }
             Illustration(row.owner.toInt(), string("message").toInt(), string("revision").toInt(), string("prompt"),
                 string("group"), row.id, row.image, error, string("detail"), string("plugin"),
-                inputCount = string("inputCount").toIntOrNull() ?: 0, hasBase = flag("hasBase"))
+                inputCount = string("inputCount").toIntOrNull() ?: 0, hasBase = flag("hasBase"),
+                ratio = ImageRatio.read(string("ratio")))
         }
     }
 }

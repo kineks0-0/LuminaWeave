@@ -6,9 +6,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.*
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
+import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
+import io.github.kineks0_0.luminaweave.domain.plugin.ArtPluginId
 import io.github.kineks0_0.luminaweave.ui.settings.ConfiguredModels
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptText
@@ -19,12 +28,39 @@ import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
 
+// 内容到顶后，下拉距离只传一半给抽屉，松手时按距离决定是否关闭。
+@OptIn(ExperimentalMaterial3Api::class)
+private class GenerationDrag(private val sheet: SheetState, private val threshold: Float) : NestedScrollConnection {
+    private var start: Float? = null
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (available.y <= 0f || source != NestedScrollSource.UserInput) return Offset.Zero
+        if (start == null) start = sheet.requireOffset()
+        return Offset(0f, available.y / 2)
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        val origin = start ?: return Velocity.Zero
+        start = null
+        if (sheet.requireOffset() - origin >= threshold) sheet.hide()
+        return Velocity(0f, available.y)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ArtSheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun ArtSheet(title: String, close: () -> Unit, generation: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    PanelSheet(onDismissRequest = close, sheetState = sheet) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = PageInset)
+    val drag = if (generation) {
+        val threshold = with(LocalDensity.current) { ActionHeight.toPx() }
+        Modifier.nestedScroll(remember(sheet, threshold) { GenerationDrag(sheet, threshold) })
+    } else Modifier
+    PanelSheet(onDismissRequest = close, sheetState = sheet, dragHandle = {
+        if (generation) Box(drag.fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+            BottomSheetDefaults.DragHandle()
+        } else BottomSheetDefaults.DragHandle()
+    }) {
+        Column(drag.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = PageInset)
             .padding(bottom = 24.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = PanelTitleStyle)
@@ -33,6 +69,28 @@ internal fun ArtSheet(title: String, close: () -> Unit, content: @Composable Col
             content()
         }
     }
+}
+
+@Composable
+internal fun RatioSetting(ratio: ImageRatio, display: Boolean = false, change: (ImageRatio) -> Unit) {
+    fun label(value: ImageRatio) = if (display && value == ImageRatio.Auto) "原图比例" else value.label
+    MenuSetting(if (display) "显示比例" else "图片比例", label(ratio)) {
+        for (option in ImageRatio.entries) Option(label(option), option == ratio) { change(option) }
+    }
+}
+
+internal val AppState.illustrationSettings get() = plugins.native.storage(ArtPluginId)
+internal val AppState.fitArtHeight get() = illustrationSettings.get("fit") == "height"
+internal val AppState.artDisplayRatio get() = ImageRatio.read(illustrationSettings.get("displayRatio"))
+
+@Composable
+internal fun IllustrationFit(state: AppState) {
+    val height = state.fitArtHeight
+    MenuSetting("插图显示", if (height) "适应高度" else "适应宽度") {
+        Option("适应宽度", !height) { state.illustrationSettings.put("fit", "width") }
+        Option("适应高度", height) { state.illustrationSettings.put("fit", "height") }
+    }
+    RatioSetting(state.artDisplayRatio, display = true) { state.illustrationSettings.put("displayRatio", it.name) }
 }
 
 @Composable
@@ -127,6 +185,17 @@ internal fun ArtGroups(state: AppState, plugin: PluginPackage, session: Boolean)
     val scope = rememberCoroutineScope()
     val chat = if (session) state.current else null
     if (chat != null) {
+        val target = chat.illustrationTarget()
+        var drawing by remember(chat, chat.active) { mutableStateOf<ChatMessage?>(null) }
+        OutlinedButton({ drawing = target }, enabled = target != null) {
+            Glyph(AppIcons.Camera, size = IconSizes.Small, tint = LocalContentColor.current)
+            Spacer(Modifier.width(IconGap))
+            Text("生成插图")
+        }
+        drawing?.let { message ->
+            ArtEditor(state, chat.role, "生成插图", art.refs(chat.role.id).selected(chat.role), message,
+                close = { drawing = null })
+        }
         val automatic = state.plugins.active(plugin, chat)
         var confirm by remember { mutableStateOf(false) }
         fun enable(value: Boolean) {
@@ -141,6 +210,7 @@ internal fun ArtGroups(state: AppState, plugin: PluginPackage, session: Boolean)
             TextButton({ enable(true); confirm = false }, enabled = maximum > 0 && imageModel != null) { Text("开启") }
         }, dismissButton = { TextButton({ confirm = false }) { Text("取消") } })
     }
+    IllustrationFit(state)
     SettingsLink("插图分组", "${groups.count { it.enabled }} 组启用") { show = true }
     if (!show) return
     ArtSheet("插图分组", { show = false }) {
@@ -172,6 +242,7 @@ internal fun ArtGroups(state: AppState, plugin: PluginPackage, session: Boolean)
         SwitchRow("AI 判断", group.judge) { group = group.copy(judge = it) }
         HorizontalDivider()
         CountField(group.count, "生成数量") { group = group.copy(count = it) }
+        RatioSetting(group.ratio) { group = group.copy(ratio = it) }
         ArtPromptPicker(state, group) { group = it }
         SwitchRow("复用主组合快照", group.snapshot) { group = group.copy(snapshot = it) }
         val valid = group.name.isNotBlank() && group.count in 1..MaxImageBatch && (!byFloor || group.interval > 0) &&

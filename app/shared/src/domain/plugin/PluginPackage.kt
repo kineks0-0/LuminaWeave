@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.domain.plugin
 
 import io.github.kineks0_0.luminaweave.domain.prompt.LocalPrompt
+import io.github.kineks0_0.luminaweave.plugins.IllustrationPlugin
 import io.github.kineks0_0.luminaweave.sdk.MarkdownBlockPlugin
 import io.github.kineks0_0.luminaweave.sdk.NativePlugin
 import kotlinx.serialization.json.*
@@ -17,11 +18,9 @@ internal const val ComposePrompt = "prompt.compose"
 internal const val RequestDecision = "model.decide"
 internal const val RequestModel = "model.request"
 
-internal const val ArtPluginId = "luminaweave.illustration"
+internal val ArtPluginId = IllustrationPlugin.id
 internal const val GenerateImage = "image.generate"
 internal const val ReplyEvents = "reply.completed"
-
-internal val BuiltInPluginDefaults = (listOf(ArtPluginId) + nativePlugins.keys).associateWith { false }
 
 internal val PluginPermissions = mapOf(
     ReplyEvents to "订阅回复完成事件",
@@ -63,7 +62,7 @@ internal data class PluginPackage(
     val id = info.field("id")
     val tavernPages = id == TavernCompatibility.id
     val tavernApi = if (tavernPages) info["hostApi"]?.jsonPrimitive?.int ?: 1 else 0
-    val builtIn = tavernPages || id in BuiltInPluginDefaults
+    val builtIn = tavernPages || id in nativePlugins
     val name = info.field("name")
     val version = info.field("version")
     val entry = if (native == null) info.field("entry") else ""

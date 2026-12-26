@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.platform
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
 import java.io.ByteArrayOutputStream
 
 internal actual fun isReadableImage(bytes: ByteArray): Boolean {
@@ -10,13 +11,12 @@ internal actual fun isReadableImage(bytes: ByteArray): Boolean {
     return options.outWidth > 0 && options.outHeight > 0
 }
 
-internal actual fun cropAvatar(bytes: ByteArray, offset: Float): ByteArray {
+internal actual fun cropImage(bytes: ByteArray, ratio: ImageRatio, offset: Float): ByteArray {
     val source = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-    val size = minOf(source.width, source.height)
-    val square = Bitmap.createBitmap(source, ((source.width - size) * offset).toInt(),
-        ((source.height - size) * offset).toInt(), size, size)
+    val rect = ratio.cropBounds(source.width, source.height, offset)
+    val cropped = Bitmap.createBitmap(source, rect.left, rect.top, rect.width, rect.height)
     return ByteArrayOutputStream().use {
-        check(square.compress(Bitmap.CompressFormat.PNG, 100, it))
+        check(cropped.compress(Bitmap.CompressFormat.PNG, 100, it))
         it.toByteArray()
     }
 }

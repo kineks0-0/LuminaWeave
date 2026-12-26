@@ -6,6 +6,7 @@ dependencies:
   - //plugin-sdk
   - //plugins/role-shelf
   - //plugins/galgame
+  - //plugins/illustration
   - //plugins/mvu
   - //plugins/memory
   - $compose.runtime

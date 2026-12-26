@@ -4,6 +4,7 @@ import com.dokar.quickjs.binding.function
 import io.github.kineks0_0.luminaweave.app.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.plugins.IllustrationPlugin
 import kotlinx.serialization.json.*
 
 internal val ImageTags = Regex("<image>([\\s\\S]*?)</image>", RegexOption.IGNORE_CASE)
@@ -12,7 +13,8 @@ internal fun imageDescriptions(text: String) = ImageTags.findAll(text).map { it.
     .filter { it.isNotEmpty() }.toList()
 
 internal data class ReplyImages(
-    val plans: JsonArray, val requests: JsonArray, val decisions: Map<String, DecisionTask>, val summaries: Int = 0
+    val plans: List<IllustrationPlugin.Plan> = emptyList(), val requests: JsonArray = JsonArray(emptyList()),
+    val decisions: Map<String, DecisionTask> = emptyMap(), val summaries: Int = 0
 )
 
 /** 插件只能提交本次事件授予的引用，脚本结束后由宿主异步执行。 */
@@ -20,14 +22,13 @@ internal suspend fun PluginPackage.replyImages(
     message: Int, text: String, floor: Int, groups: List<ArtGroup>, references: List<String>, context: PluginContext? = null
 ): ReplyImages {
     require(allows(ReplyEvents))
+    if (native === IllustrationPlugin) {
+        return ReplyImages(plans = IllustrationPlugin.plans(groups, floor, imageDescriptions(text).isNotEmpty()))
+    }
     val input = buildJsonObject {
         put("messageId", message)
         put("floor", floor)
         if (allows(ReadMessage)) put("text", text)
-        if (id == ArtPluginId) {
-            put("groups", JsonArray(groups.map { it.json() }))
-            put("tags", JsonArray(imageDescriptions(text).map(::JsonPrimitive)))
-        }
         put("referenceIds", JsonArray(references.map(::JsonPrimitive)))
     }
     val decisions = mutableMapOf<String, DecisionTask>()
@@ -43,8 +44,8 @@ internal suspend fun PluginPackage.replyImages(
             requests.push({prompt, referenceIds, sourceImageId, taskId})
             return taskId
         }
-        const plans = replyCompleted && await replyCompleted(JSON.parse(imageInput()))
-        JSON.stringify({plans: Array.isArray(plans) ? plans : [], requests})
+        if (replyCompleted) await replyCompleted(JSON.parse(imageInput()))
+        JSON.stringify(requests)
     """, context) {
         function("requestMessageSummaries") { args ->
             check(allows(GenerateSummaries)) { "未声明生成摘要权限" }
@@ -64,8 +65,7 @@ internal suspend fun PluginPackage.replyImages(
         function("imageInput") { input.toString() }
         function("imageTaskId") { artId() }
     }
-    val result = Json.parseToJsonElement(raw).jsonObject
-    return ReplyImages(result.getValue("plans").jsonArray, result.getValue("requests").jsonArray, decisions, summaries)
+    return ReplyImages(requests = Json.parseToJsonElement(raw).jsonArray, decisions = decisions, summaries = summaries)
 }
 
 internal suspend fun PluginPackage.sendDecisionResult(message: Int, id: String, result: DecisionResult?): String? {

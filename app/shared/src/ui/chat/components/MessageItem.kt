@@ -132,7 +132,7 @@ internal fun ColumnScope.MessageItem(
     if (original) ArtSheet("回复原文", { original = false }) {
         SelectionContainer { Text(message.text) }
     }
-    var draw by remember { mutableStateOf(false) }
+    var draw by remember(chat, message.id, message.contentRevision) { mutableStateOf(false) }
     if (draw && state != null) ArtEditor(state, chat.role, "生成插图",
         state.art.refs(chat.role.id).selected(chat.role), message, close = { draw = false })
     var menu by remember { mutableStateOf(false) }
