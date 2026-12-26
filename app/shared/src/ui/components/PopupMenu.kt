@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -32,9 +34,10 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import org.jetbrains.compose.resources.DrawableResource
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-private class IconMenuPosition : DropdownMenuPopupPositionProvider {
+private class OverlayMenuPosition(private val press: IntOffset?, private val sideInset: Int) : DropdownMenuPopupPositionProvider {
     override var transformOrigin by mutableStateOf(TransformOrigin.Center)
         private set
 
@@ -42,25 +45,41 @@ private class IconMenuPosition : DropdownMenuPopupPositionProvider {
         anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize
     ): IntOffset {
         val (width, height) = popupContentSize
-        val left = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - width else anchorBounds.left
-        val top = if (anchorBounds.top + height <= windowSize.height) anchorBounds.top else anchorBounds.bottom - height
-        val x = left.coerceIn(0, (windowSize.width - width).coerceAtLeast(0))
+        val origin = if (press != null) anchorBounds.topLeft + press else anchorBounds.center
+        val left = if (press != null) pressStart(origin.x, windowSize.width, width)
+            else if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - width else anchorBounds.left
+        val top = if (press != null) pressStart(origin.y, windowSize.height, height)
+            else if (anchorBounds.top + height <= windowSize.height) anchorBounds.top else anchorBounds.bottom - height
+        val space = (windowSize.width - width).coerceAtLeast(0)
+        val inset = minOf(sideInset, space / 2)
+        val x = left.coerceIn(inset, space - inset)
         val y = top.coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
-        transformOrigin = TransformOrigin((anchorBounds.center.x - x).toFloat() / width,
-            (anchorBounds.center.y - y).toFloat() / height)
+        transformOrigin = TransformOrigin((origin.x - x).toFloat() / width, (origin.y - y).toFloat() / height)
         return IntOffset(x, y)
+    }
+
+    private fun pressStart(point: Int, window: Int, menu: Int): Int {
+        val shift = ((window / 2 - point) * .15f).roundToInt().coerceIn(-menu / 4, menu / 4)
+        return point - menu / 2 + shift
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PopupMenu(
-    expanded: Boolean, dismiss: () -> Unit, overIcon: Boolean = false, content: @Composable PopupMenuScope.() -> Unit
+    expanded: Boolean, dismiss: () -> Unit, overIcon: Boolean = false, press: IntOffset? = null,
+    content: @Composable PopupMenuScope.() -> Unit
 ) {
     val visible = remember { MutableTransitionState(false) }
     visible.targetState = expanded
     if (!visible.currentState && !visible.targetState) return
-    val position = if (overIcon) remember { IconMenuPosition() }
+    val inset = if (press != null) Spacing.Xxxl.size else 0.dp
+    val insetPx = with(LocalDensity.current) { inset.roundToPx() }
+    val menuWidth = if (press != null) with(LocalDensity.current) {
+        val available = LocalWindowInfo.current.containerSize.width - 2 * insetPx
+        Modifier.widthIn(max = available.coerceAtLeast(0).toDp())
+    } else Modifier
+    val position = if (overIcon || press != null) remember(press, insetPx) { OverlayMenuPosition(press, insetPx) }
         else MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Below)
     Popup(position, dismiss, PopupProperties(focusable = true)) {
         val transition = rememberTransition(visible, label = "PopupMenu")
@@ -68,7 +87,7 @@ internal fun PopupMenu(
             if (it) 1f else 0f
         }
         // 淡入时给投影预留绘制空间，菜单尺寸和点击范围不变。
-        Surface(Modifier.graphicsLayer {
+        Surface(menuWidth.graphicsLayer {
             transformOrigin = position.transformOrigin
             scaleX = .8f + .2f * progress
             scaleY = scaleX

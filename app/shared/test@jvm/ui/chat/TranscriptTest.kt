@@ -309,6 +309,46 @@ class TranscriptTest {
         }
     }
 
+    @Test
+    fun longReplyMenuFollowsThePressAndStaysInTheWindow() = runBlocking {
+        val chat = AppState(false).current
+        chat.active.messages.add(ChatMessage(1, 0, false, "雨落在屋檐上。".repeat(200)))
+        val presses = listOf(360 to Offset(180f, 320f), 360 to Offset(120f, 200f),
+            216 to Offset(40f, 220f), 360 to Offset(320f, 550f))
+        for ((width, point) in presses) {
+            val middle = Offset(width / 2f, 320f)
+            ImageComposeScene(width, 640) { Transcript(chat, {}, {}, {}, {}) }.use { scene ->
+                var frame = 0L
+                fun settle() = repeat(24) { scene.render(frame++ * 16_666_667L).close() }
+                settle()
+                scene.sendPointerEvent(PointerEventType.Press, point, type = PointerType.Touch)
+                withTimeout(3000) {
+                    while (scene.semanticsOwners.size == 1) {
+                        delay(16)
+                        scene.render(frame++ * 16_666_667L).close()
+                    }
+                }
+                settle()
+                scene.sendPointerEvent(PointerEventType.Release, point, type = PointerType.Touch)
+                settle()
+                val menu = scene.semanticsOwners.last().getAllSemanticsNodes(mergingEnabled = true)
+                    .single { SemanticsProperties.VerticalScrollAxisRange in it.config }
+                val bounds = menu.boundsInWindow
+                assertTrue(bounds.contains(point), "point=$point, menu=$bounds")
+                if (point == middle) assertEquals(middle, bounds.center)
+                else assertTrue((bounds.center - middle).getDistance() < (point - middle).getDistance())
+                assertEquals(menu.size.width.toFloat(), bounds.width)
+                assertEquals(menu.size.height.toFloat(), bounds.height)
+                assertTrue(bounds.left >= 32 && bounds.right <= width - 32 && bounds.bottom <= 640)
+                val outside = Offset(if (point.x < middle.x) 16f else width - 16f, bounds.center.y)
+                scene.sendPointerEvent(PointerEventType.Press, outside, type = PointerType.Touch)
+                scene.sendPointerEvent(PointerEventType.Release, outside, type = PointerType.Touch)
+                settle()
+                assertEquals(1, scene.semanticsOwners.size)
+            }
+        }
+    }
+
     @Suppress("DEPRECATION")
     @Test
     fun messageMenuCopiesDisplayTextAndDiffersForUserAndReply() {

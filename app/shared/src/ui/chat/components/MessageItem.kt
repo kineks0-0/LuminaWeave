@@ -21,7 +21,9 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.compose.foundation.text.selection.SelectionContainer
 import io.github.kineks0_0.luminaweave.app.plugins.ImageTags
 import io.github.kineks0_0.luminaweave.ui.art.ArtSheet
@@ -136,11 +138,17 @@ internal fun ColumnScope.MessageItem(
     if (draw && state != null) ArtEditor(state, chat.role, "生成插图",
         state.art.refs(chat.role.id).selected(chat.role), message, close = { draw = false })
     var menu by remember { mutableStateOf(false) }
+    var press by remember { mutableStateOf<IntOffset?>(null) }
     var shortHeight by remember(replyContent != null) { mutableStateOf<Int?>(null) }
     val clipboard = LocalClipboardManager.current
     val actions = Modifier.align(if (message.fromUser) Alignment.End else Alignment.Start)
-        .pointerInput(message.id) { detectTapGestures(onLongPress = { menu = true }) }
-        .semantics { onLongClick("消息操作") { menu = true; true } }
+        .pointerInput(message.id) {
+            detectTapGestures(onLongPress = {
+                press = it.round()
+                menu = true
+            })
+        }
+        .semantics { onLongClick("消息操作") { press = null; menu = true; true } }
     Box(actions) {
         val messageStyle = LocalStyles.current.message(message.fromUser)
         val bubble = if (message.fromUser) {
@@ -239,7 +247,7 @@ internal fun ColumnScope.MessageItem(
                 }
             }
         }
-        PopupMenu(menu, { menu = false }) {
+        PopupMenu(menu, { menu = false }, press = press) {
             ActionItem("复制", AppIcons.Copy) {
                 clipboard.setText(AnnotatedString(display.entry(message, depth, streaming).text.value))
             }
