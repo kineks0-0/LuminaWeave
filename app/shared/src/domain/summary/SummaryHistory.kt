@@ -7,7 +7,7 @@ import io.github.kineks0_0.luminaweave.domain.prompt.*
 /** 定位原文时区分阶段、引用它的概述和当前真正发给模型的版本。下标从 0 开始。 */
 internal data class SummaryTrace(
     val message: ChatMessage, val hidden: Boolean, val stage: MemorySummary?, val used: MemorySummary?,
-    val references: List<MemorySummary>
+    val references: List<MemorySummary>, val first: MemorySummary?, val skipped: Boolean
 )
 
 internal data class RecompressionStep(val record: MemorySummary, val read: IntRange, val reference: IntRange?)
@@ -80,13 +80,36 @@ internal class SummaryHistory(
         }
     }
 
+    // 溯源沿生成时的版本回查。重压才会用 latest 替换为同一阶段的现行版本。
+    fun inputs(record: MemorySummary) = record.dependencies.mapNotNull(byVersion::get)
+
+    fun previous(record: MemorySummary) =
+        versions.filter { it.slot == record.slot && it.version < record.version }.asReversed()
+
+    fun originals(record: MemorySummary): IntRange? {
+        val range = when (record.kind) {
+            SummaryKind.Merge, SummaryKind.Overview -> return null
+            SummaryKind.Stage -> record.source?.range ?: return null
+            SummaryKind.Cumulative -> record.source?.range ?: run {
+                val start = if (record.baseVersion == null) 0 else byVersion[record.baseVersion]?.covered ?: return null
+                start until record.covered
+            }
+        }
+        return range.takeIf { !it.isEmpty() && it.first >= 0 && it.last < at }
+    }
+
     fun trace(index: Int): SummaryTrace {
         val message = context.path[index]
         val hidden = message.hiddenFromPrompt || context.prompt(index).isBlank()
         val stage = current.lastOrNull { it.kind == SummaryKind.Stage && index in it.range }
             ?: current.filter { it.kind == SummaryKind.Cumulative && index in it.range }.minByOrNull { it.covered }
+        val first = versions.firstOrNull { record ->
+            index in record.range && originals(record)?.contains(index) == true &&
+                record.source?.filtered?.get(index)?.isBlank() != true
+        }
+        val skipped = stage?.source?.filtered?.get(index)?.isBlank() == true
         return SummaryTrace(message, hidden, stage, selected.firstOrNull { !hidden && index in it.range },
-            current.filter { it.reference?.range?.contains(index) == true })
+            current.filter { it.reference?.range?.contains(index) == true }, first, skipped)
     }
 
     fun plan(index: Int): RecompressionPlan? {

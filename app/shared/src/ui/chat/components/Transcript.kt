@@ -46,6 +46,8 @@ import io.github.kineks0_0.luminaweave.domain.chat.DiagnosticsOwner
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.reasoning
+import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
+import io.github.kineks0_0.luminaweave.ui.chat.SummarySources
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.components.motionTween
@@ -125,6 +127,10 @@ internal fun Transcript(
         }
     }
     val compression = chat.active.compression
+    var source by remember(chat, chat.active, chat.historyPosition) { mutableStateOf<MemorySummary?>(null) }
+    source?.let { record ->
+        SummarySources(remember(record) { chat.memory.history() }, record) { source = null }
+    }
 
     var autoFollow by remember(chat.active) { mutableStateOf(initialMessageId == null) }
     val waiting = awaiting && receiving
@@ -285,7 +291,7 @@ internal fun Transcript(
                     }
                     val at = offset + index + 1
                     val records = summaries[at].orEmpty()
-                    for (record in records) MemoryEntry(record, availableHeight, records.size > 1)
+                    for (record in records) MemoryEntry(record, availableHeight, records.size > 1) { source = record }
                     if (compression?.at == at) CompressionStatus(chat, compression, retryCompression)
                 }
             }

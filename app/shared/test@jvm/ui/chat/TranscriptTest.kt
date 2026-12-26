@@ -20,17 +20,20 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.sampleState
 import io.github.kineks0_0.luminaweave.app.StreamingAnimation
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
+import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.DiagnosticsOwner
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryStart
+import io.github.kineks0_0.luminaweave.domain.chat.MemorySource
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
+import io.github.kineks0_0.luminaweave.domain.summary.SummaryKind
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalSmoothStreaming
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingAnimation
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingFollow
@@ -44,6 +47,60 @@ import org.jetbrains.skia.Bitmap
 import kotlin.test.*
 
 class TranscriptTest {
+    @Test
+    fun summaryMarkerDrillsIntoTheRecordedStagesAndMessageMenuOpensMemory() {
+        val state = AppState(false)
+        state.start(Role.Lan)
+        val chat = state.current
+        val start = chat.messages.single()
+        val branch = chat.active
+        branch.messages.addAll(listOf(ChatMessage(12, start.id, true, "交还钥匙"), ChatMessage(14, 12, false, "收到了")))
+        val first = MemorySummary(1, 2, 1, null, "相遇", source = MemorySource(0..0), kind = SummaryKind.Stage)
+        val second = MemorySummary(2, 3, 2, null, "归还", source = MemorySource(1..1), kind = SummaryKind.Stage)
+        val merge = MemorySummary(3, 3, 2, null, "码头之约", kind = SummaryKind.Merge, dependencies = listOf(1, 2))
+        branch.summaries.addAll(listOf(first, second, merge))
+        chat.draft = "明天见"
+        ImageComposeScene(360, 760) { ChatScreen(state, {}, {}) }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(30) { scene.render(time++ * 16_666_667L).close() }
+            fun find(label: String) = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+                .lastOrNull { node ->
+                    node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true ||
+                        node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+                }
+            fun click(label: String) {
+                assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!()
+                settle()
+            }
+            settle()
+            click(merge.label)
+            click("查看来源")
+            assertNotNull(find("组成阶段"))
+            assertNotNull(find(first.label))
+            click(second.label)
+            assertNotNull(find("当前原文 · 第 2 条"))
+            assertNotNull(find("第 2 条 · 我"))
+            click("返回上级摘要")
+            assertNotNull(find("组成阶段"))
+            click("关闭来源")
+            val long = merge.copy(version = 4, text = "东码头的雾还没有散。".repeat(40))
+            branch.summaries.add(long)
+            settle()
+            click(long.label)
+            assertNotNull(find(long.text))
+            click("关闭来源")
+            val node = generateSequence(assertNotNull(find("交还钥匙"))) { it.parent }
+                .first { SemanticsActions.OnLongClick in it.config }
+            node.config[SemanticsActions.OnLongClick].action!!()
+            settle()
+            click("查看关联摘要")
+            assertEquals(Panel.Memory, state.panel)
+            assertEquals(12, state.memoryMessage)
+            assertFalse(chat.inHistory)
+            assertEquals("明天见", chat.draft)
+        }
+    }
+
     @Test
     fun compactComposerKeepsDraftAndHeaderActionsOnNarrowScreens() {
         val state = sampleState()

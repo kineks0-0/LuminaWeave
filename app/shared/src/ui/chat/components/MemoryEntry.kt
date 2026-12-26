@@ -16,11 +16,10 @@ import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
 import io.github.kineks0_0.luminaweave.ui.components.Expandable
-import io.github.kineks0_0.luminaweave.ui.library.CardSheet
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable
-internal fun MemoryEntry(record: MemorySummary, height: State<Int>, showVersion: Boolean) {
+internal fun MemoryEntry(record: MemorySummary, height: State<Int>, showVersion: Boolean, source: () -> Unit) {
     val label = buildString {
         append(record.label)
         if (showVersion) append(" · 版本 ${record.version}")
@@ -29,25 +28,29 @@ internal fun MemoryEntry(record: MemorySummary, height: State<Int>, showVersion:
     var open by remember(record.version) { mutableStateOf(false) }
     val measure = rememberTextMeasurer()
     val style = LocalTextStyle.current.merge(SummaryTextStyle)
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = RowPadding)) {
         val width = constraints.maxWidth
         val lines = measure.measure(record.text, style, constraints = Constraints(maxWidth = width))
         val inline = lines.size.height * 3 <= height.value
         Column {
-            Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 10.dp),
+            Row(Modifier.fillMaxWidth().clickable { if (inline) open = !open else source() }.heightIn(min = TouchTarget),
                 verticalAlignment = Alignment.CenterVertically) {
                 val compact = LocalChatBars.current?.hintStyle != null
                 HintRow {
                     Text(label, Modifier.weight(1f, fill = !compact), color = Muted, fontSize = SectionTextStyle.fontSize)
                     if (compact) Spacer(Modifier.width(Spacing.Xs.size))
-                    if (inline) DisclosureArrow(open) else Glyph(AppIcons.ChevronRight, size = 18)
+                    if (inline) DisclosureArrow(open) else Glyph(AppIcons.ChevronRight, size = IconSizes.Compact)
                 }
             }
             Expandable(open && inline) {
-                ChatHint(block = true) { Text(record.text, style = style) }
+                ChatHint(block = true) {
+                    Column {
+                        Text(record.text, style = style)
+                        TextButton(source) { Text("查看来源") }
+                    }
+                }
             }
         }
-        if (open && !inline) CardSheet(label, { open = false }) { Text(record.text, style = style) }
     }
 }
 

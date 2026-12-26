@@ -7,6 +7,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
 import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.plugin.hiddenExtension
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.summary.*
@@ -99,6 +100,13 @@ class SummaryStagesTest {
             assertEquals(listOf(6, 3), history.selected.map { it.version })
             assertEquals(5, history.trace(62).stage?.version)
             assertEquals(38..39, history.trace(62).stage?.reference?.range)
+            assertEquals(2, history.trace(62).first?.version)
+            assertEquals(6, history.trace(62).used?.version)
+            val merge = history.selected.first()
+            assertEquals(listOf(1, 5), history.inputs(merge).map { it.version })
+            val original = history.previous(merge).single()
+            assertEquals(listOf(1, 2), history.inputs(original).map { it.version })
+            assertEquals(40..79, history.originals(history.inputs(original).last()))
             assertEquals(6, history.versions.size)
         }
     }
@@ -116,12 +124,42 @@ class SummaryStagesTest {
         assertTrue(calls[5].any { "改到周日" in it.text })
         a.summaries.clear()
         for (version in 1..3) a.summaries.add(MemorySummary(version, 140, 40 * version, (version - 1).takeIf { it > 0 }, "旧$version"))
-        val legacy = assertNotNull(chat.memory.history().plan(62))
+        val history = chat.memory.history()
+        val prior = history.inputs(history.trace(62).used!!).single()
+        assertEquals(history.trace(62).first, prior)
+        assertEquals(40..79, history.originals(prior))
+        assertEquals(0..39, history.originals(history.inputs(prior).single()))
+        val legacy = assertNotNull(history.plan(62))
         assertEquals(listOf(40..79, 80..119), legacy.rawRanges)
         assertTrue(chat.memory.recompress(legacy))
         assertEquals(4, chat.summary?.baseVersion)
         assertTrue(calls[7].any { "旧1" in it.text })
         assertTrue(calls[8].any { "记录8" in it.text })
+    }
+
+    @Test fun traceUsesTheReadingPositionAndDistinguishesSkippedAndUnknownSources() {
+        val chat = AppState(false).harbor()
+        val a = chat.active
+        a.messages[61] = a.messages[61].copy(hiddenExtension(0))
+        val stage = MemorySummary(1, 100, 80, null, "还钥匙", source = chat.messageContext().source(40..79),
+            kind = SummaryKind.Stage)
+        a.summaries.add(stage)
+        chat.select(a, 99)
+        assertNull(chat.memory.history().trace(62).first)
+        chat.select(a, 100)
+        val history = chat.memory.history()
+        assertEquals(stage, history.trace(62).first)
+        assertEquals(stage, history.trace(62).used)
+        assertTrue(history.trace(61).skipped)
+        assertNull(history.trace(61).first)
+        assertNull(history.trace(61).used)
+        assertNull(history.trace(80).first)
+        a.summaries[0] = stage.copy(stale = true)
+        assertEquals(1, chat.memory.history().trace(62).first?.version)
+        assertNull(chat.memory.history().trace(62).used)
+        a.summaries[0] = MemorySummary(2, 100, 80, 1, "旧摘要")
+        assertNull(chat.memory.history().originals(a.summaries.single()))
+        assertNull(chat.memory.history().trace(62).first)
     }
 
     @Test fun failedSaveLeavesNoPartialVersionsAfterRestart() = withEmptyDatabase { path ->

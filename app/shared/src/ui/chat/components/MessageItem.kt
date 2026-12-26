@@ -253,7 +253,7 @@ internal fun ColumnScope.MessageItem(
             if (message.fromUser) {
                 ActionItem("回到这里编辑输入", AppIcons.Rewind) { editInComposer(message) }
             }
-            if (state != null && !streaming) ActionItem("会话记忆", AppIcons.ListChecks) { state.showMemory(message.id) }
+            if (state != null && !streaming) ActionItem("查看关联摘要", AppIcons.ListChecks) { state.showMemory(message.id) }
             ActionItem("查看分支", AppIcons.Branch, click = branches)
         }
     }

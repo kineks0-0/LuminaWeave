@@ -137,9 +137,120 @@ class SessionMemoryTest {
             withTimeout(5000) { while (state.current.active.summaries.size < 6) delay(10) }
             scene.settle()
             assertNotNull(scene.find("修订后的东码头记忆 1"))
-            assertNotNull(scene.find("旧版"))
+            assertNotNull(scene.find("首次覆盖 · 阶段摘要 · 第 41–80 条 · 版本 2"))
+            scene.click("旧版")
+            assertNotNull(scene.find("阿遥在东码头告白"))
+            scene.click("查看来源")
+            assertNotNull(scene.find("版本 2 · 第 100 条后生效 · 旧版"))
+            assertNotNull(scene.find("第 63 条 ·"))
             assertEquals(2, requests.size)
         }
+    }
+
+    @Test fun messageSourcesOpenAtTheOriginalWithoutMovingTheChat() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val branch = chat.active
+        chat.draft = "等我回来"
+        val visits = chat.branches.map { it.visited }
+        state.showMemory(63)
+        ImageComposeScene(320, 760) {
+            LuminaTheme(true) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            assertNotNull(scene.find("当前生效"))
+            assertNotNull(scene.find("首次覆盖"))
+            scene.click("查看原文")
+            assertNotNull(scene.find("第 63 条原文"))
+            assertNotNull(scene.find(chat.messages[62].text))
+        }
+        branch.messages[62] = branch.messages[62].copy(text = "阿遥接过了银钥匙。", contentRevision = 1)
+        ImageComposeScene(360, 760) {
+            LuminaTheme(false) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            val firstSource = scene.nodes().first { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "查看来源" } == true
+            }
+            firstSource.config[SemanticsActions.OnClick].action!!()
+            scene.settle()
+            assertNotNull(scene.find("组成阶段"))
+            scene.click("阶段摘要 · 第 41–80 条")
+            val row = assertNotNull(scene.find("第 63 条 ·"))
+            assertTrue(row.boundsInRoot.height > 0)
+            assertTrue(row.config[SemanticsProperties.Text].any { "原文已修改" in it.text })
+            assertNotNull(scene.find(chat.messages[62].text))
+        }
+        assertSame(branch, chat.active)
+        assertFalse(chat.inHistory)
+        assertEquals("等我回来", chat.draft)
+        assertEquals(visits, chat.branches.map { it.visited })
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun legacySourcesKeepTheirBaseVersionsAndShowCurrentText() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val branch = chat.active
+        branch.summaries.clear()
+        for (i in 1..3) branch.summaries.add(MemorySummary(i, 140, i * 40, (i - 1).takeIf { it > 0 }, "旧摘要$i"))
+        branch.summaries.add(branch.summaries[1].copy(version = 4, text = "新版东码头"))
+        val history = chat.memory.history()
+        ImageComposeScene(320, 600) {
+            LuminaTheme(true) { SummarySources(history, branch.summaries[2], 62) {} }
+        }.use { scene ->
+            scene.settle()
+            scene.click("记忆摘要 · 第 1–80 条")
+            assertNotNull(scene.find("版本 2 · 第 140 条后生效 · 旧版"))
+            assertNotNull(scene.find("旧摘要 · 展示当前原文"))
+            assertNotNull(scene.find("第 63 条 ·"))
+            assertNull(scene.find("新版东码头"))
+        }
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun skippedInactiveAndUncompressedMessagesHaveDistinctStates() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val branch = chat.active
+        branch.messages[62] = branch.messages[62].copy(hiddenExtension(0))
+        branch.summaries[1] = branch.summaries[1].copy(source = chat.messageContext().source(40..79))
+        branch.summaries[2] = branch.summaries[2].copy(stale = true)
+        state.showMemory(63)
+        ImageComposeScene(360, 720) {
+            LuminaTheme(false) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            assertNotNull(scene.find("消息已隐藏，压缩时跳过"))
+            assertNull(scene.find("首次覆盖"))
+            scene.setText(0, "110")
+            assertNotNull(scene.find("关联摘要已停用"))
+            scene.setText(0, "132")
+            assertNotNull(scene.find("尚未压缩"))
+            assertNull(scene.find("查看来源"))
+        }
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun historyDoesNotExposeLaterStagesAndMissingSourcesAreNotUncompressed() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        chat.select(chat.active, 90)
+        state.showMemory(63)
+        ImageComposeScene(360, 740) {
+            LuminaTheme(false) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            assertNotNull(scene.find("尚未压缩"))
+            assertNull(scene.find("阶段摘要 · 第 41–80 条"))
+            chat.active.summaries.add(MemorySummary(5, 90, 80, 99, "旧摘要"))
+            scene.settle()
+            assertNotNull(scene.find("来源无法确认"))
+            assertNull(scene.find("尚未压缩"))
+            assertNull(scene.find("预览重压"))
+        }
+        assertEquals(90, chat.historyPosition)
+        assertTrue(requests.isEmpty())
     }
 
     @Test fun manualExtractionConfirmsTheSelectedRangeOnANarrowScreen() = runBlocking {
