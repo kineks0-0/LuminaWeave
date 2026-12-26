@@ -1,0 +1,153 @@
+package io.github.kineks0_0.luminaweave.app
+
+import io.github.kineks0_0.luminaweave.app.plugins.*
+import io.github.kineks0_0.luminaweave.data.local.*
+import io.github.kineks0_0.luminaweave.domain.character.withInventoryPath
+import io.github.kineks0_0.luminaweave.domain.chat.*
+import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.plugins.LongTermMemory
+import io.github.kineks0_0.luminaweave.sdk.*
+import java.io.ByteArrayOutputStream
+import kotlin.test.*
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
+
+class MemoryTableTest {
+    private val first = listOf(
+        Change(null, null, "我/背包/钥匙", "item", mapOf("name" to "钥匙", "description" to "银制", "owner" to "我")),
+        Change(null, null, "我/背包/钥匙", "item", mapOf("name" to "钥匙", "description" to "铜制", "owner" to "我")),
+        Change(null, null, "场所/东码头", "place", mapOf("name" to "东码头", "traits" to "栈桥尽头有灯塔"))
+    )
+    private val handover = """{"operations":[
+        {"op":"update","id":"M1","path":"阿遥/物品/钥匙","fields":{"owner":"阿遥"}},
+        {"op":"add","table":"event","fields":{"place":"M3","people":"阿遥","summary":"交还银钥匙"}}
+    ]}"""
+    private fun changes(text: String, existing: List<Fact>) = LongTermMemory.changes(
+        Json.parseToJsonElement(text).jsonObject, existing.mapTo(mutableSetOf()) { it.id })
+
+    private suspend fun AppState.memoryChat(): Conversation {
+        val chat = harbor()
+        chats.add(chat)
+        plugins.installed.add(LongTermMemory.asPackage().copy(enabled = true))
+        plugins.native.select(chat.id, LongTermMemory.id)
+        return chat
+    }
+
+    @Test fun transferPreservesIdentityAndTheOtherBranchAndNeverBackfillsEvents() = runBlocking {
+        val state = AppState(false)
+        val chat = state.memoryChat()
+        val host = state.plugins.native
+        val log = host.log(chat)
+        val (a, b) = chat.branches
+        log.append(a.messages.take(20), first)
+        val previous = log.at(a.messages)
+        val changes = changes(handover, previous)
+        assertEquals(2, changes.size)
+        assertTrue(log.append(a.messages.take(110), changes, evidence = MemorySource(108..109), expected = previous))
+        val now = log.position(chat)
+        val old = log.position(chat, a, 109)
+        assertEquals(2, old.directory("我/背包/钥匙").size)
+        assertEquals("M1", now.directory("阿遥").single().fact.id)
+        assertEquals("铜制", now.directory("我").single().fact.fields["description"])
+        assertEquals(2, host.inventory(chat, b)!!.items.size)
+        assertEquals(1, host.inventory(chat, a)!!.items.size)
+        assertNull(host.inventory(chat, a)!!.items.single().quantity)
+        assertEquals(2, host.inventory(chat, a, 109)!!.items.size)
+        val table = now.table("event", mapOf("place" to "M3"))!!
+        assertEquals("交还银钥匙", table.rows.single().fact.fields["summary"])
+        assertEquals(109..110, table.rows.single().source)
+        assertTrue(log.position(chat, b).table("event")!!.rows.isEmpty())
+        assertEquals("阿遥", host.session(LongTermMemory, chat, a, a.messages).table("item")!!.rows.first().fact.fields["owner"])
+        assertEquals(4, log.at(a.messages).size)
+        assertTrue(changes("""{"operations":[]}""", previous).isEmpty())
+        assertTrue(changes("""{"operations":[{"op":"update","id":"M8","fields":{"owner":"别人"}}]}""", previous).isEmpty())
+    }
+
+    private fun potion(name: String, hp: Int) = Change(null, null, "我/背包/$name", "item",
+        mapOf("name" to name, "heal" to hp.toString(), "owner" to "我", "quantity" to "2"),
+        listOf(MemoryColumn("heal", "使用后恢复", "number", "HP")))
+
+    @Test fun stableColumnsSparseChangesAndPluginPermissions() = runBlocking {
+        val state = AppState(false)
+        val chat = state.memoryChat()
+        val host = state.plugins.native
+        val log = host.log(chat)
+        log.append(chat.messages.take(20), listOf(potion("小回复药", 20), potion("大回复药", 50)))
+        val table = log.position(chat).table("item")!!
+        val column = table.columns.single { it.label == "使用后恢复" }
+        assertEquals(listOf("20", "50"), table.rows.map { it.fact.fields[column.id] })
+        assertEquals("HP", column.unit)
+        assertEquals("number", column.type)
+        val old = log.position(chat, chat.active, 19)
+        assertTrue(old.table("item")!!.columns.none { it == column })
+        val collision = listOf(MemoryColumn("hp", "使用后恢复", "number", "MP"), MemoryColumn("key", "名称", "number"))
+        log.append(chat.messages.take(30), listOf(Change("M1", null, fields = mapOf(
+            "quantity" to null, "key" to "10", "hp" to "9", column.id to "25"), columns = collision)))
+        val entry = log.position(chat).table("item")!!.rows.first().fact
+        assertEquals("小回复药", entry.fields["name"])
+        assertEquals("我", entry.fields["owner"])
+        assertEquals("25", entry.fields[column.id])
+        assertNull(entry.fields["quantity"])
+        assertEquals(table.columns, log.position(chat).table("item")!!.columns)
+        assertTrue("25HP" in chat.promptPlan(input = "我有回复药吗？").compose().parts.single { it.purpose == io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose.Recall }.text)
+        val context = PluginContext(chat)
+        val plugin = PluginPackage("""{"id":"app.test","name":"记忆","sdk":1,"entry":"main.js","version":"1",
+            "declarations":[{"name":"memory.read","purpose":"查表"}]}""", "host.onActivate(() => {})")
+        val request = """JSON.stringify(host.readMemoryTable({table:'item', where:{name:'小回复药'}}))"""
+        val result = Json.parseToJsonElement(plugin.runScript("读表", request, context)).jsonObject
+        val row = result.getValue("rows").jsonArray.single().jsonObject
+        assertEquals(25.0, row.getValue("fields").jsonObject.getValue(column.id).jsonPrimitive.double)
+        assertFails { plugin.copy(manifest = plugin.manifest.replace("memory.read", "message.read")).runScript("读表", request, context) }
+        assertTrue(LongTermMemory.fields(host.session(LongTermMemory, chat, chat.active, chat.messages), "").single()
+            .instruction.contains(column.id))
+    }
+
+    @Test fun explicitInventoryMappingSurvivesCardRoundTripAndAnEmptyListWins() = runBlocking {
+        val state = AppState(false)
+        val chat = state.memoryChat()
+        val host = state.plugins.native
+        host.log(chat).append(chat.messages.take(20), first)
+        val mapped = chat.role.withInventoryPath(listOf("主角", "行囊"))
+        chat.role = readCharacterCard(CharacterExport(mapped).json()).role
+        assertEquals(listOf("主角", "行囊"), chat.role.inventoryPath)
+        fun frame(data: String) = Json.parseToJsonElement("""{"主角":{"行囊":$data},"商店":{"货架":{"药品":8}}}""").jsonObject
+        chat.active.tavernFrames = TavernFrames(stats = mapOf(
+            chat.messages[19].variableKey to frame("""{"怀表":1}"""),
+            chat.messages.last().variableKey to frame("{}")))
+        assertTrue(host.inventory(chat)!!.mapped)
+        assertTrue(host.inventory(chat)!!.items.isEmpty())
+        assertEquals("怀表", host.inventory(chat, at = 20)!!.items.single().name)
+        chat.role = chat.role.withInventoryPath(emptyList())
+        assertEquals(2, host.inventory(chat)!!.items.size)
+    }
+
+    @Test fun extensionFieldsAndPathReplayAfterSingleChatRestore() = withEmptyDatabase { path ->
+        val out = ByteArrayOutputStream()
+        val store = ChatStore(path)
+        val app = AppState(false, store)
+        try {
+            app.restore()
+            val chat = app.harbor()
+            store.insert(listOf(chat))
+            val log = app.plugins.native.log(chat)
+            log.append(chat.messages.take(20), first + potion("药品", 50))
+            log.append(chat.messages.take(110), changes(handover, log.at(chat.messages)))
+            val selection = mapOf(BackupGroup.Chats to mapOf(chat.id.toString() to chat.title))
+            assertTrue(app.exportData(selection, out, singleChat = true))
+        } finally {
+            store.closeAfter(app)
+        }
+        val backup = DataBackup { out.toByteArray().inputStream() }
+        reopen("$path.copy") { assertTrue(it.importData(backup, backup.options, singleChat = true)) }
+        for (file in listOf(path, "$path.copy")) reopen(file) { state ->
+            val chat = state.chats.single { it.title == "东码头" }
+            assertTrue(state.loadHistory(chat))
+            val log = state.plugins.native.log(chat)
+            val table = log.position(chat).table("item")!!
+            val hp = table.columns.single { it.unit == "HP" }
+            assertEquals("50", table.rows.last().fact.fields[hp.id])
+            assertEquals(1, log.position(chat).directory("阿遥").size)
+            assertEquals(2, log.position(chat, chat.branches.last()).directory("我/背包/钥匙").size)
+        }
+    }
+}

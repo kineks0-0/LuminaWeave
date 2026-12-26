@@ -11,6 +11,7 @@ internal const val FillDraft = "draft.fill"
 internal const val EditEvents = "message.edited"
 internal const val ReadMessage = "message.read"
 internal const val GenerateSummaries = "summary.generate"
+internal const val ReadMemory = "memory.read"
 internal const val WriteExtension = "extension.write"
 internal const val ComposePrompt = "prompt.compose"
 internal const val RequestDecision = "model.decide"
@@ -28,6 +29,7 @@ internal val PluginPermissions = mapOf(
     EditEvents to "订阅消息编辑事件",
     ReadMessage to "读取消息正文",
     GenerateSummaries to "按需生成消息摘要（可能产生费用）",
+    ReadMemory to "读取会话记忆",
     WriteExtension to "写入插件自身数据",
     ReadRoles to "读取角色名称与封面",
     TavernSend to "点击酒馆按钮发送消息或请求生成",

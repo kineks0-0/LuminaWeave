@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
+import io.github.kineks0_0.luminaweave.domain.character.withInventoryPath
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.ui.art.CharacterArt
 import io.github.kineks0_0.luminaweave.ui.components.inputBackground
@@ -146,7 +147,11 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
                 val fields = listOf(
                     TextFieldDraft("性格", role.personality) { change { d -> d.copy(role = d.role.copy(personality = it)) } },
                     TextFieldDraft("场景", role.scenario) { change { d -> d.copy(role = d.role.copy(scenario = it)) } },
-                    TextFieldDraft("示例对话", role.examples) { change { d -> d.copy(role = d.role.copy(examples = it)) } }
+                    TextFieldDraft("示例对话", role.examples) { change { d -> d.copy(role = d.role.copy(examples = it)) } },
+                    TextFieldDraft("MVU 物品路径", role.inventoryPath.joinToString("/")) { value ->
+                        val path = value.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+                        change { it.copy(role = it.role.withInventoryPath(path)) }
+                    }
                 )
                 for (item in fields) {
                     Row(Modifier.fillMaxWidth().clickable { field = item }.padding(vertical = RowPadding),

@@ -10,6 +10,7 @@ interface NativePlugin {
     val required: Set<String> get() = emptySet()
     val optional: Set<String> get() = emptySet()
     val canGenerateSummaries: Boolean get() = false
+    val canReadMemory: Boolean get() = false
 
     @Composable fun Settings(storage: PluginStorage) {}
     @Composable fun Panel(session: PluginSession) {}
@@ -51,6 +52,7 @@ interface PluginSession {
     fun message(index: Int, stage: MessageStage): Message = message(index)
     fun context(recent: Int = size): List<ContextMessage> = emptyList()
     suspend fun generateSummaries(recent: Int) = context(recent)
+    fun table(id: String, at: Int = size, where: Map<String, String> = emptyMap()): MemoryTable? = null
 }
 
 interface ChatPlugin : NativePlugin {

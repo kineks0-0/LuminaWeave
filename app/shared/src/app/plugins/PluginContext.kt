@@ -13,6 +13,47 @@ internal class PluginContext(
 ) {
     private val input by lazy { chat.messageContext(path, branch) }
 
+    fun table(options: JsonObject): JsonObject? {
+        val host = chat.replyExtensions as? NativeHost ?: return null
+        if (host.provider(chat) == null) return null
+        val id = options.getValue("table").jsonPrimitive.content
+        val at = options["at"]?.jsonPrimitive?.int ?: path.size
+        require(at in 0..path.size)
+        val log = host.log(chat)
+        val where = options["where"]?.jsonObject.orEmpty().mapValues { it.value.jsonPrimitive.content }
+        val table = log.position(chat, branch, at).table(id, where) ?: return null
+        val allowed = if (model) log.available(input).toSet() else null
+        return buildJsonObject {
+            put("id", table.id)
+            put("label", table.label)
+            putJsonArray("columns") {
+                for (column in table.columns) addJsonObject {
+                    put("id", column.id)
+                    put("label", column.label)
+                    put("type", column.type)
+                    put("unit", column.unit)
+                }
+            }
+            putJsonArray("rows") {
+                for ((fact, recordedAt, source) in table.rows) {
+                    if (allowed != null && fact !in allowed) continue
+                    addJsonObject {
+                        put("id", fact.id)
+                        put("path", fact.path)
+                        put("recordedAt", recordedAt)
+                        if (source != null) putJsonArray("source") { add(source.first); add(source.last) }
+                        putJsonObject("fields") {
+                            for ((key, value) in fact.fields) {
+                                val column = table.columns.first { it.id == key }
+                                if (column.type == "number") put(key, value.toDouble()) else put(key, value)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun read(options: JsonObject): JsonArray {
         val recent = options["recent"]?.jsonPrimitive?.int ?: path.size
         val stage = options["stage"]?.jsonPrimitive?.content?.let { name ->

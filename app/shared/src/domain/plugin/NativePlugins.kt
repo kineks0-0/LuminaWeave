@@ -50,6 +50,7 @@ internal fun NativePlugin.asPackage(): PluginPackage {
             }
             if (this@asPackage is HomePlugin) declare(ReadRoles) else declare(ReadMessage)
             if (canGenerateSummaries) declare(GenerateSummaries)
+            if (canReadMemory) declare(ReadMemory)
             if (this@asPackage is MarkdownBlockPlugin) {
                 declare(RequestModel)
                 declare(FillDraft)

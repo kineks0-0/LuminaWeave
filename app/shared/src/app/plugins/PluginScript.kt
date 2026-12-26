@@ -23,6 +23,10 @@ internal suspend fun PluginPackage.runScript(
             PluginLog.write(source, args[1].toString(), args[0].toString())
             null
         }
+        if (allows(ReadMemory)) js.function("readSessionTable") { args ->
+            val options = Json.parseToJsonElement(args.single() as String).jsonObject
+            context?.table(options)?.toString() ?: "null"
+        }
         if (allows(ReadMessage)) js.function("readSessionMessages") { args ->
             val options = Json.parseToJsonElement(args.single() as String).jsonObject
             context?.read(options)?.toString() ?: "[]"
@@ -38,6 +42,10 @@ internal suspend fun PluginPackage.runScript(
                 let edited, session, activate, render, compose, result, pages, replyCompleted, imageResult, decisionResult
                 globalThis.host = {
                     hasPermission: name => hasPluginPermission(name),
+                    readMemoryTable: options => {
+                        if (typeof readSessionTable !== "function") throw new Error("未获准读取会话记忆。")
+                        return JSON.parse(readSessionTable(JSON.stringify(options)))
+                    },
                     readMessages: (options = {}) => {
                         if (typeof readSessionMessages !== "function") throw new Error("未获准读取消息正文。")
                         return JSON.parse(readSessionMessages(JSON.stringify(options)))

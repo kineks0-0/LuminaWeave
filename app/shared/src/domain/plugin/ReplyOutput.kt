@@ -52,6 +52,16 @@ internal fun List<FieldRequest>.instructions(body: Boolean) = buildString {
     fun FieldRequest.output() = if (body) declaration else field
     fun FieldRequest.tag() = """<lw-plugin id="$id">"""
     val tags = mutableListOf<String>()
+    if (!body && this@instructions.size == 1) {
+        val request = this@instructions.single()
+        appendLine("仅分析给定对话，按示例输出一个数据块。")
+        appendLine("1. ${request.tag()}：${request.field.structure}")
+        appendLine(request.field.instruction)
+        if (request.reminder.isNotBlank()) appendLine("待核实：${request.reminder}")
+        appendLine("完整输出示例")
+        append("${request.tag()}${request.field.example}</lw-plugin>")
+        return@buildString
+    }
     if (!body) appendLine("仅分析给定对话，直接输出插件数据，不续写或复述正文。")
     appendLine("## 格式要求")
     appendLine()
@@ -85,7 +95,10 @@ internal fun List<FieldRequest>.instructions(body: Boolean) = buildString {
     for (request in this@instructions) appendLine("${request.tag()}${request.output().example}</lw-plugin>")
 }.trimEnd()
 
-internal fun List<Fact>.context() = if (isEmpty()) "" else joinToString("\n", prefix = "长期记忆\n") { "[${it.id}] ${it.content}" }
+internal fun List<Fact>.context() = if (isEmpty()) "" else joinToString("\n", prefix = "长期记忆\n") {
+    val address = listOfNotNull(it.table, it.path.ifBlank { null }).joinToString(" ")
+    "[${it.id}] " + (if (address.isBlank()) "" else "$address ") + it.content
+}
 
 internal data class ModelTask(val request: FieldRequest, val context: List<PromptPart>, val range: IntRange = IntRange.EMPTY) {
     fun compatible(other: ModelTask): Boolean {

@@ -44,6 +44,11 @@ internal class NativeHost(
             Message(it.id, it.contentRevision, it.fromUser, source.text(index, stage), it.pluginFields(plugin.id))
         }
         override fun context(recent: Int) = chat.messageContext(branch.messages.take(size), branch).recent(recent)
+        private val position by lazy { log(chat).position(chat, branch, size) }
+        override fun table(id: String, at: Int, where: Map<String, String>): MemoryTable? {
+            if (!plugin.canReadMemory || plugin.id !in plugins.enabledNative(chat) || provider(chat) == null || at !in 0..size) return null
+            return (if (at == size) position else log(chat).position(chat, branch, at)).table(id, where)
+        }
         override suspend fun generateSummaries(recent: Int) = chat.memory.messages.generate(branch, path, recent) {
             plugin.canGenerateSummaries && plugin.id in plugins.enabledNative(chat)
         }
@@ -83,7 +88,7 @@ internal class NativeHost(
 
     override fun lookup(chat: Conversation, branch: Branch, path: List<ChatMessage>, terms: Set<String>): List<Fact> {
         val memory = provider(chat) ?: return emptyList()
-        val matches = log(chat).available(chat.messageContext(path, branch)).filter { fact -> terms.any { fact.content.contains(it, ignoreCase = true) } }
+        val matches = log(chat).available(chat.messageContext(path, branch)).filter { fact -> terms.any { fact.content.contains(it, ignoreCase = true) || fact.path.contains(it, ignoreCase = true) } }
         return memory.recall(session(memory, chat, branch, path), matches, terms.joinToString(" "))
     }
 
@@ -176,7 +181,11 @@ internal class NativeHost(
             val value = runCatching { plugin.receive(request.field, data) }.getOrNull() ?: return false
             if (plugin is MemoryPlugin) {
                 val visible = request.facts.mapTo(mutableSetOf()) { it.id }
-                val changes = plugin.changes(value, visible).filter { it.id == null || it.id in visible }
+                val changes = plugin.changes(value, visible).filter { it.id == null || it.id in visible }.map { change ->
+                    val table = request.facts.find { it.id == change.id }?.table ?: change.table
+                    if (table != "item" || chat.role.inventoryPath.isEmpty()) change else
+                        change.copy(fields = change.fields - setOf("quantity", "owner", "status"), table = table.takeUnless { change.forget })
+                }
                 val progress = if (request.timing == Timing.Periodic)
                     NativeRow(chat.id, plugin.id, batchKey(request, source), source.contentRevision.toString()) else null
                 val evidence = context.source(range)
@@ -296,7 +305,8 @@ internal class NativeHost(
                             continue
                         }
                         val before = path.subList(0, start)
-                        val facts = plugin.recall(session(plugin, chat, branch, before), memory.available(chat.messageContext(before, branch)), context.compact(start))
+                        val query = (start until minOf(start + interval, path.size)).joinToString("\n") { context.compact(it) }
+                        val facts = plugin.recall(session(plugin, chat, branch, before), memory.available(chat.messageContext(before, branch)), query)
                         val batch = withContext(Dispatchers.Default) { request.copy(facts = facts).batch(context.modelPath, start) }
                         if (batch == null) {
                             val hint = "第 ${start + 1} 条消息超出独立模型输入上限，已跳过该条记忆提取"
