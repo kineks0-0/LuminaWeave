@@ -1,6 +1,9 @@
 package io.github.kineks0_0.luminaweave.domain.prompt
 
 import io.github.kineks0_0.luminaweave.domain.worldbook.BookPosition
+import io.github.kineks0_0.luminaweave.domain.llm.countInput
+
+internal const val RelatedEvents = "相关往事"
 
 /** 每次合成独立保留组件结果。派生仅共享标记为复用的片段，不修改原组合。 */
 internal class PromptComposition(
@@ -56,7 +59,20 @@ internal class PromptComposition(
                 traces.add(trace.copy(position = trace.position?.plus(offset)))
             }
         }
-        return assemble(parts, traces.orEmpty())
+        val result = assemble(parts, traces.orEmpty())
+        val model = input.scan.model ?: return result
+        if (input.local?.output?.excerpts.isNullOrEmpty()) return result
+        val index = result.parts.indexOfFirst { it.purpose == PromptPurpose.Recall && it.source == RelatedEvents }
+        if (index < 0 || countInput(model, result.parts).total < model.inputLimit) return result
+        // 补入的往事不挤占原有历史，也不单独触发压缩。
+        return result.copy(parts = result.parts.filterIndexed { i, _ -> i != index }, traces = result.traces.map { trace ->
+            val position = trace.position
+            when {
+                position == null || position < index -> trace
+                position == index -> trace.copy(position = null, reason = "输入预算不足")
+                else -> trace.copy(position = position - 1)
+            }
+        })
     }
 }
 

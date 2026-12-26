@@ -118,7 +118,12 @@ internal fun Transcript(
     val jumpThresholdPx = with(density) { JumpThreshold.roundToPx() }
     val headerHeightPx = with(density) { TouchTarget.roundToPx() }
 
-    val summaries = chat.active.summaries.groupBy { it.at }
+    val summaries by remember(chat) {
+        derivedStateOf {
+            if (chat.active.summaries.isEmpty()) emptyMap()
+            else chat.memory.history().selected.groupBy { it.at }
+        }
+    }
     val compression = chat.active.compression
 
     var autoFollow by remember(chat.active) { mutableStateOf(initialMessageId == null) }

@@ -128,6 +128,7 @@ internal class ConversationMemory(
                 throw e
             }
         }
+        branch.memoryError = null
         branch.compression = work
         chat.trackModelTask(work.result)
         work.result.start()
@@ -143,6 +144,7 @@ internal class ConversationMemory(
     private suspend fun organize(branch: Branch, at: Int, action: suspend SummaryBatch.() -> Unit): Boolean = coroutineScope {
         val config = model ?: return@coroutineScope false
         if (branch.organizing != null || branch.compression?.result?.isActive == true) return@coroutineScope false
+        branch.memoryError = null
         branch.organizing = coroutineContext.job
         chat.trackModelTask(coroutineContext.job)
         try {
@@ -151,7 +153,7 @@ internal class ConversationMemory(
             batch.save()
             true
         } catch (e: ChatFailure) {
-            chat.notice = e.hint
+            branch.memoryError = e.hint
             false
         } finally {
             branch.organizing = null

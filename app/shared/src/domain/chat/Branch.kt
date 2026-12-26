@@ -47,6 +47,7 @@ internal class Branch(
     val summaries = mutableStateListOf<MemorySummary>()
     var compression by mutableStateOf<Compression?>(null)
     var organizing by mutableStateOf<Job?>(null)
+    var memoryError by mutableStateOf<String?>(null)
     var analysis by mutableStateOf<Job?>(null)
     var analysisPreview by mutableStateOf<MvuPreview?>(null)
     var analysisError by mutableStateOf<String?>(null)

@@ -17,6 +17,14 @@
 
 `Settings` 可在插件详情中提供设置，`Panel` 可在会话插件页提供操作。会话通过 `PluginSession.message(index)` 读取本次路径，旧消息按需加载。会话私有数据用 `session.storage`，插件全局数据用 `Settings` 收到的存储。只把可重建的数据交给 `storage.cache`。缓存标识与输入键必须同时匹配，输入键应包含算法版本和实际依赖的输入。消息渲染和插件快照共用 8 MiB、512 条的容量上限。
 
+## 消息与会话记忆
+
+`session.message(index)` 供本地界面读取原文，下标从 0 开始。`message(index, stage)` 可选 `MessageStage.Raw`、`Expanded`、`Display`、`Prompt` 或 `Compact`。展开变量、界面显示与模型输入各有用途。发给模型的上下文使用 `Prompt` 或 `Compact`。精简版在提示词过滤之后处理已执行的变量指令、卡片和插件内容块。
+
+`session.context(recent = 6)` 只读最近的可用消息，有单条摘要时返回摘要，缺少时返回精简正文。用 `summarized` 区分。需要主动补齐时声明 `override val canGenerateSummaries = true`，在挂起函数中显式调用 `session.generateSummaries(6)`。宿主会按模型容量分批，仅生成缺项，调用可能计费。
+
+启用的插件声明 `override val canReadMemory = true` 后，可用 `session.table("event", at = session.size, where = mapOf("place" to placeId))` 查询当前分支的事件。位置是从分支起点计算的消息条数，默认截至本次路径末尾。表格不可用时返回 `null`。按稳定的行 ID、列 ID 读取，使用 `columns` 获取扩展列名、类型和单位。场所、事件、物品分别使用 `place`、`event`、`item`。事件的 `place` 字段引用场所行 ID。
+
 ## 输出与独立请求
 
 `OutputPlugin.fields(session, input)` 声明本轮字段，返回空列表即跳过。声明过程也会用于提示词预览，保持无副作用。`receive` 只接收自己的 JSON 对象，返回值随消息正文版本保存，返回 null 跳过。正常完成时通过 `completed` 通知插件。回看历史直接读取保存的数据。

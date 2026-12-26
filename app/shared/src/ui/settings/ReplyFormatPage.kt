@@ -13,7 +13,6 @@ import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.sdk.*
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
-import io.github.kineks0_0.luminaweave.ui.chat.panels.MemoryEntries
 
 @Composable
 internal fun ReplyFormatPage(state: AppState, preset: PromptPreset, back: () -> Unit, update: (PromptSettings) -> Unit) {
@@ -113,8 +112,5 @@ internal fun MemoryPanel(state: AppState) {
     }
     val provider = host.provider(chat) ?: return
     provider.Panel(host.session(provider, chat, chat.active, chat.messages.toList()))
-    val position = host.log(chat).position(chat)
-    var expanded by remember { mutableStateOf(false) }
-    TextButton({ expanded = !expanded }) { Text("${provider.name} · ${position.entries.size} 条") }
-    if (expanded) MemoryEntries(state)
+    PanelRow(AppIcons.ListChecks, "会话记忆") { state.showMemory() }
 }

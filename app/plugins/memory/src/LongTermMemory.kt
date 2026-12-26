@@ -11,7 +11,7 @@ object LongTermMemory : MemoryPlugin {
         buildJsonObject { put("extract", false) }, structure = "输出一个 JSON 对象，extract 为布尔值。")
 
     override fun fields() = listOf(OutputField(
-        "仅据新剧情更新。op 用 add、update 或 delete，后两者给已有 id。path 可分层。同名不等于同一物。普通记忆填 content；表格填 table 和 fields，缺省保留，null 清空。place(name,area,traits) 复用地点，event(time,place,people,summary) 每件要事一行，place 填地点 ID，item(name,owner,status,quantity,description) 持有者用我或人名。新属性可附 columns 如 [{\"id\":\"heal\",\"label\":\"使用后恢复\",\"type\":\"number\",\"unit\":\"HP\"}]。",
+        "仅据新剧情更新。op 用 add、update 或 delete，后两者给已有 id。path 可分层。同名不等于同一物。普通记忆填 content；表格填 table 和 fields，缺省保留，null 清空。转场才更新 我/当前位置，填地点名。place(name,area,traits) 复用，event(time,place,people,summary) 每件要事一行，place 填地点 ID，新地点先新增再填本批唯一地点名。item(name,owner,status,quantity,description) 持有者用我或人名。新属性可附 columns 如 [{\"id\":\"heal\",\"label\":\"使用后恢复\",\"type\":\"number\",\"unit\":\"HP\"}]。",
         buildJsonObject { putJsonArray("operations") { addJsonObject { put("op", "add"); put("content", "约好周六看烟花") } } },
         structure = "输出一个 JSON 对象，operations 是记忆操作数组，无变化时返回空数组。"))
 
@@ -27,9 +27,16 @@ object LongTermMemory : MemoryPlugin {
 
     override fun recall(session: PluginSession, facts: List<Fact>, query: String): List<Fact> {
         val terms = query.windowed(2).filter { it.all(Char::isLetterOrDigit) }.distinct()
-        return facts.asReversed().sortedByDescending { fact ->
-            terms.count { it in fact.path || it in fact.content }
-        }.take(24)
+        val places = facts.filter { it.table == "place" && it.fields["name"]?.let(query::contains) == true }
+            .mapTo(mutableSetOf()) { it.id }
+        val scored = facts.asReversed().map { fact ->
+            val matches = terms.count { it in fact.path || it in fact.content }
+            val local = fact.table == "event" && fact.fields["place"] in places
+            fact to (matches + if (local) 1 else 0)
+        }
+        val related = scored.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
+        val recent = facts.asReversed().filter { it.table != "event" }.take(4)
+        return (related + recent).distinctBy { it.id }.take(24)
     }
 
     override fun receive(field: OutputField, data: JsonObject) = data.takeIf { it["operations"] is JsonArray }

@@ -1,6 +1,7 @@
 /** LuminaWeave SDK 1。用于编辑器提示，运行时由 QuickJS 提供 host。 */
 declare namespace Lumina {
   type Permission = "message.edited" | "message.read" | "extension.write" | "role.list"
+    | "summary.generate" | "memory.read"
     | "draft.fill" | "prompt.compose" | "model.request" | "model.decide" | "reply.completed" | "image.generate"
   type Slot = "home" | "reply" | "chat"
   type Reason = "activate" | "open" | "manual"
@@ -24,7 +25,29 @@ declare namespace Lumina {
       format?: string
       extension?: boolean
     }
+    compact?: { mode: "keep" | "omit" } | { mode: "replace"; text: string }
     requests?: Record<string, string>
+  }
+
+  type MessageStage = "raw" | "expanded" | "display" | "prompt" | "compact"
+  interface ContextMessage {
+    id: number
+    revision: number
+    fromUser: boolean
+    text: string
+    summarized?: boolean
+  }
+  interface MemoryTable {
+    id: string
+    label: string
+    columns: { id: string; label: string; type: string; unit: string }[]
+    rows: {
+      id: string
+      path: string
+      recordedAt: number
+      source?: [number, number]
+      fields: Record<string, string | number>
+    }[]
   }
 
   interface Edit {
@@ -83,7 +106,7 @@ declare namespace Lumina {
   }
   type Plan =
     | { base: "empty"; regex_scripts?: RegexScript[]; components: Component[] }
-    | { base: "chat"; recent?: number; regex_scripts?: RegexScript[]; components: (Component | { type: "base" })[] }
+    | { base: "chat"; recent?: number; stage?: "prompt" | "compact"; regex_scripts?: RegexScript[]; components: (Component | { type: "base" })[] }
 
   interface CompletedReply {
     messageId: number
@@ -121,6 +144,11 @@ declare namespace Lumina {
     generateImage(request: { prompt: string; referenceIds?: string[]; sourceImageId?: string }): string
     onImageResult(fn: (result: ImageResult) => Awaitable<void>): void
     hasPermission(name: Permission): boolean
+    /** 本地读取默认精简正文。模型回调仅可用 prompt 或 compact。 */
+    readMessages(options?: { recent?: number; stage?: MessageStage; summaries?: boolean }): ContextMessage[]
+    /** 在 onReplyCompleted 中显式请求补齐缺少的摘要，结果在后续读取时可用。 */
+    requestSummaries(options: { recent: number }): void
+    readMemoryTable(options: { table: string; at?: number; where?: Record<string, string | number> }): MemoryTable | null
     onActivate(fn: () => Awaitable<void>): void
     onSession(fn: (session: Session) => Awaitable<void>): void
     onMessageEdited(fn: (event: EditedMessage) => Awaitable<void | boolean>): void

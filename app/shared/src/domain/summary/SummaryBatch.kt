@@ -77,11 +77,13 @@ internal class SummaryBatch(
             }
             val updated = if (record.kind == SummaryKind.Merge) merge(inputs) else {
                 val cumulative = record.kind == SummaryKind.Cumulative
-                val previous = inputs.joinToString("\n") { if (cumulative) it.text else "此前对话摘要\n${it.text}" }
+                val previous = if (cumulative) inputs.joinToString("\n") { it.text } else ""
+                val earlier = if (cumulative) emptyList() else inputs.map { it.part }
                 val messages = read.map { context.modelPath[it] }.filter { it.text.isNotBlank() }
                 val prompts = if (cumulative && instructions.any { it.text == DefaultCompressionInstruction })
                     listOf(PromptPart("user", CumulativeCompressionInstruction, "压缩指令")) else instructions
-                val task = SummaryTask(SummaryInput(previous, messages, prompts, reference = context.reference(reference)), model)
+                val task = SummaryTask(SummaryInput(previous, messages, prompts,
+                    reference = context.reference(reference), earlier = earlier), model)
                 val text = generate(task)
                 record.copy(version = next, at = at, text = text, stale = false, manual = false,
                     baseVersion = if (cumulative) inputs.lastOrNull()?.version else null,

@@ -28,6 +28,7 @@ import io.github.kineks0_0.luminaweave.domain.regex.ScriptOwner
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
+import io.github.kineks0_0.luminaweave.domain.summary.RecompressionPlan
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryPageSize
 import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
@@ -1169,11 +1170,24 @@ internal class AppState(
 
     fun compress(keep: Int) = current.compress(viewModelScope, keep)
 
-    fun regenerateSummary() {
+    var memoryMessage: Int? = null
+        private set
+
+    fun showMemory(message: Int? = null) {
+        memoryMessage = message
+        panel = Panel.Memory
+    }
+
+    fun recompress(plan: RecompressionPlan) {
         val chat = current
-        val currentSummary = chat.summary ?: return
-        val plan = chat.memory.history().plan(setOf(currentSummary.version))
         viewModelScope.launch { chat.memory.recompress(plan) }
+    }
+
+    fun generateOverview() {
+        val chat = current
+        val branch = chat.active
+        val at = chat.messages.size
+        viewModelScope.launch { chat.memory.generateOverview(branch, at) }
     }
 
     fun selectPersona(item: LibraryItem, asDefault: Boolean = false) {

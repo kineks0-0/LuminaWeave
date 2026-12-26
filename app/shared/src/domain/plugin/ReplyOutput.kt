@@ -32,16 +32,17 @@ internal data class FieldRequest(
 }
 
 internal data class ReplyOutput(
-    val fields: List<FieldRequest> = emptyList(), val recall: String = "",
+    val fields: List<FieldRequest> = emptyList(), val recalled: List<Fact> = emptyList(),
     val listeners: List<OutputPlugin> = emptyList(), val preset: String = "",
-    val summaryRange: IntRange? = null
+    val summaryRange: IntRange? = null, val excerpts: List<String> = emptyList()
 ) {
+    val recall = recalled.context()
     val main = fields.filter { it.main }
     val format = main.takeIf { it.isNotEmpty() }?.instructions(true).orEmpty()
 }
 
 internal interface ReplyExtensions {
-    fun lookup(chat: Conversation, branch: Branch, path: List<ChatMessage>, terms: Set<String>): List<Fact>
+    fun lookup(chat: Conversation, branch: Branch, path: List<ChatMessage>, terms: Set<String>, turn: String = ""): List<Fact>
     fun plan(chat: Conversation, branch: Branch, path: List<ChatMessage>, query: String, preset: String,
              summary: Boolean = false, assistance: ChatAssistance? = null, includeUI: Boolean = false,
              history: SummaryHistory? = null): ReplyOutput

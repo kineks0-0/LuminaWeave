@@ -26,8 +26,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
-internal fun rememberTabPagerState(pageCount: Int): TabPagerState {
-    val pager = rememberPagerState { pageCount }
+internal fun rememberTabPagerState(pageCount: Int, initialPage: Int = 0): TabPagerState {
+    val pager = rememberPagerState(initialPage = initialPage) { pageCount }
     return remember(pager) { TabPagerState(pager) }
 }
 

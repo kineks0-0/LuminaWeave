@@ -80,7 +80,7 @@ private fun ChatSheet(
 ) {
     val transition = updateTransition(panel)
     val expansion = rememberSheetExpansion(sheet)
-    val handle = expansion.takeIf { panel == Panel.Model || panel == Panel.Preview }
+    val handle = expansion.takeIf { panel == Panel.Model || panel == Panel.Preview || panel == Panel.Memory }
     var full by remember(panel) { mutableStateOf(false) }
     val progress by animateFloatAsState(if (full) 1f else 0f, motionTween(TransitionMillis))
     val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
@@ -131,7 +131,7 @@ private fun ChatSheet(
                     state.selectPredictionModel(it)
                     go(Panel.Prediction)
                 }
-                Panel.Memory -> MemoryPanel(state, go)
+                Panel.Memory -> MemoryPanel(state, go, pageBack)
                 Panel.Usage -> UsagePanel(state, go)
                 Panel.Service -> ServiceForm(state, back = pageBack) { go(null) }
                 Panel.Persona -> PersonaPicker(state, go)
@@ -200,6 +200,10 @@ private fun Transition<Panel>.ChatSheetPages(
 ) {
     val sizeSpec = motionTween<IntSize>(TransitionMillis)
     FadeThrough(Modifier.fillMaxWidth(), sizeTransform = SizeTransform { _, _ -> sizeSpec }) { page ->
+        if (page == Panel.Memory) {
+            Box(Modifier.fillMaxWidth().height(expansion.contentHeight()).nestedScroll(expansion)) { content(page) }
+            return@FadeThrough
+        }
         if (page == Panel.Preview) {
             // 标题和空白区也能拖动弹窗，键盘弹出时保持顶部对齐。
             val drag = if (fullProgress == 0f) Modifier.nestedScroll(expansion)

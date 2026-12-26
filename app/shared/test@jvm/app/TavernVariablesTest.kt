@@ -16,13 +16,17 @@ class TavernVariablesTest {
     fun branchStateSurvivesEditsAndRestartWithoutCountingPreviews() = withDatabase { path ->
         var reply = "爬坡。{{addvar::体力::-2}}还剩{{getvar::体力}}。"
         val calls = mutableListOf<List<PromptPart>>()
+        val compressions = mutableListOf<List<PromptPart>>()
         val client = object : ChatClient {
             override suspend fun models(service: ChatService) = emptyList<ListedModel>()
             override suspend fun stream(service: ChatService, model: ChatModel, parts: List<PromptPart>,
                 retries: Int, onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?,
                 onReasoning: ((String) -> Unit)?): Int? {
                 onSent()
-                if (parts.any { it.purpose == PromptPurpose.Turn }) {
+                if (parts.any { it.source == "压缩指令" }) {
+                    compressions.add(parts)
+                    onText("山路行程")
+                } else if (parts.any { it.purpose == PromptPurpose.Turn }) {
                     calls.add(parts)
                     reply.chunked(3).forEach(onText)
                 } else onText("山路行程")
@@ -54,7 +58,11 @@ class TavernVariablesTest {
                 val preview = chat.preview.parts
                 chat.send(this)
                 withTimeout(5000) { while (chat.busy) delay(10) }
+                chat.active.backgroundCheck?.join()
+                chat.active.compression?.result?.await()
                 assertEquals(preview, calls.single())
+                assertEquals(preview, compressions.single().dropLast(1))
+                assertEquals("山路行程", chat.summary?.text)
                 val first = chat.active
                 val message = chat.messages.last()
                 assertEquals(reply, message.text)

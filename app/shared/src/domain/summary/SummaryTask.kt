@@ -23,7 +23,8 @@ internal data class SummaryInput(
     val instructions: List<PromptPart> = CompressionPreset().instructions(),
     val snapshot: List<PromptPart> = emptyList(),
     val extract: Boolean = false,
-    val reference: String = ""
+    val reference: String = "",
+    val earlier: List<PromptPart> = emptyList()
 )
 
 /** 截取主请求，保留原有顺序。保留区触发的世界书可能位于首条历史消息之前。 */
@@ -115,7 +116,7 @@ internal class SummaryTask(val input: SummaryInput, val model: ChatModel) {
         if (input.reference.isEmpty() || progress != Cursor(0, 0)) return Batch(parts, next)
         val index = parts.size - input.instructions.size
         val request = parts.toMutableList()
-        request[index] = parts[index].copy(text = input.reference + "\n\n" + parts[index].text)
+        request.add(index, PromptPart("user", input.reference, "相邻原文"))
         if (countInput(model, request).total > model.inputLimit) return Batch(parts, next)
         usedReference = true
         return Batch(request, next)
@@ -132,6 +133,7 @@ internal class SummaryTask(val input: SummaryInput, val model: ChatModel) {
         }
         // 快照不可用或整轮放不下时，只按基础摘要和待压缩原文分批。
         val parts = mutableListOf<PromptPart>()
+        if (progress == Cursor(0, 0)) parts.addAll(input.earlier)
         if (summary.isNotEmpty()) parts.add(PromptPart("user", "已有摘要\n$summary"))
         var space = model.inputLimit - countInput(model, parts + input.instructions).total
         val envelope = countInput(model, emptyList()).total

@@ -173,7 +173,9 @@ flowchart TD
 
 同一份预设还分别维护记忆压缩、空框预测和输入后预测的指令。记忆压缩可以引用已发送的请求，输入预测则从近期对话和草稿构造新请求。
 
-- **记忆压缩**　开启快照复用时，[ConversationMemory](../app/shared/src/domain/summary/ConversationMemory.kt) 检查上次请求的分支、预设、服务地址和模型。范围匹配且预算允许时，[SummaryTask](../app/shared/src/domain/summary/SummaryTask.kt) 取适用的快照片段并追加压缩指令，否则用已有摘要和待压缩的消息分批生成。摘要写回发起任务的分支，原始消息仍可回看。
+- **消息正文**　[MessageContext](../app/shared/src/domain/chat/MessageContext.kt) 按当前分支的可见路径计算正则深度。主聊天保留可发送的完整历史。辅助任务和记忆整理可在过滤后精简扩展内容。[单条摘要](../app/shared/src/domain/summary/MessageSummaries.kt)由授权插件显式申请，普通读取只使用匹配当前正文的结果。
+- **记忆压缩**　[ConversationMemory](../app/shared/src/domain/summary/ConversationMemory.kt) 默认追加阶段摘要，超过预算时合并早期阶段。开启快照复用时，核对分支、预设、服务、模型、摘要版本和可发送正文。[SummaryTask](../app/shared/src/domain/summary/SummaryTask.kt) 在预算内复用相符的快照片段，也可按原文分批生成。相邻原文只供参考，不计入新增范围。
+- **溯源与重压**　[SummaryHistory](../app/shared/src/domain/summary/SummaryHistory.kt) 依据阅读位置、正文过滤结果和实际版本依赖选取摘要。重压预览和执行共用同一份计划。[SummaryBatch](../app/shared/src/domain/summary/SummaryBatch.kt) 将阶段及其依赖结果一次写回原分支。手动生成的完整概述只供回看。
 - **输入预测**　[InputPrediction](../app/shared/src/domain/chat/InputPrediction.kt) 将启用的预测指令与近期对话、用户草稿组合。空框预测生成下一句回复，输入后预测只补全草稿后续内容。
 
 ### 预览、预算与发送
@@ -194,7 +196,9 @@ flowchart TD
 
 [原生 SDK](../app/plugin-sdk/README.md) 将 Kotlin 与 Compose 接口独立为 KMP 库。内置插件只依赖公开接口和所需的库。[宿主](../app/shared/src/app/plugins/NativeHost.kt)提供会话上下文，管理模型调用、缓存和持久化。原生与 JS 插件共用原来的开关和会话界面选择。
 
-长期记忆的[操作记录](../app/shared/src/data/local/NativeStore.kt)按会话、消息 ID 和正文版本保存，随会话备份。重启后首次读取时，[MemoryLog](../app/shared/src/app/plugins/MemoryLog.kt)按当前路径上的消息位置和节点内写入顺序重放。每个会话只在内存中保留一份快照。已有操作仍是当前路径的完整前缀时，只重放新增操作。共同节点的迟到结果对所有经过该版本的分支生效。摘要继续独立压缩历史，复用请求快照时排除召回内容和主聊天的格式要求。
+长期记忆的[操作记录](../app/shared/src/data/local/NativeStore.kt)按会话、消息 ID 和正文版本保存，随会话备份。重启后首次读取时，[MemoryLog](../app/shared/src/app/plugins/MemoryLog.kt)按当前路径上的消息位置和节点内写入顺序重放。每个会话只在内存中保留一份快照。已有操作仍是当前路径的完整前缀时，只重放新增操作。共同节点的迟到结果对所有经过该版本的分支生效。目录、表格和背包按同一位置取值。场所、物品和事件共用长期记忆的更新设置。已映射 MVU 时，[背包](../app/shared/src/app/plugins/Inventory.kt)从变量清单取值。
+
+[场景召回](../app/shared/src/app/plugins/SceneMemory.kt)先查询本地记录，沿用聊天辅助已有的查询词。用户查看「此地往事」只读取该场所的事件行。主聊天可以用剩余预算补充被合并的阶段细节。复用请求快照时排除召回内容和主聊天的格式要求。
 
 ### JS 插件与宿主的协作
 

@@ -88,6 +88,15 @@ ZIP 根目录只放 `manifest.json` 和清单声明的 JavaScript 文件。安�
 | `prompt.scanAfterRegex` | 在会话中启用并声明 `prompt.compose` 后，主聊天世界书按提示词正则处理后的消息扫描。无需声明界面或读取正文，局部书目仍使用原文。 | `"prompt": {"scanAfterRegex": true}` |
 | `onCompose`、`onResult` | 用 `requests` 声明按钮。`prompt.compose` 允许组合，派生另需 `message.read`，显式发送另需 `model.request`。结果回调只接收入口 ID 与本次回答。 | [港城地图](harbor-map/main.js) |
 
+### 读取会话与记忆
+
+声明 `message.read` 后，在有会话上下文的回调中用 `host.readMessages({recent: 6})` 读取最近消息。默认 `stage: "compact"`。本地回调也能选 `raw` 原文、`expanded` 变量展开、`display` 显示正文和 `prompt` 提示词正文。发起模型任务的回调只允许 `prompt` 和 `compact`。从主聊天派生的请求默认用 `prompt`，可在 `base: "chat"` 旁指定 `stage: "compact"`。
+
+- `host.readMessages({recent: 6, summaries: true})` 复用已有单条摘要，缺少时返回精简正文。看 `summarized` 判断是否有摘要。读取不产生请求。
+- 需要显式补齐时，同时声明 `message.read`、`reply.completed` 和 `summary.generate`，在 `onReplyCompleted` 中调用 `host.requestSummaries({recent: 6})`。宿主在回调结束后分批补齐缺项，后续回调可读取。启用插件即授权这项能力，请在声明中写明触发条件和费用。
+- 声明 `memory.read` 后，`host.readMemoryTable({table: "event", where: {place: "M2"}})` 返回当前分支与位置下关联场所 M2 的事件。表格不可用时返回 `null`。可用 `at` 指定截至第几条消息。按行 ID 和列 ID 读取，预置表有 `place`、`event`、`item`。
+- 清单的 `compact` 只处理以本插件 ID 为语言名的 Markdown 围栏。例如 `"compact": {"mode": "replace", "text": "地图已更新"}`。用 `omit` 省略，用 `keep` 保留。不会改写原消息、界面显示和主聊天历史。
+
 ### 判断任务
 
 会话插件声明 `reply.completed` 和 `model.decide` 后，可在 `onReplyCompleted` 中用 `host.decide` 提交任务。启用后可自动发送并计费，读取正文另需 `message.read`。安装试运行只检查任务，不发送请求。

@@ -111,7 +111,8 @@ class SummaryStagesTest {
         assertEquals(listOf(2, 3, 4), plan.steps.map { it.record.version })
         assertTrue(chat.memory.recompress(plan))
         assertEquals(listOf(5), a.summaries[5].dependencies)
-        assertTrue(calls[5].any { "记录5" in it.text })
+        assertTrue(calls[5].any { it.text == "此前对话摘要\n记录5" })
+        assertTrue(calls[5].none { it.text.startsWith("已有摘要") })
         assertTrue(calls[5].any { "改到周日" in it.text })
         a.summaries.clear()
         for (version in 1..3) a.summaries.add(MemorySummary(version, 140, 40 * version, (version - 1).takeIf { it > 0 }, "旧$version"))
@@ -158,6 +159,7 @@ class SummaryStagesTest {
         val original = chat.active.summaries.toList()
         fail = 6
         assertFalse(chat.memory.recompress(plan))
+        assertEquals("中断", chat.active.memoryError)
         assertEquals(original, chat.active.summaries.toList())
         gate = CompletableDeferred()
         val task = launch { chat.memory.recompress(plan) }
@@ -165,6 +167,7 @@ class SummaryStagesTest {
         task.cancelAndJoin()
         assertEquals(original, chat.active.summaries.toList())
         assertNull(chat.active.organizing)
+        assertNull(chat.active.memoryError)
     }
 
     @Test fun filteringReplacesOnlyUnsafeSectionsUntilTheNextNormalCompression() = runBlocking {

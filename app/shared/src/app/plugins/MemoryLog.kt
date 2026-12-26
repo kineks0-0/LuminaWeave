@@ -24,6 +24,9 @@ internal data class MemoryPosition(
     val path: List<ChatMessage>, val references: Int, val entries: List<MemoryEntry>, val summaries: List<MemorySummary>,
     val schemas: Map<String, MemorySchema>
 ) {
+    fun eventsAt(place: String) = entries.filter { it.fact.table == "event" && it.fact.fields["place"] == place }
+        .sortedBy { it.source?.range?.first ?: it.recordedAt - 1 }
+
     fun directory(path: String) = entries.filter {
         it.fact.path == path || path.isNotBlank() && it.fact.path.startsWith("$path/")
     }
@@ -49,6 +52,17 @@ internal class MemoryLog(
     private val byNode by derivedStateOf { operations.groupBy { it.message } }
     private class Snapshot(val rows: List<MemoryRow>, val entries: List<MemoryEntry>, val schemas: Map<String, MemorySchema>) {
         val facts = entries.map { it.fact }
+
+        fun read(mapped: Boolean): List<MemoryEntry> {
+            if (!mapped) return entries
+            val items = schemas.getValue("item")
+            return entries.map { entry ->
+                val fact = entry.fact
+                if (fact.table != items.id) return@map entry
+                val fields = fact.fields - inventoryFields
+                entry.copy(fact = fact.copy(fields = fields, content = items.describe(fields)))
+            }
+        }
     }
     private var snapshot: Snapshot? = null
 
@@ -59,19 +73,22 @@ internal class MemoryLog(
         val path = branch.messages.take(at)
         val references = path.lastOrNull()?.let { conversation.tree.node(it.id).references } ?: 0
         val state = replay(path)
-        return MemoryPosition(path, references, state?.entries.orEmpty(), branch.summaries.filter { it.at <= at },
+        return MemoryPosition(path, references, state?.read(conversation.role.inventoryPath.isNotEmpty()).orEmpty(),
+            branch.summaries.filter { it.at <= at },
             state?.schemas ?: memorySchemas)
     }
 
-    fun available(context: MessageContext, path: List<ChatMessage> = context.path): List<Fact> {
+    fun available(context: MessageContext) = availableEntries(context).map { it.fact }
+
+    fun availableEntries(context: MessageContext, path: List<ChatMessage> = context.path): List<MemoryEntry> {
         val state = replay(path) ?: return emptyList()
-        return state.entries.mapNotNull { entry ->
+        return state.read(!context.input.role?.inventoryPath.isNullOrEmpty()).filter { entry ->
             val allowed = when {
                 entry.source != null -> context.allows(entry.source)
                 entry.manual -> !context.path[entry.recordedAt - 1].hiddenFromPrompt
                 else -> context.allows(MemorySource(0 until entry.recordedAt))
             }
-            entry.fact.takeIf { allowed && entry.dependencies.all(context::allows) }
+            allowed && entry.dependencies.all(context::allows)
         }
     }
 
@@ -110,22 +127,32 @@ internal class MemoryLog(
 
     suspend fun append(
         path: List<ChatMessage>, changes: List<Change>, progress: NativeRow? = null,
-        evidence: MemorySource? = null, expected: List<Fact>? = null
+        evidence: MemorySource? = null, expected: List<Fact>? = null, mapped: Boolean = false
     ): Boolean = lock.withLock {
         val source = path.lastOrNull() ?: return@withLock false
         if (changes.isEmpty() && progress == null) return@withLock true
         val time = Clock.System.now().toEpochMilliseconds()
         var index = operations.lastOrNull()?.sequence ?: 0
         val prior = replay(path)
-        val current = prior?.facts.orEmpty().associateByTo(mutableMapOf()) { it.id }
+        val current = prior?.read(mapped).orEmpty().associateTo(mutableMapOf()) { it.fact.id to it.fact }
+        // 在整批操作开始前排除提取期间被修改或遗忘的条目，同一批内可以继续更新和引用。
+        if (expected != null) current.values.retainAll(expected.toSet())
         val schemas = (prior?.schemas ?: memorySchemas).toMutableMap()
+        val addedPlaces = mutableListOf<Fact>()
         val rows = changes.mapNotNull { change ->
             val previous = current[change.id]
-            // 提取期间手动修改或遗忘的条目留待新剧情更新。
-            if (change.id != null && (previous == null || expected != null && previous !in expected)) return@mapNotNull null
+            if (change.id != null && previous == null) return@mapNotNull null
             val id = change.id ?: "M${index + 1}"
             val schema = schemas[previous?.table ?: change.table]
-            val resolved = if (schema == null || change.forget) change else schema.resolve(change, index + 1)
+            var resolved = if (schema == null || change.forget) change else schema.resolve(change, index + 1)
+            if (mapped && resolved.table == "item") resolved = resolved.copy(fields = resolved.fields - inventoryFields)
+            val place = resolved.fields["place"]
+            if (resolved.table == "event" && place != null) {
+                val known = current[place]?.takeIf { it.table == "place" }
+                val target = known ?: addedPlaces.singleOrNull { it.fields["name"] == place }
+                val fields = if (target == null) resolved.fields - "place" else resolved.fields + ("place" to target.id)
+                resolved = resolved.copy(fields = fields)
+            }
             val content = if (change.forget) {
                 current.remove(id)
                 null
@@ -134,6 +161,7 @@ internal class MemoryLog(
                 val fact = resolved.applyTo(previous, id, source.id, time, schemas)
                 if (fact.content.isBlank() || previous?.copy(message = source.id, time = time) == fact) return@mapNotNull null
                 current[id] = fact
+                if (previous == null && fact.table == "place") addedPlaces.add(fact)
                 resolved.content.orEmpty()
             }
             val details = buildJsonObject {

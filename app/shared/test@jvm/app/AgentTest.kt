@@ -101,6 +101,32 @@ class AgentTest {
         assertTrue(sent.single().none { "夜间亮灯" in it.text })
     }
 
+    @Test fun forgottenMemoryStaysOutOfRetryWhenAnotherFactContainsItsText() = withChat { state, chat ->
+        state.plugins.enableBuiltIn("memory")
+        val host = state.plugins.native
+        host.select(chat.id, LongTermMemory.id)
+        val log = host.log(chat)
+        val path = chat.messages.toList()
+        log.append(path, listOf(Change(null, "老地方"), Change(null, "老地方在东岸码头")))
+        val forgotten = log.at(path).first { it.content == "老地方" }
+        answer = { request ->
+            when {
+                request.previous.isEmpty() -> """{"memory":["老地方"],"review":true}"""
+                request.native -> {
+                    log.append(path, listOf(Change(forgotten.id, null)))
+                    throw ToolsUnsupported()
+                }
+                else -> "{}"
+            }
+        }
+        chat.draft = "今晚见"
+        chat.send(this)
+        until { !chat.busy }
+        fun results(index: Int) = calls[index].previous.single().output.getValue("memory").jsonArray.map { it.jsonPrimitive.content }
+        assertContains(results(1), "老地方")
+        assertEquals(listOf("老地方在东岸码头"), results(2))
+    }
+
     @Test fun oversizedLookupKeepsOrdinaryHitsAndShortSupplements() = withChat { state, chat ->
         state.saveBook(WorldBook("b", "夜", listOf(
             WorldEntry("码头", "大段设定".repeat(3000), listOf("港口")),

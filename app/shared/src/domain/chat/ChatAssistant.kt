@@ -24,7 +24,7 @@ private val lookup = AgentTool("lookup_context", """
 
 internal data class ChatAssistance(
     val facts: List<Fact> = emptyList(), val books: Set<String> = emptySet(), val reminder: String = "",
-    val detail: String = "", val bookLimit: Int? = null
+    val detail: String = "", val bookLimit: Int? = null, val memoryTerms: Set<String> = emptySet()
 )
 
 private fun JsonObject.terms(key: String) = get(key)?.jsonArray.orEmpty().mapNotNull {
@@ -50,13 +50,13 @@ internal suspend fun Conversation.assist(
             if (!active()) throw CancellationException()
             val terms = args.terms("memory")
             val facts = if (terms.isEmpty() || !input.usesMemory()) emptyList() else memory.getOrPut(terms) {
-                replyExtensions?.lookup(this, branch, path, terms).orEmpty()
+                replyExtensions?.lookup(this, branch, path, terms, input.turn).orEmpty()
             }
             val queries = if (library.allowAgentBooks && library.settingsFor(preset).usesBooks) args.terms("books") else emptySet()
             val reminder = args["reminder"]?.jsonPrimitive?.content?.trim().orEmpty()
             result = ChatAssistance((result.facts + facts).distinctBy { it.id }, result.books + queries,
-                reminder.ifEmpty { result.reminder })
-            buildJsonObject { putJsonArray("memory") { facts.forEach { add(it.content) } } }
+                reminder.ifEmpty { result.reminder }, memoryTerms = result.memoryTerms + terms)
+            JsonObject(emptyMap())
         }
 
     // 复查及协议回退发送前重新读取授权。整轮只扫描一次，再按调用的查询词分配结果。
@@ -68,10 +68,20 @@ internal suspend fun Conversation.assist(
             val scan = current.scan.copy(aiHits = answers.filterValues { it }.keys, agentResults = excerpts)
             ChatComponents.worldBooks.evaluate(current.copy(scan = scan))
         }
-        return first.map { (call, output) ->
+        val readable = current.local?.output?.takeIf { current.usesMemory() }
+        val included = mutableSetOf<String>()
+        return first.map { (call) ->
+            val terms = call.arguments.terms("memory")
             val books = call.arguments.terms("books").flatMap { excerpts[it].orEmpty() }.distinct()
             AgentResult(call, buildJsonObject {
-                put("memory", if (current.usesMemory()) output.getValue("memory") else JsonArray(emptyList()))
+                putJsonArray("memory") {
+                    if (readable != null && terms.isNotEmpty()) {
+                        for (fact in memory[terms].orEmpty()) if (fact in readable.recalled) add(fact.content)
+                        for (text in readable.excerpts) {
+                            if (terms.any { text.contains(it, ignoreCase = true) } && included.add(text)) add(text)
+                        }
+                    }
+                }
                 putJsonArray("books") { books.forEach { add(it) } }
             })
         }

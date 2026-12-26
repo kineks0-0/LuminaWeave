@@ -4,18 +4,23 @@ import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import kotlinx.serialization.json.*
 
+internal val inventoryFields = setOf("owner", "quantity", "status")
+
 internal data class InventoryItem(val id: String, val name: String, val quantity: String?, val description: String)
 internal data class Inventory(val items: List<InventoryItem>, val mapped: Boolean)
+
+internal fun Branch.variable(at: Int, path: List<String>): JsonElement? {
+    var value: JsonElement? = tavernFrames.stat(messages.getOrNull(at - 1))
+    for (key in path) value = (value as? JsonObject)?.get(key)
+    return value
+}
 
 internal fun NativeHost.inventory(
     chat: Conversation, branch: Branch = chat.active, at: Int = if (branch == chat.active) chat.messages.size else branch.messages.size
 ): Inventory? {
     val mapping = chat.role.inventoryPath
     if (mapping.isNotEmpty()) {
-        val node = branch.messages.getOrNull(at - 1)
-        var value: JsonElement? = branch.tavernFrames.stat(node)
-        for (key in mapping) value = (value as? JsonObject)?.get(key)
-        return Inventory(value.items(), mapped = true)
+        return Inventory(branch.variable(at, mapping).items(), mapped = true)
     }
     if (provider(chat) == null) return null
     val position = log(chat).position(chat, branch, at)

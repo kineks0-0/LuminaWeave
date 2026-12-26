@@ -58,6 +58,7 @@ internal class Role(
 
     val opening get() = openings[defaultOpening]
     val inventoryPath by lazy { inventoryPath(originalJson) }
+    val locationPath by lazy { locationPath(originalJson) }
     val tavernHelper by lazy { readTavernHelper(this.originalJson) }
     val tavernScripts get() = tavernHelper.scripts
 

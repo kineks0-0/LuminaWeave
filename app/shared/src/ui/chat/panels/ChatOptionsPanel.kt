@@ -41,7 +41,7 @@ internal fun ChatOptionsPanel(state: AppState, go: (Panel?) -> Unit) {
         add(ChatOption(AppIcons.Book, "世界书", Panel.Books))
         add(ChatOption(AppIcons.Document, "正则", Panel.Regex))
         add(ChatOption(AppIcons.Sliders, "预设", Panel.Preset))
-        add(ChatOption(AppIcons.ListChecks, "记忆摘要", Panel.Memory))
+        add(ChatOption(AppIcons.ListChecks, "会话记忆", Panel.Memory))
         add(ChatOption(AppIcons.Grid, "会话插件", Panel.Plugins))
         if (chat.openings.size > 1) add(ChatOption(AppIcons.Chat, "开场白", Panel.Opening))
         if (chat.branches.size > 1) add(ChatOption(AppIcons.Branch, "分支总览", Panel.Overview))
@@ -60,7 +60,7 @@ internal fun ChatOptionsPanel(state: AppState, go: (Panel?) -> Unit) {
                 OptionCard(modelIcon, "聊天模型", state.modelName) { go(Panel.Model) }
                 OptionCard(if (showIcons) AppIcons.User else null, "我的身份", persona) { go(Panel.Persona) }
             }
-            OptionGrid(options, columns, go)
+            OptionGrid(options, columns) { if (it == Panel.Memory) state.showMemory() else go(it) }
         }
     }
     HorizontalDivider(Modifier.padding(vertical = Spacing.Sm.size))

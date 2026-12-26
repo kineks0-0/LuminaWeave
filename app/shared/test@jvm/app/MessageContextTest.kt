@@ -86,6 +86,17 @@ class MessageContextTest {
         assertEquals(card, compactText(two, card))
     }
 
+    @Test fun oldStaticCardsKeepLabelsInOrderWithoutSendingButtonActions() {
+        fun card(body: String) = ChatMessage(1, 0, false, "```openui-lang\nroot = $body\n```")
+        val simple = card("""Text("已归还")""")
+        assertEquals("已归还", compactText(simple, simple.text))
+        val choices = card("""Col([Label("去哪里？"), Button("河岸", @ToAssistant("去河岸")), Button("山顶")])""")
+        assertEquals("去哪里？\n可选 · 河岸\n可选 · 山顶", compactText(choices, choices.text))
+        assertEquals("[OpenUI]", compactText(choices, choices.text, placeholder = true))
+        val dynamic = card("""Col([Text("选项"), Select(choice, options)])""")
+        assertEquals(dynamic.text, compactText(dynamic, dynamic.text))
+    }
+
     @Test fun normalReadsNeverStartGenerationAndTheRemainingEightShareOneCall() = runBlocking {
         val state = AppState(false, client = client)
         state.configureModel(model.item(""), service, model)

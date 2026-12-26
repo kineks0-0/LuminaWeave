@@ -102,6 +102,45 @@ class MemoryTableTest {
             .instruction.contains(column.id))
     }
 
+    @Test fun updatesAndEventsShareTheSamePlaceWithinOneReply() = runBlocking {
+        val state = AppState(false)
+        val chat = state.memoryChat()
+        val log = state.plugins.native.log(chat)
+        log.append(chat.messages.take(20), first)
+        val visible = log.at(chat.messages)
+        val actions = changes("""{"operations":[
+            {"op":"update","id":"M3","fields":{"traits":"灯塔修复"}},
+            {"op":"update","id":"M3","fields":{"area":"东港"}},
+            {"op":"add","table":"event","fields":{"place":"M3","summary":"灯塔重新点亮"}}
+        ]}""", visible)
+        log.append(chat.messages.take(63), actions, expected = visible)
+        val position = log.position(chat)
+        val place = position.table("place")!!.rows.single().fact
+        assertEquals("灯塔修复", place.fields["traits"])
+        assertEquals("东港", place.fields["area"])
+        assertEquals("灯塔重新点亮", position.eventsAt(place.id).single().fact.fields["summary"])
+    }
+
+    @Test fun firstVisitCanReferenceANewPlaceInTheSameReply() = runBlocking {
+        val state = AppState(false)
+        val chat = state.memoryChat()
+        val log = state.plugins.native.log(chat)
+        val visit = """{"operations":[
+            {"op":"add","table":"place","fields":{"name":"东码头"}},
+            {"op":"add","table":"event","fields":{"place":"东码头","summary":"初次见面"}}
+        ]}"""
+        log.append(chat.messages.take(40), changes(visit, emptyList()), expected = emptyList())
+        val position = log.position(chat)
+        val place = position.table("place")!!.rows.single().fact
+        assertEquals("初次见面", position.eventsAt(place.id).single().fact.fields["summary"])
+        val sameName = Change(null, null, "场所", "place", mapOf("name" to "钟楼"))
+        val event = Change(null, null, "事件", "event", mapOf("summary" to "听见钟声", "place" to "钟楼"))
+        log.append(chat.messages.take(80), listOf(sameName, sameName, event), expected = emptyList())
+        val saved = log.position(chat).table("event")!!.rows.last().fact
+        assertEquals("听见钟声", saved.fields["summary"])
+        assertNull(saved.fields["place"])
+    }
+
     @Test fun explicitInventoryMappingSurvivesCardRoundTripAndAnEmptyListWins() = runBlocking {
         val state = AppState(false)
         val chat = state.memoryChat()
@@ -117,8 +156,19 @@ class MemoryTableTest {
         assertTrue(host.inventory(chat)!!.mapped)
         assertTrue(host.inventory(chat)!!.items.isEmpty())
         assertEquals("怀表", host.inventory(chat, at = 20)!!.items.single().name)
+        val log = host.log(chat)
+        val visible = log.available(chat.messageContext())
+        assertTrue(visible.none { "持有者" in it.content })
+        assertTrue(log.position(chat).table("item")!!.rows.none { "owner" in it.fact.fields })
+        assertTrue(chat.promptPlan(input = "钥匙还在吗？").compose().parts.none { "持有者 我" in it.text })
+        log.append(chat.messages, listOf(Change("M1", null, fields = mapOf("owner" to "阿遥",
+            "quantity" to "5", "description" to "新刻字"))), expected = visible, mapped = true)
+        val updated = log.position(chat).table("item")!!.rows.first().fact.fields
+        assertEquals("新刻字", updated["description"])
+        assertNull(updated["quantity"])
         chat.role = chat.role.withInventoryPath(emptyList())
         assertEquals(2, host.inventory(chat)!!.items.size)
+        assertEquals("我", log.position(chat).table("item")!!.rows.first().fact.fields["owner"])
     }
 
     @Test fun extensionFieldsAndPathReplayAfterSingleChatRestore() = withEmptyDatabase { path ->

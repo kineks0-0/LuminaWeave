@@ -87,9 +87,12 @@ internal class NativeHost(
         else -> plugin.id in plugins.enabledNative(chat)
     }
 
-    override fun lookup(chat: Conversation, branch: Branch, path: List<ChatMessage>, terms: Set<String>): List<Fact> {
+    override fun lookup(chat: Conversation, branch: Branch, path: List<ChatMessage>, terms: Set<String>, turn: String): List<Fact> {
         val memory = provider(chat) ?: return emptyList()
-        val matches = log(chat).available(chat.messageContext(path, branch)).filter { fact -> terms.any { fact.content.contains(it, ignoreCase = true) || fact.path.contains(it, ignoreCase = true) } }
+        val available = log(chat).available(chat.messageContext(path, branch, turn))
+        val direct = available.filter { fact -> terms.any { fact.content.contains(it, ignoreCase = true) || fact.path.contains(it, ignoreCase = true) } }
+        val places = direct.filter { it.table == "place" }.map { it.id }
+        val matches = direct + available.filter { it.table == "event" && it.fields["place"] in places }
         return memory.recall(session(memory, chat, branch, path), matches, terms.joinToString(" "))
     }
 
@@ -97,10 +100,18 @@ internal class NativeHost(
                       summary: Boolean, assistance: ChatAssistance?, includeUI: Boolean, history: SummaryHistory?): ReplyOutput {
         val memory = provider(chat)
         val context = history?.context ?: chat.messageContext(path, branch, query)
-        val available = if (memory == null) emptyList() else log(chat).available(context, path)
-        val recalled = memory?.recall(session(memory, chat, branch, path), available, query).orEmpty()
-        val facts = if (memory == null || assistance == null || assistance.facts.isEmpty()) recalled
-            else (recalled + assistance.facts.filter { it in available }).distinctBy { it.id }
+        val entries = if (memory == null) emptyList() else log(chat).availableEntries(context, path)
+        val available = entries.map { it.fact }
+        val here = if (summary) null else chat.currentPlace(branch, context, available, query)
+        val recent = if (available.isEmpty()) "" else ((path.size - 3).coerceAtLeast(0) until path.size).joinToString("\n", transform = context::compact)
+        val topic = listOfNotNull(query, here?.fields?.get("name"), recent.takeLast(320)).joinToString("\n")
+        val recalled = memory?.recall(session(memory, chat, branch, path), available, topic).orEmpty()
+        val additions = assistance?.facts.orEmpty().filter { it in available }
+        val matches = (recalled + additions).distinctBy { it.id }
+        val story = history?.takeIf { !summary && memory != null && context.input.settings.history }
+        val events = if (story == null) emptyMap() else entries.sceneEvents(matches)
+        val facts = matches.filterNot { fact -> events[fact.id]?.let { story?.includes(it) } == true }
+        val excerpts = story?.excerpts(query, here, matches, events.values, assistance?.memoryTerms.orEmpty()).orEmpty()
         val presetSettings = chat.library.presets.find { it.id == preset }?.let { chat.library.settingsFor(it) }
         val enabled = presetSettings?.blocks?.none { it.type == BlockType.Format && !it.enabled } != false
         val listeners = nativePlugins.values.filterIsInstance<OutputPlugin>().filter { active(it, chat) }
@@ -128,7 +139,7 @@ internal class NativeHost(
                 }
             }
         }
-        return ReplyOutput(fields, if (summary) "" else facts.context(), if (summary) emptyList() else listeners, preset)
+        return ReplyOutput(fields, if (summary) emptyList() else facts, if (summary) emptyList() else listeners, preset, excerpts = excerpts)
     }
 
     override fun extensions(chat: Conversation, plan: ReplyOutput, blocks: Map<String, JsonObject>, revision: Int) = buildMap {
@@ -182,15 +193,12 @@ internal class NativeHost(
             val value = runCatching { plugin.receive(request.field, data) }.getOrNull() ?: return false
             if (plugin is MemoryPlugin) {
                 val visible = request.facts.mapTo(mutableSetOf()) { it.id }
-                val changes = plugin.changes(value, visible).filter { it.id == null || it.id in visible }.map { change ->
-                    val table = request.facts.find { it.id == change.id }?.table ?: change.table
-                    if (table != "item" || chat.role.inventoryPath.isEmpty()) change else
-                        change.copy(fields = change.fields - setOf("quantity", "owner", "status"), table = table.takeUnless { change.forget })
-                }
+                val changes = plugin.changes(value, visible).filter { it.id == null || it.id in visible }
                 val progress = if (request.timing == Timing.Periodic)
                     NativeRow(chat.id, plugin.id, batchKey(request, source), source.contentRevision.toString()) else null
                 val evidence = context.source(range)
-                if (!log(chat).append(path.subList(0, range.last + 1), changes, progress, evidence, request.facts)) {
+                if (!log(chat).append(path.subList(0, range.last + 1), changes, progress, evidence, request.facts,
+                        mapped = chat.role.inventoryPath.isNotEmpty())) {
                     if (chat.active == branch) chat.notice = "长期记忆保存失败，请检查本地存储"
                     return false
                 }

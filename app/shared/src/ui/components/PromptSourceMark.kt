@@ -20,7 +20,7 @@ internal fun promptSourceColor(source: String): Color = when {
     source == "用户设定" -> Palette.SourcePersona
     source == "示例对话" -> Palette.SourceExample
     source == "本轮输入" -> Palette.SourceInput
-    source == "压缩指令" || source.startsWith("记忆摘要") -> Palette.SourceCompression
+    source == "压缩指令" || source.startsWith("记忆摘要") || source.startsWith("阶段摘要") || source.startsWith("阶段概述") -> Palette.SourceCompression
     source.startsWith("文本片段") -> Palette.SourceSnippet
     source == "会话场景" || source.endsWith(" · 场景") -> Palette.SourceScenario
     source == "回复格式" || source.endsWith(" · 回复格式") -> Palette.SourceFormat
