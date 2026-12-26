@@ -9,7 +9,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.RequestScope
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.plugin.context
-import io.github.kineks0_0.luminaweave.domain.plugin.visibleIndices
+import io.github.kineks0_0.luminaweave.domain.chat.messageContext
 import io.github.kineks0_0.luminaweave.domain.plugin.OutputMode
 import kotlinx.coroutines.*
 
@@ -40,18 +40,16 @@ internal class ConversationMemory(
         val settings = library.settingsFor(preset).compression
         val path = branch.messages.take(at)
         val user = library.name(library.persona(chat, path, branch))
-        val story = if (chat.variablesEnabled) chat.promptPlan(path.take(covered), "", branch).input.story else null
+        val context = chat.messageContext(path, branch)
+        val story = context.input.story
         val instructions = settings.instructions { expandNames(story?.expand(it) ?: it, chat.role.title, user) }
         val source = path.subList(start, covered)
-        val positions = source.visibleIndices()
+        val positions = source.indices.filter { context.prompt(start + it).isNotBlank() }
         if (positions.isEmpty()) return CompletableDeferred(false)
-        val messages = positions.map { index ->
-            val message = source[index]
-            if (story == null) message else message.copy(text = story.prompt(message))
-        }
+        val messages = positions.map { context.modelPath[start + it] }
         val scopeKey = RequestScope(branch.id, preset.id, service.endpoint, config)
         val snapshot = chat.lastRequest?.takeIf { settings.useSnapshot && it.scope == scopeKey }
-            ?.forCompression(path, base, covered, render = { story?.prompt(it) ?: it.text }) {
+            ?.forCompression(path, base, covered, render = context::prompt) {
                 chat.promptPlan(path.take(covered), "", branch).compose().parts
             }.orEmpty()
         val output = chat.replyExtensions?.plan(chat, branch, path.take(covered), "", preset.id, summary = true)

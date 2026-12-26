@@ -8,6 +8,8 @@ import io.github.kineks0_0.luminaweave.data.local.ChatStore
 import io.github.kineks0_0.luminaweave.data.local.saveTavernScopes
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.chat.restrictsPrompts
+import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
 import io.github.kineks0_0.luminaweave.domain.plugin.GlobalResults
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
@@ -153,6 +155,10 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
             }
         } else messages
         if (original == final) return parts
+        if (chat.restrictsPrompts || chat.storyPath.any { it.hiddenFromPrompt }) {
+            PluginLog.write("酒馆脚本", "消息受提示词过滤，已保留宿主生成的对话历史", "WARN")
+            return parts
+        }
         return final.map {
             val row = it.jsonObject
             val role = row.getValue("role").jsonPrimitive.content

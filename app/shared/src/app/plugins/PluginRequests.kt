@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.app.plugins
 
 import com.dokar.quickjs.binding.function
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.chat.messageContext
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
@@ -93,7 +94,8 @@ internal class PluginPlan(
 
 internal class PluginPreview(
     val plugin: PluginPackage, val chat: Conversation, val branch: Int, val plan: PluginPlan,
-    val result: PromptResult, val tokens: TokenCount, val model: ChatModel?, val service: ChatService?
+    val result: PromptResult, val tokens: TokenCount, val model: ChatModel?, val service: ChatService?,
+    val original: String = plan.query
 )
 
 private fun DeveloperPlugins.checkAccess(plugin: PluginPackage, chat: Conversation) {
@@ -102,8 +104,10 @@ private fun DeveloperPlugins.checkAccess(plugin: PluginPackage, chat: Conversati
     }
 }
 
-private suspend fun PluginPlan.evaluate(chat: Conversation): PromptResult {
-    val main = if (derived) chat.promptPlan(input = query) else null
+private suspend fun PluginPlan.evaluate(chat: Conversation, original: String): PromptResult {
+    val main = if (derived) chat.promptPlan(input = original) else null
+    val filtered = main?.input?.promptTurn ?: chat.messageContext(turn = original).input.promptTurn
+    check(filtered == query) { "提示词已变化，请重新预览。" }
     return withContext(Dispatchers.Default) { compose(main) }
 }
 
@@ -113,17 +117,19 @@ internal suspend fun DeveloperPlugins.previewRequest(
     checkAccess(plugin, chat)
     val branch = chat.active.id
     val plan = try {
-        plugin.composeRequest(id, query.trim())
+        val filtered = chat.messageContext(turn = query.trim()).input.promptTurn
+        require(filtered.isNotBlank()) { "查询已被提示词规则移除。" }
+        plugin.composeRequest(id, filtered)
     } catch (e: IllegalArgumentException) {
         PluginLog.write("${plugin.name} · 会话 ${chat.id}", e.message ?: "请求编排失败", "ERROR")
         throw e
     }
-    val result = plan.evaluate(chat)
+    val result = plan.evaluate(chat, query.trim())
     val model = chat.memory.chatModel
     val tokens = withContext(Dispatchers.Default) { countInput(model, result.parts) }
     checkAccess(plugin, chat)
     check(chat.active.id == branch) { "分支已切换，请重新预览。" }
-    return PluginPreview(plugin, chat, branch, plan, result, tokens, model, model?.let { chat.library.services[it.serviceId] })
+    return PluginPreview(plugin, chat, branch, plan, result, tokens, model, model?.let { chat.library.services[it.serviceId] }, query.trim())
 }
 
 internal suspend fun DeveloperPlugins.executeRequest(preview: PluginPreview, client: ChatClient): String {
@@ -140,7 +146,7 @@ internal suspend fun DeveloperPlugins.executeRequest(preview: PluginPreview, cli
             chat.library.services[model.serviceId] === service) { "分支或模型已变化，请重新预览。" }
     }
     current()
-    val latest = preview.plan.evaluate(chat)
+    val latest = preview.plan.evaluate(chat, preview.original)
     current()
     check(latest.parts == preview.result.parts) { "提示词已变化，请重新预览。" }
     val answer = StringBuilder()

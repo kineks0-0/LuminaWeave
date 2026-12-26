@@ -143,7 +143,7 @@ internal class ImageTasks(
         val refs = art.refs(role.id).selected(role)
         val groups = art.groups
         val instructions = groups.map { it.instruction(chat.library) }
-        val text = message.text
+        val text = chat.messageContext(path, branch).input.promptText(message, 0).takeIf(String::isNotBlank) ?: return
         val model = chat.library.fastModel(chat.id, chat.library.models[TaskModel.Art.slot])
         val service = model?.let { chat.library.services[it.serviceId] }
         val preset = chat.library.preset(chat.id).id
@@ -194,7 +194,10 @@ internal class ImageTasks(
                         val instruction = checkNotNull(instructions[index]) { "请重新选择绘画提示词" }
                         val current = checkNotNull(model) { "请配置聊天模型" }
                         val provider = checkNotNull(service) { "请配置聊天服务" }
-                        val original = snapshot?.takeIf { it.scope == RequestScope(branch.id, preset, provider.endpoint, current) }
+                        val original = snapshot?.takeIf {
+                            !chat.restrictsPrompts && path.none { it.hiddenFromPrompt } &&
+                                it.scope == RequestScope(branch.id, preset, provider.endpoint, current)
+                        }
                         val judge = spec.flag("judge")
                         val separate = judge && chat.library.separateJudge(TaskModel.Illustration)
                         if (separate) {
@@ -234,9 +237,17 @@ internal class ImageTasks(
         val instruction = checkNotNull(group.instruction(chat.library)) { "请重新选择绘画提示词" }
         val scope = RequestScope(chat.active.id, chat.library.preset(chat.id).id, service.endpoint, model)
         val turn = message ?: chat.messages.lastOrNull()?.takeUnless { it.fromUser || it.hiddenFromPrompt }
-        val snapshot = chat.lastRequest?.takeIf { turn != null && !turn.fromUser && it.node == turn.parentId && it.scope == scope }
+        val source = chat.messageContext()
+        val snapshot = chat.lastRequest?.takeIf {
+            !chat.restrictsPrompts && source.visible.size == source.path.size &&
+                turn != null && !turn.fromUser && it.node == turn.parentId && it.scope == scope
+        }
         val task = if (message == null) "$instruction\n背景画面要求：$text" else instruction
-        val reply = if (message == null) turn?.text else text
+        val reply = when {
+            message != null && text != message.text -> source.input.copy(turn = text).promptTurn
+            turn == null -> null
+            else -> source.path.indexOfFirst { it.id == turn.id }.takeIf { it >= 0 }?.let(source::prompt)
+        }
         return compose(group, false, task, reply, chat.role, model, service, snapshot, manual = true)
     }
 

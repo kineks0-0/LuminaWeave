@@ -471,14 +471,16 @@ internal class Conversation(
         val settings = library.settingsFor(preset)
         val instructions = (if (prefix.isEmpty()) settings.replyBlocks else settings.suffixBlocks).predictionInstructions()
         if (instructions.isEmpty()) return ""
-        val history = messages.asReversed().asSequence().filterNot { it.hiddenFromPrompt }.take(6).toList().asReversed()
-        val parts = predictionParts(instructions, history, role.title, prefix)
-        if (prefix.isNotEmpty()) return client.predictInput(service, model, parts, prefix)
+        val source = messageContext(turn = prefix)
+        val indices = source.visible.takeLast(6)
+        val history = indices.map { source.modelPath[it] }.filter { it.text.isNotBlank() }
+        val parts = predictionParts(instructions, history, role.title, source.input.promptTurn)
+        if (prefix.isNotEmpty()) return client.predictInput(service, model, parts, source.input.promptTurn)
 
         // 空框候选随分支保留，切走后仍可完成请求。编辑历史或更换模型后重新预测。
         val branch = active
-        val context = history.map { it.id to it.contentRevision }
-        val afterReply = pendingPrediction != null && pendingPrediction == history.lastOrNull()
+        val context = history.map { it.id to it.text }
+        val afterReply = pendingPrediction != null && pendingPrediction == indices.lastOrNull()?.let { messages[it] }
         pendingPrediction = null
         branch.replyPrediction?.let {
             if (it.service === service && it.model == model && it.context == context &&
@@ -714,11 +716,7 @@ internal class Conversation(
         val summary = branch.summaryAt(path.size)
         val visible = path.filterNot { it.hiddenFromPrompt }
         val recent = if (summary == null) visible else path.subList(summary.covered, path.size).filterNot { it.hiddenFromPrompt }
-        val snapshot = when {
-            !variablesEnabled -> null
-            branch == active && path == messages -> story
-            else -> TavernStory(path, branch.id, branch.tavernFrames)
-        }
+        val snapshot = storyAt(path, branch)
         val books = uses.mapNotNull { library.worldBooks[it.id]?.withTavernEntries(snapshot?.books?.get(it.id)) }
         val selected = experience(this) ?: localPrompt
         val local = (if (includeUI) blockInstruction else null)?.let { instruction ->
@@ -726,18 +724,19 @@ internal class Conversation(
                 selected?.format?.takeIf { it.isNotBlank() }, instruction
             ).joinToString("\n"))
         } ?: selected
-        val query = input.ifEmpty { visible.lastOrNull()?.takeIf { it.fromUser }?.text.orEmpty() }
-        val output = replyExtensions?.plan(this, branch, path, query, preset.id, assistance = assistance)
-        val prompt = if (output == null || output.listeners.isEmpty() && output.recall.isEmpty()) local
-            else (local ?: LocalPrompt("插件")).copy(output = output)
-        return PromptPlan(role, persona, recent, input, books, settings, prompt,
+        val plan = PromptPlan(role, persona, recent, input, books, settings, local,
             library.profiles.toMap(), bookSources = uses.associate { it.id to it.label }, scanDepth = library.scanDepth,
             summary = summary?.part, scripts = scripts, story = snapshot,
             turnData = turnData,
             scan = ScanOptions(visible, id, library.recursionSteps, library.bookBudget,
                 memory.chatModel, chatFeatures.scanAfterRegex, plotOnly = separateMvu, aiHits = aiHits,
                 agentQueries = if (library.allowAgentBooks) assistance?.books.orEmpty() else emptySet(),
-                agentBudget = assistance?.bookLimit))
+                agentBudget = assistance?.bookLimit, hidden = visible.size != path.size))
+        val output = replyExtensions?.plan(this, branch, path, plan.input.promptTurn, preset.id, assistance = assistance)
+            ?: return plan
+        if (output.listeners.isEmpty() && output.recall.isEmpty() && output.fields.isEmpty()) return plan
+        val prompt = (local ?: LocalPrompt("插件")).copy(output = output)
+        return PromptPlan(plan.input.copy(local = prompt), plan.components)
     }
 
     // 普通预览与发送共用当前草稿的最终消息。调试明细仅由预览页持有。
@@ -822,7 +821,7 @@ internal class Conversation(
                 val initial = if (usePreview) draftPlan else promptPlan(path, input, branch, sender, turnData = data)
                 val useAgent = chatAgent
                 fun changed() = chatAgent != useAgent || experience(this@Conversation) !== selected || chatFeatures != features || preset.id != presetId ||
-                    separateMvu != initial.input.scan.plotOnly ||
+                    scripts != initial.input.scripts || separateMvu != initial.input.scan.plotOnly ||
                     !model.matchesExceptThinking(memory.chatModel) || library.services[model.serviceId] !== service ||
                     (input.isNotEmpty() && (input != branch.draft.trim() || data != branch.draftData))
                 if (changed()) return@launch
@@ -1067,14 +1066,17 @@ internal class Conversation(
                 }
                 if (variables) branch.tavernEvent("generation_ended", JsonPrimitive(branch.messages.size))
                 if (storedTitle.isEmpty() && userMessage?.fromUser == true && !userMessage.hiddenFromPrompt) {
-                    val input = branch.messages.first { it.fromUser && !it.hiddenFromPrompt }.text
-                    val reply = branch.messages.last().text
+                    val first = branch.messages.indexOfFirst { it.fromUser && !it.hiddenFromPrompt }
+                    val source = messageContext(branch.messages.toList(), branch)
                     // 先保存首行，生成标题时切换会话、退出或请求失败也能识别这段会话。
-                    rename(firstLineTitle(input))
+                    rename(firstLineTitle(source.path[first].text))
                     if (request != null) titleJob = scope.launch {
                         trackModelTask(coroutineContext.job)
                         val titleModel = library.fastModel(id, library.models[TaskModel.Title.slot]) ?: return@launch
                         val titleService = library.services[titleModel.serviceId]?.takeUnless { it.needsKey } ?: return@launch
+                        val input = source.prompt(first)
+                        val reply = source.prompt(source.path.lastIndex)
+                        if (input.isBlank() && reply.isBlank()) return@launch
                         val result = client.generateTitle(titleService, titleModel, input, reply)
                         ensureActive()
                         storedTitle = result

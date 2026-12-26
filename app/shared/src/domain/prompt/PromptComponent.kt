@@ -37,14 +37,16 @@ internal data class PromptInput(
     val promptTurn by lazy { scripts.applyScripts(story?.expand(turn) ?: turn, Target.User, 0, expand = ::expand) }
     val promptHistory by lazy {
         val offset = if (turn.isBlank()) 0 else 1
-        history.mapIndexed { index, message ->
-            val target = if (message.fromUser) Target.User else Target.Reply
-            val body = story?.text(message) ?: message.text
-            val result = scripts.applyScripts(body, target, history.lastIndex - index + offset) {
-                expandNames(story?.expand(it, message) ?: it, role?.title ?: "角色", user?.name)
-            }
-            if (story == null) result else story.expandTyped(story.clean(message, result), message)
+        history.mapIndexed { index, message -> promptText(message, history.lastIndex - index + offset) }
+    }
+
+    fun promptText(message: ChatMessage, depth: Int): String {
+        val target = if (message.fromUser) Target.User else Target.Reply
+        val body = story?.text(message) ?: message.text
+        val result = scripts.applyScripts(body, target, depth) {
+            expandNames(story?.expand(it, message) ?: it, role?.title ?: "角色", user?.name)
         }
+        return if (story == null) result else story.expandTyped(story.clean(message, result), message)
     }
 
     fun expand(text: String) = expandNames(story?.expand(text) ?: text,

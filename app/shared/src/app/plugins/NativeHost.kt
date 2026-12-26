@@ -153,6 +153,7 @@ internal class NativeHost(
             return "batch:$preset:${message.id}$suffix"
         }
 
+        val context by lazy { chat.messageContext(path, branch) }
         suspend fun deliver(request: FieldRequest, range: IntRange, data: JsonObject): Boolean {
             if (!valid(request, range)) return false
             val plugin = request.plugin
@@ -184,7 +185,7 @@ internal class NativeHost(
                     continue
                 }
                 if (request.separateJudge) {
-                    val turn = path.takeLast(2).filterNot { it.hiddenFromPrompt }
+                    val turn = context.modelPath.takeLast(2).filter { it.text.isNotBlank() }
                     if (turn.isEmpty()) continue
                     val context = buildJsonObject {
                         put("已有记忆", request.facts.context())
@@ -205,7 +206,7 @@ internal class NativeHost(
                 else {
                     val start = (path.size - request.field.history.coerceAtLeast(1)).coerceAtLeast(0)
                     val range = start until path.size
-                    if (range.any { !path[it].hiddenFromPrompt }) tasks.add(request.task(path, range))
+                    if (range.any { context.prompt(it).isNotBlank() }) tasks.add(request.task(context.modelPath, range))
                 }
             }
             var tracked = false
@@ -270,13 +271,13 @@ internal class NativeHost(
                     val interval = storage(plugin.id).get("interval:$preset")?.toIntOrNull() ?: 10
                     if (path.subList(start, path.size).count { !it.hiddenFromPrompt } < interval) return@withLock
                     while (start < path.size) {
-                        if (path[start].hiddenFromPrompt) {
+                        if (context.prompt(start).isBlank()) {
                             start++
                             continue
                         }
                         val before = path.subList(0, start)
-                        val facts = plugin.recall(session(plugin, chat, branch, before), memory.at(before), path[start].text)
-                        val batch = withContext(Dispatchers.Default) { request.copy(facts = facts).batch(path, start) }
+                        val facts = plugin.recall(session(plugin, chat, branch, before), memory.at(before), context.prompt(start))
+                        val batch = withContext(Dispatchers.Default) { request.copy(facts = facts).batch(context.modelPath, start) }
                         if (batch == null) {
                             val hint = "第 ${start + 1} 条消息超出独立模型输入上限，已跳过该条记忆提取"
                             PluginLog.write(plugin.name, hint, "WARN")

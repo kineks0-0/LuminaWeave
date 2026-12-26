@@ -1,0 +1,42 @@
+package io.github.kineks0_0.luminaweave.domain.chat
+
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
+import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
+import io.github.kineks0_0.luminaweave.domain.plugin.visibleIndices
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptInput
+import io.github.kineks0_0.luminaweave.domain.regex.Target
+import io.github.kineks0_0.luminaweave.domain.regex.applies
+
+internal val Conversation.restrictsPrompts get() = scripts.any {
+    it.applies(Target.User, null, false) || it.applies(Target.Reply, null, false) || it.applies(Target.Book, null, false)
+}
+
+internal fun Conversation.storyAt(path: List<ChatMessage>, branch: Branch) = when {
+    !variablesEnabled -> null
+    branch == active && path == messages -> story
+    else -> TavernStory(path.filterNot { it.interrupted }, branch.id, branch.tavernFrames)
+}
+
+internal fun Conversation.messageContext(
+    path: List<ChatMessage> = messages, branch: Branch = active, turn: String = ""
+) = MessageContext(path, PromptInput(turn = turn, role = role, settings = library.settingsFor(preset),
+    persona = library.persona(this, path, branch)?.let { library.profiles[it] },
+    scripts = scripts, story = storyAt(path, branch)))
+
+/** 深度按完整可见路径计算。切批和缩短历史时保留原下标，按需加载正文。 */
+internal class MessageContext(val path: List<ChatMessage>, val input: PromptInput) {
+    val visible = path.visibleIndices()
+    private val bodies = mutableMapOf<Int, String>()
+
+    fun prompt(index: Int): String = bodies.getOrPut(index) {
+        val message = path[index]
+        if (message.hiddenFromPrompt) return@getOrPut ""
+        val depth = visible.lastIndex - visible.binarySearch(index) + if (input.turn.isBlank()) 0 else 1
+        input.promptText(message, depth)
+    }
+
+    val modelPath = object : AbstractList<ChatMessage>() {
+        override val size get() = path.size
+        override fun get(index: Int) = path[index].copy(text = prompt(index))
+    }
+}

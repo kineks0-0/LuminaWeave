@@ -11,7 +11,7 @@ internal class ReplyPrediction(
     val model: ChatModel,
     val presetId: String,
     val instructions: List<PromptPart>,
-    val context: List<Pair<Int, Int>>,
+    val context: List<Pair<Int, String>>,
     val result: Deferred<String>
 )
 

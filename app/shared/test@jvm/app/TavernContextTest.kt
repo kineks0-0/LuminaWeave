@@ -64,6 +64,35 @@ class TavernContextTest {
     }
 
     @Test
+    fun localRawReadCannotReplaceProtectedRequestHistory() = withDatabase { path ->
+        val code = """
+            eventOn(tavern_events.CHAT_COMPLETION_SETTINGS_READY, request => {
+                const raw = getChatMessages(0)[0].message
+                insertOrAssignVariables({raw})
+                request.messages = [{role:'assistant', content:raw}]
+            })
+        """
+        val card = readCharacterCard("""{"name":"向导","first_mes":"出发<状态>仅展示</状态>",
+            "extensions":{"tavern_helper":{"scripts":[{"id":"history","content":${JsonPrimitive(code)}}]}}}
+        """.encodeToByteArray())
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path) { state ->
+                state.plugins.enableTavern(true)
+                assertTrue(state.saveCharacter(card, true))
+                state.library.globalScripts = listOf(io.github.kineks0_0.luminaweave.domain.regex.RegexScript(
+                    find = "<状态>.*?</状态>", promptOnly = true))
+                state.panel = null
+                state.tavern.refresh()
+                val chat = state.current
+                val parts = chat.promptPlan(input = "下一站").compose().parts
+                assertTrue(parts.any { it.text == "出发" })
+                assertEquals(parts, state.tavern.prepareRequest(chat, chat.active, parts))
+                assertEquals("出发<状态>仅展示</状态>", chat.storyVariables["raw"])
+            }
+        }
+    }
+
+    @Test
     fun rotatedRowsKeepTheirDataOnANewBranch() = withDatabase { path ->
         withContext(Dispatchers.Main.immediate) {
             reopen(path) { state ->

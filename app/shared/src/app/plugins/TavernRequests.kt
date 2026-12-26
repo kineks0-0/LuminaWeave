@@ -6,6 +6,9 @@ import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernSend
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.domain.worldbook.BookPosition
+import io.github.kineks0_0.luminaweave.domain.regex.Target
+import io.github.kineks0_0.luminaweave.domain.regex.applies
+import io.github.kineks0_0.luminaweave.domain.regex.applyScripts
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.*
@@ -148,7 +151,14 @@ internal fun PromptPlan.tavernPrompts(method: String, params: JsonObject): List<
     val limit = params["max_chat_history"]?.jsonPrimitive?.takeUnless { it.content == "all" }?.int
     val overrides = params["overrides"]?.jsonObject.orEmpty()
     val chat = overrides["chat_history"]?.jsonObject.orEmpty()
-    val replacement = chat["prompts"]?.jsonArray
+    val restricted = input.scan.hidden || input.scripts.any {
+        it.applies(Target.User, null, false) || it.applies(Target.Reply, null, false)
+    }
+    val replacement = chat["prompts"]?.jsonArray?.takeUnless {
+        (it.isNotEmpty() && restricted).also { blocked ->
+            if (blocked) PluginLog.write("酒馆脚本", "已跳过无法核对来源的历史替换", "WARN")
+        }
+    }
     fun field(key: String) = overrides[key]?.jsonPrimitive?.content
     val history = if (replacement != null) emptyList() else input.history + listOfNotNull(input.sent)
     val role = input.role
@@ -170,12 +180,17 @@ internal fun PromptPlan.tavernPrompts(method: String, params: JsonObject): List<
             scenario = field("scenario") ?: role.scenario, examples = field("dialogue_examples") ?: role.examples),
         persona = field("persona_description")?.let { input.persona?.copy(bio = it) } ?: input.persona,
         turn = params["user_input"]?.jsonPrimitive?.content.orEmpty())
+    fun scriptText(value: String, author: String) = when (author) {
+        "assistant" -> data.scripts.applyScripts(value, Target.Reply, 0, expand = data::expand)
+        "user" -> data.scripts.applyScripts(value, Target.User, 0, expand = data::expand)
+        else -> value
+    }
     fun text(value: String?, role: String = "system", purpose: PromptPurpose = PromptPurpose.Fixed) =
         PromptComponent { if (!value.isNullOrBlank()) add(PromptPart(role, it.expand(value), "角色卡脚本", purpose = purpose)) }
     fun row(part: JsonObject, purpose: PromptPurpose = PromptPurpose.Fixed): PromptStep {
         val author = part.getValue("role").jsonPrimitive.content
         require(author in setOf("user", "assistant", "system") && "image" !in part) { "仅支持文本消息" }
-        return text(part.getValue("content").jsonPrimitive.content, author, purpose)
+        return text(scriptText(part.getValue("content").jsonPrimitive.content, author), author, purpose)
     }
     fun compose(steps: List<PromptStep>): List<PromptPart> {
         val order = steps.flatMap { step ->
@@ -202,7 +217,7 @@ internal fun PromptPlan.tavernPrompts(method: String, params: JsonObject): List<
             val depth = row.getValue("depth").jsonPrimitive.int
             val role = row.getValue("role").jsonPrimitive.content
             require(depth >= 0 && role in setOf("system", "assistant", "user")) { "无效的注入位置或角色" }
-            output.add((output.size - depth).coerceAtLeast(0), PromptPart(role, row.getValue("content").jsonPrimitive.content, "脚本注入"))
+            output.add((output.size - depth).coerceAtLeast(0), PromptPart(role, scriptText(row.getValue("content").jsonPrimitive.content, role), "脚本注入"))
         }
         return output
     }

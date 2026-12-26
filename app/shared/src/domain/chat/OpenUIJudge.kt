@@ -44,11 +44,14 @@ internal fun PromptInput.recentContext() = buildJsonObject {
         put("场景", role.scenario.take(180))
     }
     putJsonArray("近期对话") {
-        for (message in history.takeLast(4)) addJsonObject {
-            put(if (message.fromUser) "用户" else "助手", withoutCards(message.text).takeLast(240))
+        for (index in (history.size - 4).coerceAtLeast(0) until history.size) {
+            val body = promptHistory[index]
+            if (body.isNotBlank()) addJsonObject {
+                put(if (history[index].fromUser) "用户" else "助手", withoutCards(body).takeLast(240))
+            }
         }
     }
-    put("当前输入", withoutCards(turn).takeLast(1200).ifBlank { "继续对话" })
+    put("当前输入", withoutCards(promptTurn).takeLast(1200).ifBlank { "继续对话" })
     put("附带表单", turnData != null || sent?.extension(TurnData) != null)
 }
 

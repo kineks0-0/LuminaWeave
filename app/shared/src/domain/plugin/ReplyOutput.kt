@@ -98,7 +98,7 @@ internal data class ModelTask(val request: FieldRequest, val context: List<Promp
 
 internal fun List<ModelTask>.parts() = first().context + PromptPart("system", map { it.request }.instructions(false))
 
-private fun ChatMessage.part() = if (hiddenFromPrompt) null else PromptPart(if (fromUser) "user" else "assistant", text)
+private fun ChatMessage.part() = if (hiddenFromPrompt || text.isBlank()) null else PromptPart(if (fromUser) "user" else "assistant", text)
 
 internal fun FieldRequest.task(path: List<ChatMessage>, range: IntRange) = ModelTask(this, buildList {
     if (facts.isNotEmpty()) add(PromptPart("system", facts.context()))

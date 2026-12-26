@@ -369,6 +369,25 @@ class NativeOutputTest {
         return chat
     }
 
+    @Test fun extractionAndPredictionOnlyReadThePromptSideOfRegex() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                val chat = state.prepareExtraction(Timing.Turn)
+                state.library.globalScripts = listOf(io.github.kineks0_0.luminaweave.domain.regex.RegexScript(
+                    find = "<状态>.*?</状态>", targets = listOf(1, 2), promptOnly = true))
+                chat.draft = "出发<状态>仅展示</状态>"
+                answer = "到了<状态>仅展示</状态>"
+                chat.send(this)
+                until { !chat.busy && extractions.isNotEmpty() }
+                extractions.single().join()
+                assertTrue(calls.flatten().none { "仅展示" in it.text })
+                assertTrue(calls.last().any { it.text == "到了" })
+                val session = state.plugins.native.session(LongTermMemory, chat, chat.active, chat.messages)
+                assertEquals(answer, session.message(session.size - 1).text)
+            }
+        }
+    }
+
     @Test fun hiddenRowsDoNotUseTheMemoryBudgetOrShiftBatchProgress() {
         val request = FieldRequest(LongTermMemory, LongTermMemory.fields().single(), OutputMode.Independent, model, service)
         val hidden = ChatMessage(2, 1, false, "隐藏".repeat(9000), extensions = hiddenExtension(0))

@@ -12,8 +12,8 @@ internal fun PromptInput.renderTavernTexts(): Map<String, String> = buildMap {
     val variables = story?.values.orEmpty().toMutableMap()
     val globals = story?.globals.orEmpty().toMutableMap()
     fun historyText(user: Boolean? = null): String {
-        val message = history.lastOrNull { user == null || it.fromUser == user } ?: return ""
-        return story?.prompt(message) ?: message.text
+        val index = history.indexOfLast { user == null || it.fromUser == user }
+        return promptHistory.getOrNull(index).orEmpty()
     }
     // 同一轮的预览、预算复核和发送使用相同的选项。
     val random = Random(history.lastOrNull()?.id ?: 0)
@@ -27,7 +27,7 @@ internal fun PromptInput.renderTavernTexts(): Map<String, String> = buildMap {
             val value = if (op.endsWith("globalvar")) globals.applyVariable(op.replace("global", "") + "::" + args)
                 else variables.applyVariable(token)
             value ?: when {
-                token == "lastmessage" -> turn.ifBlank { historyText() }
+                token == "lastmessage" -> promptTurn.ifBlank { historyText() }
                 token == "description" -> expand(role?.bio.orEmpty())
                 token == "personality" -> expand(role?.personality.orEmpty())
                 token == "scenario" -> expand(role?.scenario.orEmpty())
@@ -39,7 +39,7 @@ internal fun PromptInput.renderTavernTexts(): Map<String, String> = buildMap {
                 token.startsWith("random::") -> args.split(if ("::" in args) "::" else ",").random(random)
                 token.startsWith("roll 1d") -> token.substringAfter("1d").toIntOrNull()?.takeIf { it > 0 }
                     ?.let { (random.nextInt(it) + 1).toString() } ?: match.value
-                token == "lastusermessage" -> turn.ifBlank { historyText(true) }
+                token == "lastusermessage" -> promptTurn.ifBlank { historyText(true) }
                 token == "lastcharmessage" -> historyText(false)
                 else -> expand(match.value)
             }

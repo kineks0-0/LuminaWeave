@@ -24,7 +24,7 @@ internal data class ScanOptions(
     val aiHits: Set<String> = emptySet(),
     val questions: BookQuestions? = null,
     val agentQueries: Set<String> = emptySet(), val agentResults: Map<String, MutableList<String>> = emptyMap(),
-    val agentBudget: Int? = null
+    val agentBudget: Int? = null, val hidden: Boolean = false
 ) {
     // 只记录真正收到回复的轮次。分叉沿用共同前缀，预览和重新生成不推进计数。
     val turns by lazy { path.count { !it.fromUser && it.parentId != 0 } }
@@ -47,7 +47,7 @@ private val WorldEntry.groupPosition get() = when (position) {
     else -> position
 }
 
-private data class ScanMessage(val location: String, val text: String)
+private data class ScanMessage(val location: String, val text: String, val prompt: String)
 private class Candidate(val entry: WorldEntry, val label: String, val key: String, input: PromptInput, scan: ScanOptions) {
     private val matcher by lazy { entry.matcher(input::expand) }
     var reason = ""
@@ -75,7 +75,7 @@ private class Candidate(val entry: WorldEntry, val label: String, val key: Strin
         if (recent.isEmpty() || condition.isBlank()) return false
         val questions = scan.questions
         if (questions != null && questions.asked.add(key)) {
-            val context = recent.map { "${it.location}：${it.text}" }
+            val context = recent.filter { it.prompt.isNotBlank() }.map { "${it.location}：${it.prompt}" }
             questions.batches.getOrPut(context) { mutableMapOf() }[key] = condition
         }
         val hit = key in scan.aiHits
@@ -138,10 +138,10 @@ internal fun worldBookComponent(
     val scan = if (books == null) input.scan else ScanOptions()
     val defaultDepth = scanDepth ?: if (books == null) input.scanDepth else DefaultScanDepth
     val messages = buildList {
-        if (input.turn.isNotBlank()) add(ScanMessage("本轮输入", if (scan.afterRegex) input.promptTurn else input.turn))
+        if (input.turn.isNotBlank()) add(ScanMessage("本轮输入", if (scan.afterRegex) input.promptTurn else input.turn, input.promptTurn))
         for (index in input.history.indices.reversed()) {
             val message = input.history[index]
-            add(ScanMessage("消息 ${message.id}", if (scan.afterRegex) input.promptHistory[index] else message.text))
+            add(ScanMessage("消息 ${message.id}", if (scan.afterRegex) input.promptHistory[index] else message.text, input.promptHistory[index]))
         }
     }
     val disabledGroups = if (books != null) emptySet() else input.settings.blocks.filter { it.bookGroup && !it.enabled }
@@ -253,7 +253,7 @@ internal fun worldBookComponent(
             item.part = part
             for (query in item.queries) scan.agentResults[query]?.add(body)
             groups.add(rules.group)
-            if (step < scan.recursion && !rules.preventRecursion) extra.add(ScanMessage(entry.title, raw))
+            if (step < scan.recursion && !rules.preventRecursion) extra.add(ScanMessage(entry.title, raw, body))
         }
         if (extra.size == before) break
     }

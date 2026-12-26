@@ -28,7 +28,7 @@ internal data class SummaryInput(
 /** 截取主请求，保留原有顺序。保留区触发的世界书可能位于首条历史消息之前。 */
 internal fun RequestSnapshot.forCompression(
     path: List<ChatMessage>, base: MemorySummary?, covered: Int,
-    render: (ChatMessage) -> String = { it.text }, coveredParts: () -> List<PromptPart> = { emptyList() }
+    render: (Int) -> String = { path[it].text }, coveredParts: () -> List<PromptPart> = { emptyList() }
 ): List<PromptPart> {
     val parts = parts.filterNot { it.purpose == PromptPurpose.Recall || it.purpose == PromptPurpose.Format }
     val turn = path.indexOfFirst { it.id == node }
@@ -38,14 +38,14 @@ internal fun RequestSnapshot.forCompression(
     if ((index until maxOf(turn + 1, covered)).any { path[it].hiddenFromPrompt }) return emptyList()
     // 本轮输入可以排在历史之前。按用途核对原文，截取时排除保留区内的本轮输入。
     val current = parts.singleOrNull { it.purpose == PromptPurpose.Turn } ?: return emptyList()
-    if (current.text != path[turn].text || !path[turn].fromUser) return emptyList()
+    if (current.text != render(turn) || !path[turn].fromUser) return emptyList()
     var end = parts.size
     for ((position, part) in parts.withIndex()) {
         if (part === current && index == turn && covered == turn) end = position
         if (part.purpose != PromptPurpose.History) continue
         if (index >= turn) return emptyList()
         val message = path[index]
-        if (message.text != part.text || message.fromUser != (part.role == "user")) return emptyList()
+        if (render(index) != part.text || message.fromUser != (part.role == "user")) return emptyList()
         if (index == covered) end = position
         index++
     }
@@ -55,8 +55,9 @@ internal fun RequestSnapshot.forCompression(
         val inScope by lazy { coveredParts().toSet() }
         return parts.take(end).filterNot { it === current || (it.purpose == PromptPurpose.WorldBook && it !in inScope) }
     }
-    return parts + path.subList(turn + 1, covered).map {
-        PromptPart(if (it.fromUser) "user" else "assistant", render(it), purpose = PromptPurpose.History)
+    return parts + (turn + 1 until covered).mapNotNull {
+        val text = render(it).takeIf(String::isNotBlank) ?: return@mapNotNull null
+        PromptPart(if (path[it].fromUser) "user" else "assistant", text, purpose = PromptPurpose.History)
     }
 }
 

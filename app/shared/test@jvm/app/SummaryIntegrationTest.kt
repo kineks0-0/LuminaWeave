@@ -7,6 +7,9 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernMessageOwner
 import io.github.kineks0_0.luminaweave.domain.plugin.hiddenExtension
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
+import io.github.kineks0_0.luminaweave.domain.chat.messageContext
+import io.github.kineks0_0.luminaweave.domain.chat.recentContext
+import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
@@ -149,6 +152,52 @@ class SummaryIntegrationTest {
             assertEquals("摘要1", state.current.summary?.text)
             assertEquals("原约定", state.current.messages.first().text)
         }
+    }
+
+    @Test
+    fun filterBeforeTruncationAndBatchingKeepsTheVisibleDepth() = runBlocking {
+        val state = AppState(false, client = client)
+        val chat = state.setup()
+        val secret = "<状态>" + "雨".repeat(1500) + "仅展示</状态>"
+        val path = listOf(
+            ChatMessage(1, 0, false, "钥匙$secret"),
+            ChatMessage(2, 1, false, "隐藏", extensions = hiddenExtension(0)),
+            ChatMessage(3, 2, true, "出发$secret")
+        )
+        chat.active.messages.addAll(path)
+        state.library.globalScripts = listOf(
+            RegexScript(find = "<状态>.*?</状态>", targets = listOf(1, 2), promptOnly = true),
+            RegexScript(find = "钥匙", replace = "银钥匙", minDepth = 1, maxDepth = 1, promptOnly = true),
+            RegexScript(find = "出发", replace = "启程", targets = listOf(1), markdownOnly = true)
+        )
+        val input = chat.promptPlan(input = "").input
+        assertEquals("出发", input.promptTurn)
+        assertEquals(listOf("银钥匙"), input.promptHistory)
+        val context = input.recentContext().toString()
+        assertTrue("银钥匙" in context && "出发" in context)
+        assertTrue("仅展示" !in context && "隐藏" !in context)
+        assertEquals("启程$secret", chat.displayText(path.last(), 0))
+        assertEquals("钥匙$secret", chat.messages.first().text)
+        assertEquals("银钥匙", chat.messageContext().prompt(0))
+        chat.predict("", this, true)
+        chat.predict("去$secret", this, true)
+        assertEquals(2, requests.size)
+        assertTrue(requests.flatten().none { "仅展示" in it.text || "隐藏" in it.text })
+        assertTrue(chat.memory.compress(this, chat.active, 3, 1, null, chatModel).await())
+        assertTrue(batches.single().any { "银钥匙" in it.text })
+        assertTrue(batches.single().none { "仅展示" in it.text || "出发" in it.text })
+    }
+
+    @Test
+    fun aPreviouslySentSnapshotCannotRestoreFilteredContent() = runBlocking {
+        val state = AppState(false, client = client)
+        val chat = state.setup()
+        exchange(chat, "出发<状态>阵雨</状态>")
+        assertTrue(chat.lastRequest!!.parts.any { "阵雨" in it.text })
+        state.library.globalScripts = listOf(RegexScript(find = "<状态>.*?</状态>", targets = listOf(1), promptOnly = true))
+        assertTrue(chat.memory.compress(this, chat.active, 2, 2, null, chatModel).await())
+        assertTrue(batches.single().any { "出发" in it.text })
+        assertTrue(batches.single().none { "阵雨" in it.text })
     }
 
     @Test
