@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.chat
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,6 +29,7 @@ import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
 import io.github.kineks0_0.luminaweave.ui.components.DetailPage
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
+import io.github.kineks0_0.luminaweave.ui.components.motionTween
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -42,6 +44,7 @@ internal fun BranchOverview(chat: Conversation, close: () -> Unit) {
     val index = remember(rows) { rows.indexOfFirst { it.entry is BranchTree.Message && it.entry.node.message.id == current } }
     val scroll = rememberLazyListState((index - 2).coerceAtLeast(0))
     val scope = rememberCoroutineScope()
+    val scrollMotion = motionTween<Float>(TransitionMillis)
     val step = remember(rows) { minOf(NestedInset, TouchTarget * 2 / maxOf(1, rows.maxOfOrNull { it.depth } ?: 0)) }
     DetailPage("分支总览", close, contentInset = Spacing.Md.size, actions = {
         if (index >= 0) TextButton({
@@ -56,7 +59,12 @@ internal fun BranchOverview(chat: Conversation, close: () -> Unit) {
                     is BranchTree.Fold -> !entry.branches && entry.anchor in path
                     is BranchTree.Ending -> entry.branch == chat.active
                 }
-                Row(Modifier.fillMaxWidth().treeLines(row, onPath, step), verticalAlignment = Alignment.CenterVertically) {
+                val motion = Modifier.animateItem(
+                    fadeInSpec = motionTween(FeedbackMillis), placementSpec = motionTween(TransitionMillis),
+                    fadeOutSpec = motionTween(PressMillis)
+                )
+                Row(motion.fillMaxWidth().background(PageSurface).treeLines(row, onPath, step),
+                    verticalAlignment = Alignment.CenterVertically) {
                     if (entry is BranchTree.Fold) {
                         val open = entry.key in expanded
                         FoldButton(entry, open) {
@@ -65,7 +73,8 @@ internal fun BranchOverview(chat: Conversation, close: () -> Unit) {
                             val layout = scroll.layoutInfo
                             val button = layout.visibleItemsInfo.firstOrNull { it.key == entry.key }
                             if (!open && button != null && button.offset + button.size * 2 > layout.viewportEndOffset) {
-                                scroll.requestScrollToItem(button.index, -layout.viewportEndOffset / 2)
+                                val distance = button.offset - layout.viewportEndOffset / 2
+                                scope.launch { scroll.animateScrollBy(distance.toFloat(), scrollMotion) }
                             }
                         }
                     } else {
