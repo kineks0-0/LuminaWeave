@@ -5,12 +5,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -147,21 +146,21 @@ internal fun PromptPreview(state: AppState, full: Boolean, setFull: (Boolean) ->
                         if (search.open) {
                             search.Bar("搜索来源或正文", hits, inset)
                         } else Column(inset) {
-                            val optional = if (!history && model != null) chat.optionalUIInstruction else null
-                            val hasDetails = data.prefix != null || optional != null
-                            ContextSummary(data, history, model, unit, showDetails.takeIf { hasDetails }) {
-                                showDetails = !showDetails
-                            }
-                            val extra = if (optional != null && model != null) key(optional, model, Tokenizers.revision) {
+                            val current = model?.takeUnless { history }
+                            val optional = current?.let { chat.optionalUIInstruction }
+                            val extra = if (optional != null) key(optional, current, Tokenizers.revision) {
                                 produceState<Int?>(null, showDetails) {
                                     if (showDetails && value == null) value = withContext(Dispatchers.Default) {
-                                        listOf(PromptPart("system", optional)).inputBudget(model).counts.single()
+                                        listOf(PromptPart("system", optional)).inputBudget(current).counts.single()
                                     }
                                 }.value
                             } else null
-                            if (hasDetails) Expandable(showDetails) {
+                            ContextSummary(data, history, current, unit, showDetails) {
+                                showDetails = !showDetails
+                            }
+                            if (current != null) Expandable(showDetails) {
+                                ContextBreakdown(current, data.budget.total, unit, optional != null, extra)
                                 CacheDetails(data, unit, fragments) { target = it }
-                                if (optional != null) Text("OpenUI 按需 ${extra?.let(unit::signed) ?: "…"}", style = NoteTextStyle)
                             }
                         }
                         UnderlineTabs(pages.map { it.title }, pager, edgePadding = ChatInset, fixed = true)
@@ -205,33 +204,35 @@ internal fun PromptPreview(state: AppState, full: Boolean, setFull: (Boolean) ->
 @Composable
 private fun ContextSummary(
     review: PromptReview, history: Boolean, model: ChatModel?, unit: TokenUnit,
-    expanded: Boolean?, toggle: () -> Unit
+    expanded: Boolean, toggle: () -> Unit
 ) {
     val budget = review.budget
     val total = unit.format(budget.total)
     val limit = model?.inputLimit
     val label = if (history) "重新估算" else "预计输入"
-    val numbers = if (limit == null || history) total else "${total.removeSuffix(" Token")} / ${unit.format(limit)}"
+    val numbers = if (limit == null) total else "${total.removeSuffix(" Token")} / ${unit.format(limit)}"
     val amount = "${numbers.removeSuffix(" Token")} Token"
-    val click = if (expanded == null) Modifier else Modifier
+    val color = when {
+        limit == null -> Color.Unspecified
+        budget.total > limit -> RemovalInk
+        budget.total >= limit * .9 -> WarningInk
+        else -> Color.Unspecified
+    }
+    val click = if (model == null) Modifier else Modifier
         .clickable(onClickLabel = if (expanded) "收起用量详情" else "展开用量详情", onClick = toggle)
         .heightIn(min = TouchTarget)
     Column(Modifier.fillMaxWidth().then(click), verticalArrangement = Arrangement.Center) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FlowRow(Modifier.weight(1f).padding(vertical = Spacing.Xs.size),
                 horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-                Text("$label $amount", style = TypeScale.Label, fontWeight = Title)
+                Text("$label $amount", color = color, style = TypeScale.Label, fontWeight = Title)
                 review.delta?.let { Text("较上次 ${unit.signed(it).removeSuffix(" Token")}", style = NoteTextStyle) }
             }
-            if (expanded != null) DisclosureArrow(expanded, vertical = true)
+            if (model != null) DisclosureArrow(expanded, vertical = true)
         }
-        Row(Modifier.fillMaxWidth().height(Spacing.Sm.size).clip(CircleShape)) {
-            for (group in review.sources) {
-                Spacer(Modifier.weight(group.tokens.toFloat()).fillMaxHeight().background(promptSourceColor(group.source)))
-            }
-        }
+        ContextBar(review, model, expanded)
     }
-    if (limit != null && !history && budget.total > limit) {
+    if (limit != null && budget.total > limit) {
         Text("超出 ${unit.format(budget.total - limit)}", color = RemovalInk, style = NoteTextStyle)
     }
     budget.encoding?.let { Text(it, style = NoteTextStyle) }

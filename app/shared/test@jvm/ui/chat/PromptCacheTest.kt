@@ -1,7 +1,9 @@
 package io.github.kineks0_0.luminaweave.ui.chat
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.AppState
@@ -12,13 +14,58 @@ import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.ui.chat.components.requestOverview
-import io.github.kineks0_0.luminaweave.ui.chat.panels.PromptPreview
+import io.github.kineks0_0.luminaweave.ui.chat.panels.*
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
+import io.github.kineks0_0.luminaweave.ui.theme.Palette
+import io.github.kineks0_0.luminaweave.ui.theme.RemovalInk
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class PromptCacheTest {
+    @Test fun contextBarMovesAndResizesSourcesAndStripesReservedOutput() {
+        val model = mutableStateOf(ChatModel("m", "s", "model", 400, 100, maxInput = 240))
+        val expanded = mutableStateOf(false)
+        val sources = listOf(PreviewGroup("角色设定", "角色设定", 60, emptyList()),
+            PreviewGroup("聊天历史", "聊天历史", 40, emptyList()))
+        val review = PromptReview(InputBudget(listOf(60, 40), listOf(60, 40), 0, null),
+            emptyList(), sources, null, null, null, 0)
+        var error = Color.Unspecified
+        ImageComposeScene(320, 8) {
+            LuminaTheme(true) {
+                error = RemovalInk
+                ContextBar(review, model.value, expanded.value)
+            }
+        }.use { scene ->
+            var frame = 0L
+            fun pixels(): List<Color> {
+                Snapshot.sendApplyNotifications()
+                return scene.render(frame++ * 16_666_667L).use {
+                    val map = it.toComposeImageBitmap().toPixelMap()
+                    List(320) { x -> map[x, 4] }
+                }
+            }
+            val closed = pixels()
+            assertEquals(Palette.SourceHistory, closed[260])
+            expanded.value = true
+            val frames = List(24) { pixels() }
+            val middle = frames[6]
+            val open = frames.last()
+            assertTrue(middle.indexOf(Palette.SourceHistory) in 49..191)
+            assertTrue(middle.count { it == Palette.SourceHistory } in 33..127)
+            assertEquals(Palette.SourceHistory, open[70])
+            val stripes = open.slice(81 until 159)
+            assertTrue(stripes.distinct().size > 1 && stripes.all { it.red <= Palette.Gray500.red })
+            assertEquals(Palette.Gray500, open[185])
+            assertTrue(open.slice(209 until 312).all { it == Palette.Gray400 })
+            model.value = model.value.copy(maxInput = 80)
+            assertEquals(error, pixels()[72])
+            expanded.value = false
+            repeat(24) { pixels() }
+            assertEquals(closed, pixels())
+        }
+    }
+
     @Test fun usageDistinguishesMissingCacheDataFromZeroHits() {
         fun overview(event: String): List<String> {
             val diagnostics = ReplyDiagnostics(ServiceProtocol.ChatCompletions, "test", null)
@@ -79,6 +126,9 @@ class PromptCacheTest {
             val collapsedTop = tabsTop()
             toggleDetails()
             assertTrue(tabsTop() > collapsedTop)
+            assertNotNull(find("总上下文 8.192K"))
+            assertNotNull(find("可用 7.653K"))
+            assertNotNull(find("预留输出 512"))
             val row = assertNotNull(find("预计可复用 22 Token / 81%"))
             row.config[SemanticsActions.OnClick].action!!.invoke()
             withTimeout(5000) { while (find("本轮输入") == null) delay(10) }
@@ -86,12 +136,14 @@ class PromptCacheTest {
             assertNotNull(find("本轮输入"))
             toggleDetails()
             assertNull(find("预计可复用"))
+            assertNull(find("总上下文"))
             assertEquals(collapsedTop, tabsTop())
             toggleDetails()
             state.library.configs[model.id] = model.copy(modelId = "other")
             withTimeout(5000) { while (find("变化 1") == null) delay(10) }
             assertNull(find("预计可复用"))
-            assertFalse(SemanticsActions.OnClick in assertNotNull(find("预计输入")).config)
+            assertNotNull(find("总上下文 8.192K"))
+            assertTrue(SemanticsActions.OnClick in assertNotNull(find("预计输入")).config)
         }
     }
 }
