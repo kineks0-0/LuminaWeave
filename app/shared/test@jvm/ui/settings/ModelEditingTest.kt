@@ -180,7 +180,8 @@ class ModelEditingTest {
                 }
                 scene.settle()
                 scene.click("图片编辑")
-                for ((tab, body) in listOf("请求" to "底图", "响应" to "结果")) {
+                await("结果")
+                for ((tab, body) in listOf("原始请求" to "底图", "原始响应" to "结果")) {
                     scene.click(tab)
                     await(body)
                     scene.nodes().last { it.config.getOrNull(SemanticsActions.OnClick)?.label == "预览图片 1" }
@@ -192,7 +193,7 @@ class ModelEditingTest {
                 directory.deleteRecursively()
                 scene.click("概览")
                 assertNotNull(scene.find("200"))
-                scene.click("请求")
+                scene.click("原始请求")
                 await("原始数据已清除")
             }
         } finally {
@@ -211,9 +212,10 @@ class ModelEditingTest {
             assertNotNull(scene.find("进行中"))
             log.finish(entry, RequestTrace("{}", "请求原文", "响应原文", "最终内容"), null, 123)
             scene.settle()
-            scene.click("请求")
+            assertNotNull(scene.find("最终内容"))
+            scene.click("原始请求")
             assertNotNull(scene.find("请求原文"))
-            scene.click("响应")
+            scene.click("输出正文")
             assertNotNull(scene.find("最终内容"))
             scene.click("原始响应")
             assertNotNull(scene.find("响应原文"))

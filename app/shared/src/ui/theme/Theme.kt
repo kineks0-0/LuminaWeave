@@ -32,6 +32,15 @@ internal val SearchHighlight @Composable get() = when {
     else -> Palette.HighlightLight
 }
 internal val OnSearchHighlight @Composable get() = SearchHighlight.foreground()
+internal val AdditionInk @Composable get() = when {
+    Palette.Teal700.contrast(PageSurface) >= 4.5f -> Palette.Teal700
+    Palette.Teal500.contrast(PageSurface) >= 4.5f -> Palette.Teal500
+    Palette.Teal50.contrast(PageSurface) >= 4.5f -> Palette.Teal50
+    else -> Ink
+}
+internal val RemovalInk @Composable get() = MaterialTheme.colorScheme.error.takeIf {
+    it.contrast(PageSurface) >= 4.5f
+} ?: Ink
 internal val SecondaryInk @Composable get() = if (Ink == Color.White) Color(0xffcecece) else Palette.Gray700
 internal val InactiveBranch = Palette.Gray500
 internal val SheetHandle @Composable get() = if (LocalDarkTheme.current) Palette.Gray600 else Palette.Gray300

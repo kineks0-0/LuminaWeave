@@ -256,7 +256,7 @@ internal fun Transcript(
                         if (!message.fromUser && !streaming && requestLog != null) {
                             val trace = requestLog[chat.id, message.id]
                             val overview = message.extension(DiagnosticsOwner) ?: trace?.overview?.takeIf { message.contentRevision == 0 }
-                            if (overview != null) RequestDetails(overview, trace, chat.library.requestTimeInMs)
+                            if (overview != null) RequestDetails(overview, trace, chat.library.requestTimeInMs, availableHeight)
                         }
                     }
                     if (message.interrupted && !streaming) {
@@ -316,7 +316,9 @@ internal fun Transcript(
                     Text(chat.active.error ?: "未收到回复", color = Muted, modifier = Modifier.weight(1f, fill = false))
                     TextButton(retry, enabled = !chat.generating) { Text("重试") }
                 }
-                if (!receiving) requestLog?.get(chat.id, -chat.active.id)?.let { RequestDetails(it.overview, it, chat.library.requestTimeInMs) }
+                if (!receiving) requestLog?.get(chat.id, -chat.active.id)?.let {
+                    RequestDetails(it.overview, it, chat.library.requestTimeInMs, availableHeight)
+                }
             }
             // 独立的末尾定位点，长于一屏的消息也能直接滚到最后一行。
             item(key = "transcript_end") { Spacer(Modifier) }

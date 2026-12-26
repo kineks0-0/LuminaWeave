@@ -59,6 +59,26 @@ internal fun tokenResource(model: String, selected: String? = null): TokenResour
 
 internal data class TokenCount(val total: Int, val encoding: String?)
 
+internal class InputBudget(val counts: List<Int>, val messages: List<Int>, val fixed: Int, val encoding: String?) {
+    val total = counts.sum() + fixed
+    val historyTags = total - fixed - messages.sum()
+}
+
+internal fun List<PromptPart>.inputBudget(model: ChatModel?): InputBudget {
+    val fixed = countInput(model, emptyList())
+    val messages = map { part ->
+        val plain = if (part.purpose == PromptPurpose.History) part.copy(purpose = PromptPurpose.Fixed) else part
+        countInput(model, listOf(plain)).total - fixed.total
+    }
+    // 对比时单算历史标签，避免续聊时把原有标签计入新增回复。
+    val first = indexOfFirst { it.purpose == PromptPurpose.History }
+    val counts = if (first < 0) messages else {
+        val tags = countInput(model, listOf(this[first])).total - fixed.total - messages[first]
+        messages.mapIndexed { i, tokens -> if (budgetPart(i).purpose == PromptPurpose.History) tokens + tags else tokens }
+    }
+    return InputBudget(counts, messages, fixed.total, fixed.encoding)
+}
+
 /** 逐条统计时，把每段历史的两条系统消息都计入末条，倒序保留历史时也只计一次。 */
 internal fun List<PromptPart>.budgetPart(index: Int): PromptPart {
     val part = this[index]

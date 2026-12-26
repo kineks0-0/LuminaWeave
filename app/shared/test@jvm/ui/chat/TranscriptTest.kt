@@ -122,7 +122,8 @@ class TranscriptTest {
                 scene.render(time++ * 16_666_667L).close()
             }
             fun find(text: String) = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
-                .firstOrNull { it.config.getOrNull(SemanticsProperties.Text)?.any { s -> s.text == text } == true }
+                .firstOrNull { it.config.getOrNull(SemanticsProperties.Text)?.any { s -> s.text == text } == true ||
+                    it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(text) == true }
             settle()
 
             fun click(label: String) {
@@ -130,6 +131,8 @@ class TranscriptTest {
                 settle()
             }
             click("请求详情")
+            assertNotNull(find("完整正文"))
+            click("概览")
             assertNotNull(find("high"))
             assertNotNull(find("low"))
             assertNotNull(find("1.25 s"))
@@ -140,24 +143,26 @@ class TranscriptTest {
             assertNotNull(find("1250 ms"))
             assertNotNull(find("1501 ms"))
             assertNotNull(find("2000 ms"))
-            click("请求")
-            click("复制")
+            click("原始请求")
+            click("复制原文")
             assertEquals(raw, copied)
-            click("响应")
+            click("输出正文")
             assertNotNull(find("完整正文"))
             assertNull(find("data: first"))
-            click("复制")
+            click("复制正文")
             assertEquals("完整正文", copied)
             click("原始响应")
+            click("原文")
             assertNotNull(find("data: first"))
+            click("搜索当前内容")
             val search = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                 .single { SemanticsActions.SetText in it.config }
             search.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("second"))
             settle()
-            assertNull(find("data: first"))
+            assertNotNull(find("data: first"))
             click("复制匹配行")
             assertEquals("data: second", copied)
-            click("最终回复")
+            click("输出正文")
             assertNotNull(find("完整正文"))
             assertNull(find("data: second"))
             state.changeDeveloperMode(false)
@@ -168,7 +173,7 @@ class TranscriptTest {
             state.changeDeveloperMode(true)
             settle()
             click("请求详情")
-            click("响应")
+            click("原始响应")
             assertNotNull(find("原始数据已清除"))
         }
     }

@@ -62,16 +62,16 @@ class PromptCacheTest {
                     it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text.startsWith(label) } == true
                 }
             }
-            withTimeout(5000) { while (find("总上下文") == null) delay(10) }
-            assertNotNull(find("总上下文 27 Token"))
+            withTimeout(5000) { while (find("预计输入") == null) delay(10) }
+            assertNotNull(find("预计输入 27 /"))
+            assertNotNull(find("变化 1"))
             val row = assertNotNull(find("预计可复用 22 Token / 81%"))
-            assertNull(find("首个变化"))
             row.config[SemanticsActions.OnClick].action!!.invoke()
-            withTimeout(5000) { while (find("隐藏来源") == null) delay(10) }
+            withTimeout(5000) { while (find("本轮输入") == null) delay(10) }
             assertNotNull(find("首个变化 · 本轮输入"))
             assertNotNull(find("本轮输入"))
             state.library.configs[model.id] = model.copy(modelId = "other")
-            repeat(3) { find("发送前预览") }
+            withTimeout(5000) { while (find("变化 1") == null) delay(10) }
             assertNull(find("预计可复用"))
         }
     }
