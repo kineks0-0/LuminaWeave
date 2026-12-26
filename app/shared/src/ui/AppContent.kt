@@ -31,7 +31,7 @@ import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.art.WallpaperLayer
 import io.github.kineks0_0.luminaweave.ui.art.wallpaperColors
 import io.github.kineks0_0.luminaweave.ui.art.chatBarColors
-import io.github.kineks0_0.luminaweave.ui.art.rememberBarSource
+import io.github.kineks0_0.luminaweave.ui.art.withWallpaper
 import io.github.kineks0_0.luminaweave.ui.art.lightStatusIcons
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -171,9 +171,8 @@ internal fun AppContent(
         val chat = state.currentOrNull?.takeIf { ready && root == Tab.Chat && conversation }
         val wall = chat?.let { state.art.wallpaper(it) ?: state.art.wallpaper(it, true) }
         var samples by remember(wall?.picture) { mutableStateOf<Pair<Color, Color>?>(null) }
-        val wallpaper = if (wall?.picture != null) rememberBarSource() else null
         val chatColors = wallpaperColors(wall?.style)
-        val bars = chatBarColors(wall?.style, samples, chatColors.page).copy(wallpaper = wallpaper)
+        val bars = chatBarColors(wall?.style, samples, chatColors.page).withWallpaper(wall)
         val tabContent: @Composable (Tab) -> Unit = { tab ->
             when (tab) {
                 Tab.Chat -> {
@@ -231,7 +230,7 @@ internal fun AppContent(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(safeSides)).imePadding(),
                     contentAlignment = Alignment.TopCenter) {
                     val bounds = Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()
-                    if (wall != null) Box(bounds.then(wallpaper?.capture() ?: Modifier)) { WallpaperLayer(wall) { samples = it } }
+                    if (wall != null) Box(bounds.then(bars.wallpaper?.capture() ?: Modifier)) { WallpaperLayer(wall) { samples = it } }
                     Column(bounds) {
                         if (ready && state.storageFailed) {
                             Text("本地保存失败，请先保留未保存的内容。", Modifier.padding(12.dp), color = colors.error)

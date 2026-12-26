@@ -78,21 +78,28 @@ internal fun WallpaperLayer(wall: Wallpaper, sampled: (Pair<Color, Color>) -> Un
     }
 }
 
-internal class BarSource(val layer: GraphicsLayer) {
+internal class BarSource(val layer: GraphicsLayer, val blurred: GraphicsLayer?) {
     var origin by mutableStateOf(Offset.Zero)
 
     fun capture(offscreen: Boolean = false) = Modifier.onGloballyPositioned { origin = it.positionInRoot() }.drawWithContent {
         layer.compositingStrategy = if (offscreen) CompositingStrategy.Offscreen else CompositingStrategy.Auto
         layer.record { this@drawWithContent.drawContent() }
+        // 提示共用壁纸的模糊层，不采集聊天列表或内嵌网页。
+        blurred?.let {
+            val radius = 9.dp.toPx()
+            it.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+            it.record { drawLayer(layer) }
+        }
         drawLayer(layer)
     }
 }
 
 @Composable
-internal fun rememberBarSource(): BarSource? {
+internal fun rememberBarSource(blurredCopy: Boolean = false): BarSource? {
     if (!BlurEffect(1f, 1f).isSupported()) return null
     val layer = rememberGraphicsLayer()
-    return remember(layer) { BarSource(layer) }
+    val blurred = if (blurredCopy) rememberGraphicsLayer() else null
+    return remember(layer, blurred) { BarSource(layer, blurred) }
 }
 
 @Composable
@@ -139,10 +146,18 @@ internal fun Modifier.barBackdrop(
 }
 
 internal data class ChatBarColors(
-    val top: Color, val bottom: Color, val topBlur: Float, val bottomBlur: Float, val wallpaper: BarSource? = null
+    val top: Color, val bottom: Color, val topBlur: Float, val bottomBlur: Float,
+    val wallpaper: BarSource? = null, val hintStyle: HintStyle? = null
 )
 
 internal val LocalChatBars = compositionLocalOf<ChatBarColors?> { null }
+
+@Composable
+internal fun ChatBarColors.withWallpaper(wall: Wallpaper?): ChatBarColors {
+    if (wall?.picture == null) return this
+    val style = wall.style.hintStyle
+    return copy(wallpaper = rememberBarSource(blurredCopy = style != HintStyle.Shadow), hintStyle = style)
+}
 
 @Composable
 internal fun wallpaperColors(style: WallpaperStyle?): StyleColors {
@@ -185,11 +200,13 @@ internal fun WallpaperPreview(wall: Wallpaper, content: @Composable () -> Unit =
     var samples by remember(wall.picture) { mutableStateOf<Pair<Color, Color>?>(null) }
     Box(Modifier.fillMaxWidth().background(PageSurface)) {
         val source = rememberBarSource()
+        val bars = chatBarColors(wall.style, samples).withWallpaper(wall)
         Box(Modifier.fillMaxWidth().heightIn(min = 156.dp).then(source?.capture() ?: Modifier)) {
-            Box(Modifier.matchParentSize()) { WallpaperLayer(wall) { samples = it } }
-            content()
+            Box(Modifier.matchParentSize().then(bars.wallpaper?.capture() ?: Modifier)) {
+                WallpaperLayer(wall) { samples = it }
+            }
+            CompositionLocalProvider(LocalChatBars provides bars, content = content)
         }
-        val bars = chatBarColors(wall.style, samples)
         val edge = Modifier.fillMaxWidth().height(20.dp)
         Spacer(edge.align(Alignment.TopCenter).barBackdrop(true, bars, source, preview = true))
         Spacer(edge.align(Alignment.BottomCenter).barBackdrop(false, bars, source, preview = true))
@@ -218,6 +235,16 @@ internal fun WallpaperActions(state: AppState, wall: Wallpaper, update: (Wallpap
             SegmentTab("默认", dark == null) { theme(null) }
             SegmentTab("明亮", dark == false) { theme(false) }
             SegmentTab("黑暗", dark == true) { theme(true) }
+        }
+        if (wall.picture != null) {
+            Text("提示样式", Modifier.padding(top = Spacing.Md.size, bottom = Spacing.Sm.size), style = RowTextStyle)
+            val hint = wall.style.hintStyle
+            fun choose(style: HintStyle) = update(wall.copy(style = wall.style.copy(hintStyle = style)))
+            SegmentedTabs(hint.ordinal, 3f, Modifier) {
+                SegmentTab("浅色毛玻璃", hint == HintStyle.Light) { choose(HintStyle.Light) }
+                SegmentTab("深色毛玻璃", hint == HintStyle.Dark) { choose(HintStyle.Dark) }
+                SegmentTab("白字阴影", hint == HintStyle.Shadow) { choose(HintStyle.Shadow) }
+            }
         }
         GradientSettings(wall) { update(wall.copy(style = it)) }
     }

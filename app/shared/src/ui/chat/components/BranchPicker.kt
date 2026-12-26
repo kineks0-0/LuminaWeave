@@ -18,7 +18,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 @Composable
 internal fun BranchPicker(chat: Conversation, choices: List<BranchTree.Node>, message: ChatMessage, expand: () -> Unit) {
     val index = choices.indexOfFirst { it.message.id == message.id }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    HintRow {
         IconButton({ chat.select(choices[index - 1].target) }, enabled = index > 0) {
             Glyph(AppIcons.ChevronLeft, "上一分支", 18, LocalContentColor.current)
         }
@@ -34,8 +34,10 @@ internal fun NewBranchDivider(expand: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = expand).padding(vertical = RowPadding),
         verticalAlignment = Alignment.CenterVertically) {
         HorizontalDivider(Modifier.weight(1f))
-        Glyph(AppIcons.Branch, size = 18)
-        Text("新分支", Modifier.padding(horizontal = 10.dp), fontWeight = Title)
+        HintRow {
+            Glyph(AppIcons.Branch, size = 18)
+            Text("新分支", Modifier.padding(horizontal = 10.dp), fontWeight = Title)
+        }
         HorizontalDivider(Modifier.weight(1f))
     }
 }

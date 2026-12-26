@@ -16,6 +16,8 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.platform.portraitPng
 import io.github.kineks0_0.luminaweave.platform.rememberFileWriter
+import io.github.kineks0_0.luminaweave.ui.chat.components.ChatHint
+import io.github.kineks0_0.luminaweave.ui.chat.components.HintRow
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
@@ -27,7 +29,7 @@ internal fun ReplyArt(chat: Conversation, message: ChatMessage) {
     val art = state.art
     val key = chat.id to message.id
     tasks.errors[key]?.let { hint ->
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        HintRow {
             Text(hint, Modifier.weight(1f), style = NoteTextStyle)
             TextButton({ tasks.errors.remove(key) }) { Text("关闭") }
         }
@@ -39,7 +41,7 @@ internal fun ReplyArt(chat: Conversation, message: ChatMessage) {
     var selected by remember { mutableStateOf<Illustration?>(null) }
     var redraw by remember { mutableStateOf<Illustration?>(null) }
     if (old.isNotEmpty()) TextButton({ showOld = !showOld }) {
-        Text(if (showOld) "返回当前插图" else "编辑前插图 · ${old.size}")
+        ChatHint { Text(if (showOld) "返回当前插图" else "编辑前插图 · ${old.size}") }
     }
     val visible = if (showOld && old.isNotEmpty()) old else current
     if (visible.isNotEmpty()) LazyRow(Modifier.fillMaxWidth().padding(top = 8.dp),

@@ -61,6 +61,8 @@ import io.github.kineks0_0.luminaweave.domain.summary.ContextBudget
 import io.github.kineks0_0.luminaweave.domain.summary.checkBudget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import io.github.kineks0_0.luminaweave.ui.chat.components.ChatHint
+import io.github.kineks0_0.luminaweave.ui.chat.components.HintRow
 import io.github.kineks0_0.luminaweave.ui.chat.components.SendAnimationHost
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
 import io.github.kineks0_0.luminaweave.ui.chat.components.ParagraphText
@@ -178,8 +180,9 @@ private fun ChatBody(
         val viewport = Modifier.fillMaxSize().then(source?.capture(offscreen = composite) ?: Modifier)
         val messages: @Composable BoxScope.(Dp) -> Unit = { panelHeight ->
             if (chat.messages.isEmpty() && (chat.inHistory || !chat.active.awaitingFirstChunk)) {
-                Text("今天想聊点什么？", Modifier.align(BiasAlignment(0f, -.32f)).padding(bars),
-                    style = LocalTextStyle.current.merge(GreetingStyle))
+                Box(Modifier.align(BiasAlignment(0f, -.32f)).padding(bars)) {
+                    ChatHint { Text("今天想聊点什么？", style = LocalTextStyle.current.merge(GreetingStyle)) }
+                }
             } else key(chat.id, chat.active) {
                 Box(Modifier.fillMaxSize().padding(bottom = if (fixed == null) 0.dp else bottom + panelHeight)) {
                     WebPanelScope(pages) {
@@ -374,7 +377,7 @@ private fun ConversationContent(
     }
     Column(Modifier.fillMaxSize().padding(bars)) {
         if (view.slot == ViewSlot.Reply || page != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            HintRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 Text(view.label, Modifier.weight(1f).padding(start = 10.dp), style = SectionTextStyle,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!raw && pages.size > 1) {

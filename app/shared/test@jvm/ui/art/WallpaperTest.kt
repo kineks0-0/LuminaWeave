@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.ui.art
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.ImageComposeScene
@@ -23,6 +24,8 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
 import io.github.kineks0_0.luminaweave.ui.AppContent
+import io.github.kineks0_0.luminaweave.ui.chat.components.ChatHint
+import io.github.kineks0_0.luminaweave.ui.theme.Ink
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
 import java.awt.image.BufferedImage
@@ -32,6 +35,71 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 class WallpaperTest {
+    @Test
+    fun hintStylesRoundTripWithOldAndNewWallpaperFormats() {
+        assertEquals(HintStyle.Dark, WallpaperStyle.read("0.35").hintStyle)
+        assertEquals(HintStyle.Dark, WallpaperStyle.read("""{"shade":0.4,"dark":true}""").hintStyle)
+        for (hint in HintStyle.entries) {
+            val style = WallpaperStyle(hintStyle = hint)
+            assertEquals(style, WallpaperStyle.read(style.payload()))
+        }
+    }
+
+    @Test
+    fun hintsUseOnlyTheVisibleWallpaperAndIgnoreThemeChanges() {
+        val state = AppState(false)
+        val chat = state.current
+        val picture = LibraryImage.Bytes(byteArrayOf(1))
+        val night = mutableStateOf(false)
+        var ink = Color.Unspecified
+        ImageComposeScene(240, 80) {
+            LuminaTheme(night.value) {
+                val wall = state.art.wallpaper(chat) ?: state.art.wallpaper(chat, true)
+                val bars = chatBarColors(wall?.style, null).withWallpaper(wall)
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize().then(bars.wallpaper?.capture() ?: Modifier).drawBehind {
+                        drawRect(Color.Black)
+                        drawRect(Color.White, size = size.copy(width = size.width / 2))
+                    })
+                    CompositionLocalProvider(LocalChatBars provides bars) {
+                        ChatHint {
+                            ink = Ink
+                            Spacer(Modifier.size(80.dp, 24.dp))
+                        }
+                    }
+                }
+            }
+        }.use { scene ->
+            var time = 0L
+            fun middle(): Float {
+                repeat(3) { scene.render(time++ * 16_666_667L).close() }
+                return scene.render(time++ * 16_666_667L).use {
+                    it.toComposeImageBitmap().toPixelMap()[121, 40].red
+                }
+            }
+            val role = Wallpaper(picture)
+            assertEquals(0f, middle())
+            state.art.setWall(chat, role, role = true)
+            val dark = middle()
+            assertTrue(dark in 0.10f..0.30f, "模糊后的深色底板 $dark")
+            assertEquals(Color.White, ink)
+            night.value = true
+            assertEquals(dark, middle())
+            val light = role.copy(style = WallpaperStyle(hintStyle = HintStyle.Light))
+            state.art.setWall(chat, light)
+            assertTrue(middle() in 0.70f..0.95f)
+            assertTrue(ink.red < .1f)
+            state.art.setWall(chat, light.withPicture(null))
+            assertEquals(0f, middle())
+            assertEquals(Color.White, ink)
+            state.art.setWall(chat, null)
+            assertEquals(dark, middle())
+            state.art.setWall(chat, Wallpaper(picture, WallpaperStyle(hintStyle = HintStyle.Shadow)))
+            assertEquals(0f, middle())
+            assertEquals(Color.White, ink)
+        }
+    }
+
     @Test
     fun samplesOnlyTheVisibleEdgesAfterCenterCrop() {
         val image = ImageBitmap(100, 200)
@@ -188,6 +256,17 @@ class WallpaperTest {
             assertNull(state.art.wallpaper(chat))
             toggle("渐变与应用范围")
             assertEquals(2, nodes("100%").size)
+            assertTrue(nodes("提示样式").isEmpty())
+            draft.value = draft.value.withPicture(LibraryImage.Bytes(byteArrayOf(1)))
+            settle()
+            assertTrue(nodes("深色毛玻璃").single().config[SemanticsProperties.Selected])
+            toggle("浅色毛玻璃")
+            assertEquals(HintStyle.Light, draft.value.style.hintStyle)
+            toggle("白字阴影")
+            assertEquals(HintStyle.Shadow, draft.value.style.hintStyle)
+            draft.value = Wallpaper(null, style)
+            settle()
+            assertTrue(nodes("提示样式").isEmpty())
             toggle("顶栏渐变")
             assertEquals(1, nodes("模糊").size)
             assertEquals(1, nodes("自定义颜色").size)

@@ -36,7 +36,9 @@ internal fun MessageEditor(chat: Conversation, message: ChatMessage, inline: Boo
         }
     }
     val warning = @Composable {
-        if (count > 1) Text("修改会同步到 ${count} 个分支", color = Muted, fontSize = HintTextSize)
+        if (count > 1) ChatHint(enabled = inline) {
+            Text("修改会同步到 ${count} 个分支", color = Muted, fontSize = HintTextSize)
+        }
     }
     val canSave = !chat.busy && value.text.isNotBlank()
     if (inline) {
@@ -49,7 +51,7 @@ internal fun MessageEditor(chat: Conversation, message: ChatMessage, inline: Boo
             minLines = 2, maxLines = 5
         )
         LaunchedEffect(Unit) { focus.requestFocus() }
-        if (failed) Text("保存失败，请重试", color = MaterialTheme.colorScheme.error)
+        if (failed) ChatHint { Text("保存失败，请重试", color = MaterialTheme.colorScheme.error) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { warning() }
             TextButton(close, enabled = !chat.savingMessage) { Text("取消") }

@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.chat.components
 
+import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.art.ReplyArt
 import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
@@ -238,7 +239,7 @@ internal fun Transcript(
                         }
                     }
                     if (message.interrupted && !streaming) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        HintRow {
                             Text("生成中断", color = Muted)
                             TextButton({ regenerate(message) }, enabled = !chat.busy) { Text("重新生成") }
                         }
@@ -247,7 +248,9 @@ internal fun Transcript(
                         TextButton(chooseOpening) {
                             val opening = chat.active.opening
                             val label = chat.openingLabel(opening)
-                            Text(if (opening in chat.role.openingIds) "$label / ${chat.role.openings.size}" else "$label · 切换开场白")
+                            ChatHint {
+                                Text(if (opening in chat.role.openingIds) "$label / ${chat.role.openings.size}" else "$label · 切换开场白")
+                            }
                         }
                     } else if (hasSiblings && !divider) {
                         BranchPicker(chat, options, message, expand)
@@ -285,10 +288,10 @@ internal fun Transcript(
                     } else {
                         // 为思考标题预留高度，避免切换时贴底滚动打断点击。
                         Box(Modifier.heightIn(min = TouchTarget), contentAlignment = Alignment.CenterStart) {
-                            WaitingIndicator(Modifier.padding(horizontal = 4.dp))
+                            ChatHint { WaitingIndicator(Modifier.padding(horizontal = 4.dp)) }
                         }
                     }
-                } else Row(verticalAlignment = Alignment.CenterVertically) {
+                } else HintRow {
                     Text(chat.active.error ?: "未收到回复", color = Muted, modifier = Modifier.weight(1f, fill = false))
                     TextButton(retry, enabled = !chat.generating) { Text("重试") }
                 }
@@ -313,7 +316,8 @@ internal fun Transcript(
                     streaming = true,
                     floating = true,
                     onToggle = togglePendingReasoning,
-                    modifier = Modifier.shadow(ComposerElevation, CircleShape).background(LocalStyles.current.reasoningSurface, CircleShape)
+                    modifier = if (LocalChatBars.current?.hintStyle != null) Modifier else
+                        Modifier.shadow(ComposerElevation, CircleShape).background(LocalStyles.current.reasoningSurface, CircleShape)
                 )
             }
         }

@@ -49,7 +49,6 @@ internal fun TavernMessage(
     var raw by remember { mutableStateOf(false) }
     val style = LocalTextStyle.current.merge(LocalStyles.current.message(false))
     val paragraph = if (ChatStyles.reply.enabled && !ChatStyles.wrapReply) Modifier.replyBubble() else Modifier
-    val actionColor = if (ChatStyles.wrapReply) LocalStyles.current.background(false).foreground() else Ink
     val parts = remember(text, pages) {
         (0..pages.size).map { i ->
             val start = if (i == 0) 0 else pages[i - 1].range.last + 1
@@ -71,15 +70,18 @@ internal fun TavernMessage(
                 val id = replyKey.copy(index = index, pageCount = pages.size)
                 InlinePage(id, pages, message, "$source · 第 ${index + 1} 页", scrolling)
             }
-            FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
-                if (inline) TextButton({ opened = page }) { Text("打开网页", color = actionColor) }
-                else OutlinedButton({ opened = page }) {
-                    Glyph(AppIcons.Expand, size = 16, tint = actionColor)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (pages.size == 1) "查看页面" else "查看页面 ${index + 1}", color = actionColor)
+            ChatHint(enabled = !ChatStyles.wrapReply) {
+                val actionColor = if (ChatStyles.wrapReply) LocalStyles.current.background(false).foreground() else Ink
+                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                    if (inline) TextButton({ opened = page }) { Text("打开网页", color = actionColor) }
+                    else OutlinedButton({ opened = page }) {
+                        Glyph(AppIcons.Expand, size = 16, tint = actionColor)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (pages.size == 1) "查看页面" else "查看页面 ${index + 1}", color = actionColor)
+                    }
+                    WebStatsButton("$source · 第 ${index + 1} 页", fullScreen = false)
+                    if (index == 0) TextButton({ raw = true }) { Text("查看原文", color = actionColor) }
                 }
-                WebStatsButton("$source · 第 ${index + 1} 页", fullScreen = false)
-                if (index == 0) TextButton({ raw = true }) { Text("查看原文", color = actionColor) }
             }
         }
         part(pages.size)
@@ -127,7 +129,9 @@ private fun InlinePage(id: PageKey, pages: List<TavernPage>, message: ChatMessag
         visible = !it.boundsInWindow().isEmpty
     }.pageTransition(id, visible && !scrolling && web.performance.animate), propagateMinConstraints = true) {
         if (visible && LocalTavernWeb.current.session?.loading != true) WebPanel(page.html, true, source, click = null, pageKey = id, bridge = page.bridge(message),
-            tavern = LocalTavernWeb.current, scrolling = scrolling) { Text("网页加载失败", style = NoteTextStyle) }
+            tavern = LocalTavernWeb.current, scrolling = scrolling) {
+            ChatHint(enabled = !ChatStyles.wrapReply) { Text("网页加载失败", style = NoteTextStyle) }
+        }
         else Spacer(Modifier.fillMaxWidth().pageSize(id, ready = false))
     }
 }

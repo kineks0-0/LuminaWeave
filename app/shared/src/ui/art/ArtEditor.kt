@@ -27,6 +27,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.platform.cropAvatar
 import io.github.kineks0_0.luminaweave.ui.components.*
+import io.github.kineks0_0.luminaweave.ui.chat.components.ReasoningLabel
 import io.github.kineks0_0.luminaweave.ui.settings.ChatSample
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.roundToInt
@@ -316,7 +317,13 @@ internal fun WallpaperPanel(state: AppState, generate: Boolean, setGenerate: (Bo
         Box(Modifier.fillMaxWidth().clip(shape).background(PageSurface).border(1.dp, Soft, shape)) {
             WallpaperPreview(wall) {
                 Box(Modifier.heightIn(min = 156.dp).padding(16.dp), contentAlignment = Alignment.Center) {
-                    ChatSample()
+                    Column {
+                        if (wall.picture != null) {
+                            ReasoningLabel("已思考 3 秒", expanded = false, streaming = false)
+                            Spacer(Modifier.height(Spacing.Sm.size))
+                        }
+                        ChatSample()
+                    }
                 }
             }
         }

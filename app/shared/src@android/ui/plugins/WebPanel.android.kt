@@ -32,6 +32,9 @@ import io.github.kineks0_0.luminaweave.domain.plugin.parseViewAction
 import io.github.kineks0_0.luminaweave.ui.theme.LocalDarkTheme
 import io.github.kineks0_0.luminaweave.ui.chat.LocalChatSettled
 import io.github.kineks0_0.luminaweave.ui.chat.LocalChatVisible
+import io.github.kineks0_0.luminaweave.ui.chat.components.ChatHint
+import io.github.kineks0_0.luminaweave.ui.theme.ChatStyles
+import io.github.kineks0_0.luminaweave.ui.theme.wrapReply
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -494,7 +497,9 @@ private fun LiveWebPanel(
     if (released) {
         val space = if (pageKey == null) Modifier.fillMaxSize() else Modifier.fillMaxWidth().pageSize(pageKey, ready = false)
         Box(space, contentAlignment = androidx.compose.ui.Alignment.Center) {
-            TextButton({ released = false; revision++ }) { Text("重新加载网页") }
+            TextButton({ released = false; revision++ }) {
+                ChatHint(enabled = pageKey != null && !ChatStyles.wrapReply) { Text("重新加载网页") }
+            }
         }
         return
     }

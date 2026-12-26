@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.summary.Compression
+import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
@@ -31,10 +32,16 @@ internal fun MemoryEntry(record: MemorySummary, height: State<Int>, showVersion:
         Column {
             Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(label, Modifier.weight(1f), color = Muted, fontSize = SectionTextStyle.fontSize)
-                if (inline) DisclosureArrow(open) else Glyph(AppIcons.ChevronRight, size = 18)
+                val compact = LocalChatBars.current?.hintStyle != null
+                HintRow {
+                    Text(label, Modifier.weight(1f, fill = !compact), color = Muted, fontSize = SectionTextStyle.fontSize)
+                    if (compact) Spacer(Modifier.width(Spacing.Xs.size))
+                    if (inline) DisclosureArrow(open) else Glyph(AppIcons.ChevronRight, size = 18)
+                }
             }
-            Expandable(open && inline) { Text(record.text, style = style) }
+            Expandable(open && inline) {
+                ChatHint(block = true) { Text(record.text, style = style) }
+            }
         }
         if (open && !inline) CardSheet(label, { open = false }) { Text(record.text, style = style) }
     }
@@ -43,7 +50,14 @@ internal fun MemoryEntry(record: MemorySummary, height: State<Int>, showVersion:
 @Composable
 internal fun CompressionStatus(chat: Conversation, work: Compression, retry: (Boolean) -> Unit) {
     val error = work.error
-    Column(Modifier.padding(top = 12.dp)) {
+    Box(Modifier.padding(top = 12.dp)) {
+        ChatHint(block = error != null) { CompressionContent(chat, error, retry) }
+    }
+}
+
+@Composable
+private fun CompressionContent(chat: Conversation, error: String?, retry: (Boolean) -> Unit) {
+    Column {
         if (error == null) {
             Text("正在压缩记忆…", color = Muted)
         } else {

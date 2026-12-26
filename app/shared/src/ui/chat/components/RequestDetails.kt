@@ -26,7 +26,7 @@ private val prettyJson = Json { prettyPrint = true }
 internal fun RequestDetails(payload: String, trace: RequestTrace?, inMs: Boolean) {
     var expanded by remember(payload) { mutableStateOf(false) }
     TextButton({ expanded = !expanded }) {
-        Text(if (expanded) "收起请求详情" else "请求详情", style = NoteTextStyle, color = Muted)
+        ChatHint { Text(if (expanded) "收起请求详情" else "请求详情", style = NoteTextStyle) }
     }
     if (!expanded) return
     var tab by remember { mutableIntStateOf(0) }
@@ -49,7 +49,7 @@ internal fun RequestDetails(payload: String, trace: RequestTrace?, inMs: Boolean
         else -> if (hasReply && responseTab == 0) trace.reply else trace?.response
     }
     if (raw.isNullOrEmpty()) {
-        Text(if (trace == null) "原始数据已清除" else "未收到数据", style = NoteTextStyle, color = Muted)
+        ChatHint { Text(if (trace == null) "原始数据已清除" else "未收到数据", style = NoteTextStyle) }
         return
     }
     key(tab, responseTab) {
@@ -73,20 +73,25 @@ internal fun RequestDetails(payload: String, trace: RequestTrace?, inMs: Boolean
                 clipboard.setText(AnnotatedString(text))
                 copied = true
             }, enabled = matches.isNotEmpty()) {
-                Text(if (copied) "已复制" else if (query.isBlank()) "复制" else "复制匹配行")
+                ChatHint { Text(if (copied) "已复制" else if (query.isBlank()) "复制" else "复制匹配行") }
             }
         }
-        if (matches.isEmpty()) Text("没有匹配内容", style = NoteTextStyle, color = Muted)
-        key(query) {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                items(matches) { line ->
-                    SelectionContainer {
-                        if (tab == 0) Row {
-                            Text(line.substringBefore('\t'), Modifier.width(104.dp), style = NoteTextStyle, color = Muted)
-                            Text(line.substringAfter('\t'), style = NoteTextStyle, color = Ink)
-                        } else Text(line, style = NoteTextStyle, fontFamily = FontFamily.Monospace, color = Ink)
-                    }
-                }
+        if (matches.isEmpty()) ChatHint { Text("没有匹配内容", style = NoteTextStyle) }
+        else key(query) {
+            ChatHint(block = true) { RequestLines(matches, tab == 0) }
+        }
+    }
+}
+
+@Composable
+private fun RequestLines(matches: List<String>, overview: Boolean) {
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        items(matches) { line ->
+            SelectionContainer {
+                if (overview) Row {
+                    Text(line.substringBefore('\t'), Modifier.width(104.dp), style = NoteTextStyle, color = Muted)
+                    Text(line.substringAfter('\t'), style = NoteTextStyle, color = Ink)
+                } else Text(line, style = NoteTextStyle, fontFamily = FontFamily.Monospace, color = Ink)
             }
         }
     }

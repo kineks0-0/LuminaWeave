@@ -103,8 +103,8 @@ internal fun ThinkingTitle(label: String, streaming: Boolean, modifier: Modifier
             animation = tween(1400 * motionScale, easing = LinearEasing)
         )
     )
-    val base = Muted
     val highlight = Ink
+    val base = if (Muted == highlight) highlight.copy(alpha = .8f) else Muted
     val brush = Brush.linearGradient(
         colorStops = arrayOf(
             (shift - 0.35f).coerceIn(0f, 1f) to base,

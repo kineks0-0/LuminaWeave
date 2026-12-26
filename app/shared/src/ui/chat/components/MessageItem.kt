@@ -63,6 +63,13 @@ internal fun ReasoningHeader(
             .padding(horizontal = if (floating) 14.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        ReasoningLabel(label, expanded, streaming, started)
+    }
+}
+
+@Composable
+internal fun ReasoningLabel(label: String, expanded: Boolean, streaming: Boolean, started: TimeMark? = null) {
+    HintRow {
         ThinkingTitle(label, streaming)
         Spacer(Modifier.width(Spacing.Xs.size))
         DisclosureArrow(expanded)
@@ -103,7 +110,9 @@ internal fun ReasoningSection(
         else ReasoningHeader(label, expanded, streaming = seconds == null, started = started, onToggle = onToggle)
         Expandable(expanded) {
             val body = if (seconds == null) Modifier.streamingHeight() else Modifier
-            Text(text, body.padding(bottom = RowPadding), style = SummaryTextStyle, color = Muted)
+            Box(body.padding(bottom = RowPadding)) {
+                ChatHint(block = true) { Text(text, style = SummaryTextStyle, color = Muted) }
+            }
         }
     }
 }
