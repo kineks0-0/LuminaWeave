@@ -74,10 +74,10 @@ internal fun LibraryEditor(settings: PromptSettings, entry: PromptText, close: (
             confirmButton = { TextButton({ save(settings.deleteText(entry)) }) { Text("删除", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton({ deleting = false }) { Text("取消") } })
     }
-    PromptEditorSheet(if (creating) "新建提示词" else "编辑提示词", close, entry.title, entry.text, requireName = true,
+    PromptEditorSheet(if (creating) "新建提示词" else "编辑提示词", close, entry.title, entry.text,
         bodyLabel = if (uses.isEmpty()) "正文" else "正文 · 用于$uses", action = {
             if (!creating) TextButton({ deleting = true }) { Text("从库中删除", color = MaterialTheme.colorScheme.error) }
-        }) { name, body, _ ->
+        }) { name, body ->
         val result = entry.copy(title = name, text = body)
         save(if (creating) settings.copy(unusedTexts = settings.unusedTexts + result) else settings.editText(result))
     }

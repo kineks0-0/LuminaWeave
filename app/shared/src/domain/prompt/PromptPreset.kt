@@ -31,6 +31,30 @@ private val suffix = PromptText("草稿续写指令", "续写用户草稿，只�
 
 private fun defaultsFor(task: PromptText) = listOf(task, output).map { PromptBlock(BlockType.Text, entry = it) }
 
+// 主指令没有条目 ID。共用正文按 ID 更新，消息角色和未完成的编辑只属于当前编排。
+internal data class PromptDraft(
+    val module: PresetModule, val id: String?, val title: String, val text: String, val role: PromptRole?
+) {
+    val incomplete get() = text.isBlank() && (id != null || module != PresetModule.Chat)
+
+    fun matches(block: PromptBlock) = if (id == null) block.type == BlockType.Main else block.entry?.id == id
+
+    fun clear(settings: PromptSettings) = settings.copy(
+        drafts = settings.drafts.filterNot { it.module == module && it.id == id }
+    )
+
+    fun save(settings: PromptSettings): PromptSettings {
+        val clean = clear(settings)
+        if (incomplete) return clean.copy(drafts = clean.drafts + this)
+        val order = clean.order(module)
+        val index = order.indexOfFirst(::matches)
+        if (id == null) return clean.replaceBlock(index, order[index].copy(mainText = text), module)
+        val entry = PromptText(title.trim().ifEmpty { BlockType.Text.label }, text, id)
+        if (index < 0) return clean.attach(entry, module, role)
+        return clean.replaceBlock(index, order[index].copy(entry = entry, role = role), module)
+    }
+}
+
 internal data class PromptSettings(
     val blocks: List<PromptBlock>,
     val historyLimit: Int = 100,
@@ -41,7 +65,8 @@ internal data class PromptSettings(
     val scriptOverrides: List<RegexScript>? = null,
     val tavernSource: String? = null,
     val replyBlocks: List<PromptBlock> = defaultsFor(reply),
-    val suffixBlocks: List<PromptBlock> = defaultsFor(suffix)
+    val suffixBlocks: List<PromptBlock> = defaultsFor(suffix),
+    val drafts: List<PromptDraft> = emptyList()
 ) {
     // 首次使用和旧版升级都按原预设开关建立组件列表。
     constructor(
@@ -105,7 +130,8 @@ internal data class PromptSettings(
             }
             block.copy(entry = entry)
         }
-        return withBlocks(restored, module).withLibrary(texts)
+        val remaining = drafts.filterNot { it.module == module && order(module).any(it::matches) }
+        return withBlocks(restored, module).withLibrary(texts).copy(drafts = remaining)
     }
 
     fun withLibrary(entries: Collection<PromptText>): PromptSettings {
@@ -156,6 +182,7 @@ internal data class PromptSettings(
     }
 
     fun deleteText(entry: PromptText) = copy(
+        drafts = drafts.filterNot { it.id == entry.id },
         blocks = blocks.filterNot { it.entry?.id == entry.id },
         compression = compression.copy(blocks = compression.blocks.filterNot { it.entry?.id == entry.id }),
         replyBlocks = replyBlocks.filterNot { it.entry?.id == entry.id },

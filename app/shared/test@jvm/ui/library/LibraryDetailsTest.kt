@@ -160,7 +160,7 @@ class LibraryDetailsTest {
             val top = it.find("城市交通")!!.boundsInRoot.top
             it.click("城市交通")
             val aligned = it.find("城市交通")!!.boundsInRoot.top
-            assertTrue(aligned < top)
+            assertEquals(top, aligned)
             assertEquals(it.find("关联角色")!!.boundsInRoot.bottom, aligned, 1f)
             assertNull(it.find("# 渡口"))
             assertNull(it.find("**末班船**"))
@@ -179,10 +179,11 @@ class LibraryDetailsTest {
             it.click("多云转晴")
             assertNull(it.find("顺序 120"))
             assertNotNull(it.find("全屏阅读"))
-            assertEquals(aligned, it.find("城市气候")!!.boundsInRoot.top, 1f)
+            val secondTop = it.find("城市气候")!!.boundsInRoot.top
+            assertTrue(secondTop > aligned)
             it.click("城市气候")
             assertNull(it.find("全屏阅读"))
-            assertEquals(aligned, it.find("城市气候")!!.boundsInRoot.top, 1f)
+            assertEquals(secondTop, it.find("城市气候")!!.boundsInRoot.top, 1f)
         }
     }
 
@@ -205,7 +206,8 @@ class LibraryDetailsTest {
             val opening = rowHeight()
             scene.settle()
             val open = rowHeight()
-            assertTrue(titleTop() < moving && moving < before)
+            assertEquals(before, moving)
+            assertEquals(before, titleTop())
             assertTrue(closed < opening && opening < open)
             toggle()
             scene.settle(7)
@@ -216,6 +218,24 @@ class LibraryDetailsTest {
             assertEquals(open, rowHeight())
             scene.click("渡口")
             assertEquals(closed, rowHeight())
+        }
+    }
+
+    @Test
+    fun entryNearBottomOnlyHidesTheNecessaryPartOfTheCover() {
+        val state = sampleState()
+        val entries = List(9) { WorldEntry("地标$it", "港口", constant = true) }
+        state.library.worldBooks["port"] = WorldBook("port", "港城设定", entries)
+        scene { BookPage(state, "port", {}, {}) }.use {
+            it.settle()
+            val before = it.find("地标5")!!.boundsInRoot.top
+            val tabs = it.find("关联角色")!!.boundsInRoot.top
+            it.click("地标5")
+            val after = it.find("地标5")!!.boundsInRoot.top
+            assertTrue(after < before)
+            assertTrue(after > it.find("关联角色")!!.boundsInRoot.bottom)
+            assertEquals(before - after, tabs - it.find("关联角色")!!.boundsInRoot.top, 1f)
+            assertEquals(780f - 12f, it.find("默认")!!.boundsInRoot.bottom, 2f)
         }
     }
 

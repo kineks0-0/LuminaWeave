@@ -44,6 +44,7 @@ internal fun DetailPage(
     contentInset: Dp = PageInset,
     onTitleClick: (() -> Unit)? = null,
     titleInset: Dp = 64.dp,
+    backLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = true) { back() }
@@ -51,7 +52,9 @@ internal fun DetailPage(
         Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().heightIn(min = ToolbarHeight).padding(horizontal = PageInset - ActionInset)) {
-                    IconButton(back, Modifier.align(Alignment.CenterStart)) {
+                    if (backLabel != null) TextButton(back, Modifier.align(Alignment.CenterStart)) {
+                        Text(backLabel)
+                    } else IconButton(back, Modifier.align(Alignment.CenterStart)) {
                         Glyph(AppIcons.ChevronLeft, "返回")
                     }
                     val center = Modifier.align(Alignment.Center).padding(horizontal = titleInset)

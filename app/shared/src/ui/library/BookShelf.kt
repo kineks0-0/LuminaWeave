@@ -1,7 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.library
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.*
@@ -16,7 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,7 +33,6 @@ import io.github.kineks0_0.luminaweave.data.local.exportJson
 import io.github.kineks0_0.luminaweave.data.local.StoredList
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -132,8 +129,6 @@ internal fun BookPage(state: AppState, initialId: String, closeDrawer: () -> Uni
     key(id) { BookDetail(state, id, closeDrawer, back) { id = it } }
 }
 
-private data class EntryAnchor(val index: Int, val collapsedHeight: Int)
-
 @Composable
 private fun BookDetail(state: AppState, id: String, closeDrawer: () -> Unit, back: () -> Unit, switch: (String) -> Unit) {
     val library = state.library
@@ -153,22 +148,9 @@ private fun BookDetail(state: AppState, id: String, closeDrawer: () -> Unit, bac
     var linkedRole by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf<Int?>(null) }
     val scroll = key(query) { rememberLazyListState() }
-    var anchor by remember(scroll) { mutableStateOf<EntryAnchor?>(null) }
     val revealMotion = motionTween<Float>(TransitionMillis)
-    LaunchedEffect(scroll, anchor, expanded) {
-        val index = anchor?.index ?: return@LaunchedEffect
-        if (index != expanded) return@LaunchedEffect
-        fun offset() = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key == index }?.offset
-        val start = offset() ?: return@LaunchedEffect
-        scroll.scroll {
-            coroutineScope {
-                launch { header.collapse(revealMotion) }
-                // 上一条可能正在收起，每帧按当前标题的位置修正滚动距离。
-                animate(start.toFloat(), 0f, animationSpec = revealMotion) { target, _ ->
-                    offset()?.let { scrollBy(it - target) }
-                }
-            }
-        }
+    LaunchedEffect(expanded) {
+        expanded?.let { scroll.revealExpansion(it, revealMotion, header.visibleHeight, header::collapseBy) }
     }
     val rolesScroll = rememberLazyListState()
     var error by remember { mutableStateOf<String?>(null) }
@@ -231,13 +213,7 @@ private fun BookDetail(state: AppState, id: String, closeDrawer: () -> Unit, bac
                             if (search || index != results.first().index) HorizontalDivider()
                             EntryRow(entry, query, index in drafts, index == expanded,
                                 canToggle = index < book.entries.size && !state.saving,
-                                expand = {
-                                    if (expanded == index) expanded = null else {
-                                        val row = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key == index }
-                                        anchor = row?.let { EntryAnchor(index, it.size) }
-                                        expanded = index
-                                    }
-                                },
+                                expand = { expanded = index.takeUnless { it == expanded } },
                                 edit = { selected = index }, read = { reading = index },
                                 toggle = { enabled ->
                                     val issue = if (enabled) EntryDraft(entry.copy(enabled = true)).issue else null
@@ -246,23 +222,6 @@ private fun BookDetail(state: AppState, id: String, closeDrawer: () -> Unit, bac
                                         error = if (state.toggleEntry(id, index, enabled)) null else "保存失败，请重试"
                                     }
                                 })
-                        }
-                        anchor?.let { top ->
-                            item {
-                                // 收起时预留折叠后的高度，避免列表末尾把标题推离顶部。
-                                val gap by remember(scroll, top, results) {
-                                    derivedStateOf {
-                                        val layout = scroll.layoutInfo
-                                        val row = layout.visibleItemsInfo.firstOrNull { it.key == top.index }
-                                        val last = layout.visibleItemsInfo.lastOrNull { it.key == results.lastOrNull()?.index }
-                                        if (row == null || last == null) return@derivedStateOf 0
-                                        val below = last.offset + last.size - row.offset - row.size
-                                        val height = if (expanded == top.index) row.size else top.collapsedHeight
-                                        (layout.viewportSize.height - below - height).coerceAtLeast(0)
-                                    }
-                                }
-                                Spacer(Modifier.height(with(LocalDensity.current) { gap.toDp() }))
-                            }
                         }
                     }
                 } else LazyColumn(pageContent, state = rolesScroll) {
@@ -296,9 +255,7 @@ private fun BookDetail(state: AppState, id: String, closeDrawer: () -> Unit, bac
             }
             expanded = expanded?.let(::shifted)
             reading = reading?.let(::shifted)
-            anchor = null
         }) { index ->
-            anchor = null
             expanded = expanded?.takeUnless { it == index }?.let { if (it > index) it - 1 else it }
             selected = null
             reading = null

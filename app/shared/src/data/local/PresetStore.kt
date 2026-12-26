@@ -1,6 +1,8 @@
 package io.github.kineks0_0.luminaweave.data.local
 
 import androidx.compose.runtime.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptSettings
@@ -13,14 +15,20 @@ internal class PresetStore(private val writer: StorageWriter) {
     var presetSaveFailed by mutableStateOf(false)
         private set
 
-    fun savePreset(preset: PromptPreset, settings: PromptSettings) {
+    fun savePreset(preset: PromptPreset, settings: PromptSettings): Deferred<Boolean> {
+        val result = CompletableDeferred<Boolean>()
         val revision = ++submittedPreset
-        writer.enqueue(onFailure = { presetSaveFailed = true }) {
+        writer.enqueue(onFailure = {
+            presetSaveFailed = true
+            result.complete(false)
+        }) {
             presets().savePrompt(preset.id, settings.character, settings.persona, settings.examples, settings.worldBooks, settings.historyLimit,
                 preset.title, settings.chatJson(), settings.keepRecent, settings.compression.json())
             presetSaveFailed = false
             savedPreset = revision
+            result.complete(true)
         }
+        return result
     }
 }
 

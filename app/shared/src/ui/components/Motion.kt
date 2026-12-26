@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.ui.components
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -116,10 +117,36 @@ internal fun Modifier.pressFeedback(source: MutableInteractionSource): Modifier 
 }
 
 @Composable
-internal fun DisclosureArrow(expanded: Boolean, size: Int = IconSizes.Compact) {
-    val angle by animateFloatAsState(if (expanded) 90f else 0f, motionTween(FeedbackMillis))
+internal fun DisclosureArrow(expanded: Boolean, size: Int = IconSizes.Compact, vertical: Boolean = false) {
+    val angle by animateFloatAsState(if (!expanded) 0f else if (vertical) 180f else 90f, motionTween(FeedbackMillis))
     Box(Modifier.graphicsLayer { rotationZ = angle }) {
-        Glyph(AppIcons.ChevronRight, size = size)
+        if (vertical) Glyph(AppIcons.ChevronDown, size = size, tint = Muted)
+        else Glyph(AppIcons.ChevronRight, size = size)
+    }
+}
+
+// 按展开动画每帧的实际高度补足可见空间，最多移动到标题贴顶。
+internal suspend fun LazyListState.revealExpansion(
+    key: Any, motion: AnimationSpec<Float>, headerHeight: Int = 0, collapseBy: (Float) -> Float = { 0f }
+) {
+    fun row() = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+    val initial = row() ?: return
+    if (initial.offset < 0) return animateScrollToItem(initial.index)
+    val start = initial.offset + headerHeight
+    scroll {
+        var cover = headerHeight.toFloat()
+        withFrameNanos { }
+        animate(0f, 1f, animationSpec = motion) { progress, _ ->
+            val item = row() ?: return@animate
+            val top = item.offset + cover
+            val overflow = item.offset + item.size - layoutInfo.viewportEndOffset
+            val distance = minOf(overflow.toFloat(), top - start * (1f - progress))
+            if (distance > 0f) {
+                val hidden = collapseBy(distance)
+                cover -= hidden
+                scrollBy(distance - hidden)
+            }
+        }
     }
 }
 

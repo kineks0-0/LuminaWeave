@@ -17,19 +17,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
-import io.github.kineks0_0.luminaweave.domain.library.LibraryData
-import io.github.kineks0_0.luminaweave.domain.prompt.BlockType
-import io.github.kineks0_0.luminaweave.domain.prompt.PresetModule
-import io.github.kineks0_0.luminaweave.domain.prompt.PromptBlock
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
-import io.github.kineks0_0.luminaweave.domain.prompt.PromptRole
-import io.github.kineks0_0.luminaweave.domain.prompt.PromptSettings
-import io.github.kineks0_0.luminaweave.domain.prompt.PromptText
 import io.github.kineks0_0.luminaweave.ui.components.AppTextField
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
 import io.github.kineks0_0.luminaweave.ui.components.Expandable
-import io.github.kineks0_0.luminaweave.ui.components.SegmentTab
-import io.github.kineks0_0.luminaweave.ui.components.SegmentedTabs
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.MoreButton
 import io.github.kineks0_0.luminaweave.ui.components.PopupMenu
@@ -189,27 +180,24 @@ private fun PresetMenu(
 
 @Composable
 internal fun PromptTextRow(
-    label: String, body: String, edit: (() -> Unit)?, active: Boolean = true,
-    mark: (@Composable () -> Unit)? = null, role: String? = null, trailing: @Composable () -> Unit
+    label: String, body: String, edit: (() -> Unit)?, trailing: @Composable () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) "收起正文" else "展开正文") {
         expanded = !expanded
     }) {
         Row(Modifier.fillMaxWidth().heightIn(min = ItemHeight), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp, end = 6.dp)) {
+            Column(Modifier.weight(1f).padding(top = Spacing.Sm.size, bottom = Spacing.Sm.size, end = Spacing.Xs.size)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    mark?.invoke()
                     Text(label, Modifier.weight(1f, fill = false), style = RowTextStyle,
-                        color = if (active) Ink else Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.width(4.dp))
-                    DisclosureArrow(expanded, 16)
+                        color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.width(Spacing.Xs.size))
+                    DisclosureArrow(expanded, IconSizes.Small)
                 }
-                if (!expanded && body.isNotBlank()) Text(body, Modifier.padding(start = if (mark != null) 14.dp else 0.dp),
+                if (!expanded && body.isNotBlank()) Text(body,
                     style = NoteTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (role != null) Text(role, style = NoteTextStyle)
-            if (edit != null) IconButton(edit) { Glyph(AppIcons.Edit, "编辑$label", 18, Muted) }
+            if (edit != null) IconButton(edit) { Glyph(AppIcons.Edit, "编辑$label", IconSizes.Compact, Muted) }
             trailing()
         }
         Expandable(expanded, Modifier.padding(bottom = RowPadding)) {
@@ -219,103 +207,39 @@ internal fun PromptTextRow(
     }
 }
 
-@Composable
-internal fun PresetEditor(
-    library: LibraryData, preset: PromptPreset, index: Int, module: PresetModule, close: () -> Unit, update: (PromptSettings) -> Unit,
-    artUses: (String) -> String = { "" }
-) {
-    val settings = library.settingsFor(preset)
-    val compressing = module == PresetModule.Compression
-    val original = settings.order(module).getOrNull(index)
-    val entry = original?.entry
-    val main = original?.type == BlockType.Main
-    val shared = entry?.let { settings.uses(it.id) - module }.orEmpty()
-    val title = when {
-        main -> original.label(compressing)
-        original == null -> "添加提示词"
-        else -> "编辑提示词"
-    }
-    val bodyLabel = if (shared.isEmpty()) "正文" else "与${shared.joinToString("、") { it.label }}共用正文"
-    val role = when {
-        main -> null
-        original != null -> original.messageRole(compressing)
-        compressing -> PromptRole.User
-        else -> PromptRole.System
-    }
-    val browse: (@Composable () -> Unit)? = if (original == null) {
-        { PromptLibrary(library, preset, module, update, close, artUses) }
-    } else null
-    PromptEditorSheet(title, close, if (main) null else entry?.title.orEmpty(), original?.text.orEmpty(),
-        initialRole = role, bodyLabel = bodyLabel, allowEmpty = main && !compressing, browse = browse, action = {
-            if (entry != null) TextButton({
-                update(settings.detach(entry.id, module))
-                close()
-            }) { Text("从编排移除") }
-        }) { name, text, selected ->
-        val label = name.ifEmpty { BlockType.Text.label }
-        update(when {
-            original == null -> settings.attach(PromptText(label, text), module, selected)
-            entry == null -> settings.replaceBlock(index, original.copy(mainText = text), module)
-            else -> settings.replaceBlock(index, original.copy(entry = entry.copy(title = label, text = text), role = selected), module)
-        })
-        close()
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PromptEditorSheet(
-    title: String, close: () -> Unit, initialName: String?, initialText: String,
-    initialRole: PromptRole? = null, bodyLabel: String = "正文", allowEmpty: Boolean = false, requireName: Boolean = false,
-    browse: (@Composable () -> Unit)? = null,
-    action: @Composable () -> Unit, save: (String, String, PromptRole?) -> Unit
+    title: String, close: () -> Unit, initialName: String, initialText: String, bodyLabel: String,
+    action: @Composable () -> Unit, save: (String, String) -> Unit
 ) {
-    var browsing by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf(initialName.orEmpty()) }
+    var name by remember { mutableStateOf(initialName) }
     var text by remember { mutableStateOf(initialText) }
-    var role by remember { mutableStateOf(initialRole) }
     val focus = remember { FocusRequester() }
     val focusName = initialName == ""
     val focusedField = Modifier.fillMaxWidth().focusRequester(focus)
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     PanelSheet(onDismissRequest = close, sheetState = sheet) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = SheetInset, vertical = 8.dp)) editor@{
+        Column(Modifier.fillMaxWidth().padding(horizontal = SheetInset, vertical = Spacing.Sm.size)) {
             Text(title, Modifier.align(Alignment.CenterHorizontally), style = LocalTextStyle.current.merge(SheetTitleStyle))
-            if (browse != null) {
-                SegmentedTabs(if (browsing) 1 else 0, 2f, Modifier.fillMaxWidth().padding(top = RowPadding)) {
-                    SegmentTab("新建", !browsing) { browsing = false }
-                    SegmentTab("提示词库", browsing) { browsing = true }
-                }
-                if (browsing) {
-                    browse()
-                    return@editor
-                }
-            }
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (initialName != null) AppTextField(name, { name = it },
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = Spacing.Sm.size, bottom = Spacing.Xs.size),
+                verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)) {
+                AppTextField(name, { name = it },
                     if (focusName) focusedField else Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true)
-                role?.let { selected ->
-                    SegmentedTabs(selected.ordinal, 3f, Modifier.fillMaxWidth()) {
-                        for (choice in PromptRole.entries) {
-                            SegmentTab(choice.label, selected == choice) { role = choice }
-                        }
-                    }
-                }
                 AppTextField(text, { text = it }, if (focusName) Modifier.fillMaxWidth() else focusedField,
                     label = { Text(bodyLabel) }, placeholder = { Text("可使用 {{char}} 和 {{user}}") },
-                    minLines = if (initialRole == null) 4 else 3, maxLines = 12)
+                    minLines = 4, maxLines = 12)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 action()
                 Spacer(Modifier.weight(1f))
                 TextButton(close) { Text("取消") }
-                val canSave = (allowEmpty || text.isNotBlank()) && (!requireName || name.isNotBlank())
-                PrimaryButton({ save(name.trim(), text, role) }, enabled = canSave) { Text("完成", fontSize = RowTextStyle.fontSize) }
+                val canSave = text.isNotBlank() && name.isNotBlank()
+                PrimaryButton({ save(name.trim(), text) }, enabled = canSave) { Text("完成", fontSize = RowTextStyle.fontSize) }
             }
         }
-        LaunchedEffect(sheet.currentValue, browsing) {
-            if (!browsing && sheet.currentValue == SheetValue.Expanded) focus.requestFocus()
+        LaunchedEffect(sheet.currentValue) {
+            if (sheet.currentValue == SheetValue.Expanded) focus.requestFocus()
         }
     }
 }

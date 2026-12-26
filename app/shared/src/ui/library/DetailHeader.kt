@@ -1,7 +1,5 @@
 package io.github.kineks0_0.luminaweave.ui.library
 
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
@@ -24,9 +22,8 @@ internal class DetailHeader : NestedScrollConnection {
     private var hidden by mutableFloatStateOf(0f)
     val collapsed by derivedStateOf { height > 0 && hidden.roundToInt() >= height }
 
-    suspend fun collapse(spec: AnimationSpec<Float>) {
-        if (!collapsed) animate(hidden, height.toFloat(), animationSpec = spec) { value, _ -> hidden = value }
-    }
+    val visibleHeight get() = height - hidden.roundToInt()
+    fun collapseBy(distance: Float) = -move(-distance)
 
     private fun move(delta: Float): Float {
         val previous = hidden

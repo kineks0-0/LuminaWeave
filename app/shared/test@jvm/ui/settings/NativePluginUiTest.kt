@@ -89,9 +89,11 @@ class NativePluginUiTest {
             fun buttons(label: String): List<SemanticsNode> {
                 repeat(8) { scene.render(frame++ * 16_666_667L).close() }
                 return scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }.filter {
-                    it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true
+                    it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true ||
+                        it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
                 }
             }
+            buttons("主聊天设置").single().config[SemanticsActions.OnClick].action!!()
             buttons("回复格式要求").single().config[SemanticsActions.OnClick].action!!()
             assertEquals(1, buttons("当前会话预览").size)
             buttons("独立请求").first().config[SemanticsActions.OnClick].action!!()

@@ -1013,6 +1013,12 @@ internal class AppState(
         store?.savePreset(preset, settings)
     }
 
+    suspend fun savePresetEdit(preset: PromptPreset, settings: PromptSettings): Boolean {
+        if (store?.savePreset(preset, settings)?.await() == false) return false
+        library.settings[preset.id] = lazyOf(settings)
+        return true
+    }
+
     fun copyPreset(source: PromptPreset, title: String) = addPreset(title, library.settingsFor(source))
 
     fun addPreset(title: String, settings: PromptSettings): PromptPreset {

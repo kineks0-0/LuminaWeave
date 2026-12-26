@@ -20,6 +20,44 @@ class PromptPresetTest {
     private val note = PromptBlock(BlockType.Text, title = "附注", text = "{{USER}}，请用第一人称。")
 
     @Test
+    fun draftsRecoverWithoutChangingActiveOrder() = withDatabase { path ->
+        val draft = PromptDraft(PresetModule.Chat, "test", "新提示词", "", PromptRole.User)
+        reopen(path) { state ->
+            val settings = state.library.settingsFor(standard)
+            val pending = draft.save(settings)
+            assertEquals(settings.blocks, pending.blocks)
+            assertTrue(pending.texts.none { it.id == draft.id })
+            assertTrue(state.savePresetEdit(standard, pending))
+        }
+        reopen(path) { state ->
+            val pending = state.library.settingsFor(standard)
+            assertEquals(draft, pending.drafts.single())
+            val valid = draft.copy(text = "第一版").save(pending)
+            assertTrue(valid.drafts.isEmpty())
+            val second = draft.copy(text = "第二版").save(valid)
+            val block = second.blocks.single(draft::matches)
+            assertEquals("第二版", block.text)
+            assertEquals(PromptRole.User, block.role)
+            assertEquals(block, draft.save(second).blocks.single(draft::matches))
+            assertEquals(second, draft.clear(draft.save(second)))
+        }
+    }
+
+    @Test
+    fun editsShareBodyButKeepRoleAndDraftLocal() {
+        val settings = standard.defaults
+        val entry = settings.replyBlocks.last().entry!!
+        val draft = PromptDraft(PresetModule.Reply, entry.id, entry.title, "", PromptRole.Assistant)
+        val pending = draft.save(settings)
+        assertEquals(settings.replyBlocks, pending.replyBlocks)
+        val saved = draft.copy(text = "只输出一行").save(pending)
+        assertEquals("只输出一行", saved.suffixBlocks.last().text)
+        assertEquals(PromptRole.Assistant, saved.replyBlocks.last().role)
+        assertEquals(settings.suffixBlocks.last().role, saved.suffixBlocks.last().role)
+        assertTrue(saved.drafts.isEmpty())
+    }
+
+    @Test
     fun freshLibraryContainsOnlyStandardAndLightPresets() = withEmptyDatabase { path ->
         reopen(path) { state ->
             assertEquals(listOf(standard, PromptPreset.Light), state.library.presets.toList())

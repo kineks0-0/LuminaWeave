@@ -20,6 +20,12 @@ internal fun readPromptSettings(
     val memory = compression?.let { readCompression(Json.parseToJsonElement(it).jsonObject, texts) } ?: CompressionPreset()
     val fields = layout as? JsonObject
     return PromptSettings(blocks.withTurn(), limit, books, keep, memory,
+        drafts = fields?.get("drafts")?.jsonArray.orEmpty().map { value ->
+            val row = value.jsonObject
+            PromptDraft(PresetModule.valueOf(row.getValue("module").jsonPrimitive.content),
+                row["id"]?.jsonPrimitive?.content, row.getValue("title").jsonPrimitive.content,
+                row.getValue("text").jsonPrimitive.content, row["role"]?.let { PromptRole.valueOf(it.jsonPrimitive.content) })
+        },
         scriptOverrides = fields?.get("scripts")?.scripts(), tavernSource = fields?.get("tavernSource")?.jsonPrimitive?.content)
         .readPredictions(fields, texts)
 }
@@ -72,6 +78,15 @@ private fun writeOrder(blocks: List<PromptBlock>) = buildJsonArray {
 }
 
 internal fun PromptSettings.chatJson() = buildJsonObject {
+    if (drafts.isNotEmpty()) putJsonArray("drafts") {
+        for (draft in drafts) addJsonObject {
+            put("module", draft.module.name)
+            draft.id?.let { put("id", it) }
+            put("title", draft.title)
+            put("text", draft.text)
+            draft.role?.let { put("role", it.name) }
+        }
+    }
     tavernSource?.let { put("tavernSource", it) }
     scriptOverrides?.let { put("scripts", it.scriptsJson()) }
     putJsonObject("texts") {
