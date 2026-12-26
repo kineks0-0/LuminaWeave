@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
@@ -20,9 +21,11 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -38,6 +41,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal expect fun coil3.Image.wallpaperBitmap(): ImageBitmap
+
+internal val supportsWallpaperBlur = BlurEffect(1f, 1f).isSupported()
 
 internal fun ImageBitmap.edgeColor(view: IntSize, top: Boolean): Color {
     val scale = maxOf(view.width.toFloat() / width, view.height.toFloat() / height)
@@ -64,7 +69,8 @@ internal fun WallpaperLayer(wall: Wallpaper, sampled: (Pair<Color, Color>) -> Un
     val sampleEdges = style.top != null || (style.bottom != null && style.bottom.color == null)
     var size by remember { mutableStateOf(IntSize.Zero) }
     var source by remember(image) { mutableStateOf<coil3.Image?>(null) }
-    AsyncImage(image, "图片", LocalLibraryImages.current, Modifier.fillMaxSize().onSizeChanged { size = it },
+    val blur = if (style.blur > 0f && supportsWallpaperBlur) Modifier.blur(24.dp * style.blur) else Modifier
+    AsyncImage(image, "图片", LocalLibraryImages.current, Modifier.fillMaxSize().onSizeChanged { size = it }.then(blur),
         contentScale = ContentScale.Crop, onSuccess = { source = it.result.image })
     Box(Modifier.fillMaxSize().background(PageSurface.copy(alpha = style.shade)))
     val loaded = source ?: return
@@ -96,7 +102,7 @@ internal class BarSource(val layer: GraphicsLayer, val blurred: GraphicsLayer?) 
 
 @Composable
 internal fun rememberBarSource(blurredCopy: Boolean = false): BarSource? {
-    if (!BlurEffect(1f, 1f).isSupported()) return null
+    if (!supportsWallpaperBlur) return null
     val layer = rememberGraphicsLayer()
     val blurred = if (blurredCopy) rememberGraphicsLayer() else null
     return remember(layer, blurred) { BarSource(layer, blurred) }
@@ -155,8 +161,9 @@ internal val LocalChatBars = compositionLocalOf<ChatBarColors?> { null }
 @Composable
 internal fun ChatBarColors.withWallpaper(wall: Wallpaper?): ChatBarColors {
     if (wall?.picture == null) return this
-    val style = wall.style.hintStyle
-    return copy(wallpaper = rememberBarSource(blurredCopy = style != HintStyle.Shadow), hintStyle = style)
+    val style = wall.style.hintStyle.takeUnless { it == HintStyle.Default }
+    val glass = style == HintStyle.Light || style == HintStyle.Dark
+    return copy(wallpaper = rememberBarSource(blurredCopy = glass), hintStyle = style)
 }
 
 @Composable
@@ -240,10 +247,15 @@ internal fun WallpaperActions(state: AppState, wall: Wallpaper, update: (Wallpap
             Text("提示样式", Modifier.padding(top = Spacing.Md.size, bottom = Spacing.Sm.size), style = RowTextStyle)
             val hint = wall.style.hintStyle
             fun choose(style: HintStyle) = update(wall.copy(style = wall.style.copy(hintStyle = style)))
-            SegmentedTabs(hint.ordinal, 3f, Modifier) {
-                SegmentTab("浅色毛玻璃", hint == HintStyle.Light) { choose(HintStyle.Light) }
-                SegmentTab("深色毛玻璃", hint == HintStyle.Dark) { choose(HintStyle.Dark) }
-                SegmentTab("白字阴影", hint == HintStyle.Shadow) { choose(HintStyle.Shadow) }
+            BoxWithConstraints {
+                val labelSize = with(LocalDensity.current) { TypeScale.Label.fontSize.toDp() }
+                val glass = if (maxWidth / 4 < labelSize * 5 + Spacing.Md.size) "磨砂" else "毛玻璃"
+                SegmentedTabs(hint.ordinal, 4f, Modifier) {
+                    SegmentTab("默认", hint == HintStyle.Default) { choose(HintStyle.Default) }
+                    SegmentTab("浅色$glass", hint == HintStyle.Light) { choose(HintStyle.Light) }
+                    SegmentTab("深色$glass", hint == HintStyle.Dark) { choose(HintStyle.Dark) }
+                    SegmentTab("白字阴影", hint == HintStyle.Shadow) { choose(HintStyle.Shadow) }
+                }
             }
         }
         GradientSettings(wall) { update(wall.copy(style = it)) }
@@ -301,12 +313,12 @@ private fun GradientEditor(wall: Wallpaper, top: Boolean, edge: EdgeGradient?, u
         SegmentTab("手动", mode == 2) { color(edge?.color ?: Color.Black.toArgb()) }
     }
     val surface = wallpaperColors(style).page
-    GradientSlider("不透明度", edge?.opacity ?: 1f) {
+    WallpaperSlider("不透明度", "渐变不透明度", edge?.opacity ?: 1f) {
         val current = edge ?: EdgeGradient(surface.toArgb())
         update(changed(current.copy(opacity = it)))
     }
-    if (BlurEffect(1f, 1f).isSupported()) {
-        GradientSlider("模糊", if (top) style.topBlur else style.bottomBlur) {
+    if (supportsWallpaperBlur) {
+        WallpaperSlider("模糊", "渐变模糊", if (top) style.topBlur else style.bottomBlur) {
             update(if (top) style.copy(topBlur = it) else style.copy(bottomBlur = it))
         }
     }
@@ -331,11 +343,11 @@ private fun GradientEditor(wall: Wallpaper, top: Boolean, edge: EdgeGradient?, u
 }
 
 @Composable
-private fun GradientSlider(label: String, value: Float, update: (Float) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+internal fun WallpaperSlider(label: String, description: String, value: Float, update: (Float) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.Md.size)) {
         Text(label, Modifier.widthIn(min = 64.dp), style = RowTextStyle)
-        Slider(value, update, Modifier.weight(1f).semantics { contentDescription = "渐变$label" })
-        Text("${(value * 100).roundToInt()}%", Modifier.widthIn(min = 44.dp), style = NoteTextStyle)
+        Slider(value, update, Modifier.weight(1f).semantics { contentDescription = description })
+        Text("${(value * 100).roundToInt()}%", Modifier.widthIn(min = 44.dp), style = NoteTextStyle, textAlign = TextAlign.End)
     }
 }
 

@@ -17,7 +17,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role as SemanticRole
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.kineks0_0.luminaweave.app.*
@@ -30,7 +29,6 @@ import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.chat.components.ReasoningLabel
 import io.github.kineks0_0.luminaweave.ui.settings.ChatSample
 import io.github.kineks0_0.luminaweave.ui.theme.*
-import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.DrawableResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -339,12 +337,13 @@ internal fun WallpaperPanel(state: AppState, generate: Boolean, setGenerate: (Bo
             }
         }
         if (wall.picture != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("遮罩", style = RowTextStyle)
-                Slider(wall.style.shade, { wall = wall.copy(style = wall.style.copy(shade = it)) },
-                    Modifier.weight(1f).semantics { contentDescription = "遮罩深浅" })
-                Text("${(wall.style.shade * 100).roundToInt()}%", Modifier.widthIn(min = 44.dp),
-                    style = NoteTextStyle, textAlign = TextAlign.End)
+            WallpaperSlider("遮罩", "遮罩深浅", wall.style.shade) {
+                wall = wall.copy(style = wall.style.copy(shade = it))
+            }
+            if (supportsWallpaperBlur) {
+                WallpaperSlider("模糊", "背景模糊", wall.style.blur) {
+                    wall = wall.copy(style = wall.style.copy(blur = it))
+                }
             }
         }
         if (failed) Text("无法读取图片", color = MaterialTheme.colorScheme.error)

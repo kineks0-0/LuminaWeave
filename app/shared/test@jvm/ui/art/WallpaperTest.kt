@@ -36,9 +36,10 @@ import kotlin.test.*
 
 class WallpaperTest {
     @Test
-    fun hintStylesRoundTripWithOldAndNewWallpaperFormats() {
-        assertEquals(HintStyle.Dark, WallpaperStyle.read("0.35").hintStyle)
-        assertEquals(HintStyle.Dark, WallpaperStyle.read("""{"shade":0.4,"dark":true}""").hintStyle)
+    fun wallpaperStylesRoundTripWithOldAndNewFormats() {
+        assertEquals(WallpaperStyle(.35f), WallpaperStyle.read("0.35"))
+        assertEquals(WallpaperStyle(.4f, dark = true), WallpaperStyle.read("""{"shade":0.4,"dark":true}"""))
+        assertEquals(WallpaperStyle(blur = .5f), WallpaperStyle.read(WallpaperStyle(blur = .5f).payload()))
         for (hint in HintStyle.entries) {
             val style = WallpaperStyle(hintStyle = hint)
             assertEquals(style, WallpaperStyle.read(style.payload()))
@@ -46,7 +47,7 @@ class WallpaperTest {
     }
 
     @Test
-    fun hintsUseOnlyTheVisibleWallpaperAndIgnoreThemeChanges() {
+    fun onlyDefaultHintsFollowTheThemeWithAWallpaper() {
         val state = AppState(false)
         val chat = state.current
         val picture = LibraryImage.Bytes(byteArrayOf(1))
@@ -97,6 +98,12 @@ class WallpaperTest {
             state.art.setWall(chat, Wallpaper(picture, WallpaperStyle(hintStyle = HintStyle.Shadow)))
             assertEquals(0f, middle())
             assertEquals(Color.White, ink)
+            state.art.setWall(chat, Wallpaper(picture, WallpaperStyle(hintStyle = HintStyle.Default)))
+            assertEquals(0f, middle())
+            assertEquals(Color.White, ink)
+            night.value = false
+            assertEquals(0f, middle())
+            assertTrue(ink.red < .1f)
         }
     }
 
@@ -109,6 +116,46 @@ class WallpaperTest {
         val square = IntSize(100, 100)
         assertEquals(Color.Red, image.edgeColor(square, true))
         assertEquals(Color.Blue, image.edgeColor(square, false))
+    }
+
+    @Test
+    fun wallpaperBlurSoftensOnlyTheImage() = runBlocking {
+        val image = BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB)
+        image.createGraphics().apply {
+            color = java.awt.Color.WHITE
+            fillRect(0, 0, 100, 200)
+            dispose()
+        }
+        val picture = LibraryImage.Bytes(ByteArrayOutputStream().apply { ImageIO.write(image, "png", this) }.toByteArray())
+        val loader = libraryImageLoader(PlatformContext.INSTANCE)
+        loader.execute(ImageRequest.Builder(PlatformContext.INSTANCE).data(picture).build())
+        val blur = mutableStateOf(0f)
+        ImageComposeScene(200, 200) {
+            CompositionLocalProvider(LocalLibraryImages provides loader) {
+                WallpaperPreview(Wallpaper(picture, WallpaperStyle(shade = 0f, blur = blur.value))) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Spacer(Modifier.size(4.dp).background(Color.Red))
+                    }
+                }
+            }
+        }.use { scene ->
+            var time = 0L
+            fun sample(value: Float): Float {
+                blur.value = value
+                repeat(5) { scene.render(time++ * 16_666_667L).close() }
+                return scene.render(time++ * 16_666_667L).use { frame ->
+                    val pixels = frame.toComposeImageBitmap().toPixelMap()
+                    assertEquals(Color.Red, pixels[100, 100])
+                    assertEquals(Color.White, pixels[0, 100])
+                    pixels[110, 100].green
+                }
+            }
+            assertEquals(0f, sample(0f))
+            val half = sample(.5f)
+            assertTrue(half > 0f && sample(1f) > half)
+            assertEquals(0f, sample(0f))
+        }
+        loader.shutdown()
     }
 
     @Test
@@ -234,7 +281,7 @@ class WallpaperTest {
     fun wallpaperDefaultsToRoleAndCanOverrideAndResetOneChat() {
         val state = AppState(false)
         val chat = state.current
-        val style = WallpaperStyle(top = EdgeGradient(Color.Black.toArgb()), bottom = EdgeGradient())
+        val style = WallpaperStyle(top = EdgeGradient(Color.Black.toArgb()), bottom = EdgeGradient(), blur = .6f)
         val draft = mutableStateOf(Wallpaper(null, style))
         ImageComposeScene(360, 640) {
             Column { WallpaperActions(state, draft.value, { draft.value = it }, {}) }
@@ -264,6 +311,10 @@ class WallpaperTest {
             assertEquals(HintStyle.Light, draft.value.style.hintStyle)
             toggle("白字阴影")
             assertEquals(HintStyle.Shadow, draft.value.style.hintStyle)
+            nodes("默认").last().config[SemanticsActions.OnClick].action!!.invoke()
+            settle()
+            assertEquals(HintStyle.Default, draft.value.style.hintStyle)
+            assertEquals(.6f, draft.value.style.blur)
             draft.value = Wallpaper(null, style)
             settle()
             assertTrue(nodes("提示样式").isEmpty())

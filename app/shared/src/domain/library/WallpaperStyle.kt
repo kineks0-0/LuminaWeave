@@ -4,7 +4,7 @@ import kotlinx.serialization.json.*
 
 internal data class EdgeGradient(val color: Int? = null, val opacity: Float = 1f)
 
-internal enum class HintStyle { Light, Dark, Shadow }
+internal enum class HintStyle { Default, Light, Dark, Shadow }
 
 internal data class WallpaperStyle(
     val shade: Float = .45f,
@@ -13,12 +13,14 @@ internal data class WallpaperStyle(
     val topBlur: Float = 1f,
     val bottomBlur: Float = 1f,
     val dark: Boolean? = null,
-    val hintStyle: HintStyle = HintStyle.Dark
+    val hintStyle: HintStyle = HintStyle.Dark,
+    val blur: Float = 0f
 ) {
     fun payload(): String {
         if (this == WallpaperStyle(shade)) return shade.toString()
         return buildJsonObject {
             put("shade", shade)
+            if (blur != 0f) put("blur", blur)
             if (hintStyle != HintStyle.Dark) put("hintStyle", hintStyle.name)
             dark?.let { put("dark", it) }
             put("topBlur", topBlur)
@@ -42,10 +44,11 @@ internal data class WallpaperStyle(
             fun edge(name: String) = row[name]?.jsonObject?.let {
                 EdgeGradient(it["color"]?.jsonPrimitive?.int, level(it.getValue("opacity").jsonPrimitive.float))
             }
-            fun blur(name: String) = level(row[name]?.jsonPrimitive?.float ?: 1f)
+            fun blur(name: String, default: Float = 1f) = level(row[name]?.jsonPrimitive?.float ?: default)
             return WallpaperStyle(level(row.getValue("shade").jsonPrimitive.float), edge("top"), edge("bottom"),
                 blur("topBlur"), blur("bottomBlur"), row["dark"]?.jsonPrimitive?.boolean,
-                row["hintStyle"]?.jsonPrimitive?.content?.let(HintStyle::valueOf) ?: HintStyle.Dark)
+                row["hintStyle"]?.jsonPrimitive?.content?.let(HintStyle::valueOf) ?: HintStyle.Dark,
+                blur("blur", 0f))
         }
     }
 }
