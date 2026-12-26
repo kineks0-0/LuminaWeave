@@ -26,7 +26,13 @@ internal fun rememberFilePicker(kind: FileKind, onFile: (ByteArray?) -> Unit): (
     rememberFilePicker(kind, {}, onFile)
 
 @Composable
-internal expect fun rememberFilePicker(kind: FileKind, onReading: () -> Unit, onFile: (ByteArray?) -> Unit): () -> Unit
+internal fun rememberFilePicker(kind: FileKind, onReading: () -> Unit, onFile: (ByteArray?) -> Unit): () -> Unit =
+    rememberNamedFilePicker(kind, onReading, includeName = false) { bytes, _ -> onFile(bytes) }
+
+@Composable
+internal expect fun rememberNamedFilePicker(
+    kind: FileKind, onReading: () -> Unit = {}, includeName: Boolean = true, onFile: (ByteArray?, String?) -> Unit
+): () -> Unit
 
 internal fun InputStream.readSelection(kind: FileKind): ByteArray =
     if (kind == FileKind.Plugin) readLimited(3 * 1024 * 1024) else readBytes()

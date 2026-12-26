@@ -35,10 +35,12 @@ internal fun unsupportedMarkers(source: String): List<UnsupportedMarker> {
     }
 }
 
-internal fun importPreset(raw: String): PromptPreset {
+internal fun importPreset(raw: String, fileName: String? = null): PromptPreset {
     val source = raw.removePrefix("\uFEFF")
     val root = Json.parseToJsonElement(source).jsonObject
-    val title = root.string("name").trim().ifBlank { "酒馆预设" }
+    val title = root.string("name").trim().ifBlank {
+        fileName.orEmpty().substringBeforeLast('.').trim().ifBlank { "酒馆预设" }
+    }
     val id = Uuid.random().toString()
     val prompts = root.rows("prompts").associateBy { it.string("identifier") }
     val local = (root["extensions"] as? JsonObject)?.get("luminaweave") as? JsonObject

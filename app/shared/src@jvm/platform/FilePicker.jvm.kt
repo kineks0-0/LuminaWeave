@@ -6,7 +6,9 @@ import java.awt.Frame
 import kotlinx.coroutines.*
 
 @Composable
-internal actual fun rememberFilePicker(kind: FileKind, onReading: () -> Unit, onFile: (ByteArray?) -> Unit): () -> Unit {
+internal actual fun rememberNamedFilePicker(
+    kind: FileKind, onReading: () -> Unit, includeName: Boolean, onFile: (ByteArray?, String?) -> Unit
+): () -> Unit {
     val scope = rememberCoroutineScope()
     return {
         val (title, types) = when (kind) {
@@ -25,9 +27,10 @@ internal actual fun rememberFilePicker(kind: FileKind, onReading: () -> Unit, on
         dialog.dispose()
         if (file != null) scope.launch {
             onReading()
-            onFile(withContext(Dispatchers.IO) {
+            val bytes = withContext(Dispatchers.IO) {
                 runCatching { file.inputStream().use { it.readSelection(kind) } }.getOrNull()
-            })
+            }
+            onFile(bytes, if (includeName) file.name else null)
         }
     }
 }

@@ -27,7 +27,7 @@ import io.github.kineks0_0.luminaweave.ui.components.PopupMenu
 import io.github.kineks0_0.luminaweave.data.local.exportPreset
 import io.github.kineks0_0.luminaweave.data.local.importPreset
 import io.github.kineks0_0.luminaweave.platform.FileKind
-import io.github.kineks0_0.luminaweave.platform.rememberFilePicker
+import io.github.kineks0_0.luminaweave.platform.rememberNamedFilePicker
 import io.github.kineks0_0.luminaweave.platform.rememberJsonSaver
 import kotlinx.coroutines.*
 import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
@@ -46,10 +46,10 @@ internal fun PresetSelectionSheet(
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
     val save = rememberJsonSaver { error = "导出预设失败" }
-    val choose = rememberFilePicker(FileKind.Json) { data ->
+    val choose = rememberNamedFilePicker(FileKind.Json) { data, fileName ->
         scope.launch {
             val imported = withContext(Dispatchers.Default) {
-                runCatching { importPreset(requireNotNull(data).decodeToString()) }.getOrNull()
+                runCatching { importPreset(requireNotNull(data).decodeToString(), fileName) }.getOrNull()
             }
             if (imported == null) error = "无法识别酒馆预设 JSON" else {
                 var name = imported.title

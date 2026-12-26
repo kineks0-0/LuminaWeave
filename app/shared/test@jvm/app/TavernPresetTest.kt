@@ -10,6 +10,16 @@ import kotlin.test.*
 
 class TavernPresetTest {
     @Test
+    fun importUsesFileNameWhenPresetNameIsMissingOrBlank() {
+        val file = "夜航 v1.2.json"
+        val raw = """{"main_prompt":"出海"}"""
+        assertEquals("夜航 v1.2", importPreset(raw, file).title)
+        assertEquals("夜航 v1.2", importPreset("""{"name":"  ","main_prompt":"出海"}""", file).title)
+        assertEquals("航线", importPreset("""{"name":" 航线 ","main_prompt":"出海"}""", file).title)
+        assertEquals("酒馆预设", importPreset(raw).title)
+    }
+
+    @Test
     fun reorderingKeepsUnsupportedMarkersAndTheirSwitches() {
         val raw = """{"prompts":[{"identifier":"a","content":"早"},{"identifier":"b","content":"晚"},
             {"identifier":"unknown","marker":true,"name":"扩展","content":"禁止注入"},

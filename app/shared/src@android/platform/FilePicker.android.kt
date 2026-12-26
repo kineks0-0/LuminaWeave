@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.platform
 
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
@@ -7,7 +8,9 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.*
 
 @Composable
-internal actual fun rememberFilePicker(kind: FileKind, onReading: () -> Unit, onFile: (ByteArray?) -> Unit): () -> Unit {
+internal actual fun rememberNamedFilePicker(
+    kind: FileKind, onReading: () -> Unit, includeName: Boolean, onFile: (ByteArray?, String?) -> Unit
+): () -> Unit {
     val resolver = LocalContext.current.contentResolver
     val callback by rememberUpdatedState(onFile)
     val reading by rememberUpdatedState(onReading)
@@ -15,10 +18,16 @@ internal actual fun rememberFilePicker(kind: FileKind, onReading: () -> Unit, on
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             reading()
-            val bytes = withContext(Dispatchers.IO) {
-                runCatching { resolver.openInputStream(uri)?.use { it.readSelection(kind) } }.getOrNull()
+            val (bytes, name) = withContext(Dispatchers.IO) {
+                val data = runCatching { resolver.openInputStream(uri)?.use { it.readSelection(kind) } }.getOrNull()
+                val displayName = if (!includeName || data == null) null else runCatching {
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                        if (it.moveToFirst()) it.getString(0) else null
+                    }
+                }.getOrNull()
+                data to displayName
             }
-            callback(bytes)
+            callback(bytes, name)
         }
     }
     return {
