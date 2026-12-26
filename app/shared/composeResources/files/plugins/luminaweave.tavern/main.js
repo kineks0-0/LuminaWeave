@@ -1220,7 +1220,7 @@
         try {
           await fn(...args);
         } catch (error) {
-          console.error(name, error);
+          console.error(`lumina:event-error:${script?.() || name} \xB7 ${String(error)}`);
         } finally {
           if (script) Object.assign(context, { getScriptId, getScriptName });
         }

@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
-internal enum class FileKind { Avatar, Character, Plugin, Json, ChatJson, ChatText }
+internal enum class FileKind { Avatar, Character, Plugin, Json, ChatJson, ChatText, ChatJsonl }
 
 @Composable
 internal fun rememberJsonSaver(onError: () -> Unit) = rememberFileSaver("json", onError)

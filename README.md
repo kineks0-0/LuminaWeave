@@ -48,7 +48,7 @@
 
 ### 数据管理
 
-- **聊天记录**　支持以 LuminaWeave 自有 JSON 格式导出和导入会话，也可导入 FurryBar TXT 聊天记录。暂不支持导入 SillyTavern 聊天记录（WIP）。
+- **聊天记录**　支持导入和导出 LuminaWeave JSON，也可导入 FurryBar TXT 和 SillyTavern 单人聊天 JSONL。酒馆的候选回复会保留为可续写的剧情分支。
 - **数据备份**　按需选择会话、角色、预设等数据，导出为 ZIP 备份或从备份中恢复。
 
 ## 快速开始

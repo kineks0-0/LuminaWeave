@@ -68,7 +68,8 @@ private fun resolveModule(name: String): String? {
     }
 }
 
-internal class TavernWorker(private val label: String) {
+internal class TavernWorker(private val label: String, private val onError: (String) -> Unit = {}) {
+    val loadErrors = mutableListOf<String>()
     private val js = QuickJs.create(Dispatchers.Default, ModuleLoader { name, type ->
         if (type == ModuleImportType.Js) resolveModule(name)?.let { ModuleContent.Source(it) } else null
     })
@@ -81,7 +82,10 @@ internal class TavernWorker(private val label: String) {
         js.function("canRequestModel") { clicking }
         js.function("readSnapshot") { input }
         js.function("pluginConsole") { args ->
-            PluginLog.write(label, args[1].toString(), args[0].toString())
+            val level = args[0].toString()
+            val line = args[1].toString()
+            if (level == "ERROR") onError(line)
+            PluginLog.write(label, line, level)
             null
         }
     }
@@ -135,7 +139,9 @@ internal class TavernWorker(private val label: String) {
                 throw e
             } catch (e: Exception) {
                 evaluate("ready.length = 0; globalThis.eventClearAll?.(); void 0")
-                PluginLog.write(label, "${script.name} · ${e.message?.lineSequence()?.firstOrNull()}", "ERROR")
+                val reason = "${script.name} · ${e.message?.lineSequence()?.firstOrNull() ?: "脚本加载失败"}"
+                loadErrors.add(reason)
+                PluginLog.write(label, reason, "ERROR")
             }
         }
         flushReady()

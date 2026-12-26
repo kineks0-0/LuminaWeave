@@ -46,8 +46,24 @@ internal class TavernSession(
     val frontend = chat.tavernFrontend
     private val position = chat.historyPosition
     private val changes = branch.cardChanges.takeIf { background == null }
-    private val bridge = frontend != null && frontend.allows(FillDraft) && frontend.allows(WriteExtension)
+    val bridge = frontend != null && frontend.allows(FillDraft) && frontend.allows(WriteExtension)
     val scripts = if (bridge) chat.role.tavernScripts.filter { state.plugins.scriptEnabled(chat, it) } else emptyList()
+    var loadErrors by mutableStateOf(emptyList<String>())
+    var runtimeError by mutableStateOf<String?>(null)
+    var eventError by mutableStateOf<String?>(null)
+    val webErrors = mutableStateMapOf<String, String>()
+
+    fun reportScriptError(line: String, page: String? = null) {
+        val reason = when {
+            line.startsWith("lumina:event-error:") -> line.removePrefix("lumina:event-error:").lineSequence().first()
+            page == null -> return
+            line.startsWith("Uncaught SyntaxError") -> "网页脚本解析失败。请检查角色卡脚本，或尝试更新 Android System WebView。"
+            line.startsWith("Uncaught ") -> "网页脚本运行出错，部分交互可能不可用。"
+            else -> return
+        }
+        if (page == null) eventError = reason else webErrors[page] = reason
+    }
+
     // 自定义解析器、Zod 和事件监听器可在脚本执行时动态注册。每次重放只选择一个引擎。
     private val engine = if (state.plugins.mvuEnabled(chat) && scripts.none { !it.browser })
         MvuPlugin.engine(state.plugins.cache(MvuPlugin.id, chat.id)) else null
@@ -253,6 +269,7 @@ internal class TavernSession(
                 state.tavern.click(this@TavernSession, script, name)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                eventError = "$name · 脚本按钮执行失败"
                 chat.notice = "脚本按钮执行失败"
             }
         }

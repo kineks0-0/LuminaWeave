@@ -97,7 +97,7 @@ export function createEvents() {
                 context.getScriptName = script
             }
             try { await fn(...args) }
-            catch (error) { console.error(name, error) }
+            catch (error) { console.error(`lumina:event-error:${script?.() || name} · ${String(error)}`) }
             finally {
                 if (script) Object.assign(context, {getScriptId, getScriptName})
             }

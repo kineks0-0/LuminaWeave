@@ -13,6 +13,7 @@ internal actual fun rememberFilePicker(kind: FileKind, onReading: () -> Unit, on
             FileKind.Avatar -> "选择头像" to setOf("png", "jpg", "jpeg", "webp")
             FileKind.Character -> "导入角色卡" to setOf("json", "png")
             FileKind.ChatJson -> "导入 LuminaWeave 聊天记录" to setOf("json")
+            FileKind.ChatJsonl -> "导入 SillyTavern 聊天记录" to setOf("jsonl")
             FileKind.ChatText -> "导入 FurryBar 聊天记录" to setOf("txt")
             FileKind.Json -> "导入 JSON" to setOf("json")
             FileKind.Plugin -> "安装插件" to setOf("zip")

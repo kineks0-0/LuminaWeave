@@ -614,6 +614,7 @@ private fun LiveWebPanel(
             stats.helper = script != null
             if (inlinePage && !preloading) WebStats.fresh++
             page.data = bridge?.data
+            if (scripts) session?.webErrors?.remove(source)
             val start = System.nanoTime()
             web.loadDataWithBaseURL(origin, content, "text/html", "UTF-8", null)
             stats.submitNanos = System.nanoTime() - start
@@ -704,7 +705,8 @@ private fun LiveWebPanel(
                             ConsoleMessage.MessageLevel.DEBUG -> "DEBUG"
                             else -> "INFO"
                         }
-                        PluginLog.write(log, "行 ${message.lineNumber()}  ${message.message()}", level)
+                        if (level == "ERROR") session?.reportScriptError(line, source)
+                        PluginLog.write(log, "行 ${message.lineNumber()}  $line", level)
                         return true
                     }
                 }

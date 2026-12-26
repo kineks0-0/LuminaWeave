@@ -14,13 +14,14 @@ import kotlin.uuid.Uuid
 import kotlinx.serialization.json.*
 
 internal enum class ChatFormat(val label: String) {
-    LuminaWeave("LuminaWeave JSON"), FurryBar("FurryBar TXT")
+    LuminaWeave("LuminaWeave JSON"), FurryBar("FurryBar TXT"), SillyTavern("SillyTavern JSONL")
 }
 
 internal class ChatArchive(
     val format: ChatFormat, val count: Int, val branches: List<Branch>, val active: Int = 1,
     val title: String = "", val roleName: String = "", val card: Role? = null,
-    private val furryBar: List<FurryBarMessage> = emptyList()
+    private val furryBar: List<FurryBarMessage> = emptyList(),
+    val hiddenCount: Int = 0, val omitted: Set<String> = emptySet()
 ) {
     val senders = furryBar.map { it.sender }.distinct()
     val branchCount get() = if (furryBar.isEmpty()) branches.size else 1
@@ -88,8 +89,10 @@ private fun JsonObject.readCard(name: String): Role {
         originalJson = get("original")?.jsonPrimitive?.content, scripts = get("scripts").scripts())
 }
 
-internal fun readChatArchive(format: ChatFormat, bytes: ByteArray): ChatArchive? {
-    val text = bytes.decodeToString().removePrefix("\uFEFF").trimStart()
+internal fun readChatArchive(format: ChatFormat, bytes: ByteArray, onError: (String) -> Unit = {}): ChatArchive? {
+    val source = bytes.decodeToString().removePrefix("\uFEFF")
+    if (format == ChatFormat.SillyTavern) return readTavernChat(source, onError)
+    val text = source.trimStart()
     if (format == ChatFormat.FurryBar) {
         val messages = readFurryBar(text) ?: return null
         return ChatArchive(format, messages.size, emptyList(), furryBar = messages)

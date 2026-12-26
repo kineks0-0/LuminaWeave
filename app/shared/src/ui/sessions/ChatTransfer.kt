@@ -33,13 +33,15 @@ internal fun ImportChatButton(state: AppState, role: Role? = null, done: () -> U
         scope.launch {
             if (bytes == null) error = "无法读取所选文件"
             else {
-                pending = withContext(Dispatchers.Default) { readChatArchive(format, bytes) }
-                if (pending == null) error = "请选择 ${format.label} 聊天记录"
+                var problem: String? = null
+                pending = withContext(Dispatchers.Default) { readChatArchive(format, bytes) { problem = it } }
+                if (pending == null) error = problem ?: "请选择 ${format.label} 聊天记录"
             }
         }
     }
     val pickJson = rememberFilePicker(FileKind.ChatJson) { read(ChatFormat.LuminaWeave, it) }
     val pickText = rememberFilePicker(FileKind.ChatText) { read(ChatFormat.FurryBar, it) }
+    val pickTavern = rememberFilePicker(FileKind.ChatJsonl) { read(ChatFormat.SillyTavern, it) }
     val pickArchive = if (role == null) rememberImportBackup(state, singleChat = true) else null
     IconButton({ choosing = true }) { Glyph(AppIcons.Upload, "导入聊天记录") }
     if (choosing) CardSheet("选择导入格式", { choosing = false }) {
@@ -53,8 +55,11 @@ internal fun ImportChatButton(state: AppState, role: Role? = null, done: () -> U
                 Text(ChatFormat.FurryBar.label, textAlign = TextAlign.Center)
             }
         }
+        PrimaryButton({ choosing = false; pickTavern() }, Modifier.fillMaxWidth().heightIn(min = TouchTarget)) {
+            Text(ChatFormat.SillyTavern.label)
+        }
         if (pickArchive != null) PrimaryButton({ choosing = false; pickArchive() },
-            Modifier.fillMaxWidth().heightIn(min = TouchTarget)) { Text("单会话存档 ZIP") }
+            Modifier.padding(top = RowPadding).fillMaxWidth().heightIn(min = TouchTarget)) { Text("单会话存档 ZIP") }
     }
     error?.let { TransferError(it) { error = null } }
     pending?.let { archive ->
@@ -67,7 +72,14 @@ internal fun ImportChatButton(state: AppState, role: Role? = null, done: () -> U
         var name by remember(archive) { mutableStateOf(state.library.suggestName(Kind.Character, archive.roleName)) }
         val valid = selected != null || (name.isNotBlank() && state.library.suggestName(Kind.Character, name.trim()) == name.trim())
         CardSheet("导入聊天记录", { if (!state.saving) pending = null }) {
-            Text("${archive.format.label} · ${archive.count} 条消息 · ${archive.branchCount} 个分支", style = NoteTextStyle)
+            if (archive.format == ChatFormat.SillyTavern) {
+                val main = archive.branches.first().messages.size
+                Text("主线 $main 条 · 另有 ${archive.count - main} 条候选回复 · 共 ${archive.branchCount} 个分支", style = RowTextStyle)
+                if (archive.hiddenCount > 0) Text("${archive.hiddenCount} 条隐藏消息不会发送给模型", style = NoteTextStyle)
+                if (archive.omitted.isNotEmpty()) Text("不导入${archive.omitted.joinToString("、")}", style = NoteTextStyle)
+            } else {
+                Text("${archive.format.label} · ${archive.count} 条消息 · ${archive.branchCount} 个分支", style = NoteTextStyle)
+            }
             if (archive.senders.isNotEmpty()) MenuSetting("用户身份", user?.ifEmpty { "仅角色消息" } ?: "请选择") {
                 for (sender in archive.senders) Option(sender, user == sender) { user = sender }
                 if (archive.senders.size == 1) Option("仅角色消息", user == "") { user = "" }

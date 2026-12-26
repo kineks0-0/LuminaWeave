@@ -45,8 +45,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
     private var worker: TavernWorker? = null
     private var owner: TavernSession? = null
     private var previous: JsonObject? = null
-    var error by mutableStateOf<String?>(null)
-        private set
+    val error get() = session?.runtimeError
 
     private var observing: Job? = null
 
@@ -83,7 +82,9 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
                 applyActions(current, actions, interactive = false)
             } catch (e: Exception) {
                 if (e is CancellationException && e !is TimeoutCancellationException) throw e
-                PluginLog.write("酒馆脚本", "$name · 事件处理失败", "ERROR")
+                val reason = "$name · 事件处理失败"
+                current.eventError = reason
+                PluginLog.write("酒馆脚本", reason, "ERROR")
             }
         }
     }
@@ -167,7 +168,6 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         worker = null
         owner = null
         previous = null
-        error = null
         if (old != null) withContext(Dispatchers.Default + NonCancellable) { old.close() }
     }
 
@@ -233,7 +233,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
                 val snapshot = data.toString()
                 val js = worker
                 if (js == null) {
-                    val created = TavernWorker(source)
+                    val created = TavernWorker(source) { current.reportScriptError(it) }
                     worker = created
                     requests = TavernRequests(current, state.viewModelScope) { reply(current, it) }
                     created.start(requireNotNull(state.plugins.tavernEngine), scripts, snapshot)
@@ -243,6 +243,8 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
             }
             owner = current
             if (current !== session || current.input != data) return@withLock
+            current.runtimeError = null
+            current.loadErrors = worker?.loadErrors.orEmpty()
             previous = data
             current.publish(data, frames)
             current.branch.cardChanges = null
@@ -250,8 +252,9 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         } catch (e: Exception) {
             if (e is CancellationException && e !is TimeoutCancellationException) throw e
             dispose()
-            error = e.message?.lineSequence()?.firstOrNull() ?: "脚本执行失败"
-            PluginLog.write(source, error!!, "ERROR")
+            val reason = e.message?.lineSequence()?.firstOrNull() ?: "脚本执行失败"
+            current.runtimeError = reason
+            PluginLog.write(source, reason, "ERROR")
         }
     }
 }

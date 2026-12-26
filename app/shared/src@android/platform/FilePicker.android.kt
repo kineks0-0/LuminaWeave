@@ -26,6 +26,7 @@ internal actual fun rememberFilePicker(kind: FileKind, onReading: () -> Unit, on
             FileKind.Avatar -> arrayOf("image/*")
             FileKind.Character -> arrayOf("image/png", "application/json", "text/plain", "application/octet-stream")
             FileKind.ChatJson -> arrayOf("application/json", "application/octet-stream")
+            FileKind.ChatJsonl -> arrayOf("application/jsonl", "application/x-ndjson", "application/json", "text/plain", "application/octet-stream")
             FileKind.ChatText -> arrayOf("text/plain", "application/octet-stream")
             FileKind.Json -> arrayOf("application/json", "text/plain", "application/octet-stream")
             FileKind.Plugin -> arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")

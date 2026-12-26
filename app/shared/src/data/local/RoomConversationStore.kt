@@ -193,9 +193,14 @@ private suspend fun ChatDatabase.insertChat(chat: Initial) {
     if (chat.persona != null) library().insertPersonaUse(PersonaUseRow(chat.id, 0, 0, chat.persona))
     if (chat.model != null) models().insertModelUse(ModelUseRow(chat.id, chat.model))
     presets().insertPresetUse(PresetUseRow(chat.id, chat.preset.id))
+    val saved = mutableSetOf<Int>()
     for (branch in chat.paths) {
         conversations().insertBranch(BranchRow(chat.id, branch.id, branch.messages.lastOrNull()?.id ?: 0, "", false, 0, branch.opening, 0))
-        for (message in branch.messages) saveMessage(chat.id, message)
+        // 从分支末端回溯，遇到已写入的节点时，整段共同前文都已保存。
+        for (message in branch.messages.asReversed()) {
+            if (!saved.add(message.id)) break
+            saveMessage(chat.id, message)
+        }
     }
 }
 

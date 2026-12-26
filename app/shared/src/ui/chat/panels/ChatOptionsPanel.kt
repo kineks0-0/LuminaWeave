@@ -5,7 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +66,12 @@ internal fun ChatOptionsPanel(state: AppState, go: (Panel?) -> Unit) {
         }
     }
     HorizontalDivider(Modifier.padding(vertical = Spacing.Sm.size))
+    var diagnosing by remember(chat) { mutableStateOf(false) }
+    SettingsLink("角色卡诊断") { diagnosing = true }
+    if (diagnosing) CardDiagnostics(state, { diagnosing = false }) {
+        diagnosing = false
+        go(Panel.Plugins)
+    }
     val current = state.art.wallpaper(chat)
     SettingsLink("对话背景", when {
         current != null -> if (current.picture == null) "无背景" else "自定义"
