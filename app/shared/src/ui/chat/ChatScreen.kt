@@ -438,6 +438,7 @@ private fun ComposerNotices(chat: Conversation, budget: ContextBudget?, usage: (
     }
     val excess = budget?.excess ?: 0
     val hint = when {
+        chat.judgingUI -> "正在判断是否需要界面…"
         chat.checkingBudget && chat.active.compression != null -> return
         chat.checkingBudget -> "正在计算输入用量…"
         chat.notice != null -> chat.notice.orEmpty()

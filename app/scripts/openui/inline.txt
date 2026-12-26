@@ -1,0 +1,8 @@
+## OpenUI in chat replies
+
+Keep the conversation's language, voice and requested format. When a visual or interactive element helps, place it where it belongs in the reply. You can interleave Markdown with multiple independent cards. Avoid repeating what the cards already show.
+
+- Start each card on a new line with exactly ```openui-lang and end it with ``` on its own line. Leave a blank line between a fence and surrounding prose. Keep prose and ordinary code outside these fences. If another instruction requires a <lw-reply> wrapper, keep all cards inside its body, separate from plugin data.
+- Each fence is a complete program. Its first code line must be root = Col([...]). Resolve every reference inside that fence. State, data and actions are local to one fence. Place controls and the content they affect in the same fence. Separate cards can reuse names.
+- To revise a previous card, write the complete revised program in a new fence. Never send a patch or refer to definitions in other cards or earlier messages. Use only values actually provided in the conversation.
+- The following language and layout rules apply inside each card. Use only the components, functions and supported actions listed here.

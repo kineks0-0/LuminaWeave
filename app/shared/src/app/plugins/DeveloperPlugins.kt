@@ -94,13 +94,21 @@ internal class DeveloperPlugins(
         return nativeOrder.filterTo(linkedSetOf()) { it in ids }
     }
 
-    fun features(chat: Conversation) = ChatFeatures(
-        scanAfterRegex = tavernEnabled || chatPlugins.any {
-            it.scanAfterRegex && it.allows(ComposePrompt) && active(it, chat)
-        },
-        tavern = tavernEnabled, frontend = frontend, mvu = mvuEnabled(chat),
-        separateMvu = native.storage("luminaweave.mvu").get("separate:${chat.preset.id}") == "true"
-    )
+    fun features(chat: Conversation): ChatFeatures {
+        val enabled = enabledNative(chat)
+        val block = openUI?.takeIf { it.id in enabled }
+        val settings = block?.let { native.storage(it.id) }
+        val level = settings?.openUILevel ?: OpenUILevel.Off
+        return ChatFeatures(
+            scanAfterRegex = tavernEnabled || chatPlugins.any {
+                it.scanAfterRegex && it.allows(ComposePrompt) && active(it, chat)
+            },
+            tavern = tavernEnabled, frontend = frontend, mvu = "luminaweave.mvu" in enabled,
+            separateMvu = native.storage("luminaweave.mvu").get("separate:${chat.preset.id}") == "true",
+            markdown = block, uiLevel = level,
+            uiModel = if (level.question != null) settings?.get("model:judge")?.takeIf { it.isNotBlank() } else null
+        )
+    }
 
     fun select(chat: Conversation?, view: SelectedView?) {
         val id = chat?.id ?: 0

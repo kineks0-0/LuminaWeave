@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "scripts": {
+    "generate": "node generate.cjs",
+    "check": "node generate.cjs --check"
+  },
+  "dependencies": {
+    "@openuidev/lang-core": "1.4.2",
+    "zod": "4.6.7"
+  }
+}

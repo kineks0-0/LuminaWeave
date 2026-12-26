@@ -29,14 +29,23 @@ internal fun RequestDetails(payload: String, trace: RequestTrace?, inMs: Boolean
         ChatHint { Text(if (expanded) "收起请求详情" else "请求详情", style = NoteTextStyle) }
     }
     if (!expanded) return
-    var tab by remember { mutableIntStateOf(0) }
+    var decision by remember(payload) { mutableStateOf(false) }
+    val judge = trace?.uiDecision
+    if (judge != null) {
+        SegmentedTabs(if (decision) 1 else 0, 2f) {
+            SegmentTab("主请求", !decision) { decision = false }
+            SegmentTab("OpenUI 判断", decision) { decision = true }
+        }
+    }
+    val selected = if (decision && judge != null) judge else trace
+    var tab by remember(selected) { mutableIntStateOf(0) }
     SegmentedTabs(tab, 3f) {
         SegmentTab("概览", tab == 0) { tab = 0 }
         SegmentTab("请求", tab == 1) { tab = 1 }
         SegmentTab("响应", tab == 2) { tab = 2 }
     }
     var responseTab by remember(tab) { mutableIntStateOf(0) }
-    val hasReply = !trace?.reply.isNullOrEmpty()
+    val hasReply = !selected?.reply.isNullOrEmpty()
     if (tab == 2 && hasReply) {
         SegmentedTabs(responseTab, 2f) {
             SegmentTab("最终回复", responseTab == 0) { responseTab = 0 }
@@ -44,9 +53,9 @@ internal fun RequestDetails(payload: String, trace: RequestTrace?, inMs: Boolean
         }
     }
     val raw = when (tab) {
-        0 -> payload
-        1 -> trace?.request
-        else -> if (hasReply && responseTab == 0) trace.reply else trace?.response
+        0 -> if (decision && judge != null) judge.overview else payload
+        1 -> selected?.request
+        else -> if (hasReply && responseTab == 0) selected.reply else selected?.response
     }
     if (raw.isNullOrEmpty()) {
         ChatHint { Text(if (trace == null) "原始数据已清除" else "未收到数据", style = NoteTextStyle) }
@@ -113,6 +122,8 @@ private fun overview(data: JsonObject, inMs: Boolean) = buildList {
     }
     field("协议", "protocol")
     field("请求模型", "requestModel")
+    field("OpenUI 判断", "uiDecision")
+    field("提示词注入", "uiIncluded")
     field("返回模型", "model", "未返回")
     field("请求强度", "requestEffort", "未指定")
     field("返回强度", "effort", "未返回")

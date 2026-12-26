@@ -9,6 +9,7 @@ dependencies:
 settings:
   compose: enabled
   android:
+    minSdk: 26
     namespace: io.github.kineks0_0.luminaweave
     applicationId: io.github.kineks0_0.luminaweave
     # MVU 使用浏览器单文件包，酒馆动态加载 Zod 的 JS 和 CJS 模块。

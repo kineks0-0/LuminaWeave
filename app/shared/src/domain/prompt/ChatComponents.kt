@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.prompt
 
+import io.github.kineks0_0.luminaweave.domain.chat.TurnData
 import kotlinx.serialization.json.jsonPrimitive
 import io.github.kineks0_0.luminaweave.domain.plugin.tavernMetadata
 import io.github.kineks0_0.luminaweave.domain.character.Role
@@ -53,6 +54,8 @@ internal object ChatComponents {
         if (text.isNotBlank()) add(PromptPart("system", text, "长期记忆", purpose = PromptPurpose.Recall))
     }
 
+    private fun String.withData(data: String?) = if (data == null) this else "$this\n\n$data"
+
     val history = PromptComponent { input ->
         input.summary?.let { add(it, "累计摘要") }
         for ((index, message) in input.history.withIndex()) {
@@ -60,7 +63,7 @@ internal object ChatComponents {
             val body = input.promptHistory[index]
             val source = "消息 ${message.id}"
             if (body.isBlank()) skip(source, "正则移除", message.text)
-            else add(PromptPart(author, body, source, input.speaker(message), purpose = PromptPurpose.History),
+            else add(PromptPart(author, body.withData(message.extension(TurnData)), source, input.speaker(message), purpose = PromptPurpose.History),
                 if (body == message.text) "聊天历史" else "聊天历史 · 正则替换", message.text)
         }
     }
@@ -71,7 +74,7 @@ internal object ChatComponents {
         val speaker = input.sent?.let(input::speaker) ?: input.persona?.name.orEmpty()
         val body = input.promptTurn
         if (body.isBlank()) skip(source, "正则移除", input.turn)
-        else add(PromptPart("user", body, source, speaker, purpose = PromptPurpose.Turn),
+        else add(PromptPart("user", body.withData(input.sent?.extension(TurnData) ?: input.turnData), source, speaker, purpose = PromptPurpose.Turn),
             if (body == input.turn) "本轮输入" else "本轮输入 · 正则替换", input.turn)
     }
 }

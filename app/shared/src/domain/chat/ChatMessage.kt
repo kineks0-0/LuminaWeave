@@ -64,6 +64,9 @@ internal data class ChatMessage(
 
 internal data class MessageExtension(val basedOnRevision: Int, val payload: String)
 
+internal const val TurnData = "host:turn-data"
+internal fun blockPrefix(branch: Int) = "host:markdown:$branch:"
+
 internal const val DiagnosticsOwner = "host:request-details"
 internal const val StoppedReply = "host:stopped"
 internal const val ReasoningOwner = "host:reasoning"

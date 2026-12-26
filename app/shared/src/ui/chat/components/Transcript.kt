@@ -235,7 +235,17 @@ internal fun Transcript(
                             }
                         }
                         val content = if (message.fromUser || streaming) null else replyContent(message)
-                        CompositionLocalProvider(LocalParagraphGap provides ChatStyles.type(message.fromUser).paragraph) {
+                        val blocks = chat.markdownPlugin?.takeUnless {
+                            message.fromUser || (message.interrupted && !streaming)
+                        }?.let { plugin ->
+                            remember(chat, chat.active, message, plugin, streaming) {
+                                MessageBlocks(chat, chat.active, message, plugin, streaming)
+                            }
+                        }
+                        CompositionLocalProvider(
+                            LocalParagraphGap provides ChatStyles.type(message.fromUser).paragraph,
+                            LocalMessageBlocks provides blocks
+                        ) {
                             MessageItem(chat, message, depth, streaming, scroll, edit, regenerate, editInComposer,
                                 expand, content, display, measurer, progress)
                         }

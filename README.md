@@ -33,6 +33,7 @@
 ### 插件与酒馆生态
 
 - **插件扩展**　支持安装第三方插件，自定义界面与交互逻辑，扩展提示词编排、模型调用与消息处理能力。
+- **[OpenUI](docs/guide/plugins.md#openui-交互卡片)**　Android 端可在同一条助手回复中显示多张原生交互卡片，选择结果可填入草稿。
 - **酒馆预设**　支持导入 SillyTavern 预设，自定义提示词内容、注入位置与排列顺序，预览模型输入。
 - **酒馆兼容**　支持前端卡渲染、部分酒馆助手接口、MVU 变量管理与网页交互。
 - **世界书与正则**　自定义世界书触发规则与注入方式，通过正则表达式处理消息内容和显示效果。
@@ -52,7 +53,7 @@
 
 ## 快速开始
 
-1. **下载安装**　前往 [GitHub Releases](https://github.com/kineks0-0/LuminaWeave/releases/latest) 下载 APK，优先选择 `arm64-v8a`，不确定时选择 `universal`。
+1. **下载安装**　当前源码最低支持 Android 8.0（API 26）。前往 [GitHub Releases](https://github.com/kineks0-0/LuminaWeave/releases/latest) 下载 APK，优先选择 `arm64-v8a`，不确定时选择 `universal`。
 2. **配置模型**　在「AI 助手」中选择服务商，填写 API 密钥并选择模型。
 3. **开始对话**　直接与 AI 助手聊天，或前往「资料库 → 角色」导入角色卡。
 

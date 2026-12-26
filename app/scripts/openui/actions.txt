@@ -1,0 +1,25 @@
+Pass a single step directly to Button, e.g. Button("Ask", @ToAssistant("Tell me more")). To run multiple local steps in order, use Action([@Reset($quantity), @Reset($size)]). A button without an action behaves like @ToAssistant(label).
+
+- @ToAssistant(message: string, context?: any) — Fill an empty, editable user draft. Use a short first-person message. The user can inspect or remove the attached formState and context before sending. Only a subsequent user message confirms a choice. Treat missing fields as unknown. A click alone never submits an order or performs an external action.
+- @Set(variable: $variable, value: any) — Set a $variable to a specific value
+- @Reset(variable: $variable) — Reset $variables to their declared defaults; pass several to reset each (e.g. @Reset($title, $priority) restores $title="" and $priority="medium")
+
+Example of one reply with two independent cards
+
+Adjust the quantity to see the total.
+
+```openui-lang
+root = Col([order])
+$count = 1
+order = Form([qty, total, buy])
+qty = Slider($count, 1, 10, 1, "Quantity")
+total = Text("Total: " + ($count * 12) + " coins")
+buy = Button("Buy", @ToAssistant("I'd like to buy potions", {item: "potion"}))
+```
+
+Or ask the merchant about another item.
+
+```openui-lang
+root = Col([ask])
+ask = Button("Ask about maps", @ToAssistant("Do you sell maps?"))
+```

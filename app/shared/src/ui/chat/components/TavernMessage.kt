@@ -59,8 +59,10 @@ internal fun TavernMessage(
     val pending = remember(parts) { parts.indices.filter { parts[it].isNotEmpty() }.toMutableStateList() }
     val body = if (replyKey == null) modifier else modifier.pageSize(replyKey, ready = pending.isEmpty())
     @Composable fun part(index: Int) {
-        if (parts[index].isNotEmpty()) MarkdownBody(parts[index], paragraph, style,
-            onReady = if (replyKey != null && index in pending) ({ pending.remove(index) }) else null)
+        if (parts[index].isNotEmpty()) CompositionLocalProvider(LocalMessageSegment provides index) {
+            MarkdownBody(parts[index], paragraph, style,
+                onReady = if (replyKey != null && index in pending) ({ pending.remove(index) }) else null)
+        }
     }
     Column(body, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((index, page) in pages.withIndex()) {

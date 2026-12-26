@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -31,8 +32,38 @@ import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
 import io.github.kineks0_0.luminaweave.ui.components.pressFeedback
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.serialization.json.*
 
 internal const val ComposerLines = 5
+
+private val attachmentJson = Json { prettyPrint = true }
+
+@Composable
+private fun DraftAttachment(chat: Conversation, data: String) {
+    var expanded by remember(chat.active, data) { mutableStateOf(false) }
+    Column(Modifier.padding(horizontal = ChatInset)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).heightIn(min = TouchTarget).clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(IconGap)) {
+                Text("附加数据", style = RowTextStyle, color = ComposerInk)
+                Box(Modifier.rotate(if (expanded) 180f else 0f)) {
+                    Glyph(AppIcons.ChevronDown, if (expanded) "收起" else "展开", IconSizes.Small, ComposerInk)
+                }
+            }
+            IconButton(chat::removeDraftData) {
+                Glyph(AppIcons.Close, "移除附加数据", IconSizes.Medium, ComposerInk)
+            }
+        }
+        if (expanded) {
+            val text = remember(data) {
+                runCatching { attachmentJson.encodeToString(JsonElement.serializer(), Json.parseToJsonElement(data)) }
+                    .getOrDefault(data)
+            }
+            Text(text, Modifier.heightIn(max = ItemHeight * 3).verticalScroll(rememberScrollState()),
+                style = NoteTextStyle, color = ComposerInk)
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,6 +89,7 @@ internal fun MessageComposer(
     var draftLines by remember(chat.active) { mutableIntStateOf(1) }
     val overflow = draftLines > ComposerLines
     var expanded by remember(chat.active) { mutableStateOf(false) }
+    if (ready) chat.active.draftData?.let { DraftAttachment(chat, it) }
     ComposerBar(compact, onOptions != null, overflow, { expanded = true }) {
         if (onOptions != null) IconButton(onOptions, Modifier.align(Alignment.Bottom).optionsOrigin(), enabled = ready) {
             Glyph(AppIcons.ChatOptions, "会话选项", if (compact) 25 else 27, ComposerInk)

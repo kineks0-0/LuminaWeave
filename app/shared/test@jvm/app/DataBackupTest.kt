@@ -4,6 +4,8 @@ import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
+import io.github.kineks0_0.luminaweave.domain.chat.TurnData
+import io.github.kineks0_0.luminaweave.domain.chat.blockPrefix
 import io.github.kineks0_0.luminaweave.domain.library.ChatBooks
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryDrafts
@@ -97,8 +99,10 @@ class DataBackupTest {
         val hidden = """{"is_hidden":true}"""
         try {
             val chat = assertNotNull(source.loaded.await()).chats.single { it.title == "东岸来信" }
-            source.draft(chat.id, 2, "待发送")
+            source.draft(chat.id, 2, "待发送", "表单")
             assertTrue(source.saveExtension(chat.id, 1, TavernMessageOwner, MessageExtension(0, hidden)))
+            assertTrue(source.saveExtension(chat.id, 1, TurnData, MessageExtension(0, """{"选项":1}""")))
+            assertTrue(source.saveExtension(chat.id, 1, blockPrefix(2) + "form", MessageExtension(0, """{"展开":true}""")))
             assertTrue(source.writer.commit { nativeData().put(NativeRow(chat.id, "test", "字段", "记录")) })
             assertTrue(source.saveSummary(chat.id, 1, summary))
             assertTrue(source.saveBook(book, setOf("Lan", "Nan"), emptySet(), true))
@@ -151,6 +155,9 @@ class DataBackupTest {
             assertEquals(summary, branches.first().summaries.single())
             assertEquals(hidden, branches.first().messages.first().extension(TavernMessageOwner))
             assertEquals("待发送", branches.last().draft)
+            assertEquals("表单", branches.last().draftData)
+            assertEquals("""{"选项":1}""", branches.last().messages.first().extension(TurnData))
+            assertEquals("""{"展开":true}""", branches.last().messages.first().extension(blockPrefix(2) + "form"))
             assertTrue(NativeRow(chat.id, "test", "字段", "记录") in saved.nativeSettings)
             val library = assertNotNull(backup.restore(target, backup.options, singleChat = true)).second.library
             assertEquals("阿岚", library.role("Lan").title)

@@ -57,6 +57,7 @@ internal class Branch(
 
     var visited by mutableLongStateOf(visited)
     var draft by mutableStateOf(draft)
+    var draftData by mutableStateOf<String?>(null)
     // 首段前退出时保留这个标记，重启后可以用末条用户消息重试。
     var awaitingFirstChunk by mutableStateOf(awaitingFirstChunk)
     var error by mutableStateOf<String?>(null)

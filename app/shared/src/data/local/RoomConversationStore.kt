@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.data.local
 
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
+import io.github.kineks0_0.luminaweave.domain.chat.blockPrefix
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.ConversationStore
@@ -61,7 +62,13 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         }
     }
 
-    override fun draft(chat: Int, id: Int, text: String) = writer.enqueue { conversations().updateBranchDraft(text, chat, id) }
+    override fun draft(chat: Int, id: Int, text: String, data: String?) = writer.enqueue {
+        conversations().updateBranchDraft(storedDraft(text, data), chat, id)
+    }
+
+    override fun blockState(chat: Int, message: Int, owner: String, data: MessageExtension) = writer.enqueue {
+        conversations().insertMessageExtension(owner, data.payload, chat, message, data.basedOnRevision)
+    }
 
     override fun updateReply(chat: Int, message: ChatMessage) {
         if (message.interrupted || message.extensions.isEmpty()) {
@@ -77,7 +84,7 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
 
     override fun reject(chat: Int, branch: Branch, user: Int, restoreDraft: Boolean) {
         val parent = branch.messages.lastOrNull()?.id ?: 0
-        val draft = branch.draft
+        val draft = storedDraft(branch.draft, branch.draftData)
         writer.writeTransaction {
             if (restoreDraft) conversations().setStatus(chat, "Draft")
             renders().forget(chat, user)
@@ -107,15 +114,19 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
     ): Deferred<Boolean> {
         // 入队前读取可变状态，避免后台执行时读到下一次编辑的草稿或分支末尾。
         val tip = branch.messages.lastOrNull()?.id ?: 0
-        val draft = branch.draft
+        val draft = storedDraft(branch.draft, branch.draftData)
         val waiting = branch.awaitingFirstChunk
         val visited = branch.visited
         val position = branch.position
         val opening = branch.opening
         val summaries = if (copyHistory) branch.summaries.toList() else emptyList()
         val owner = tavernPageOwner(branch.id)
-        val changes = if (copyHistory) branch.messages.mapNotNull { node ->
-            node.extensions[owner]?.let { node.id to it }
+        val prefix = blockPrefix(branch.id)
+        val changes = if (copyHistory) branch.messages.flatMap { node ->
+            node.extensions.mapNotNull { (key, data) ->
+                if (key == owner || key.startsWith(prefix)) MessageExtensionRow(chat, node.id, key, data.basedOnRevision, data.payload)
+                else null
+            }
         } else emptyList()
         return writer.enqueueTransaction {
             val dao = conversations()
@@ -125,9 +136,7 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
             dao.putBranch(BranchRow(chat, branch.id, tip, draft, waiting, visited, opening, position))
             if (select) dao.activateBranch(branch.id, chat)
             for (summary in summaries) insertSummary(chat, branch.id, summary)
-            for ((id, change) in changes) {
-                dao.addMissingMessageExtension(MessageExtensionRow(chat, id, owner, change.basedOnRevision, change.payload))
-            }
+            for (change in changes) dao.addMissingMessageExtension(change)
             if (clearDraftOf != null) dao.clearDraft(chat, clearDraftOf)
             for ((use, persona) in inherited) {
                 library().insertPersonaUse(PersonaUseRow(chat, branch.id, use.node, persona))

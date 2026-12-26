@@ -13,6 +13,7 @@ import io.github.kineks0_0.luminaweave.domain.signature
 import io.github.kineks0_0.luminaweave.domain.chat.CachedHeight
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalParagraphGap
+import io.github.kineks0_0.luminaweave.ui.chat.components.LocalMessageBlocks
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 
@@ -24,7 +25,8 @@ internal fun rememberMessageHeight(
     val direction = LocalLayoutDirection.current
     val images = LocalMarkdownImages.current
     val gap = LocalParagraphGap.current
-    return remember(cache, chat, message, text, style, density, direction, images, gap) {
+    val language = LocalMessageBlocks.current?.plugin?.language?.takeIf { it in text }
+    return remember(cache, chat, message, text, style, density, direction, images, gap, language) {
         val profile = signature(text, buildJsonArray {
             add("height1")
             add(style.fontSize.toString())
@@ -35,6 +37,7 @@ internal fun rememberMessageHeight(
             add(direction.name)
             add(images)
             add(gap)
+            if (language != null) add(language)
         })
         MessageHeight(cache, chat, message, profile)
     }

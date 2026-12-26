@@ -28,7 +28,8 @@ internal data class PromptInput(
     val summary: PromptPart? = null,
     val scripts: List<RegexScript> = settings.scripts + role?.scripts.orEmpty(),
     val scan: ScanOptions = ScanOptions(),
-    val story: TavernStory? = null
+    val story: TavernStory? = null,
+    val turnData: String? = null
 ) {
     val user get() = persona?.takeIf { settings.persona }
 

@@ -12,7 +12,8 @@ internal interface ConversationStore {
     suspend fun edit(chat: Int, message: ChatMessage, invalidate: Map<Int, Int>): Boolean
     suspend fun saveExtension(chat: Int, message: Int, owner: String, data: MessageExtension, globals: String? = null): Boolean
     fun clearPersona(use: PersonaUse)
-    fun draft(chat: Int, id: Int, text: String)
+    fun draft(chat: Int, id: Int, text: String, data: String? = null)
+    fun blockState(chat: Int, message: Int, owner: String, data: MessageExtension)
     fun request(chat: Int, snapshot: RequestSnapshot)
     suspend fun saveSummary(chat: Int, branch: Int, summary: MemorySummary): Boolean
     fun updateReply(chat: Int, message: ChatMessage)

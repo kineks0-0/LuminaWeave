@@ -36,6 +36,7 @@ dependencies:
   - org.webjars.npm:fast-json-patch:3.1.1
 
 dependencies@android:
+  - //plugins/openui
   - androidx.webkit:webkit:1.16.0
   - org.webjars:jquery:3.7.1
   - $libs.androidx.activity.compose

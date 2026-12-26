@@ -3,7 +3,10 @@ package io.github.kineks0_0.luminaweave.ui.components
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
 import com.mikepenz.markdown.compose.elements.MarkdownParagraph
+import io.github.kineks0_0.luminaweave.domain.chat.matchesFence
+import io.github.kineks0_0.luminaweave.ui.chat.components.LocalMessageBlocks
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalParagraphGap
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
@@ -66,6 +69,17 @@ internal fun ASTNode.extraParagraph() = type == MarkdownElementTypes.PARAGRAPH &
     startOffset > 0 && parent?.type == MarkdownElementTypes.MARKDOWN_FILE
 
 private val components = markdownComponents(
+    codeFence = { model ->
+        val blocks = LocalMessageBlocks.current
+        val node = model.node
+        val closed = node.children.lastOrNull()?.type == MarkdownTokenTypes.CODE_FENCE_END
+        @Composable fun code() = MarkdownCodeFence(model.content, node, model.typography.code)
+        if (blocks != null && (blocks.streaming || closed) && node.matchesFence(model.content, blocks.plugin.language)) {
+            val start = node.children.firstOrNull { it.type == MarkdownTokenTypes.EOL }?.endOffset ?: node.endOffset
+            val end = if (closed) node.children.last().startOffset else node.endOffset
+            blocks.Render(node.startOffset, model.content.substring(start, end).trimEnd()) { code() }
+        } else code()
+    },
     paragraph = { model ->
         val gap = if (model.node.extraParagraph()) LocalParagraphGap.current else 0
         MarkdownParagraph(model.content, model.node, Modifier.padding(top = gap.dp), model.typography.paragraph)
@@ -254,8 +268,11 @@ internal fun StreamingMarkdownPrefix(text: String, visible: Int, style: TextStyl
         LaunchedEffect(stream, input) { stream.append(input.substring(stream.content.length)) }
     }
     // 解析器会把整张表留在末尾等待更多行。表头和分隔行确认后，已写完的行可以先排版。
-    val prefix = remember(snapshot) {
-        snapshot.stableAst + snapshot.unstableAstTail.takeWhile {
+    val language = LocalMessageBlocks.current?.plugin?.language
+    val prefix = remember(snapshot, language) {
+        val tail = snapshot.unstableAstTail
+        val lastBlock = if (language == null) -1 else tail.indexOfLast { it.matchesFence(stream.content, language) }
+        snapshot.stableAst + tail.take(lastBlock + 1) + tail.drop(lastBlock + 1).takeWhile {
             it.type == GFMElementTypes.TABLE || it.type == MarkdownTokenTypes.EOL
         }
     }
@@ -273,5 +290,9 @@ internal fun StreamingMarkdownPrefix(text: String, visible: Int, style: TextStyl
             StreamingMarkdownSuccess(stream, StreamingMarkdownState.Snapshot(prefix, emptyList()), components, modifier)
         }
     }
-    return prefix.last().endOffset
+    // 未闭合的交互块由 SDK 逐行绘制，避免在下方重复显示尚未完成的一行源码。
+    val last = prefix.last()
+    if (language != null && last.matchesFence(stream.content, language) &&
+        last.children.last().type != MarkdownTokenTypes.CODE_FENCE_END) return visible
+    return last.endOffset
 }

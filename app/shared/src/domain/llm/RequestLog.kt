@@ -2,7 +2,10 @@ package io.github.kineks0_0.luminaweave.domain.llm
 
 import androidx.compose.runtime.mutableStateMapOf
 
-internal data class RequestTrace(val overview: String, val request: String, val response: String, val reply: String = "")
+internal data class RequestTrace(
+    val overview: String, val request: String, val response: String, val reply: String = "",
+    val uiDecision: RequestTrace? = null
+)
 
 internal class RequestLog {
     private val entries = mutableStateMapOf<Pair<Int, Int>, RequestTrace>()

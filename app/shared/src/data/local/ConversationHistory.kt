@@ -211,8 +211,28 @@ private suspend fun ConversationDao.readMessages(chatId: Int): MutableMap<Int, C
     return messages
 }
 
-private fun BranchRow.branch(path: List<ChatMessage>, opening: Int = this.opening) =
-    Branch(id, path, draft, waiting, visited, opening, position)
+// 带附件的草稿和正文在同一次分支写入中保存，旧版纯文本仍可直接读取。
+private const val DraftPrefix = "\u001eLW:"
+
+internal fun storedDraft(text: String, data: String?) =
+    if (data == null && !text.startsWith(DraftPrefix)) text
+    else DraftPrefix + buildJsonObject {
+        put("text", text)
+        data?.let { put("data", it) }
+    }
+
+private fun BranchRow.branch(path: List<ChatMessage>, opening: Int = this.opening): Branch {
+    val result = Branch(id, path, draft, waiting, visited, opening, position)
+    if (draft.startsWith(DraftPrefix)) {
+        val parts = runCatching {
+            Json.parseToJsonElement(draft.removePrefix(DraftPrefix)) as JsonObject
+        }.getOrNull()
+        val text = parts?.get("text") as? JsonPrimitive ?: return result
+        result.draft = text.content
+        result.draftData = (parts["data"] as? JsonPrimitive)?.content
+    }
+    return result
+}
 
 /** 分支只保存末条消息的 ID。沿父节点回到起点，再反转为阅读顺序，共同历史只读一次。 */
 private suspend fun ConversationDao.readBranches(

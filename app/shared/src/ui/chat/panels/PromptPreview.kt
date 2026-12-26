@@ -52,7 +52,7 @@ internal fun promptPreviewContent(state: AppState, close: () -> Unit): (@Composa
     // 跟随本次预览的生命周期。切换会话、关闭开发者模式或离开预览时释放跟踪信息。
     var collect by remember(chat, developer) { mutableStateOf(false) }
     val draft by remember(chat, collect) {
-        derivedStateOf { if (collect) chat.promptPlan().compose(debug = true) else chat.preview }
+        derivedStateOf { if (collect) chat.draftPlan.compose(debug = true) else chat.preview }
     }
     val result = if (history) PromptResult(chat.lastRequest?.parts.orEmpty(), emptyList()) else draft
     val parts = result.parts
@@ -109,11 +109,20 @@ internal fun promptPreviewContent(state: AppState, close: () -> Unit): (@Composa
                     val tokens by produceState<TokenCount?>(null, config, parts, Tokenizers.revision) {
                         value = withContext(Dispatchers.Default) { countInput(config, parts) }
                     }
+                    val optional = chat.optionalUIInstruction
+                    val extra by produceState<Int?>(null, optional, config, Tokenizers.revision) {
+                        value = optional?.let { text ->
+                            withContext(Dispatchers.Default) {
+                                countInput(config, listOf(PromptPart("system", text))).total - countInput(config, emptyList()).total
+                            }
+                        }
+                    }
                     tokens?.let {
                         val unit = chat.library.tokenUnit
                         Text("${it.encoding ?: "估算"} · ${unit.format(it.total)} / ${unit.format(config.inputLimit)}",
                             Modifier.padding(bottom = 10.dp), color = Muted, fontSize = NoteTextStyle.fontSize)
                     }
+                    extra?.let { Text("OpenUI 按需 +${chat.library.tokenUnit.format(it)}", style = NoteTextStyle) }
                 }
                 if (!history && parts.isEmpty()) Text("暂无预览内容", color = Muted)
                 LaunchedEffect(target, view) {

@@ -4,7 +4,9 @@ import io.github.kineks0_0.luminaweave.plugins.*
 import io.github.kineks0_0.luminaweave.sdk.*
 import kotlinx.serialization.json.*
 
-internal val nativePlugins = listOf<NativePlugin>(RoleShelf, Galgame, MvuPlugin, LongTermMemory).let { entries ->
+internal expect val openUI: MarkdownBlockPlugin?
+
+internal val nativePlugins = listOfNotNull<NativePlugin>(RoleShelf, Galgame, MvuPlugin, LongTermMemory, openUI).let { entries ->
     entries.associateBy { it.id }.also { require(it.size == entries.size) { "原生插件 ID 重复" } }
 }
 internal val requirements = nativePlugins.mapValues { it.value.required } +
@@ -47,6 +49,12 @@ internal fun NativePlugin.asPackage(): PluginPackage {
                 put("purpose", PluginPermissions.getValue(key))
             }
             if (this@asPackage is HomePlugin) declare(ReadRoles) else declare(ReadMessage)
+            if (this@asPackage is MarkdownBlockPlugin) {
+                declare(RequestModel)
+                declare(FillDraft)
+                declare(ComposePrompt)
+                declare(WriteExtension)
+            }
             if (this@asPackage is ChatPlugin) declare(FillDraft)
             if (this@asPackage is ChatPlugin || this@asPackage is OutputPlugin) declare(ComposePrompt)
             if (this@asPackage is OutputPlugin) {

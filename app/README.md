@@ -32,6 +32,17 @@ python3 scripts/run-android.py
 python3 scripts/run-android.py -s emulator-5554
 ```
 
+### 更新 OpenUI 提示词
+
+Android 构建直接使用仓库里的 [完整提示词](plugins/openui/resources/openui/system-prompt.txt)。更新 OpenUI SDK、生成器或正文混排规则时，在安装了 JDK 和 Node.js 的环境中执行一次生成。脚本从 Android Debug 的依赖中读取 IntelligentUI 组件和官方提示词选项，使用 `@openuidev/lang-core` 生成正文。
+
+```sh
+./kotlin build -m androidApp -p android
+npm ci --prefix scripts/openui --ignore-scripts
+npm run --prefix scripts/openui generate
+npm run --prefix scripts/openui check
+```
+
 ### 桌面端
 
 ```sh

@@ -1,7 +1,9 @@
 package io.github.kineks0_0.luminaweave.ui.library
 
 import androidx.compose.foundation.*
+import io.github.kineks0_0.luminaweave.sdk.MarkdownBlockPlugin
 import io.github.kineks0_0.luminaweave.sdk.MemoryPlugin
+import io.github.kineks0_0.luminaweave.sdk.PluginStorage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
@@ -15,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.ui.art.ArtGroups
+import io.github.kineks0_0.luminaweave.ui.settings.IndependentModel
 import io.github.kineks0_0.luminaweave.ui.settings.TavernSettings
 import io.github.kineks0_0.luminaweave.ui.settings.MvuLayoutSetting
 import io.github.kineks0_0.luminaweave.data.local.readPluginArchive
@@ -120,6 +123,9 @@ internal fun PluginShelf(state: AppState) {
                 MvuLayoutSetting(state)
                 if (plugins.tavernEnabled) Text("酒馆兼容正在使用变量引擎", style = NoteTextStyle)
             }
+            if (plugin.native is MarkdownBlockPlugin) {
+                OpenUISettings(state, plugins.native.storage(plugin.id))
+            }
             plugin.native?.Settings(plugins.native.storage(plugin.id))
             plugins.activationErrors[plugin.id]?.let { Text(it, style = NoteTextStyle) }
             if (plugin.declarations.isNotEmpty()) {
@@ -149,4 +155,24 @@ internal fun PluginShelf(state: AppState) {
         PanelDialog(onDismissRequest = close, title = { Text("插件操作失败") },
             text = { Text(it) }, confirmButton = { TextButton(close) { Text("知道了") } })
     }
+}
+
+@Composable
+internal fun OpenUISettings(state: AppState, storage: PluginStorage) {
+    val level = storage.openUILevel
+    Text("卡片生成", Modifier.padding(top = RowPadding), style = SubheadingStyle)
+    SegmentedTabs(level.ordinal, OpenUILevel.entries.size.toFloat()) {
+        for (option in OpenUILevel.entries) {
+            SegmentTab(option.label, option == level) { storage.openUILevel = option }
+        }
+    }
+    val hint = when (level) {
+        OpenUILevel.Off -> "只渲染回复中已有的卡片。"
+        OpenUILevel.Auto -> "可视化或交互能明显改善体验时使用。"
+        OpenUILevel.Prefer -> "优先使用卡片，也可用线索、物品和选择推进剧情。"
+        OpenUILevel.Always -> "每轮都要求生成卡片，直接加入完整提示词。"
+    }
+    Text(hint, style = NoteTextStyle)
+    if (level.question != null) IndependentModel(state, storage, "judge", "判断模型",
+        "每轮会向判断模型发送当前输入、近期对话和场景摘要，可能产生额外费用")
 }

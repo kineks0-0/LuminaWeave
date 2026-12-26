@@ -78,3 +78,14 @@ interface OutputPlugin : NativePlugin {
     suspend fun completed(session: PluginSession) {}
     fun receive(field: OutputField, data: JsonObject): JsonObject?
 }
+
+interface MarkdownBlockPlugin : NativePlugin {
+    val language: String
+    val instruction: String
+
+    @Composable
+    fun Render(
+        source: String, streaming: Boolean, images: Boolean, saved: String?, save: (String) -> Unit,
+        choose: (String, JsonObject?) -> Unit, fallback: @Composable () -> Unit
+    )
+}

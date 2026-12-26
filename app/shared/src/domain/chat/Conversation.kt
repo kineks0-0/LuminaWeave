@@ -17,6 +17,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.Effort
 import io.github.kineks0_0.luminaweave.domain.llm.countInput
 import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
 import io.github.kineks0_0.luminaweave.domain.plugin.ChatFeatures
+import io.github.kineks0_0.luminaweave.domain.plugin.OpenUILevel
 import io.github.kineks0_0.luminaweave.domain.plugin.ReplyExtensions
 import io.github.kineks0_0.luminaweave.domain.plugin.ReplyOutput
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
@@ -100,6 +101,14 @@ internal class Conversation(
     val tree by derivedStateOf { BranchTree(branches, active) }
     val preset get() = library.preset(id)
     private val chatFeatures by derivedStateOf { features(this) }
+    val markdownPlugin get() = chatFeatures.markdown
+    private val blockInstruction by derivedStateOf {
+        val level = chatFeatures.uiLevel
+        markdownPlugin?.takeUnless { level == OpenUILevel.Off }?.instruction?.let { rules ->
+            if (level.guidance == null) rules else "$rules\n\n${level.guidance}"
+        }
+    }
+    val optionalUIInstruction get() = if (chatFeatures.uiLevel.question != null && ChatComponents.format in draftPlan.components) blockInstruction else null
     val tavernEnabled get() = chatFeatures.tavern
     val separateMvu get() = chatFeatures.mvu && chatFeatures.separateMvu && supportsMvuAnalysis()
     val variablesEnabled get() = tavernEnabled || chatFeatures.mvu
@@ -167,6 +176,8 @@ internal class Conversation(
         pendingPreview = null
     }
 
+    var judgingUI by mutableStateOf(false)
+        private set
     var checkingBudget by mutableStateOf(false)
         private set
     var notice by mutableStateOf<String?>(null)
@@ -176,8 +187,38 @@ internal class Conversation(
             notice = null
             pendingPrediction = null
             active.draft = value
-            store?.draft(id, active.id, value)
+            if (value.isBlank()) active.draftData = null
+            store?.draft(id, active.id, value, active.draftData)
         }
+
+    fun removeDraftData() {
+        active.draftData = null
+        store?.draft(id, active.id, draft)
+    }
+
+    private fun blockMessage(branch: Branch, message: ChatMessage): ChatMessage? {
+        if (active !== branch || markdownPlugin == null || message.fromUser || message.interrupted) return null
+        return messages.firstOrNull { it.id == message.id && it.contentRevision == message.contentRevision }
+    }
+
+    fun chooseBlock(branch: Branch, message: ChatMessage, text: String, data: String?) {
+        if (busy || text.isBlank() || blockMessage(branch, message) == null) return
+        if (draft.isNotEmpty()) {
+            notice = "请先处理当前草稿"
+            return
+        }
+        active.draftData = data
+        draft = text
+    }
+
+    fun saveBlock(branch: Branch, message: ChatMessage, block: String, value: String) {
+        val current = blockMessage(branch, message) ?: return
+        val owner = blockPrefix(branch.id) + block
+        if (current.extension(owner) == value) return
+        val data = MessageExtension(current.contentRevision, value)
+        replaceMessage(current.copy(extensions = current.extensions + (owner to data)))
+        store?.blockState(id, current.id, owner, data)
+    }
 
     var generatingBranch by mutableStateOf<Branch?>(null)
         private set
@@ -341,9 +382,18 @@ internal class Conversation(
 
     private fun fork(path: List<ChatMessage>, origin: Branch, position: Int, persona: String?): Branch {
         val next = Branch(branches.last().id + 1, path, visited = ++lastVisit, opening = origin.opening)
+        val prefix = blockPrefix(origin.id)
         for ((index, message) in path.withIndex()) {
-            val data = message.extensions[tavernPageOwner(origin.id)] ?: continue
-            val copy = message.copy(extensions = message.extensions + (tavernPageOwner(next.id) to data))
+            val inherited = buildMap {
+                for ((owner, data) in message.extensions) {
+                    if (owner == tavernPageOwner(origin.id)) put(tavernPageOwner(next.id), data)
+                    if (owner.startsWith(prefix) && data.basedOnRevision == message.contentRevision) {
+                        put(blockPrefix(next.id) + owner.removePrefix(prefix), data)
+                    }
+                }
+            }
+            if (inherited.isEmpty()) continue
+            val copy = message.copy(extensions = message.extensions + inherited)
             replaceMessage(copy)
             next.messages[index] = copy
         }
@@ -525,7 +575,9 @@ internal class Conversation(
         prepareRequest(scope, path, prompt, continuing = prompt.isEmpty()) { request ->
             if (prompt.isEmpty() && origin.draft.isNotBlank()) return@prepareRequest
             val originalDraft = origin.draft
+            val data = origin.draftData
             origin.draft = ""
+            origin.draftData = null
             val target = if (position == 0) origin else fork(path, origin, position, sender)
             if (prompt.isEmpty()) {
                 generate(scope, target, path.lastOrNull(), request, newBranch = target != origin)
@@ -533,6 +585,7 @@ internal class Conversation(
             }
             val parentId = path.lastOrNull()?.id ?: 0
             val userMessage = ChatMessage(nextMessageId++, parentId, fromUser = true, text = prompt,
+                extensions = if (data == null) emptyMap() else mapOf(TurnData to MessageExtension(0, data)),
                 senderId = sender, sentAt = messageTime())
             target.messages.add(userMessage)
             onSent(userMessage.id)
@@ -578,8 +631,14 @@ internal class Conversation(
         if (!message.fromUser) return false
         val index = messages.indexOf(message)
         if (index < 0) return false
+        val data = message.extension(TurnData)
+        if (data != null && active.draftData != null && data != active.draftData) {
+            notice = "请先处理当前草稿的附加数据"
+            return false
+        }
         val target = if (index == 0) HistoryStart else messages[index - 1].id
         select(active, target)
+        if (data != null) active.draftData = data
         draft = when {
             draft.isEmpty() -> message.text
             draft.endsWith('\n') -> draft + message.text
@@ -635,7 +694,9 @@ internal class Conversation(
 
     fun promptPlan(
         path: List<ChatMessage> = messages, input: String = draft.trim(), branch: Branch = active,
-        personaId: String? = library.persona(this, path, branch), aiHits: Set<String> = emptySet()
+        personaId: String? = library.persona(this, path, branch),
+        includeUI: Boolean = chatFeatures.uiLevel == OpenUILevel.Always, aiHits: Set<String> = emptySet(),
+        turnData: String? = null
     ): PromptPlan {
         val settings = library.settingsFor(preset)
         val persona = personaId?.let { library.profiles[it] }
@@ -649,7 +710,12 @@ internal class Conversation(
             else -> TavernStory(path, branch.id, branch.tavernFrames)
         }
         val books = uses.mapNotNull { library.worldBooks[it.id]?.withTavernEntries(snapshot?.books?.get(it.id)) }
-        val local = experience(this) ?: localPrompt
+        val selected = experience(this) ?: localPrompt
+        val local = (if (includeUI) blockInstruction else null)?.let { instruction ->
+            (selected ?: LocalPrompt("OpenUI")).copy(format = listOfNotNull(
+                selected?.format?.takeIf { it.isNotBlank() }, instruction
+            ).joinToString("\n"))
+        } ?: selected
         val query = input.ifEmpty { visible.lastOrNull()?.takeIf { it.fromUser }?.text.orEmpty() }
         val output = replyExtensions?.plan(this, branch, path, query, preset.id)
         val prompt = if (output == null || output.listeners.isEmpty() && output.recall.isEmpty()) local
@@ -657,6 +723,7 @@ internal class Conversation(
         return PromptPlan(role, persona, recent, input, books, settings, prompt,
             library.profiles.toMap(), bookSources = uses.associate { it.id to it.label }, scanDepth = library.scanDepth,
             summary = summary?.part, scripts = scripts, story = snapshot,
+            turnData = turnData,
             scan = ScanOptions(visible, id, library.recursionSteps, library.bookBudget,
                 memory.chatModel, chatFeatures.scanAfterRegex, plotOnly = separateMvu, aiHits = aiHits))
     }
@@ -664,16 +731,17 @@ internal class Conversation(
     // 普通预览与发送共用当前草稿的最终消息。调试明细仅由预览页持有。
     val draftPlan by derivedStateOf {
         Tokenizers.revision
-        promptPlan()
+        promptPlan(turnData = active.draftData)
     }
     val preview by derivedStateOf { draftPlan.compose() }
 
-    fun buildPrompt(path: List<ChatMessage> = messages, input: String = draft.trim()): List<PromptPart> =
-        if (path == messages && input == draft.trim()) preview.parts else promptPlan(path, input).compose().parts
+    fun buildPrompt(path: List<ChatMessage> = messages, input: String? = null): List<PromptPart> =
+        if (path == messages && input == null) preview.parts else promptPlan(path, input ?: draft.trim()).compose().parts
 
     private class Request(
         val service: ChatService, val config: ChatModel, val parts: List<PromptPart>, val preset: String,
-        val structured: LocalPrompt?, val activations: List<String>, val output: ReplyOutput?
+        val structured: LocalPrompt?, val activations: List<String>, val output: ReplyOutput?,
+        val uiDecision: OpenUIDecision?
     )
 
     private fun checkAfterReply(scope: CoroutineScope, branch: Branch) {
@@ -729,27 +797,63 @@ internal class Conversation(
         val covered = base?.covered ?: 0
         val summaryModel = memory.model ?: model
         val selected = experience(this)
+        val features = chatFeatures
+        val presetId = preset.id
+        val data = branch.draftData.takeIf { input.isNotEmpty() }
         checkingBudget = true
         budgetJob = scope.launch {
             trackModelTask(coroutineContext.job)
             try {
                 if (variablesEnabled) syncTavern(this@Conversation, branch)
-                val usePreview = branch == active && path == messages && input == draft.trim()
-                val initial = if (usePreview) draftPlan else promptPlan(path, input, branch, sender)
+                fun canUsePreview() = branch == active && path == messages && input == draft.trim()
+                val usePreview = canUsePreview()
+                val initial = if (usePreview) draftPlan else promptPlan(path, input, branch, sender, turnData = data)
+                fun changed() = experience(this@Conversation) !== selected || chatFeatures != features || preset.id != presetId ||
+                    separateMvu != initial.input.scan.plotOnly ||
+                    !model.matchesExceptThinking(memory.chatModel) || library.services[model.serviceId] !== service ||
+                    (input.isNotEmpty() && (input != branch.draft.trim() || data != branch.draftData))
+                if (changed()) return@launch
+
+                // 判断只发生在实际发送时。预算检查和压缩后的重组沿用本轮结果。
+                val question = features.uiLevel.question
+                var decision = when {
+                    features.uiLevel == OpenUILevel.Off || ChatComponents.format !in initial.components -> null
+                    question == null -> OpenUIDecision(true, "每轮生成")
+                    else -> {
+                        judgingUI = true
+                        val result = try {
+                            client.decideOpenUI(initial.input, library, question, features.uiModel, requestLog() != null) {
+                                !changed()
+                            }
+                        } finally {
+                            judgingUI = false
+                        }
+                        if (changed()) return@launch
+                        result
+                    }
+                }
                 val hits = client.decideBooks(initial, library)
-                fun rebuild() = promptPlan(path, input, branch, sender, aiHits = hits)
-                val plan = if (hits.isEmpty()) initial else rebuild()
-                val composed = if (usePreview && hits.isEmpty()) preview else plan.compose()
+                if (changed()) return@launch
+                fun rebuild() = promptPlan(path, input, branch, sender, decision?.include == true, hits, data)
+                val candidate = if (question != null && decision?.include == true) rebuild() else null
+                val expanded = candidate?.compose()
+                // 若去掉全部历史也放不下卡片说明，直接使用原组合，避免无效压缩。
+                if (expanded != null && withContext(Dispatchers.Default) {
+                    val fixed = expanded.parts.filterNot {
+                        it.purpose == PromptPurpose.History || it.purpose == PromptPurpose.Summary
+                    }
+                    countInput(model, fixed).total > model.inputLimit
+                }) {
+                    decision = decision?.copy(include = false, reason = "需要界面，输入预算不足")
+                }
+                val inject = question != null && decision?.include == true
+                val plan = candidate?.takeIf { inject } ?: if (hits.isEmpty()) initial else rebuild()
+                val composed = expanded?.takeIf { inject } ?: if (usePreview && hits.isEmpty()) preview else plan.compose()
                 val parts = composed.parts
                 val positions = path.visibleIndices(covered)
                 val budget = withContext(Dispatchers.Default) {
                     plan.input.checkBudget(parts, model, summaryModel, positions.size)
                 }
-                fun changed() = experience(this@Conversation) !== selected ||
-                    chatFeatures.scanAfterRegex != plan.input.scan.afterRegex || separateMvu != plan.input.scan.plotOnly ||
-                    variablesEnabled != (plan.input.story != null) ||
-                    !model.matchesExceptThinking(memory.chatModel) || library.services[model.serviceId] !== service ||
-                    (input.isNotEmpty() && input != branch.draft.trim())
                 if (changed()) return@launch
                 if (budget.turnTooLarge) {
                     if (active == branch) notice = "未发送，本轮输入已超出可用预算"
@@ -778,7 +882,7 @@ internal class Conversation(
                 val result = if (request != null || updated) {
                     finalPlan.compose()
                 } else {
-                    val latest = if (hits.isEmpty() && branch == active && path == messages) buildPrompt(path, input)
+                    val latest = if (!inject && hits.isEmpty() && canUsePreview()) preview.parts
                         else rebuild().compose().parts
                     if (latest != parts) return@launch
                     composed
@@ -807,7 +911,8 @@ internal class Conversation(
                     val structured = selected?.takeIf {
                         it.extensionOwner != null && ChatComponents.format in plan.components
                     }
-                    start(Request(service, model, finalParts, preset.id, structured, result.activations, finalPlan.input.local?.output))
+                    start(Request(service, model, finalParts, preset.id, structured, result.activations,
+                        finalPlan.input.local?.output, decision))
                 }
             } finally {
                 checkingBudget = false
@@ -843,6 +948,7 @@ internal class Conversation(
             if (firstSend) {
                 if (saved != null && !withContext(NonCancellable) { saved.await() }) {
                     branch.messages.remove(userMessage)
+                    branch.draftData = userMessage.extension(TurnData)
                     branch.draft = listOfNotNull(originalDraft, branch.draft.takeIf { it.isNotEmpty() }).joinToString("\n")
                     branch.awaitingFirstChunk = false
                     generatingBranch = null
@@ -877,7 +983,9 @@ internal class Conversation(
                     role.streamSimulatedReply(userMessage?.text.orEmpty(), onText)
                 } else {
                     val effort = request.config.thinking.chatEffort
-                    val chatClient = if (log == null) client else client.withDiagnostics { trace = it }
+                    val chatClient = if (log == null) client else client.withDiagnostics {
+                        trace = request.uiDecision?.attach(it) ?: it
+                    }
                     chatClient.stream(
                         request.service, request.config, request.parts, library.retries,
                         onSent = { recordRequest(branch, parentId, request) },
@@ -995,7 +1103,7 @@ internal class Conversation(
             branch.error = failure.hint
             return
         }
-        branch.messages.removeAt(branch.messages.lastIndex)
+        branch.draftData = branch.messages.removeAt(branch.messages.lastIndex).extension(TurnData)
         branch.awaitingFirstChunk = false
         // 等待期间用户可能已开始写下一条。
         branch.draft = if (branch.draft.isEmpty()) originalDraft else originalDraft + "\n" + branch.draft
