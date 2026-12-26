@@ -295,9 +295,13 @@ class DecisionTest {
                 val yes = answer
                 for (accept in listOf(false, true)) {
                     calls.clear()
-                    answer = if (accept) yes else { t -> buildJsonObject {
-                        for (key in t.questions.keys) putJsonObject(key) { put("noul", 0.1) }
-                    } }
+                    var extraction: JsonElement? = null
+                    answer = { t ->
+                        t.questions["extract"]?.let { extraction = it }
+                        if (accept) yes(t) else buildJsonObject {
+                            for (key in t.questions.keys) putJsonObject(key) { put("noul", 0.1) }
+                        }
+                    }
                     host.completed(chat, chat.active, messages, plan, emptyMap(), client)
                     jobs.completed(chat, chat.active, messages.last(), null)
                     withTimeout(5000) {
@@ -306,6 +310,7 @@ class DecisionTest {
                     }
                     assertTrue(jobs.errors.isEmpty(), jobs.errors.toString())
                     assertEquals(2, calls.count { it == "judge" })
+                    assertEquals(yesNo(LongTermMemory.decision.instruction), extraction)
                     assertEquals(if (accept) 2 else 0, calls.count { it == "fast" })
                     assertEquals(if (accept) 1 else 0, images)
                 }

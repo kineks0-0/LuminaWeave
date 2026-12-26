@@ -54,13 +54,14 @@ internal interface ReplyExtensions {
 internal fun List<FieldRequest>.instructions(body: Boolean) = buildString {
     val summary = body && this@instructions.any { it.timing == Timing.Summary }
     fun FieldRequest.output() = if (body) declaration else field
+    fun FieldRequest.instruction() = if (body) declaration.instruction else field.independentInstruction ?: field.instruction
     fun FieldRequest.tag() = """<lw-plugin id="$id">"""
     val tags = mutableListOf<String>()
     if (!body && this@instructions.size == 1) {
         val request = this@instructions.single()
         appendLine("仅分析给定对话，按示例输出一个数据块。")
         appendLine("1. ${request.tag()}：${request.field.structure}")
-        appendLine(request.field.instruction)
+        appendLine(request.instruction())
         if (request.reminder.isNotBlank()) appendLine("待核实：${request.reminder}")
         appendLine("完整输出示例")
         append("${request.tag()}${request.field.example}</lw-plugin>")
@@ -71,8 +72,8 @@ internal fun List<FieldRequest>.instructions(body: Boolean) = buildString {
     appendLine()
     if (body) {
         tags.add("<lw-reply>")
-        val content = if (summary) "累计摘要" else "完整回复"
-        appendLine("1. <lw-reply>：按前文要求生成${content}，原样写在 <lw-reply> 和 </lw-reply> 之间。前文对格式、顺序、开头、结尾的要求，包括“只输出…”等限制，都只适用于标签内的内容。保留原有标记和变量更新，无需额外转义。在 </lw-reply> 后另起一行输出插件数据。")
+        val content = if (summary) "按前文压缩指令生成摘要" else "按前文要求生成完整回复"
+        appendLine("1. <lw-reply>：${content}，原样写在 <lw-reply> 和 </lw-reply> 之间。前文对格式、顺序、开头、结尾的要求，包括“只输出…”等限制，都只适用于标签内的内容。保留原有标记和变量更新，无需额外转义。在 </lw-reply> 后另起一行输出插件数据。")
     }
     for (request in this@instructions) {
         val tag = request.tag()
@@ -82,7 +83,8 @@ internal fun List<FieldRequest>.instructions(body: Boolean) = buildString {
     }
     appendLine("${tags.size + 1}. 按下列顺序为每个 ID 输出一个插件数据块，块内只写一个合法的 JSON 对象。标签外不要添加解释或代码围栏。")
     for (request in this@instructions) {
-        appendLine("   - ${request.id}：${request.output().instruction}")
+        appendLine("   - ${request.id}：${request.instruction()}")
+        if (summary && request.plugin is MemoryPlugin) appendLine("     记忆操作只依据本批新剧情，已有摘要和相邻原文仅供理解。")
         if (request.reminder.isNotBlank()) appendLine("     结合实际回复核实，尚未确认的内容不要记录。${request.reminder}")
     }
     appendLine("${tags.size + 2}. 本轮必须依次输出 ${tags.joinToString("、")} 标签的内容，每个标签恰好一次。")

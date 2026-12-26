@@ -49,6 +49,8 @@ interface PluginSession {
     val branchId: Int
     val size: Int
     val storage: PluginStorage
+    val inventoryMapped: Boolean get() = false
+    val locationMapped: Boolean get() = false
     fun message(index: Int): Message
     fun message(index: Int, stage: MessageStage): Message = message(index)
     fun context(recent: Int = size): List<ContextMessage> = emptyList()
@@ -80,7 +82,8 @@ sealed interface RequestGroup {
 
 data class OutputField(
     val instruction: String, val example: JsonObject, val group: RequestGroup = RequestGroup.Default,
-    val key: String = "", val history: Int = 2, val structure: String = ""
+    val key: String = "", val history: Int = 2, val structure: String = "",
+    val independentInstruction: String? = null
 )
 
 interface OutputPlugin : NativePlugin {

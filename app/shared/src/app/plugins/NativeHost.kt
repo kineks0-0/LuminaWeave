@@ -38,6 +38,8 @@ internal class NativeHost(
         override val branchId = branch.id
         override val storage = this@NativeHost.storage(plugin.id, chat.id)
         override val size = path.size
+        override val inventoryMapped = chat.role.inventoryPath.isNotEmpty()
+        override val locationMapped = chat.role.locationPath.isNotEmpty()
         private val source by lazy { chat.messageContext(path, branch) }
         override fun message(index: Int) = path[index].let {
             Message(it.id, it.contentRevision, it.fromUser, it.text, it.pluginFields(plugin.id))
@@ -255,7 +257,7 @@ internal class NativeHost(
                         put("本轮对话", turn.joinToString("\n") { it.text })
                     }
                     val task = DecisionTask(context, buildJsonObject {
-                        put("extract", yesNo("本轮有值得长期保存或修正的事实、关系或事件吗？"))
+                        put("extract", yesNo(request.declaration.instruction))
                     })
                     val range = (path.size - 2).coerceAtLeast(0)..path.lastIndex
                     val result = client.decide(chat.library, chat.id, TaskModel.Memory, task) { valid(request, range) }

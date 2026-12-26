@@ -159,11 +159,12 @@ class ManualMemoryTest {
         val chat = state.current
         val branch = chat.active
         chat.select(branch, 110)
-        val small = model.copy(id = "small", maxInput = 700)
-        state.library.configs[small.id] = small
-        host.storage(plugin.id).put("model:${chat.preset.id}", small.id)
         branch.messages[108] = branch.messages[108].copy(text = "山".repeat(360))
         branch.messages[109] = branch.messages[109].copy(text = "海".repeat(360))
+        val limit = model.memoryBatchLimit(branch.messages[108].text, branch.messages[109].text, "山海相见")
+        val small = model.copy(id = "small", maxInput = limit)
+        state.library.configs[small.id] = small
+        host.storage(plugin.id).put("model:${chat.preset.id}", small.id)
         reply = {
             if (calls.size == 1) response("""{"op":"add","content":"山海相见"}""")
             else throw ChatFailure("连接中断")
@@ -189,10 +190,11 @@ class ManualMemoryTest {
         val host = state.plugins.native
         val chat = state.current
         val path = chat.active.messages
-        state.library.configs[model.id] = model.copy(maxInput = 700)
         path[108] = path[108].copy(text = "山".repeat(360))
         path[109] = path[109].copy(text = "海".repeat(360))
         path[110] = path[110].copy(extensions = hiddenExtension(0))
+        val limit = model.memoryBatchLimit(path[108].text, path[109].text, "约好去爬山", "后来改去看海")
+        state.library.configs[model.id] = model.copy(maxInput = limit)
         val log = host.log(chat)
         log.append(path.take(109), listOf(Change(null, "约好去爬山")))
         log.append(path.take(110), listOf(Change(null, "后来改去看海")))
@@ -201,6 +203,9 @@ class ManualMemoryTest {
         assertContains(calls.first().first().text, "[M1] 约好去爬山")
         assertTrue(calls.first().none { "看海" in it.text })
         assertContains(calls.last().first().text, "[M2] 后来改去看海")
+        assertTrue(calls.all { countInput(model, it).total <= limit })
+        assertTrue(calls.all { "改期保留" in it.last().text })
+        assertTrue(calls.flatten().none { "按角色实际见闻" in it.text })
     }
 
     @Test fun updatesSkipCheckedMessagesAndIncludeEditsAgain() = runBlocking {
@@ -288,6 +293,7 @@ class ManualMemoryTest {
         }
         host.extractMemory(chat, chat.messages.indices, client, rebuild = true)
         assertEquals(2, calls.size, main.extractionStatus)
+        assertTrue(calls.all { "一条最终状态" in it.last().text })
         assertTrue(calls.flatten().none { "手改约定" in it.text || "不应混入的摘要" in it.text || "对话 105" in it.text })
         assertEquals(139, calls.flatten().count { it.role != "system" })
         assertContains(calls.last().first().text, "新港口")

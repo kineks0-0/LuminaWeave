@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.app
 import io.github.kineks0_0.luminaweave.app.plugins.*
 import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.domain.character.withInventoryPath
+import io.github.kineks0_0.luminaweave.domain.character.withLocationPath
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.plugins.LongTermMemory
@@ -98,8 +99,35 @@ class MemoryTableTest {
         val row = result.getValue("rows").jsonArray.single().jsonObject
         assertEquals(25.0, row.getValue("fields").jsonObject.getValue(column.id).jsonPrimitive.double)
         assertFails { plugin.copy(manifest = plugin.manifest.replace("memory.read", "message.read")).runScript("读表", request, context) }
-        assertTrue(LongTermMemory.fields(host.session(LongTermMemory, chat, chat.active, chat.messages), "").single()
-            .instruction.contains(column.id))
+        val field = LongTermMemory.fields(host.session(LongTermMemory, chat, chat.active, chat.messages), "").single()
+        assertContains(field.instruction, column.id)
+        assertContains(assertNotNull(field.independentInstruction), column.id)
+    }
+
+    @Test fun mappedVariablesReplaceOnlyTheCorrespondingMemoryInstructions() = runBlocking {
+        val state = AppState(false)
+        val chat = state.memoryChat()
+        fun rules(): List<String> {
+            val session = state.plugins.native.session(LongTermMemory, chat, chat.active, chat.messages)
+            val field = LongTermMemory.fields(session, "").single()
+            return listOf(field.instruction, assertNotNull(field.independentInstruction))
+        }
+        for (text in rules()) {
+            assertContains(text, "item(name,owner,status,quantity,description)")
+            assertContains(text, "我/当前位置")
+        }
+        chat.role = chat.role.withInventoryPath(listOf("主角", "行囊"))
+        for (text in rules()) {
+            assertContains(text, "item(name,description)")
+            assertFalse("quantity" in text || "改持有人" in text || "行囊" in text)
+            assertContains(text, "我/当前位置")
+        }
+        chat.role = chat.role.withLocationPath(listOf("所在区域"))
+        for (text in rules()) {
+            assertContains(text, "place(name,area,traits)")
+            assertContains(text, "当前位置由变量管理")
+            assertFalse("我/当前位置" in text || "所在区域" in text || "quantity" in text)
+        }
     }
 
     @Test fun updatesAndEventsShareTheSamePlaceWithinOneReply() = runBlocking {

@@ -18,6 +18,16 @@ import kotlin.test.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
+internal fun ChatModel.memoryBatchLimit(first: String, second: String, vararg memories: String): Int {
+    val path = listOf(ChatMessage(1, 0, true, first), ChatMessage(2, 1, false, second))
+    val facts = memories.mapIndexed { index, text -> Fact("M${index + 1}", text, index + 1, 0) }
+    val request = FieldRequest(LongTermMemory, LongTermMemory.fields().single(), OutputMode.Independent, this, facts = facts)
+    val limit = path.indices.maxOf { countInput(this, listOf(request.task(path, it..it)).parts()).total }
+    val both = request.copy(facts = emptyList()).task(path, path.indices)
+    assertTrue(countInput(this, listOf(both).parts()).total > limit, "去掉旧记忆后仍应分成两批")
+    return limit
+}
+
 class NativeOutputTest {
     private val model = ChatModel("test", "s", "chat", 8192, 512)
     private val service = ChatService("s", "测试", "http://localhost", "")
@@ -72,6 +82,9 @@ class NativeOutputTest {
         assertTrue("3. 按下列顺序" in solo)
         assertTrue("4. 本轮必须依次输出 <lw-reply>、$tag" in solo)
         val prompt = ReplyOutput(listOf(options, facts)).format
+        assertContains(prompt, """{"operations":[]}""")
+        assertContains(prompt, "误记才 delete")
+        assertFalse("改期保留" in prompt)
         assertTrue("5. 本轮必须依次输出 <lw-reply>、$tag、<lw-plugin id=\"${facts.id}\">" in prompt)
         val text = StringBuilder()
         val envelope = ReplyEnvelope { text.append(it) }
@@ -81,15 +94,24 @@ class NativeOutputTest {
         assertEquals(listOf(options.id, facts.id), blocks.keys.toList())
         assertNotNull(Galgame.receive(options.field, blocks.getValue(options.id)))
         assertNotNull(LongTermMemory.receive(facts.field, blocks.getValue(facts.id)))
+        assertEquals("约定", LongTermMemory.changes(blocks.getValue(facts.id), emptySet()).single().path)
 
         val judge = facts.copy(decision = true)
-        val main = sample(ReplyOutput(listOf(judge)).format)
+        val question = ReplyOutput(listOf(judge)).format
+        assertContains(question, LongTermMemory.decision.instruction)
+        assertFalse("operations" in question)
+        val main = sample(question)
         assertEquals(LongTermMemory.decision.example, parseBlocks(main)[facts.id])
         val independent = listOf(judge).instructions(false)
+        assertContains(independent, "改期保留")
+        assertFalse(LongTermMemory.decision.instruction in independent)
         assertFalse("lw-reply" in independent)
         assertTrue("1. <lw-plugin id=\"${facts.id}\">：${facts.field.structure}" in independent)
         assertEquals(facts.field.example, parseBlocks(sample(independent))[facts.id])
-        val summary = sample(ReplyOutput(listOf(facts.copy(timing = Timing.Summary))).format)
+        val compression = ReplyOutput(listOf(facts.copy(timing = Timing.Summary))).format
+        assertContains(compression, "只依据本批新剧情")
+        assertFalse("累计摘要" in compression || "改期保留" in compression)
+        val summary = sample(compression)
         assertTrue(summary.startsWith("<lw-reply>"))
         assertNotEquals(summary.substringBefore("</lw-reply>"), sample(prompt).substringBefore("</lw-reply>"))
     }
@@ -335,6 +357,8 @@ class NativeOutputTest {
                 chat.send(this)
                 until { calls.size == 2 && host.log(chat).at(chat.messages).isNotEmpty() }
                 assertTrue(calls.first().none { "lw-reply" in it.text })
+                assertContains(calls.last().last().text, "改期保留")
+                assertContains(calls.last().last().text, Galgame.fields().single().instruction)
                 assertTrue(calls.last().any { it.text == "普通回复" })
                 assertEquals(choices, chat.messages.last().extension("plugin:${Galgame.id}"))
                 host.storage(Galgame.id).put(key, "Off")
@@ -437,14 +461,17 @@ class NativeOutputTest {
     @Test fun periodicSplitsAtBudgetAndSkipsOnlyAnOversizedMessage() = withDatabase { path ->
         withContext(Dispatchers.Main.immediate) {
             reopen(path, client) { state ->
-                val chat = state.prepareExtraction(Timing.Periodic, limit = 700)
-                val host = state.plugins.native
                 val first = "山".repeat(360)
-                answer = "海".repeat(360)
+                val second = "海".repeat(360)
+                val limit = model.memoryBatchLimit(first, second, "周六看烟花")
+                val chat = state.prepareExtraction(Timing.Periodic, limit)
+                val host = state.plugins.native
+                answer = second
                 chat.draft = first
                 chat.send(this)
                 until { !chat.busy && extractions.size >= 2 }
                 extractions.last().join()
+                assertContains(calls.last().first().text, "[M1] 周六看烟花")
                 assertEquals(listOf(first, answer), calls.drop(1).flatMap { parts -> parts.filter { it.role != "system" }.map { it.text } })
                 assertEquals(chat.messages.takeLast(2).map { it.id }, host.log(chat).at(chat.messages).map { it.message })
                 answer = "继续"
@@ -459,7 +486,9 @@ class NativeOutputTest {
                 until { !chat.busy && extractions.size >= 4 }
                 extractions.last().join()
                 assertEquals(listOf("新消息", "继续"), calls.last().filter { it.role != "system" }.map { it.text })
-                assertTrue(calls.filter { it.last().text.startsWith("仅分析") }.all { countInput(model, it).total <= 700 })
+                val batches = calls.filter { it.last().text.startsWith("仅分析") }
+                assertEquals(4, batches.size)
+                assertTrue(batches.all { countInput(model, it).total <= limit })
             }
         }
     }
