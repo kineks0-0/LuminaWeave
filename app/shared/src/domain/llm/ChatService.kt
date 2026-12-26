@@ -64,6 +64,8 @@ internal class ChatService(
     ) : this(id, name, url, lazyOf(key), requiresKey, preset, protocol)
 
     val key by credential
+    // 更换服务配置时会创建新的 ChatService。
+    val jsonOnlyModels = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     val needsKey get() = (requiresKey || preset != null) && key.isBlank()
     val imageEndpoint get() = "${url.trimEnd('/').withoutImagePath()}/images"
     val endpoint get() = if (protocol == ServiceProtocol.Images) imageEndpoint else "$url/${protocol.path}"

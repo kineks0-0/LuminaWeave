@@ -38,7 +38,7 @@ private fun withoutCards(text: String): String {
     }
 }
 
-private fun PromptInput.context() = buildJsonObject {
+internal fun PromptInput.recentContext() = buildJsonObject {
     if (role != null && settings.character) {
         put("角色", role.title)
         put("场景", role.scenario.take(180))
@@ -69,7 +69,7 @@ internal suspend fun ChatClient.decideOpenUI(
 ): OpenUIDecision {
     var trace: RequestTrace? = null
     val client = if (diagnostics) withDiagnostics { trace = it } else this
-    val context = withContext(Dispatchers.Default) { input.context() }
+    val context = withContext(Dispatchers.Default) { input.recentContext() }
     val task = DecisionTask(context, buildJsonObject { put("useOpenUI", yesNo(question)) })
     val result = client.decide(library, input.scan.chat, TaskModel.OpenUI, task, overrideId, active = active)
         ?: return OpenUIDecision(false, "判断失败或超时", trace)

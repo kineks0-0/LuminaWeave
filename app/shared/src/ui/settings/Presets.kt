@@ -20,10 +20,25 @@ import io.github.kineks0_0.luminaweave.ui.library.CardSheet
 import io.github.kineks0_0.luminaweave.ui.library.ScriptShelf
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun PresetPicker(state: AppState, go: (Panel?) -> Unit) {
     PanelTitle("提示词预设") { go(Panel.Options) }
+    val chat = state.current
+    val scope = rememberCoroutineScope()
+    val choices = listOf(null, true, false)
+    val selected = choices.indexOf(state.plugins.agentOverride(chat))
+    val default = if (state.library.settingsFor(chat.preset).chatAgent) "开" else "关"
+    Text("聊天辅助", style = SubheadingStyle)
+    SegmentedTabs(selected, 3f) {
+        listOf("跟随预设 · $default", "开启", "关闭").forEachIndexed { index, label ->
+            SegmentTab(label, selected == index) {
+                if (selected != index) scope.launch { state.plugins.setAgentOverride(chat, choices[index]) }
+            }
+        }
+    }
+    GroupDivider()
     for (preset in state.library.presets) {
         PanelRow(AppIcons.Sliders, preset.title, selected = state.current.preset == preset) {
             state.selectPreset(preset)
@@ -229,7 +244,10 @@ private fun PresetRules(settings: PromptSettings, compressing: Boolean, update: 
     val compression = settings.compression
     if (compressing) SwitchRow("引用主聊天快照", compression.useSnapshot) {
         update(settings.copy(compression = compression.copy(useSnapshot = it)))
-    } else SwitchRow("启用世界书", settings.worldBooks) { update(settings.copy(worldBooks = it)) }
+    } else {
+        SwitchRow("聊天辅助", settings.chatAgent) { update(settings.copy(chatAgent = it)) }
+        SwitchRow("启用世界书", settings.worldBooks) { update(settings.copy(worldBooks = it)) }
+    }
     HorizontalDivider()
     if (compressing) NumberSetting("保留最近原文", settings.keepRecent, 0) { update(settings.copy(keepRecent = it)) }
     else NumberSetting("历史消息上限", settings.historyLimit, 1) { update(settings.copy(historyLimit = it)) }

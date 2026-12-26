@@ -25,7 +25,7 @@ internal fun preferenceModule(name: String) = when (name) {
     "streamingAnimation", "smoothStreaming", "streamingFollow", "collapseReasoning", "hideCompletedReasoning" -> "streaming"
     "predictReply", "sendCandidate", "predictionTiming", "predictSuffix", "predictionDelay" -> "prediction"
     "retries" -> "requests"
-    "bookBudget", "recursionSteps", "scanDepth" -> "books"
+    "bookBudget", "recursionSteps", "scanDepth", "allowAgentBooks" -> "books"
     "developerMode", "requestTimeInMs", "webMonitor", "webExpanded", "webInterval" -> "developer"
     else -> if (name.startsWith(StylePrefix)) "display" else "tavern"
 }

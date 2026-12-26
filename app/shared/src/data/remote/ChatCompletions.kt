@@ -16,6 +16,9 @@ import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.streaming.IncompleteStreamException
 import ai.koog.prompt.streaming.StreamFrame
+import io.github.kineks0_0.luminaweave.domain.llm.AgentRequest
+import io.github.kineks0_0.luminaweave.domain.llm.AgentCall
+import io.github.kineks0_0.luminaweave.domain.llm.ToolsUnsupported
 import io.github.kineks0_0.luminaweave.domain.llm.RequestTrace
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
 import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
@@ -265,17 +268,35 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
         }
     }
 
+    private suspend fun post(service: ChatService, body: JsonObject) =
+        transport().use { http ->
+            http.koogClient(service).use { api ->
+                api.post(service.protocol.path, body, JsonObject::class, String::class)
+            }
+        }
+
+    override suspend fun agent(service: ChatService, model: ChatModel, request: AgentRequest): List<AgentCall> =
+        withContext(Dispatchers.IO) {
+            try {
+                val payload = agentRequest(service, model, request)
+                agentReply(service.protocol, request, post(service, payload))
+            } catch (e: Exception) {
+                ensureActive()
+                val http = generateSequence<Throwable>(e) { it.cause }.filterIsInstance<KoogHttpClientException>().firstOrNull()
+                if (request.native && http != null && toolsUnsupported(http.statusCode, http.errorBody.orEmpty())) {
+                    throw ToolsUnsupported()
+                }
+                throw e.toChatFailure(service.preset)
+            }
+        }
+
     override suspend fun mvu(service: ChatService, model: ChatModel, parts: List<PromptPart>, format: MvuFormat): String {
         if (format == MvuFormat.Text) return super.mvu(service, model, parts, format)
         if (service.protocol == ServiceProtocol.Images) throw ChatFailure("OpenAI Images 服务不支持聊天")
         return withContext(Dispatchers.IO) {
             try {
                 val request = mvuRequest(service, model, parts, format)
-                val body = transport().use { client ->
-                    client.koogClient(service).use { api ->
-                        api.post(service.protocol.path, request, JsonObject::class, String::class)
-                    }
-                }
+                val body = post(service, request)
                 mvuResult(service.protocol, format, Json.parseToJsonElement(body).jsonObject)
             } catch (e: Exception) {
                 ensureActive()

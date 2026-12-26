@@ -42,6 +42,8 @@ import io.github.kineks0_0.luminaweave.domain.summary.ConversationMemory
 import io.github.kineks0_0.luminaweave.domain.summary.checkBudget
 import io.github.kineks0_0.luminaweave.domain.prompt.ScanOptions
 import io.github.kineks0_0.luminaweave.domain.prompt.BookEvents
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.domain.regex.applies
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
@@ -176,6 +178,10 @@ internal class Conversation(
         pendingPreview = null
     }
 
+    var assisting by mutableStateOf(false)
+        private set
+    val chatAgent get() = chatFeatures.agentOverride ?: library.settingsFor(preset).chatAgent
+    val canStop get() = generating || assisting
     var judgingUI by mutableStateOf(false)
         private set
     var checkingBudget by mutableStateOf(false)
@@ -417,6 +423,10 @@ internal class Conversation(
     }
 
     fun stop() {
+        if (assisting) {
+            budgetJob?.cancel()
+            return
+        }
         val branch = generatingBranch ?: return
         replyJob?.cancel()
         finishReply(branch, stopped = true)
@@ -696,7 +706,7 @@ internal class Conversation(
         path: List<ChatMessage> = messages, input: String = draft.trim(), branch: Branch = active,
         personaId: String? = library.persona(this, path, branch),
         includeUI: Boolean = chatFeatures.uiLevel == OpenUILevel.Always, aiHits: Set<String> = emptySet(),
-        turnData: String? = null
+        turnData: String? = null, assistance: ChatAssistance? = null
     ): PromptPlan {
         val settings = library.settingsFor(preset)
         val persona = personaId?.let { library.profiles[it] }
@@ -717,7 +727,7 @@ internal class Conversation(
             ).joinToString("\n"))
         } ?: selected
         val query = input.ifEmpty { visible.lastOrNull()?.takeIf { it.fromUser }?.text.orEmpty() }
-        val output = replyExtensions?.plan(this, branch, path, query, preset.id)
+        val output = replyExtensions?.plan(this, branch, path, query, preset.id, assistance = assistance)
         val prompt = if (output == null || output.listeners.isEmpty() && output.recall.isEmpty()) local
             else (local ?: LocalPrompt("插件")).copy(output = output)
         return PromptPlan(role, persona, recent, input, books, settings, prompt,
@@ -725,7 +735,9 @@ internal class Conversation(
             summary = summary?.part, scripts = scripts, story = snapshot,
             turnData = turnData,
             scan = ScanOptions(visible, id, library.recursionSteps, library.bookBudget,
-                memory.chatModel, chatFeatures.scanAfterRegex, plotOnly = separateMvu, aiHits = aiHits))
+                memory.chatModel, chatFeatures.scanAfterRegex, plotOnly = separateMvu, aiHits = aiHits,
+                agentQueries = if (library.allowAgentBooks) assistance?.books.orEmpty() else emptySet(),
+                agentBudget = assistance?.bookLimit))
     }
 
     // 普通预览与发送共用当前草稿的最终消息。调试明细仅由预览页持有。
@@ -741,7 +753,7 @@ internal class Conversation(
     private class Request(
         val service: ChatService, val config: ChatModel, val parts: List<PromptPart>, val preset: String,
         val structured: LocalPrompt?, val activations: List<String>, val output: ReplyOutput?,
-        val uiDecision: OpenUIDecision?
+        val uiDecision: OpenUIDecision?, val agentDetail: String?
     )
 
     private fun checkAfterReply(scope: CoroutineScope, branch: Branch) {
@@ -808,7 +820,8 @@ internal class Conversation(
                 fun canUsePreview() = branch == active && path == messages && input == draft.trim()
                 val usePreview = canUsePreview()
                 val initial = if (usePreview) draftPlan else promptPlan(path, input, branch, sender, turnData = data)
-                fun changed() = experience(this@Conversation) !== selected || chatFeatures != features || preset.id != presetId ||
+                val useAgent = chatAgent
+                fun changed() = chatAgent != useAgent || experience(this@Conversation) !== selected || chatFeatures != features || preset.id != presetId ||
                     separateMvu != initial.input.scan.plotOnly ||
                     !model.matchesExceptThinking(memory.chatModel) || library.services[model.serviceId] !== service ||
                     (input.isNotEmpty() && (input != branch.draft.trim() || data != branch.draftData))
@@ -832,9 +845,23 @@ internal class Conversation(
                         result
                     }
                 }
-                val hits = client.decideBooks(initial, library)
+                val answers = mutableMapOf<String, Boolean>()
+                fun withAssistance(value: ChatAssistance) =
+                    promptPlan(path, input, branch, sender, turnData = data, assistance = value)
+                var assistance = if (useAgent) {
+                    assisting = true
+                    try {
+                        assist(client, initial.input, branch, path, answers, ::withAssistance) { !changed() }
+                    } finally {
+                        assisting = false
+                    }
+                } else null
                 if (changed()) return@launch
-                fun rebuild() = promptPlan(path, input, branch, sender, decision?.include == true, hits, data)
+                val assisted = assistance?.let(::withAssistance) ?: initial
+                val hits = client.decideBooks(assisted, library, answers)
+                if (changed()) return@launch
+                val reusePreview = assistance == null && hits.isEmpty()
+                fun rebuild() = promptPlan(path, input, branch, sender, decision?.include == true, hits, data, assistance)
                 val candidate = if (question != null && decision?.include == true) rebuild() else null
                 val expanded = candidate?.compose()
                 // 若去掉全部历史也放不下卡片说明，直接使用原组合，避免无效压缩。
@@ -847,13 +874,36 @@ internal class Conversation(
                     decision = decision?.copy(include = false, reason = "需要界面，输入预算不足")
                 }
                 val inject = question != null && decision?.include == true
-                val plan = candidate?.takeIf { inject } ?: if (hits.isEmpty()) initial else rebuild()
-                val composed = expanded?.takeIf { inject } ?: if (usePreview && hits.isEmpty()) preview else plan.compose()
-                val parts = composed.parts
+                var plan = candidate?.takeIf { inject } ?: if (hits == assisted.input.scan.aiHits) assisted else rebuild()
+                var composed = expanded?.takeIf { inject } ?: if (usePreview && reusePreview) preview else plan.compose()
                 val positions = path.visibleIndices(covered)
-                val budget = withContext(Dispatchers.Default) {
-                    plan.input.checkBudget(parts, model, summaryModel, positions.size)
+                // 继续指令只发给模型，不创建用户节点。检查预算时也为它留出空间。
+                fun outgoing(parts: List<PromptPart>) = if (!continuing) parts else parts.toMutableList().apply {
+                    val position = if (lastOrNull()?.purpose == PromptPurpose.Format) lastIndex else size
+                    add(position, PromptPart("user", "请继续当前对话，发出下一条回复，不要代替用户发言。"))
                 }
+                suspend fun measure() = withContext(Dispatchers.Default) {
+                    plan.input.checkBudget(outgoing(composed.parts), model, summaryModel, positions.size)
+                }
+                var budget = measure()
+                suspend fun recompose(value: ChatAssistance?) {
+                    assistance = value
+                    plan = rebuild()
+                    composed = plan.compose()
+                    budget = measure()
+                }
+                suspend fun trimAssistance() {
+                    val extra = assistance ?: return
+                    if (budget.excess <= 0 || budget.turnTooLarge) return
+                    // 先保留普通命中和记忆，剩余空间按完整条目分给补查，超限才退回普通聊天。
+                    val detail = "${extra.detail} · 已精简补查"
+                    if (extra.books.isNotEmpty()) {
+                        recompose(extra.copy(books = emptySet(), detail = detail))
+                        if (budget.excess < 0) recompose(extra.copy(bookLimit = -budget.excess, detail = detail))
+                    }
+                    if (budget.excess > 0) recompose(ChatAssistance(detail = detail))
+                }
+                trimAssistance()
                 if (changed()) return@launch
                 if (budget.turnTooLarge) {
                     if (active == branch) notice = "未发送，本轮输入已超出可用预算"
@@ -878,30 +928,23 @@ internal class Conversation(
                 }
                 if (request != null && !request.await()) return@launch
                 if (changed()) return@launch
-                val finalPlan = if (request != null || updated) rebuild() else plan
-                val result = if (request != null || updated) {
-                    finalPlan.compose()
+                if (request != null || updated) {
+                    recompose(assistance)
+                    trimAssistance()
                 } else {
-                    val latest = if (!inject && hits.isEmpty() && canUsePreview()) preview.parts
+                    val latest = if (!inject && reusePreview && canUsePreview()) preview.parts
                         else rebuild().compose().parts
-                    if (latest != parts) return@launch
-                    composed
+                    if (latest != composed.parts) return@launch
                 }
-                // 继续指令只发给模型，不创建用户节点。重试和重新生成沿用同一条路径。
-                val outgoing = if (continuing) {
-                    result.parts.toMutableList().apply {
-                        val position = if (lastOrNull()?.purpose == PromptPurpose.Format) lastIndex else size
-                        add(position, PromptPart("user", "请继续当前对话，发出下一条回复，不要代替用户发言。"))
-                    }
-                } else result.parts
-                val finalParts = if (!tavernEnabled) outgoing else try {
-                    prepareTavern(this@Conversation, branch, outgoing)
+                val messagesToSend = outgoing(composed.parts)
+                val finalParts = if (!tavernEnabled) messagesToSend else try {
+                    prepareTavern(this@Conversation, branch, messagesToSend)
                 } catch (e: Exception) {
                     if (e is CancellationException && e !is TimeoutCancellationException) throw e
                     notice = "角色卡脚本未能完成请求处理"
                     return@launch
                 }
-                val tokens = if (finalParts === parts) budget.tokens else withContext(Dispatchers.Default) {
+                val tokens = if (finalParts === messagesToSend) budget.tokens else withContext(Dispatchers.Default) {
                     countInput(model, finalParts)
                 }
                 if (changed()) return@launch
@@ -911,8 +954,8 @@ internal class Conversation(
                     val structured = selected?.takeIf {
                         it.extensionOwner != null && ChatComponents.format in plan.components
                     }
-                    start(Request(service, model, finalParts, preset.id, structured, result.activations,
-                        finalPlan.input.local?.output, decision))
+                    start(Request(service, model, finalParts, preset.id, structured, composed.activations,
+                        plan.input.local?.output, decision, assistance?.detail))
                 }
             } finally {
                 checkingBudget = false
@@ -984,7 +1027,11 @@ internal class Conversation(
                 } else {
                     val effort = request.config.thinking.chatEffort
                     val chatClient = if (log == null) client else client.withDiagnostics {
-                        trace = request.uiDecision?.attach(it) ?: it
+                        val main = request.uiDecision?.attach(it) ?: it
+                        trace = request.agentDetail?.let { detail ->
+                            val overview = Json.parseToJsonElement(main.overview).jsonObject
+                            main.copy(overview = JsonObject(overview + ("chatAgent" to JsonPrimitive(detail))).toString())
+                        } ?: main
                     }
                     chatClient.stream(
                         request.service, request.config, request.parts, library.retries,

@@ -7,7 +7,7 @@ import io.github.kineks0_0.luminaweave.sdk.*
 import kotlinx.serialization.json.*
 
 internal enum class OutputMode(val label: String) { Main("随主回复"), Independent("独立请求"), Off("关闭") }
-internal enum class Timing(val label: String) { Decide("模型自主判断"), Turn("每轮"), Periodic("定期批量"), Summary("随摘要") }
+internal enum class Timing(val label: String) { Decide("按需记录"), Turn("每轮"), Periodic("定期批量"), Summary("随摘要") }
 
 internal fun ChatMessage.pluginFields(pluginId: String): Map<String, String> = buildMap {
     val owner = "plugin:$pluginId"
@@ -23,7 +23,7 @@ internal data class FieldRequest(
     val model: ChatModel? = null, val service: ChatService? = null,
     val decision: Boolean = false, val facts: List<Fact> = emptyList(),
     val configuredMode: OutputMode = mode, val timing: Timing? = null,
-    val separateJudge: Boolean = false
+    val separateJudge: Boolean = false, val reminder: String = ""
 ) {
     val id = plugin.id + if (field.key.isEmpty()) "" else "/${field.key}"
     val main get() = !separateJudge && (mode == OutputMode.Main || decision)
@@ -39,7 +39,9 @@ internal data class ReplyOutput(
 }
 
 internal interface ReplyExtensions {
-    fun plan(chat: Conversation, branch: Branch, path: List<ChatMessage>, query: String, preset: String, summary: Boolean = false): ReplyOutput
+    fun lookup(chat: Conversation, branch: Branch, path: List<ChatMessage>, terms: Set<String>): List<Fact>
+    fun plan(chat: Conversation, branch: Branch, path: List<ChatMessage>, query: String, preset: String,
+             summary: Boolean = false, assistance: ChatAssistance? = null): ReplyOutput
     fun extensions(chat: Conversation, plan: ReplyOutput, blocks: Map<String, JsonObject>, revision: Int): Map<String, MessageExtension>
     fun completed(chat: Conversation, branch: Branch, path: List<ChatMessage>, plan: ReplyOutput,
                   blocks: Map<String, JsonObject>, client: ChatClient)
@@ -65,7 +67,10 @@ internal fun List<FieldRequest>.instructions(body: Boolean) = buildString {
         appendLine("${tags.size}. $tag：$structure")
     }
     appendLine("${tags.size + 1}. 按下列顺序为每个 ID 输出一个插件数据块，块内只写一个合法的 JSON 对象。标签外不要添加解释或代码围栏。")
-    for (request in this@instructions) appendLine("   - ${request.id}：${request.output().instruction}")
+    for (request in this@instructions) {
+        appendLine("   - ${request.id}：${request.output().instruction}")
+        if (request.reminder.isNotBlank()) appendLine("     结合实际回复核实，尚未确认的内容不要记录。${request.reminder}")
+    }
     appendLine("${tags.size + 2}. 本轮必须依次输出 ${tags.joinToString("、")} 标签的内容，每个标签恰好一次。")
     appendLine()
     appendLine("完整输出示例（保留标签和 ID，按本轮内容填写，勿复制示例情节或本行标题）")

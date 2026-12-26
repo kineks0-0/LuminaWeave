@@ -12,6 +12,7 @@ internal suspend fun ChatDatabase.applySettings(library: LibraryData, previousVe
     library.predictSuffix = prefs["predictSuffix"] == 1
     library.predictionDelay = prefs["predictionDelay"] ?: 800
     library.bookBudget = prefs["bookBudget"] ?: 0
+    library.allowAgentBooks = prefs["allowAgentBooks"] != 0
     library.recursionSteps = prefs["recursionSteps"] ?: 0
     library.retries = prefs["retries"] ?: 1
     library.requestTimeInMs = prefs["requestTimeInMs"] == 1

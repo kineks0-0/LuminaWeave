@@ -80,7 +80,7 @@ internal fun MessageComposer(
     val focus = LocalFocusManager.current
     var fieldFocused by remember(chat.active) { mutableStateOf(false) }
     val canSend = ready && !chat.busy
-    val enabled = chat.generating || canSend
+    val enabled = chat.canStop || canSend
     fun send(candidate: String?) {
         if (candidate != null && !chat.busy && chat.draft.isEmpty()) chat.draft = candidate
         submit()
@@ -170,7 +170,7 @@ internal fun MessageComposer(
                 }
                 .semantics {
                     contentDescription = when {
-                        chat.generating -> "停止生成"
+                        chat.canStop -> "停止生成"
                         candidate != null -> "发送候选"
                         chat.draft.isBlank() -> "继续"
                         else -> "发送"
@@ -181,7 +181,7 @@ internal fun MessageComposer(
             val button = Modifier.size(if (compact) CompactSendSize else TouchTarget)
                 .sendButtonOrigin()
                 .background(if (enabled) SendColor else DisabledSendBackground, CircleShape)
-            Crossfade(chat.generating, modifier = button, animationSpec = tween(FeedbackMillis)) { generating ->
+            Crossfade(chat.canStop, modifier = button, animationSpec = tween(FeedbackMillis)) { generating ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     val tint = if (enabled) OnSend else DisabledSendBackground.foreground().copy(alpha = .55f)
                     if (generating) Glyph(AppIcons.Stop, tint = tint)

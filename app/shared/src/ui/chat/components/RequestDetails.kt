@@ -123,6 +123,7 @@ internal fun requestOverview(data: JsonObject, inMs: Boolean) = buildList {
     }
     field("协议", "protocol")
     field("请求模型", "requestModel")
+    field("聊天辅助", "chatAgent")
     field("OpenUI 判断", "uiDecision")
     field("提示词注入", "uiIncluded")
     field("返回模型", "model", "未返回")

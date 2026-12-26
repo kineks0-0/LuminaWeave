@@ -152,6 +152,22 @@ class DecisionTest {
         } finally { server.stop(0) }
     }
 
+    @Test fun interruptedBookDecisionDoesNotSuppressTheNormalScan() = runBlocking {
+        val entry = WorldEntry("城门", "城门已开", listOf("王城"), rules = EntryRules(aiCondition = "已到达"))
+        val input = PromptInput(turn = "进入王城", books = listOf(WorldBook("city", "城市", listOf(entry))), scan = ScanOptions(chat = 1))
+        val plan = PromptPlan(input, listOf(ChatComponents.worldBooks))
+        val answers = mutableMapOf<String, Boolean>()
+        val respond = answer
+        answer = { awaitCancellation() }
+        launch(start = CoroutineStart.UNDISPATCHED) { client.decideBooks(plan, library, answers) }.cancelAndJoin()
+        assertTrue(answers.isEmpty())
+        answer = respond
+        val hits = client.decideBooks(plan, library, answers)
+        assertEquals(1, hits.size)
+        assertEquals(hits, client.decideBooks(plan, library, answers))
+        assertEquals(listOf("judge", "judge"), calls)
+    }
+
     @Test fun worldBookPrefilterAndRoundTrip() = runBlocking {
         val ai = WorldEntry("王城", "城内设定", rules = EntryRules(aiCondition = "已经进入王城"))
         val keyed = ai.copy(title = "城门", keys = listOf("王城"))

@@ -63,7 +63,8 @@ internal data class EntryRules(
     val priority: Boolean = false,
     val outlet: String = "",
     val originalIndex: Int? = null,
-    val aiCondition: String? = null
+    val aiCondition: String? = null,
+    val allowAgent: Boolean = true
 )
 
 internal data class WorldEntry(

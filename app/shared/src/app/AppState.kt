@@ -21,6 +21,7 @@ import io.github.kineks0_0.luminaweave.data.remote.ModelCatalog
 import io.github.kineks0_0.luminaweave.data.remote.bundledCatalog
 import io.github.kineks0_0.luminaweave.data.remote.downloadCatalog
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
+import io.github.kineks0_0.luminaweave.domain.character.CardDialogue
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptOwner
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
@@ -704,6 +705,9 @@ internal class AppState(
 
     fun characterFor(role: Role) = CharacterDraft(role, linkedBooks(role))
 
+    suspend fun askCard(dialogue: CardDialogue, role: Role, editing: Boolean, input: String) =
+        dialogue.ask(client, library, role, editing, input)
+
     fun editCharacter(role: Role) {
         val name = library.drafts(role.id).name
         characterDraft = characterFor(if (name == null) role else role.copy(title = name))
@@ -1089,6 +1093,11 @@ internal class AppState(
         store?.preference("bookBudget", value)
     }
 
+    fun allowAgentBooks(enabled: Boolean) {
+        library.allowAgentBooks = enabled
+        store?.preference("allowAgentBooks", enabled)
+    }
+
     fun updateScanDepth(depth: Int) {
         library.scanDepth = depth
         store?.saveScanDepth(depth)
@@ -1191,7 +1200,7 @@ internal class AppState(
 
     fun submit(onSent: (Int) -> Unit = {}) {
         when {
-            current.generating -> current.stop()
+            current.canStop -> current.stop()
             current.busy -> return
             !modelReady -> panel = Panel.Model
             else -> current.send(viewModelScope, onSent)

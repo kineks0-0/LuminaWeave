@@ -12,6 +12,9 @@ internal interface ChatClient {
 
     suspend fun models(service: ChatService): List<ListedModel>
 
+    suspend fun agent(service: ChatService, model: ChatModel, request: AgentRequest): List<AgentCall> =
+        throw ChatFailure("不支持工具请求")
+
     suspend fun decisions(service: ChatService, model: ChatModel, task: DecisionTask): JsonObject =
         throw ChatFailure("不支持判断请求")
 

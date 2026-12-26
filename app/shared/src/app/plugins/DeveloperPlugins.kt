@@ -65,6 +65,15 @@ internal class DeveloperPlugins(
 
     val chatPlugins get() = installed.filter { it.supportsChats && it.enabled }
 
+    private val chatAgentKey = "host:chatAgent"
+    fun agentOverride(chat: Conversation) = overrides[chatAgentKey to chat.id]
+
+    suspend fun setAgentOverride(chat: Conversation, value: Boolean?) = withContext(NonCancellable) {
+        if (chat !in chats || store?.setChatPlugin(chat.id, chatAgentKey, value) == false) return@withContext
+        val key = chatAgentKey to chat.id
+        if (value == null) overrides.remove(key) else overrides[key] = value
+    }
+
     fun scriptEnabled(chat: Conversation, script: TavernScript) = overrides[script.key to chat.id] ?: script.enabled
 
     suspend fun setScriptEnabled(chat: Conversation, script: TavernScript, enabled: Boolean) {
@@ -105,7 +114,7 @@ internal class DeveloperPlugins(
             },
             tavern = tavernEnabled, frontend = frontend, mvu = "luminaweave.mvu" in enabled,
             separateMvu = native.storage("luminaweave.mvu").get("separate:${chat.preset.id}") == "true",
-            markdown = block, uiLevel = level,
+            markdown = block, uiLevel = level, agentOverride = agentOverride(chat),
             uiModel = if (level.question != null) settings?.get("model:judge")?.takeIf { it.isNotBlank() } else null
         )
     }

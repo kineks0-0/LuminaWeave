@@ -500,7 +500,8 @@ private fun TaskModels(state: AppState, group: TaskModel) {
     var open by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<TaskModel?>(null) }
     fun follow(task: TaskModel) = when (task) {
-        TaskModel.Fast -> "跟随聊天模型"
+        TaskModel.Fast, TaskModel.CardAgent -> "跟随聊天模型"
+        TaskModel.ChatAgent -> "跟随快速模型"
         TaskModel.Decision -> "使用 LLM"
         else -> "跟随全局"
     }
@@ -586,6 +587,7 @@ internal fun SettingsLink(
 @Composable
 internal fun WorldBookSettings(state: AppState) {
     DetailPage("世界书", { state.panel = null }) {
+        SwitchRow("允许聊天辅助查询世界书", state.library.allowAgentBooks, state::allowAgentBooks)
         NumberSetting("扫描深度", state.library.scanDepth, 0, change = state::updateScanDepth)
         Text("从本轮输入往前计数。设为 0 时，跟随全局的关键词条目不扫描对话。", style = NoteTextStyle)
         NumberSetting("递归扫描上限", state.library.recursionSteps, 0, "次", state::updateRecursion)

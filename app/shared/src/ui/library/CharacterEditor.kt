@@ -40,6 +40,7 @@ internal class TextFieldDraft(val title: String, val value: String, val apply: (
 @Composable
 internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
     var scripts by remember { mutableStateOf(false) }
+    var makingCard by remember { mutableStateOf(false) }
     val role = draft.role
     val editing = remember { state.library.roles.any { it.id == role.id } }
     val importing = !editing && role.originalJson != null
@@ -106,6 +107,7 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
                     Glyph(AppIcons.Camera, "选择头像", if (cover) IconSizes.Medium else IconSizes.Large)
                 }
             }
+            PanelRow(AppIcons.Sparkle, "对话制卡") { makingCard = true }
             CharacterArt(state, draft)
             BasicTextField(role.title, { state.characterDraft = draft.copy(role = role.copy(title = it)) },
                 Modifier.fillMaxWidth().padding(top = 18.dp).inputBackground(RoundedCornerShape(PanelRadius))
@@ -162,6 +164,12 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
         failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (!editing) PrimaryButton({ save(true) }, Modifier.fillMaxWidth().padding(vertical = RowPadding).height(54.dp), enabled = canSave) {
             Text("${action}并开始会话", fontSize = RowTextStyle.fontSize, fontWeight = Title)
+        }
+    }
+    DetailOverlay(Unit.takeIf { makingCard }) {
+        CardConversation(state, draft, editing, close = { makingCard = false }) { dialogue, selected ->
+            change { dialogue.applyTo(it, selected) }
+            makingCard = false
         }
     }
     DetailOverlay(Unit.takeIf { scripts }) {

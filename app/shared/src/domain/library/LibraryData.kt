@@ -28,7 +28,8 @@ internal enum class TaskModel(val slot: Int, val label: String, val judge: Boole
     Fast(-5, "快速模型"), Decision(-6, "判别模型", true),
     Title(-7, "会话标题"), Art(-8, "绘画提示词"), Fallback(-9, "LLM 判断"),
     Book(-10, "世界书", true), Memory(-11, "长期记忆", true), Illustration(-12, "自动插图", true),
-    OpenUI(-13, "OpenUI", true), Plugin(-14, "第三方插件", true);
+    OpenUI(-13, "OpenUI", true), Plugin(-14, "第三方插件", true),
+    ChatAgent(-15, "聊天辅助"), CardAgent(-16, "对话制卡");
 
     companion object {
         fun from(slot: Int) = entries.find { it.slot == slot }
@@ -61,6 +62,7 @@ internal class LibraryData {
     var globalScripts by mutableStateOf(emptyList<RegexScript>())
     var recursionSteps by mutableIntStateOf(0)
     var bookBudget by mutableIntStateOf(0)
+    var allowAgentBooks by mutableStateOf(true)
     var scanDepth by mutableIntStateOf(DefaultScanDepth)
     val personaBooks = mutableStateMapOf<String, List<String>>()
     val chatBooks = mutableStateMapOf<Int, ChatBooks>()

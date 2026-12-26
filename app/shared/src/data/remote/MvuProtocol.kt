@@ -30,13 +30,11 @@ private val patchSchema = Json.parseToJsonElement("""
     }}
 """)
 
-internal fun mvuRequest(
-    service: ChatService, model: ChatModel, parts: List<PromptPart>, format: MvuFormat
-): JsonObject = buildJsonObject {
+internal fun JsonObjectBuilder.modelOptions(service: ChatService, model: ChatModel, stream: Boolean) {
     val responses = service.protocol == ServiceProtocol.Responses
     val deepSeek = service.preset == ServicePreset.DeepSeek
     put("model", model.modelId)
-    put("stream", false)
+    put("stream", stream)
     if (responses) put("store", false)
     put(when {
         responses -> "max_output_tokens"
@@ -50,6 +48,13 @@ internal fun mvuRequest(
             if (!deepSeek || effort != Effort.None) put("reasoning_effort", effort.value)
         }
     }
+}
+
+internal fun mvuRequest(
+    service: ChatService, model: ChatModel, parts: List<PromptPart>, format: MvuFormat
+): JsonObject = buildJsonObject {
+    val responses = service.protocol == ServiceProtocol.Responses
+    modelOptions(service, model, stream = false)
     val instruction = when (format) {
         MvuFormat.Tool -> "调用 $toolName，将 MVU JSONPatch 数组编码为 delta 字符串。"
         MvuFormat.Json -> "只返回符合 JSON Schema 的变量更新对象，包含 analysis 和 json_patch。"

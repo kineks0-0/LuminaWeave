@@ -190,6 +190,9 @@ internal fun EntryEditor(
                         }, { Text("AI 条件") }, enabled = entry.canChangeTrigger)
                     }
                     if (!entry.constant && entry.unsupported == null) {
+                        SwitchRow("允许聊天辅助查询", entry.rules.allowAgent) {
+                            entry = entry.copy(rules = entry.rules.copy(allowAgent = it))
+                        }
                         if (ai != null) AppTextField(ai, {
                             entry = entry.copy(rules = entry.rules.copy(aiCondition = it))
                         }, Modifier.fillMaxWidth().focusRequester(focus.getValue(EntryIssue.AI)),

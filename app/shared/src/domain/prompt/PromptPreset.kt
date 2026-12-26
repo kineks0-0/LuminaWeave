@@ -66,7 +66,8 @@ internal data class PromptSettings(
     val tavernSource: String? = null,
     val replyBlocks: List<PromptBlock> = defaultsFor(reply),
     val suffixBlocks: List<PromptBlock> = defaultsFor(suffix),
-    val drafts: List<PromptDraft> = emptyList()
+    val drafts: List<PromptDraft> = emptyList(),
+    val chatAgent: Boolean = false
 ) {
     // 首次使用和旧版升级都按原预设开关建立组件列表。
     constructor(

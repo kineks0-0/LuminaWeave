@@ -71,9 +71,18 @@ internal class NativeHost(
         else -> plugin.id in plugins.enabledNative(chat)
     }
 
-    override fun plan(chat: Conversation, branch: Branch, path: List<ChatMessage>, query: String, preset: String, summary: Boolean): ReplyOutput {
+    override fun lookup(chat: Conversation, branch: Branch, path: List<ChatMessage>, terms: Set<String>): List<Fact> {
+        val memory = provider(chat) ?: return emptyList()
+        val matches = log(chat).at(path).filter { fact -> terms.any { fact.content.contains(it, ignoreCase = true) } }
+        return memory.recall(session(memory, chat, branch, path), matches, terms.joinToString(" "))
+    }
+
+    override fun plan(chat: Conversation, branch: Branch, path: List<ChatMessage>, query: String, preset: String,
+                      summary: Boolean, assistance: ChatAssistance?): ReplyOutput {
         val memory = provider(chat)
-        val facts = memory?.recall(session(memory, chat, branch, path), log(chat).at(path), query).orEmpty()
+        val recalled = memory?.recall(session(memory, chat, branch, path), log(chat).at(path), query).orEmpty()
+        val facts = if (memory == null || assistance == null || assistance.facts.isEmpty()) recalled
+            else (recalled + assistance.facts).distinctBy { it.id }
         val presetSettings = chat.library.presets.find { it.id == preset }?.let { chat.library.settingsFor(it) }
         val enabled = presetSettings?.blocks?.none { it.type == BlockType.Format && !it.enabled } != false
         val listeners = nativePlugins.values.filterIsInstance<OutputPlugin>().filter { active(it, chat) }
@@ -93,7 +102,8 @@ internal class NativeHost(
                 for (field in plugin.fields(session(plugin, chat, branch, path), query)) {
                     add(FieldRequest(plugin, field, if (independent) OutputMode.Independent else mode,
                         model, service, decision, if (plugin is MemoryPlugin) facts else emptyList(), mode, timing,
-                        separateJudge = decision && chat.library.separateJudge(TaskModel.Memory)))
+                        separateJudge = decision && chat.library.separateJudge(TaskModel.Memory),
+                        reminder = if (timing == Timing.Decide || timing == Timing.Turn) assistance?.reminder.orEmpty() else ""))
                 }
             }
         }
@@ -178,6 +188,7 @@ internal class NativeHost(
                     if (turn.isEmpty()) continue
                     val context = buildJsonObject {
                         put("已有记忆", request.facts.context())
+                        if (request.reminder.isNotBlank()) put("待核实", request.reminder)
                         put("本轮对话", turn.joinToString("\n") { it.text })
                     }
                     val task = DecisionTask(context, buildJsonObject {

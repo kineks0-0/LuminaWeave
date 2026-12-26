@@ -22,7 +22,9 @@ internal data class ScanOptions(
     val recursion: Int = 0, val budget: Int = 0, val model: ChatModel? = null, val afterRegex: Boolean = false,
     val plotOnly: Boolean = false,
     val aiHits: Set<String> = emptySet(),
-    val questions: BookQuestions? = null
+    val questions: BookQuestions? = null,
+    val agentQueries: Set<String> = emptySet(), val agentResults: Map<String, MutableList<String>> = emptyMap(),
+    val agentBudget: Int? = null
 ) {
     // 只记录真正收到回复的轮次。分叉沿用共同前缀，预览和重新生成不推进计数。
     val turns by lazy { path.count { !it.fromUser && it.parentId != 0 } }
@@ -46,11 +48,21 @@ private val WorldEntry.groupPosition get() = when (position) {
 }
 
 private data class ScanMessage(val location: String, val text: String)
-private class Candidate(val entry: WorldEntry, val label: String, val key: String, input: PromptInput) {
+private class Candidate(val entry: WorldEntry, val label: String, val key: String, input: PromptInput, scan: ScanOptions) {
     private val matcher by lazy { entry.matcher(input::expand) }
     var reason = ""
     var evidence = ""
     var sticky = false
+    val queries by lazy {
+        if (scan.agentQueries.isEmpty() || sticky || entry.constant || !entry.rules.allowAgent ||
+            (entry.scanDepth ?: input.scanDepth) == 0) emptyList()
+        else scan.agentQueries.filter { term ->
+            entry.keys.any { matcher.containsKey(term, it) } ||
+                entry.title.contains(term, ignoreCase = true) || entry.text.contains(term, ignoreCase = true)
+        }
+    }
+    val assisted get() = queries.isNotEmpty()
+    var supplemental = false
     var part: PromptPart? = null
 
     fun matches(recent: List<ScanMessage>, debug: Boolean, scan: ScanOptions): Boolean {
@@ -75,7 +87,8 @@ private class Candidate(val entry: WorldEntry, val label: String, val key: Strin
         val primary = recent.firstNotNullOfOrNull { message ->
             entry.keys.firstOrNull { matcher.containsKey(message.text, it) }?.let { it to message }
         }
-        if (primary == null && entry.keys.isNotEmpty()) {
+        supplemental = primary == null && entry.keys.isNotEmpty()
+        if (supplemental && !assisted) {
             reason = if (recent.isEmpty()) "扫描范围为空" else "主关键词未命中 · 最近 ${recent.size} 条消息"
             evidence = entry.trigger
             return false
@@ -84,7 +97,8 @@ private class Candidate(val entry: WorldEntry, val label: String, val key: Strin
             val (key, message) = primary
             reason = "${message.location} 命中「$key」"
             evidence = message.text
-        } else if (entry.rules.aiCondition == null) return false
+        } else if (assisted) reason = "聊天辅助补查「${queries.first()}」"
+        else if (entry.rules.aiCondition == null) return false
         if (entry.secondaryKeys.isEmpty()) return true
         val matches = entry.secondaryKeys.mapNotNull { word ->
             recent.firstOrNull { matcher.containsKey(it.text, word) }?.let { word to it }
@@ -154,7 +168,7 @@ internal fun worldBookComponent(
             continue
         }
         val rules = entry.rules
-        val item = Candidate(entry, label, "${book.id}:${rules.originalIndex ?: index}:${entry.title}", input)
+        val item = Candidate(entry, label, "${book.id}:${rules.originalIndex ?: index}:${entry.title}", input, scan)
         if (rules.delay > 0 && scan.turns < rules.delay) {
             skip(label, "延迟触发")
             continue
@@ -174,6 +188,7 @@ internal fun worldBookComponent(
     val groups = mutableSetOf<String>()
     val random = Random((scan.chat.toLong() shl 32) + (input.sent?.parentId ?: scan.path.lastOrNull()?.id ?: 0))
     var remaining = scan.budget
+    var agentRemaining = scan.agentBudget ?: Int.MAX_VALUE
     for (step in 0..scan.recursion) {
         val hits = pending.filter { item ->
             val entry = item.entry
@@ -218,18 +233,25 @@ internal fun worldBookComponent(
                 item.reason += " · 正则替换"
                 item.evidence += "\n替换前：$raw"
             }
-            val part = PromptPart(if (depth == null) "system" else rules.role.wire, body, item.label,
+            val sourceLabel = if (item.assisted) "${item.label} · 聊天辅助" else item.label
+            val part = PromptPart(if (depth == null) "system" else rules.role.wire, body, sourceLabel,
                 purpose = PromptPurpose.WorldBook, injection = if (depth != null || outlet != null || start != null)
                     BookInjection(depth, outlet, start) else null)
-            if (scan.budget > 0) {
+            if (scan.budget > 0 || item.supplemental && scan.agentBudget != null) {
                 val cost = countInput(scan.model, listOf(part)).total - 3
-                if (cost > remaining) {
+                if (item.supplemental && cost > agentRemaining) {
+                    item.reason = "超出聊天辅助预算"
+                    continue
+                }
+                if (scan.budget > 0 && cost > remaining) {
                     item.reason = "超出世界书预算"
                     continue
                 }
+                if (item.supplemental) agentRemaining -= cost
                 remaining -= cost
             }
             item.part = part
+            for (query in item.queries) scan.agentResults[query]?.add(body)
             groups.add(rules.group)
             if (step < scan.recursion && !rules.preventRecursion) extra.add(ScanMessage(entry.title, raw))
         }

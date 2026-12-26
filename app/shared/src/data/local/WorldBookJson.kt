@@ -46,12 +46,14 @@ internal fun JsonObject.entryRules(index: Int? = null): EntryRules {
         preventRecursion = flag("preventRecursion", "prevent_recursion"),
         group = field("group"), weight = int("groupWeight", "group_weight", default = 100),
         priority = flag("groupOverride", "group_override"), outlet = field("outletName", "outlet_name"),
+        allowAgent = field("lumina_allow_agent") !in listOf("false", "0"),
         aiCondition = field("lumina_ai_condition").takeIf { it.isNotBlank() || "lumina_ai_condition" in this },
         originalIndex = index ?: field("originalIndex").toIntOrNull()
     )
 }
 
 internal fun EntryRules.json() = buildJsonObject {
+    if (!allowAgent) put("lumina_allow_agent", false)
     aiCondition?.let { put("lumina_ai_condition", it) }
     regex?.let { put("use_regex", it) }
     put("matchWholeWords", whole)

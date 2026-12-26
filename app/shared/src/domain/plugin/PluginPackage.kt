@@ -44,7 +44,7 @@ internal object TavernCompatibility {
 internal data class ChatFeatures(
     val scanAfterRegex: Boolean = false, val tavern: Boolean = false, val frontend: PluginPackage? = null, val mvu: Boolean = false,
     val separateMvu: Boolean = false, val markdown: MarkdownBlockPlugin? = null,
-    val uiLevel: OpenUILevel = OpenUILevel.Off, val uiModel: String? = null
+    val uiLevel: OpenUILevel = OpenUILevel.Off, val uiModel: String? = null, val agentOverride: Boolean? = null
 )
 
 internal data class PluginPackage(

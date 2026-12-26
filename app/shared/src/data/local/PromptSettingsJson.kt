@@ -26,6 +26,7 @@ internal fun readPromptSettings(
                 row["id"]?.jsonPrimitive?.content, row.getValue("title").jsonPrimitive.content,
                 row.getValue("text").jsonPrimitive.content, row["role"]?.let { PromptRole.valueOf(it.jsonPrimitive.content) })
         },
+        chatAgent = fields?.get("chatAgent")?.jsonPrimitive?.booleanOrNull == true,
         scriptOverrides = fields?.get("scripts")?.scripts(), tavernSource = fields?.get("tavernSource")?.jsonPrimitive?.content)
         .readPredictions(fields, texts)
 }
@@ -87,6 +88,7 @@ internal fun PromptSettings.chatJson() = buildJsonObject {
             draft.role?.let { put("role", it.name) }
         }
     }
+    if (chatAgent) put("chatAgent", true)
     tavernSource?.let { put("tavernSource", it) }
     scriptOverrides?.let { put("scripts", it.scriptsJson()) }
     putJsonObject("texts") {
