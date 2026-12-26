@@ -67,7 +67,7 @@ internal class MvuAnalysis(
         val options = storage.mvuOptions(preset)
         branch.analysisPreview = null
         run(chat, branch) {
-            val model = (if (options.model.isBlank()) chat.memory.chatModel else chat.library.textModel(options.model))
+            val model = chat.library.fastModel(chat.id, options.model.ifBlank { null })
                 ?: throw ChatFailure("请选择可用的变量解析模型")
             val service = chat.library.services[model.serviceId] ?: throw ChatFailure("请重新选择变量解析模型")
             if (service.needsKey) throw ChatFailure("请在模型设置中填写 API 密钥")

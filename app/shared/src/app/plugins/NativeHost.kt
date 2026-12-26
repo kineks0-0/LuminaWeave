@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.library.TaskModel
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.sdk.*
@@ -87,11 +88,12 @@ internal class NativeHost(
                 val independent = timing == Timing.Turn || timing == Timing.Periodic || mode == OutputMode.Independent
                 val decision = !independent && timing == Timing.Decide && config.get("judge:$preset") == "true"
                 val modelId = config.get("model:$preset").orEmpty()
-                val model = if (modelId.isEmpty()) chat.memory.chatModel else chat.library.textModel(modelId)
+                val model = chat.library.fastModel(chat.id, modelId.ifEmpty { null })
                 val service = model?.let { chat.library.services[it.serviceId] }
                 for (field in plugin.fields(session(plugin, chat, branch, path), query)) {
                     add(FieldRequest(plugin, field, if (independent) OutputMode.Independent else mode,
-                        model, service, decision, if (plugin is MemoryPlugin) facts else emptyList(), mode, timing))
+                        model, service, decision, if (plugin is MemoryPlugin) facts else emptyList(), mode, timing,
+                        separateJudge = decision && chat.library.separateJudge(TaskModel.Memory)))
                 }
             }
         }
@@ -171,7 +173,20 @@ internal class NativeHost(
                     if (block != null && request.plugin is MemoryPlugin) deliver(request, path.indices, block)
                     continue
                 }
-                if (request.decision && block?.get("extract") != JsonPrimitive(true)) continue
+                if (request.separateJudge) {
+                    val turn = path.takeLast(2).filterNot { it.hiddenFromPrompt }
+                    if (turn.isEmpty()) continue
+                    val context = buildJsonObject {
+                        put("已有记忆", request.facts.context())
+                        put("本轮对话", turn.joinToString("\n") { it.text })
+                    }
+                    val task = DecisionTask(context, buildJsonObject {
+                        put("extract", yesNo("本轮有值得长期保存或修正的事实、关系或事件吗？"))
+                    })
+                    val range = (path.size - 2).coerceAtLeast(0)..path.lastIndex
+                    val result = client.decide(chat.library, chat.id, TaskModel.Memory, task) { valid(request, range) }
+                    if (result?.yes("extract") != true || !valid(request, range)) continue
+                } else if (request.decision && block?.get("extract") != JsonPrimitive(true)) continue
                 val model = request.model ?: continue
                 if (request.service?.needsKey != false || chat.library.configs[model.id] != model ||
                     chat.library.services[model.serviceId] != request.service) continue
@@ -202,7 +217,7 @@ internal class NativeHost(
                     val current = group.filter {
                         val request = it.request
                         val chosen = storage(request.plugin.id).get("model:$preset").orEmpty()
-                        val config = if (chosen.isEmpty()) chat.memory.chatModel else chat.library.textModel(chosen)
+                        val config = chat.library.fastModel(chat.id, chosen.ifEmpty { null })
                         valid(request, it.range) && config == request.model && config != null &&
                             chat.library.services[config.serviceId] == request.service
                     }

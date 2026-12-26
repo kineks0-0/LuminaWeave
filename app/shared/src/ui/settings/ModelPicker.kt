@@ -30,7 +30,7 @@ internal fun ModelPicker(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
     }
     if (state.library.services.isNotEmpty()) GroupDivider()
     for (service in state.library.services.values) {
-        if (service.protocol != ServiceProtocol.Images && !state.library.hasModels(service.id)) {
+        if (service.protocol in ServiceProtocol.chatProtocols && !state.library.hasModels(service.id)) {
             PanelRow(service.icon, "为「${service.name}」添加模型") { state.editService(service) }
         }
     }

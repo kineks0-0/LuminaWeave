@@ -21,7 +21,7 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
             val dao = conversations()
             dao.deleteRequestPartByChat(chat)
             snapshot.scope?.let {
-                dao.putRequestScope(RequestScopeRow(chat, it.branch, it.preset, it.endpoint, it.model))
+                dao.putRequestScope(RequestScopeRow(chat, it.branch, it.preset, it.endpoint, it.modelKey))
             }
             snapshot.parts.forEachIndexed { index, part ->
                 val origins = buildJsonObject {

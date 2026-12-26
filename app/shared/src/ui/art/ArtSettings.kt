@@ -136,7 +136,7 @@ internal fun ArtGroups(state: AppState, plugin: PluginPackage, session: Boolean)
         val imageModel = state.library.imageModel
         val maximum = groups.filter { it.enabled }.sumOf { it.count.toLong() }.coerceAtMost(MaxReplyImages.toLong())
         if (confirm) PanelDialog({ confirm = false }, { Text("开启自动插图？") }, text = {
-            Text("每次回复最多生成 $maximum 张图。聊天模型将处理角色描述、回复和所选快照，${state.library.modelLabel(imageModel?.id) ?: "生图服务"} 将收到绘画提示词与所选参考图，可能产生费用。")
+            Text("每次回复最多生成 $maximum 张图。判断和绘画提示词请求可能包含角色描述、回复和所选快照，${state.library.modelLabel(imageModel?.id) ?: "生图服务"} 将收到绘画提示词与所选参考图，可能产生费用。")
         }, confirmButton = {
             TextButton({ enable(true); confirm = false }, enabled = maximum > 0 && imageModel != null) { Text("开启") }
         }, dismissButton = { TextButton({ confirm = false }) { Text("取消") } })

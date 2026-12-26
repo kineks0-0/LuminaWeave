@@ -1127,7 +1127,7 @@ internal class AppState(
 
     fun selectOrganizationModel(id: String?) = selectTaskModel(OrganizationModel, id)
 
-    private fun selectTaskModel(slot: Int, id: String?) {
+    fun selectTaskModel(slot: Int, id: String?) {
         if (id != null && !library.supportsTask(slot, id)) return
         if (id == null) library.models.remove(slot) else library.models[slot] = id
         store?.assignTaskModel(slot, id)

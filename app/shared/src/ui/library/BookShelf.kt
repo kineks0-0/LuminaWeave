@@ -295,7 +295,7 @@ private fun EntryPreview(entry: WorldEntry, query: String, pending: Boolean, exp
             Glyph(AppIcons.Lock, size = IconSizes.Small, tint = warning)
             Spacer(Modifier.width(Spacing.Xs.size))
         } else {
-            Text(if (entry.constant) "常驻" else "关键词", style = NoteTextStyle)
+            Text(if (entry.constant) "常驻" else if (entry.rules.aiCondition != null) "AI 条件" else "关键词", style = NoteTextStyle)
             Spacer(Modifier.width(10.dp))
         }
         Text(buildAnnotatedString {
@@ -355,7 +355,8 @@ private fun EntryContent(entry: WorldEntry, read: (() -> Unit)? = null) {
                 entry.unsupported != null -> EntryRule("触发", "已停用 · ${entry.unsupported}")
                 entry.constant -> EntryRule("触发", "常驻")
                 else -> {
-                    EntryRule("触发", "关键词 · " + entry.keys.joinToString("、").ifBlank { "未填写" })
+                    rules.aiCondition?.let { EntryRule("AI 条件", it) }
+                    if (entry.keys.isNotEmpty()) EntryRule("关键词", entry.keys.joinToString("、"))
                     if (entry.secondaryKeys.isNotEmpty()) {
                         EntryRule("附加", "${entry.condition.label} · ${entry.secondaryKeys.joinToString("、")}")
                     }

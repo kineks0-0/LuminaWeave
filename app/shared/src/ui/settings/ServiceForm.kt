@@ -57,6 +57,9 @@ internal fun ServiceForm(
     val canUseImages = service == null || state.library.configs.values.none {
         it.serviceId == service.id && it.modalities.output != setOf(Modality.Image)
     }
+    val canUseDecisions = service == null || state.library.configs.values.none {
+        it.serviceId == service.id && it.modalities.output != setOf(Modality.Decisions)
+    }
     var key by remember(service?.id) { mutableStateOf(service?.key.orEmpty()) }
     val serviceId = remember { service?.id ?: Uuid.random().toString() }
     val url = serviceUrl(address)
@@ -73,7 +76,8 @@ internal fun ServiceForm(
         if (mode == ServiceMode.Picker) PanelTitle(if (model == null) "添加模型服务" else "编辑模型", back)
         if (showConnection) {
             MenuSetting("接口协议", protocol.label) {
-                for (option in if (canUseImages) ServiceProtocol.entries else ServiceProtocol.chatProtocols) {
+                for (option in ServiceProtocol.entries) {
+                    if (option == ServiceProtocol.Images && !canUseImages || option.decisionOnly && !canUseDecisions) continue
                     Option(option.label, option == protocol) { protocol = option }
                 }
             }
@@ -119,7 +123,7 @@ internal fun ServiceForm(
             .mapTo(mutableSetOf()) { it.modelId }
         val source = remember(url, key, protocol, catalog) { sources.get(target, catalog) }
         if (model == null) {
-            val batch = remember(url, imagesOnly) { ModelBatch(serviceId) }
+            val batch = remember(url, protocol) { ModelBatch(serviceId) }
             if (!showConnection && target != null) Text(target.name, style = SectionTextStyle)
             ModelBatchFields(state, target, source, batch, existing, mode == ServiceMode.NewService, done)
         } else {
@@ -147,7 +151,7 @@ internal class ModelSources(private val state: AppState, private val scope: Coro
         if (service != null) {
             val cached = sources[service.id]
             val previous = cached?.service
-            if (previous != null && previous.endpoint == service.endpoint && previous.key == service.key &&
+            if (previous != null && previous.protocol == service.protocol && previous.endpoint == service.endpoint && previous.key == service.key &&
                 previous.needsKey == service.needsKey && cached.catalog === catalog) return cached
         }
         return ModelSource(state, scope, service, catalog).also {
@@ -165,7 +169,8 @@ internal class ModelSource(
     private val details = service?.let { catalog.models(it.url) }.orEmpty()
     val enabled get() = service != null && !service.needsKey
     private fun modelOptions(listed: Map<String, ListedModel>) =
-        ModelOptions(service?.preset, details, listed, imagesOnly = service?.protocol == ServiceProtocol.Images)
+        ModelOptions(service?.preset, details, listed, imagesOnly = service?.protocol == ServiceProtocol.Images,
+            decisionsOnly = service?.protocol?.decisionOnly == true)
 
     var options by mutableStateOf(modelOptions(emptyMap()))
         private set

@@ -12,10 +12,17 @@ import kotlinx.serialization.json.*
 
 internal const val BookEvents = "host:worldBook"
 
+internal class BookQuestions {
+    val asked = mutableSetOf<String>()
+    val batches = mutableMapOf<List<String>, MutableMap<String, String>>()
+}
+
 internal data class ScanOptions(
     val path: List<ChatMessage> = emptyList(), val chat: Int = 0,
     val recursion: Int = 0, val budget: Int = 0, val model: ChatModel? = null, val afterRegex: Boolean = false,
-    val plotOnly: Boolean = false
+    val plotOnly: Boolean = false,
+    val aiHits: Set<String> = emptySet(),
+    val questions: BookQuestions? = null
 ) {
     // 只记录真正收到回复的轮次。分叉沿用共同前缀，预览和重新生成不推进计数。
     val turns by lazy { path.count { !it.fromUser && it.parentId != 0 } }
@@ -46,22 +53,38 @@ private class Candidate(val entry: WorldEntry, val label: String, val key: Strin
     var sticky = false
     var part: PromptPart? = null
 
-    fun matches(recent: List<ScanMessage>, debug: Boolean): Boolean {
+    fun matches(recent: List<ScanMessage>, debug: Boolean, scan: ScanOptions): Boolean {
         if (sticky || entry.constant) {
             reason = if (sticky) "持续生效" else "常驻"
             return true
         }
+        if (!keywords(recent, debug)) return false
+        val condition = entry.rules.aiCondition ?: return true
+        if (recent.isEmpty() || condition.isBlank()) return false
+        val questions = scan.questions
+        if (questions != null && questions.asked.add(key)) {
+            val context = recent.map { "${it.location}：${it.text}" }
+            questions.batches.getOrPut(context) { mutableMapOf() }[key] = condition
+        }
+        val hit = key in scan.aiHits
+        reason = if (hit) "AI 条件成立" else "AI 条件未确认"
+        return hit
+    }
+
+    private fun keywords(recent: List<ScanMessage>, debug: Boolean): Boolean {
         val primary = recent.firstNotNullOfOrNull { message ->
             entry.keys.firstOrNull { matcher.containsKey(message.text, it) }?.let { it to message }
         }
-        if (primary == null) {
+        if (primary == null && entry.keys.isNotEmpty()) {
             reason = if (recent.isEmpty()) "扫描范围为空" else "主关键词未命中 · 最近 ${recent.size} 条消息"
             evidence = entry.trigger
             return false
         }
-        val (key, message) = primary
-        reason = "${message.location} 命中「$key」"
-        evidence = message.text
+        if (primary != null) {
+            val (key, message) = primary
+            reason = "${message.location} 命中「$key」"
+            evidence = message.text
+        } else if (entry.rules.aiCondition == null) return false
         if (entry.secondaryKeys.isEmpty()) return true
         val matches = entry.secondaryKeys.mapNotNull { word ->
             recent.firstOrNull { matcher.containsKey(it.text, word) }?.let { word to it }
@@ -69,7 +92,7 @@ private class Candidate(val entry: WorldEntry, val label: String, val key: Strin
         if (debug) {
             val found = matches.joinToString("、") { it.first }
             reason += " · 附加词${entry.condition.label}，" + if (found.isEmpty()) "均未命中" else "命中「$found」"
-            evidence = (listOf(message) + matches.map { it.second }).distinct().joinToString("\n") {
+            evidence = (listOfNotNull(primary?.second) + matches.map { it.second }).distinct().joinToString("\n") {
                 "${it.location} · ${it.text}"
             }
         }
@@ -160,10 +183,11 @@ internal fun worldBookComponent(
             when {
                 !item.sticky && rules.recursionOnly && step == 0 -> { item.reason = "仅递归触发"; false }
                 rules.excludeRecursion && step > 0 -> false
-                else -> item.matches(if (extra.isEmpty()) recent else recent + extra, debug)
+                else -> item.matches(if (extra.isEmpty()) recent else recent + extra, debug, scan)
             }
         }
-        if (hits.isEmpty()) break
+        // 等本层判断完成后再参与互斥组、预算和下一层扫描。
+        if (scan.questions?.batches?.isNotEmpty() == true || hits.isEmpty()) break
         pending.removeAll(hits.toSet())
         val eligible = hits.filter {
             val chance = it.entry.rules.probability

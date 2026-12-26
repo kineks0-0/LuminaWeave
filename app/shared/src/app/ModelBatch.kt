@@ -12,13 +12,16 @@ internal class ModelOptions(
     private val preset: ServicePreset?,
     private val catalog: Map<String, ListedModel>,
     private val listed: Map<String, ListedModel>,
-    val imagesOnly: Boolean = false
+    val imagesOnly: Boolean = false, val decisionsOnly: Boolean = false
 ) {
-    val available get() = if (imagesOnly) listed.keys.filter { id ->
+    val available get() = if (decisionsOnly) listed.keys.filter { id ->
+        listed[id]?.output?.contains(Modality.Decisions) != false
+    } else if (imagesOnly) listed.keys.filter { id ->
         Modality.Image in (listed[id]?.output ?: catalog[id]?.output).orEmpty()
     } else listed.keys.ifEmpty { preset?.models?.map { it.id } ?: catalog.keys }
 
     fun details(id: String, saved: Modalities? = null): ListedModel {
+        if (decisionsOnly) return ListedModel(id, output = setOf(Modality.Decisions))
         val official = preset?.models?.find { it.id == id }?.copy(outputLimit = preset.maxOutput)
         val info = (listed[id] ?: ListedModel(id)).withDefaults(catalog[id]).withDefaults(official)
         if (imagesOnly) {

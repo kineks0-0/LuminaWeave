@@ -5,6 +5,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.character.streamSimulatedReply
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
+import io.github.kineks0_0.luminaweave.domain.library.TaskModel
 import io.github.kineks0_0.luminaweave.domain.library.bookUses
 import io.github.kineks0_0.luminaweave.domain.llm.RequestLog
 import io.github.kineks0_0.luminaweave.domain.llm.RequestTrace
@@ -404,7 +405,7 @@ internal class Conversation(
     private var pendingPrediction: ChatMessage? = null
 
     suspend fun predict(prefix: String, scope: CoroutineScope, allowRequest: Boolean): String {
-        val model = library.textModel(library.predictionModel ?: library.models[id]) ?: return ""
+        val model = library.fastModel(id, library.predictionModel) ?: return ""
         val service = library.services[model.serviceId] ?: return ""
         val presetId = preset.id
         val settings = library.settingsFor(preset)
@@ -634,7 +635,7 @@ internal class Conversation(
 
     fun promptPlan(
         path: List<ChatMessage> = messages, input: String = draft.trim(), branch: Branch = active,
-        personaId: String? = library.persona(this, path, branch)
+        personaId: String? = library.persona(this, path, branch), aiHits: Set<String> = emptySet()
     ): PromptPlan {
         val settings = library.settingsFor(preset)
         val persona = personaId?.let { library.profiles[it] }
@@ -657,7 +658,7 @@ internal class Conversation(
             library.profiles.toMap(), bookSources = uses.associate { it.id to it.label }, scanDepth = library.scanDepth,
             summary = summary?.part, scripts = scripts, story = snapshot,
             scan = ScanOptions(visible, id, library.recursionSteps, library.bookBudget,
-                memory.chatModel, chatFeatures.scanAfterRegex, plotOnly = separateMvu))
+                memory.chatModel, chatFeatures.scanAfterRegex, plotOnly = separateMvu, aiHits = aiHits))
     }
 
     // 普通预览与发送共用当前草稿的最终消息。调试明细仅由预览页持有。
@@ -734,8 +735,11 @@ internal class Conversation(
             try {
                 if (variablesEnabled) syncTavern(this@Conversation, branch)
                 val usePreview = branch == active && path == messages && input == draft.trim()
-                val plan = if (usePreview) draftPlan else promptPlan(path, input, branch, sender)
-                val composed = if (usePreview) preview else plan.compose()
+                val initial = if (usePreview) draftPlan else promptPlan(path, input, branch, sender)
+                val hits = client.decideBooks(initial, library)
+                fun rebuild() = promptPlan(path, input, branch, sender, aiHits = hits)
+                val plan = if (hits.isEmpty()) initial else rebuild()
+                val composed = if (usePreview && hits.isEmpty()) preview else plan.compose()
                 val parts = composed.parts
                 val positions = path.visibleIndices(covered)
                 val budget = withContext(Dispatchers.Default) {
@@ -770,12 +774,12 @@ internal class Conversation(
                 }
                 if (request != null && !request.await()) return@launch
                 if (changed()) return@launch
-                val finalPlan = if (request != null || updated) promptPlan(path, input, branch, sender) else plan
+                val finalPlan = if (request != null || updated) rebuild() else plan
                 val result = if (request != null || updated) {
                     finalPlan.compose()
                 } else {
-                    val latest = if (branch == active && path == messages) buildPrompt(path, input)
-                        else promptPlan(path, input, branch, sender).compose().parts
+                    val latest = if (hits.isEmpty() && branch == active && path == messages) buildPrompt(path, input)
+                        else rebuild().compose().parts
                     if (latest != parts) return@launch
                     composed
                 }
@@ -914,7 +918,9 @@ internal class Conversation(
                     rename(firstLineTitle(input))
                     if (request != null) titleJob = scope.launch {
                         trackModelTask(coroutineContext.job)
-                        val result = client.generateTitle(request.service, request.config, input, reply)
+                        val titleModel = library.fastModel(id, library.models[TaskModel.Title.slot]) ?: return@launch
+                        val titleService = library.services[titleModel.serviceId]?.takeUnless { it.needsKey } ?: return@launch
+                        val result = client.generateTitle(titleService, titleModel, input, reply)
                         ensureActive()
                         storedTitle = result
                         store?.rename(id, result)
@@ -936,7 +942,7 @@ internal class Conversation(
     }
 
     private fun recordRequest(branch: Branch, userMessageId: Int, request: Request) {
-        val scope = RequestScope(branch.id, request.preset, request.service.endpoint, request.config.modelId)
+        val scope = RequestScope(branch.id, request.preset, request.service.endpoint, request.config)
         val snapshot = RequestSnapshot(userMessageId, Clock.System.now().toEpochMilliseconds(), request.parts, scope)
         lastRequest = snapshot
         store?.request(id, snapshot)

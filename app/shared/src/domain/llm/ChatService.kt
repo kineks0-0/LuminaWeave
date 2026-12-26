@@ -6,7 +6,13 @@ import kotlin.uuid.Uuid
 internal enum class ServiceProtocol(val label: String, val path: String) {
     ChatCompletions("OpenAI Chat Completions", "chat/completions"),
     Responses("OpenAI Responses", "responses"),
-    Images("OpenAI Images", "images");
+    Images("OpenAI Images", "images"),
+    Decisions("Decisions", "decisions"),
+    SystemOne("TypeSafe Jev", "systemone"),
+    GeminiDecision("Google Gemini Decision", "decisions"),
+    JinaDecision("Jina Decision", "decisions");
+
+    val decisionOnly get() = this != Images && this !in chatProtocols
 
     // Koog 的 Responses 适配器将系统指令编码为 developer 消息。
     fun inputRole(role: String) = if (this == Responses && role == "system") "developer" else role
@@ -30,6 +36,15 @@ internal enum class ServicePreset(val baseUrl: String, val models: List<ListedMo
     companion object {
         fun forUrl(url: String?) = entries.firstOrNull { url == it.baseUrl || url == "${it.baseUrl}/v1" }
     }
+}
+
+internal enum class DecisionProvider(val url: String, val protocol: ServiceProtocol, vararg val ids: String) {
+    OpenRouter("https://openrouter.ai/api/v1", ServiceProtocol.Decisions),
+    TypeSafe("https://api.typesafe.ai/v1", ServiceProtocol.SystemOne, "jev-latest"),
+    Google("https://generativelanguage.googleapis.com/v1beta", ServiceProtocol.GeminiDecision, "gemini-decision-2", "gemini-decision-1"),
+    Jina("https://api.jina.ai/v1", ServiceProtocol.JinaDecision, "jina-decision-v1");
+
+    fun service() = ChatService(Uuid.random().toString(), name, url, "", requiresKey = true, protocol = protocol)
 }
 
 internal class ChatService(
@@ -71,6 +86,7 @@ internal fun String.withoutImagePath(): String {
 internal fun serviceUrl(input: String): String? {
     val raw = input.trim().trimEnd('/')
     val base = raw.withoutImagePath().removeSuffix("/chat/completions").removeSuffix("/responses")
+        .removeSuffix("/decisions").removeSuffix("/systemone")
     if (ServicePreset.forUrl(base) != null) return base
     if (base.any { it.isWhitespace() || it in "?#\\" }) return null
     val url = runCatching { Url(base) }.getOrNull() ?: return null

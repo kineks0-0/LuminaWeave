@@ -24,6 +24,17 @@ internal const val OrganizationModel = -2
 internal const val PredictionModel = -3
 internal const val ImageModel = -4
 
+internal enum class TaskModel(val slot: Int, val label: String, val judge: Boolean = false) {
+    Fast(-5, "快速模型"), Decision(-6, "判别模型", true),
+    Title(-7, "会话标题"), Art(-8, "绘画提示词"), Fallback(-9, "LLM 判断"),
+    Book(-10, "世界书", true), Memory(-11, "长期记忆", true), Illustration(-12, "自动插图", true),
+    OpenUI(-13, "OpenUI", true), Plugin(-14, "第三方插件", true);
+
+    companion object {
+        fun from(slot: Int) = entries.find { it.slot == slot }
+    }
+}
+
 internal enum class PredictionTiming(val label: String) {
     Reply("仅回复后"), Session("回复后、切换会话时"), Active("回复后、切换会话、聚焦或清空时")
 }
@@ -77,9 +88,20 @@ internal class LibraryData {
     val defaultModel get() = models[0]
     val imageModel get() = configs[models[ImageModel]]?.takeIf { it.modalities.supportsImage() }
     fun textModel(id: String?) = configs[id]?.takeIf { it.modalities.chat }
+    fun fastId(chat: Int, overrideId: String? = null) = overrideId ?: models[TaskModel.Fast.slot] ?: models[chat]
+    fun fastModel(chat: Int, overrideId: String? = null) = textModel(fastId(chat, overrideId))
+
+    fun separateJudge(use: TaskModel) = models[use.slot] != null || models[TaskModel.Decision.slot] != null ||
+        models[TaskModel.Fallback.slot] != null || models[TaskModel.Fast.slot] != null
+
     fun supportsTask(slot: Int, id: String): Boolean {
         val types = configs[id]?.modalities
-        return if (slot == ImageModel) types?.supportsImage() == true else types?.chat != false
+        return when {
+            slot == ImageModel -> types?.supportsImage() == true
+            slot == TaskModel.Decision.slot -> types?.decisions == true
+            TaskModel.from(slot)?.judge == true -> types?.decisions == true || types?.chat == true
+            else -> types?.chat != false
+        }
     }
     fun invalidModelUses() = models.filterNot { (slot, id) -> supportsTask(slot, id) }.keys
     val summaryModel get() = models[SummaryModel]
@@ -173,7 +195,7 @@ internal class LibraryData {
                 PredictionModel -> "输入预测模型"
                 ImageModel -> "生图模型"
                 OrganizationModel -> "记忆整理模型"
-                else -> chats.first { it.id == id }.title
+                else -> TaskModel.from(id)?.label ?: chats.first { it.id == id }.title
             }
         }
     }

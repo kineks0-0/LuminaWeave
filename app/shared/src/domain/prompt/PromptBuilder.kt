@@ -1,6 +1,9 @@
 package io.github.kineks0_0.luminaweave.domain.prompt
 
 import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
@@ -45,7 +48,12 @@ internal fun List<PromptPart>.modelMessages(): List<PromptPart> {
 private val historyStart = PromptPart("system", "<对话历史>", "聊天历史")
 private val historyEnd = PromptPart("system", "</对话历史>", "聊天历史")
 
-internal data class RequestScope(val branch: Int, val preset: String, val endpoint: String, val model: String)
+internal data class RequestScope(val branch: Int, val preset: String, val endpoint: String, val modelKey: String) {
+    // 沿用快照的 model 列。旧记录只有模型名，不能确定服务归属，不再复用。
+    constructor(branch: Int, preset: String, endpoint: String, model: ChatModel) : this(
+        branch, preset, endpoint, buildJsonArray { add(model.serviceId); add(model.modelId) }.toString()
+    )
+}
 internal data class RequestSnapshot(
     val node: Int, val sentAt: Long, val parts: List<PromptPart>, val scope: RequestScope? = null
 )

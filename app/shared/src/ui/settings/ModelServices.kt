@@ -14,6 +14,7 @@ import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
 import io.github.kineks0_0.luminaweave.domain.library.demoModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
+import io.github.kineks0_0.luminaweave.domain.llm.DecisionProvider
 import io.github.kineks0_0.luminaweave.domain.llm.Modalities
 import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
@@ -208,13 +209,20 @@ private fun ProviderPicker(back: () -> Unit, choose: (ChatService?) -> Unit) {
             for (preset in matches) SettingsLink(preset.name, icon = serviceIcon(preset.name, preset.baseUrl)) {
                 choose(preset.newService())
             }
+            for (provider in DecisionProvider.entries) {
+                if ("${provider.name} ${provider.protocol.label} 判别".contains(query.trim(), ignoreCase = true)) {
+                    SettingsLink(provider.name, "判别模型", icon = serviceIcon(provider.name, provider.url)) {
+                        choose(provider.service())
+                    }
+                }
+            }
             val images = ServiceProtocol.Images.label
             val showImages = images.contains(query.trim(), ignoreCase = true) || "生图".contains(query.trim())
             if (showImages) SettingsLink(images, "/v1/images", icon = chatCompletionsIcon) {
                 choose(ChatService.openAIImages())
             }
             if (matches.isNotEmpty() || showImages) GroupDivider()
-            SettingsLink("自定义服务", "OpenAI 兼容", icon = chatCompletionsIcon) { choose(null) }
+            SettingsLink("自定义服务", "OpenAI / Decisions", icon = chatCompletionsIcon) { choose(null) }
         }
     }
 }

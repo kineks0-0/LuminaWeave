@@ -1,0 +1,14 @@
+{
+  "id": "example.arrival",
+  "name": "抵达王城",
+  "version": "1.0.0",
+  "sdk": 1,
+  "scope": "session",
+  "entry": "main.js",
+  "declarations": [
+    { "name": "reply.completed", "purpose": "每次回复完成后检查行程。" },
+    { "name": "message.read", "purpose": "读取本轮回复作为判断依据。" },
+    { "name": "model.decide", "purpose": "自动将本轮回复交给判别模型或 LLM 判断是否进城。降级可能调用两家服务并分别计费。" },
+    { "name": "extension.write", "purpose": "进城时在当前消息上标记抵达王城。" }
+  ]
+}

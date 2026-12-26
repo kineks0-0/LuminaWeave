@@ -22,10 +22,11 @@ internal data class FieldRequest(
     val plugin: OutputPlugin, val field: OutputField, val mode: OutputMode,
     val model: ChatModel? = null, val service: ChatService? = null,
     val decision: Boolean = false, val facts: List<Fact> = emptyList(),
-    val configuredMode: OutputMode = mode, val timing: Timing? = null
+    val configuredMode: OutputMode = mode, val timing: Timing? = null,
+    val separateJudge: Boolean = false
 ) {
     val id = plugin.id + if (field.key.isEmpty()) "" else "/${field.key}"
-    val main get() = mode == OutputMode.Main || decision
+    val main get() = !separateJudge && (mode == OutputMode.Main || decision)
     val declaration get() = if (decision) (plugin as MemoryPlugin).decision else field
 }
 

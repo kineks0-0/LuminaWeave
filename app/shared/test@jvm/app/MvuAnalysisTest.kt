@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.app
 import io.github.kineks0_0.luminaweave.app.plugins.requestMvu
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.library.item
+import io.github.kineks0_0.luminaweave.domain.library.TaskModel
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
@@ -14,6 +15,7 @@ class MvuAnalysisTest {
     private class Model : ChatClient {
         val turns = mutableListOf<List<PromptPart>>()
         val requests = mutableListOf<List<PromptPart>>()
+        val analysisModels = mutableListOf<String>()
         var waitForResult: CompletableDeferred<Unit>? = null
         var update = "<UpdateVariable>_.add('gold', 100);</UpdateVariable>"
         override suspend fun models(service: ChatService) = emptyList<ListedModel>()
@@ -26,6 +28,7 @@ class MvuAnalysisTest {
             return null
         }
         override suspend fun mvu(service: ChatService, model: ChatModel, parts: List<PromptPart>, format: MvuFormat): String {
+            analysisModels.add(model.id)
             requests.add(parts)
             waitForResult?.await()
             return update
@@ -337,6 +340,9 @@ class MvuAnalysisTest {
                 state.connect()
                 val chat = state.current
                 state.mvu.storage.put("auto:${chat.preset.id}", "true")
+                val fast = state.library.configs.getValue("test").copy(id = "fast", modelId = "fast")
+                state.configureModels(null, listOf(fast.item("") to fast), "test")
+                state.selectTaskModel(TaskModel.Fast.slot, fast.id)
                 state.mvu.storage.put("trigger:${chat.preset.id}", "银币")
                 chat.draft = "第一轮"
                 chat.send(this)
@@ -345,7 +351,7 @@ class MvuAnalysisTest {
                 chat.draft = "第二轮"
                 chat.send(this)
                 state.gold(120)
-                assertEquals(1, client.requests.size)
+                assertEquals(listOf("fast"), client.analysisModels)
             }
             reopen(path, client) { state ->
                 state.gold(120)

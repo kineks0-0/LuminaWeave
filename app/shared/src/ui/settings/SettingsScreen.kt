@@ -26,6 +26,7 @@ import io.github.kineks0_0.luminaweave.app.UiScaleSteps
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.domain.library.PredictionTiming
+import io.github.kineks0_0.luminaweave.domain.library.TaskModel
 import io.github.kineks0_0.luminaweave.domain.prompt.PresetModule
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.demoModel
@@ -58,8 +59,8 @@ private fun SettingsItems(state: AppState, scroll: ScrollState) {
     Column(Modifier.verticalScroll(scroll)) {
         if (state.showNav) Heading(state, Tab.Settings)
         ModelSetting(state, "聊天模型", library.defaultModel, Panel.Model)
-        ModelSetting(state, "记忆压缩模型", library.summaryModel, Panel.SummaryModel)
-        ModelSetting(state, "记忆整理模型", library.organizationModel, Panel.OrganizationModel)
+        TaskModels(state, TaskModel.Fast)
+        TaskModels(state, TaskModel.Decision)
         ImageServiceLink(state)
         SettingsLink("输入预测", if (library.predictReply || library.predictSuffix) "已启用" else "未启用") {
             state.panel = Panel.Prediction
@@ -494,9 +495,51 @@ private fun ModelSetting(state: AppState, label: String, id: String?, panel: Pan
 }
 
 @Composable
+private fun TaskModels(state: AppState, group: TaskModel) {
+    val library = state.library
+    var open by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf<TaskModel?>(null) }
+    fun follow(task: TaskModel) = when (task) {
+        TaskModel.Fast -> "跟随聊天模型"
+        TaskModel.Decision -> "使用 LLM"
+        else -> "跟随全局"
+    }
+    fun value(task: TaskModel) = library.name(library.models[task.slot]) ?: follow(task)
+    SettingsLink(group.label, value(group)) { open = true }
+    val task = picking
+    if (task != null) CardSheet(task.label, { picking = null }) {
+        val id = library.models[task.slot]
+        PanelRow(AppIcons.Document, follow(task), selected = id == null) {
+            state.selectTaskModel(task.slot, null)
+            picking = null
+        }
+        ConfiguredModels(library, id, accepts = { library.supportsTask(task.slot, it.id) }) { _, model ->
+            state.selectTaskModel(task.slot, model.id)
+            picking = null
+        }
+    } else if (open) CardSheet(group.label, { open = false }) {
+        SettingsLink("默认模型", value(group)) { picking = group }
+        GroupDivider()
+        if (group == TaskModel.Fast) {
+            SettingsLink("记忆压缩", library.name(library.summaryModel) ?: "跟随全局") {
+                open = false
+                state.panel = Panel.SummaryModel
+            }
+            SettingsLink("记忆整理", library.name(library.organizationModel) ?: "跟随全局") {
+                open = false
+                state.panel = Panel.OrganizationModel
+            }
+        }
+        for (entry in TaskModel.entries.filter { it.judge == group.judge && it != group }) {
+            SettingsLink(entry.label, value(entry)) { picking = entry }
+        }
+    }
+}
+
+@Composable
 private fun ModelValue(library: LibraryData, id: String?, isChat: Boolean) {
     if (id == null) {
-        Text(if (isChat) "尚未配置" else "跟随聊天模型", color = Muted, fontSize = ValueTextSize)
+        Text(if (isChat) "尚未配置" else "跟随快速模型", color = Muted, fontSize = ValueTextSize)
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

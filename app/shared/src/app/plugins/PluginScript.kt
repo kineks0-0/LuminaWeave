@@ -31,11 +31,12 @@ internal suspend fun PluginPackage.runScript(
                     log: outputLog("INFO"), info: outputLog("INFO"), debug: outputLog("DEBUG"),
                     warn: outputLog("WARN"), error: outputLog("ERROR")
                 }
-                let edited, session, activate, render, compose, result, pages, replyCompleted, imageResult
+                let edited, session, activate, render, compose, result, pages, replyCompleted, imageResult, decisionResult
                 globalThis.host = {
                     hasPermission: name => hasPluginPermission(name),
                     onMessageEdited(fn) { edited = fn },
                     onReplyCompleted(fn) { replyCompleted = fn },
+                    onDecisionResult(fn) { decisionResult = fn },
                     onImageResult(fn) { imageResult = fn },
                     onSession(fn) { session = fn },
                     onActivate(fn) { activate = fn },

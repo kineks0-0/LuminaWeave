@@ -2,7 +2,7 @@ package io.github.kineks0_0.luminaweave.domain.worldbook
 
 internal enum class EntryIssue(val label: String, val page: Int) {
     Title("请填写条目名称", 0), Body("请填写条目正文", 0),
-    Keys("请填写主关键词", 1), Pattern("请修正主关键词正则", 1),
+    AI("请填写 AI 触发条件", 1), Keys("请填写主关键词", 1), Pattern("请修正主关键词正则", 1),
     Secondary("请修正附加关键词正则", 1), Scan("请检查扫描深度", 1),
     Probability("请填写 0 至 100 的触发概率", 1), Delay("请填写延迟轮数", 1),
     Sticky("请填写持续轮数", 1), Cooldown("请填写冷却轮数", 1), Weight("请填写组内权重", 1),
@@ -30,7 +30,8 @@ internal data class EntryDraft(
         when {
             title.isEmpty() -> EntryIssue.Title
             text.isBlank() -> EntryIssue.Body
-            enabled && unsupported == null && !constant && keys.isEmpty() -> EntryIssue.Keys
+            enabled && unsupported == null && !constant && rules.aiCondition?.isBlank() == true -> EntryIssue.AI
+            enabled && unsupported == null && !constant && rules.aiCondition == null && keys.isEmpty() -> EntryIssue.Keys
             enabled && unsupported == null && invalidKey != null ->
                 if (invalidKey in keys) EntryIssue.Pattern else EntryIssue.Secondary
             !constant && depth.isNotEmpty() && scanDepth == null -> EntryIssue.Scan

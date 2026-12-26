@@ -51,7 +51,7 @@ internal fun rememberPrediction(
     // 恢复脚本时后台正在解析同一份预设，首帧读取会等待它完成。
     if (!ready) return remember { ComposerPrediction() }
     val library = chat.library
-    val model = library.predictionModel ?: library.models[chat.id] ?: return remember { ComposerPrediction() }
+    val model = library.fastId(chat.id, library.predictionModel) ?: return remember { ComposerPrediction() }
     val empty = field.text.isEmpty()
     val timing = library.predictionTiming
     val preset = chat.preset

@@ -176,17 +176,25 @@ internal fun EntryEditor(
                             LockedSwitch(entry.enabled)
                         }
                     } else SwitchRow("启用条目", entry.enabled) { entry = entry.copy(enabled = it) }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val ai = entry.rules.aiCondition
+                    FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("触发方式", Modifier.weight(1f))
                         FilterChip(entry.constant && entry.unsupported == null, {
-                            entry = entry.copy(constant = true, unsupported = null)
+                            entry = entry.copy(constant = true, unsupported = null, rules = entry.rules.copy(aiCondition = null))
                         }, { Text("常驻") }, enabled = entry.canChangeTrigger)
-                        FilterChip(!entry.constant && entry.unsupported == null, {
-                            entry = entry.copy(constant = false, unsupported = null)
+                        FilterChip(!entry.constant && ai == null && entry.unsupported == null, {
+                            entry = entry.copy(constant = false, unsupported = null, rules = entry.rules.copy(aiCondition = null))
                         }, { Text("关键词") }, enabled = entry.canChangeTrigger)
+                        FilterChip(!entry.constant && ai != null && entry.unsupported == null, {
+                            entry = entry.copy(constant = false, unsupported = null, rules = entry.rules.copy(aiCondition = ai.orEmpty()))
+                        }, { Text("AI 条件") }, enabled = entry.canChangeTrigger)
                     }
                     if (!entry.constant && entry.unsupported == null) {
-                        KeyField("主关键词", entry.keys, keyword, { keyword = it },
+                        if (ai != null) AppTextField(ai, {
+                            entry = entry.copy(rules = entry.rules.copy(aiCondition = it))
+                        }, Modifier.fillMaxWidth().focusRequester(focus.getValue(EntryIssue.AI)),
+                            label = { Text("触发条件") }, placeholder = { Text("主角已进入王城，仅提及时不触发") }, minLines = 2)
+                        KeyField(if (ai == null) "主关键词" else "前置关键词（可选）", entry.keys, keyword, { keyword = it },
                             Modifier.focusRequester(focus.getValue(EntryIssue.Keys)).focusRequester(focus.getValue(EntryIssue.Pattern))) {
                             entry = entry.copy(keys = it)
                         }

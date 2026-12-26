@@ -1,7 +1,7 @@
 /** LuminaWeave SDK 1。用于编辑器提示，运行时由 QuickJS 提供 host。 */
 declare namespace Lumina {
   type Permission = "message.edited" | "message.read" | "extension.write" | "role.list"
-    | "draft.fill" | "prompt.compose" | "model.request" | "reply.completed" | "image.generate"
+    | "draft.fill" | "prompt.compose" | "model.request" | "model.decide" | "reply.completed" | "image.generate"
   type Slot = "home" | "reply" | "chat"
   type Reason = "activate" | "open" | "manual"
   type Awaitable<T> = T | Promise<T>
@@ -98,7 +98,24 @@ declare namespace Lumina {
     imageId?: string
     error?: string
   }
+  type DecisionQuestion = { instructions: string } & (
+    | { type: "noul" }
+    | { type: "choice"; criteria: Record<string, string> }
+    | { type: "score"; criteria: string[] }
+  )
+  interface DecisionTask {
+    mode?: "auto" | "decision" | "llm"
+    state: unknown
+    questions: Record<string, DecisionQuestion>
+  }
+  type DecisionResult = { taskId: string; messageId: number } & (
+    | { source: "decision" | "llm"; answers: Record<string, boolean | string | number>; probabilities: Record<string, number> }
+    | { error: string }
+  )
   interface Host {
+    /** 在 onReplyCompleted 中提交，立即返回任务 ID。 */
+    decide(task: DecisionTask): string
+    onDecisionResult(fn: (result: DecisionResult) => Awaitable<void | { title: string }>): void
     onReplyCompleted(fn: (reply: CompletedReply) => Awaitable<void>): void
     /** 在回复完成回调内提交任务。仅可使用本次事件提供的图片引用。 */
     generateImage(request: { prompt: string; referenceIds?: string[]; sourceImageId?: string }): string

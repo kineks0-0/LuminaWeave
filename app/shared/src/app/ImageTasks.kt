@@ -139,7 +139,7 @@ internal class ImageTasks(
         val groups = art.groups
         val instructions = groups.map { it.instruction(chat.library) }
         val text = message.text
-        val model = chat.memory.chatModel
+        val model = chat.library.fastModel(chat.id, chat.library.models[TaskModel.Art.slot])
         val service = model?.let { chat.library.services[it.serviceId] }
         val preset = chat.library.preset(chat.id).id
         val key = chat.id to message.id
@@ -149,8 +149,17 @@ internal class ImageTasks(
             try {
                 val ids = if (plugin.allows(GenerateImage)) refs.indices.map { "ref:$it" } else emptyList()
                 val requests = plugin.replyImages(message.id, text, art.floor(chat.id, path), groups, ids)
-                fun active() = plugin in state.plugins.chatPlugins && state.plugins.active(plugin, chat) &&
+                fun active() = branch in chat.branches && plugin in state.plugins.chatPlugins && state.plugins.active(plugin, chat) &&
                     branch.messages.lastOrNull { it.id == message.id }?.contentRevision == message.contentRevision
+                for ((id, task) in requests.decisions) {
+                    if (!active() || !plugin.allows(RequestDecision)) return@launch
+                    val result = client.decide(chat.library, chat.id, TaskModel.Plugin, task, active = ::active)
+                    if (!active()) return@launch
+                    val title = plugin.sendDecisionResult(message.id, id, result)
+                    if (title != null && active()) {
+                        chat.saveExtension(message.id, plugin.owner, MessageExtension(message.contentRevision, title))
+                    }
+                }
                 if (!active() || !plugin.allows(GenerateImage)) return@launch
                 fun create(prompt: String, name: String, selected: List<LibraryImage>, detail: String = "",
                     task: String = artId(), hasBase: Boolean = false) {
@@ -180,8 +189,19 @@ internal class ImageTasks(
                         val instruction = checkNotNull(instructions[index]) { "请重新选择绘画提示词" }
                         val current = checkNotNull(model) { "请配置聊天模型" }
                         val provider = checkNotNull(service) { "请配置聊天服务" }
-                        val original = snapshot?.takeIf { it.scope == RequestScope(branch.id, preset, provider.endpoint, current.modelId) }
-                        val (prompts, detail) = compose(group, spec.flag("judge"), instruction, text, role, current, provider, original)
+                        val original = snapshot?.takeIf { it.scope == RequestScope(branch.id, preset, provider.endpoint, current) }
+                        val judge = spec.flag("judge")
+                        val separate = judge && chat.library.separateJudge(TaskModel.Illustration)
+                        if (separate) {
+                            val task = DecisionTask(buildJsonObject {
+                                put("角色", role.title)
+                                put("回复", text)
+                                put("绘图要求", instruction)
+                            }, buildJsonObject { put("illustrate", yesNo("根据绘图要求，本轮是否值得配图？")) })
+                            if (client.decide(chat.library, chat.id, TaskModel.Illustration, task, active = ::active)?.yes("illustrate") != true) continue
+                            if (!active()) return@launch
+                        }
+                        val (prompts, detail) = compose(group, judge && !separate, instruction, text, role, current, provider, original)
                         if (!active()) return@launch
                         target.endpoint(refs.isNotEmpty())
                         check(prompts.size <= minOf(group.count, remaining)) { "超出插图数量限制" }
@@ -204,10 +224,10 @@ internal class ImageTasks(
     suspend fun composeForChat(
         chat: Conversation, message: ChatMessage?, group: ArtGroup, text: String
     ): Pair<List<String>, String> {
-        val model = checkNotNull(chat.memory.chatModel) { "请配置聊天模型" }
+        val model = checkNotNull(chat.library.fastModel(chat.id, chat.library.models[TaskModel.Art.slot])) { "请配置聊天模型" }
         val service = checkNotNull(chat.library.services[model.serviceId]) { "请配置聊天服务" }
         val instruction = checkNotNull(group.instruction(chat.library)) { "请重新选择绘画提示词" }
-        val scope = RequestScope(chat.active.id, chat.library.preset(chat.id).id, service.endpoint, model.modelId)
+        val scope = RequestScope(chat.active.id, chat.library.preset(chat.id).id, service.endpoint, model)
         val turn = message ?: chat.messages.lastOrNull()?.takeUnless { it.fromUser || it.hiddenFromPrompt }
         val snapshot = chat.lastRequest?.takeIf { turn != null && !turn.fromUser && it.node == turn.parentId && it.scope == scope }
         val task = if (message == null) "$instruction\n背景画面要求：$text" else instruction

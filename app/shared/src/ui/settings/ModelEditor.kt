@@ -39,7 +39,7 @@ internal fun ModelEditor(
     val initial = model?.takeIf { id == it.modelId }
     val info = remember(id, source.options) { source.options.details(id, initial?.modalities) }
     var editedTypes by remember(id) { mutableStateOf(initial?.modalities) }
-    val types = if (source.options.imagesOnly) info.modalities else editedTypes ?: info.modalities
+    val types = if (source.options.imagesOnly || source.options.decisionsOnly) info.modalities else editedTypes ?: info.modalities
     var capacity by remember(id) { mutableStateOf(initial?.capacity?.toString()) }
     var output by remember(id) { mutableStateOf(initial?.takeIf { draft.edited }?.maxOutput?.toString()) }
     var useLatest by remember(id) { mutableStateOf(false) }
@@ -79,9 +79,9 @@ internal fun ModelEditor(
     AppTextField(displayName, { displayName = it }, Modifier.fillMaxWidth(), singleLine = true,
         label = { Text("显示名称（可选）") }, placeholder = { Text("默认使用模型 ID") })
 
-    if (!source.options.imagesOnly) {
+    if (!source.options.imagesOnly && !source.options.decisionsOnly) {
         ModalityRow("输入", types.input) { editedTypes = types.copy(input = it) }
-        ModalityRow("输出", types.output) { editedTypes = types.copy(output = it) }
+        ModalityRow("输出", types.output, output = true) { editedTypes = types.copy(output = it) }
     }
     if (types.draw && !source.options.imagesOnly) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text("生图接口", style = RowTextStyle)
@@ -125,13 +125,15 @@ internal fun ModelEditor(
 }
 
 @Composable
-private fun ModalityRow(label: String, selected: Set<Modality>, update: (Set<Modality>) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun ModalityRow(label: String, selected: Set<Modality>, output: Boolean = false, update: (Set<Modality>) -> Unit) {
+    FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, Modifier.weight(1f), style = RowTextStyle)
         for (type in Modality.entries) {
+            if (!output && type == Modality.Decisions) continue
             val checked = type in selected
             FilterChip(checked, {
-                if (!checked) update(selected + type)
+                if (!checked && (type == Modality.Decisions || Modality.Decisions in selected)) update(setOf(type))
+                else if (!checked) update(selected + type)
                 else if (selected.size > 1) update(selected - type)
             }, label = { Text(type.label) })
         }

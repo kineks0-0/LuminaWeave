@@ -55,7 +55,7 @@ internal fun ReplyFormatPage(state: AppState, preset: PromptPreset, back: () -> 
                         "随摘要生成" else value.label, selected == value) { storage.put("mode:${preset.id}", value.name) }
                 }
                 val judge = timing == Timing.Decide && mode == OutputMode.Main
-                if (judge) SwitchRow("主模型仅判断，另行提取", storage.get("judge:${preset.id}") == "true") {
+                if (judge) SwitchRow("先判断，再单独提取", storage.get("judge:${preset.id}") == "true") {
                     storage.put("judge:${preset.id}", it.toString())
                 }
                 if (selected == OutputMode.Independent || judge && storage.get("judge:${preset.id}") == "true") {
@@ -74,19 +74,23 @@ internal fun ReplyFormatPage(state: AppState, preset: PromptPreset, back: () -> 
 }
 
 @Composable
-internal fun IndependentModel(state: AppState, storage: PluginStorage, preset: String) {
+internal fun IndependentModel(
+    state: AppState, storage: PluginStorage, preset: String, title: String = "独立模型",
+    hint: String = "独立请求可能产生额外费用"
+) {
     var picking by remember { mutableStateOf(false) }
     val key = "model:$preset"
     val model = storage.get(key).orEmpty()
-    val label = if (model.isBlank()) "当前聊天模型" else state.library.name(model) ?: "请重新选择"
-    PanelRow(AppIcons.Sliders, "独立模型", label) { picking = true }
-    Text("独立请求可能产生额外费用", style = NoteTextStyle)
-    if (picking) CardSheet("独立模型", { picking = false }) {
-        PanelRow(AppIcons.Document, "当前聊天模型", selected = model.isBlank()) {
+    val follow = if (preset == "judge") "跟随全局" else "跟随快速模型"
+    val label = if (model.isBlank()) follow else state.library.name(model) ?: "请重新选择"
+    PanelRow(AppIcons.Sliders, title, label) { picking = true }
+    Text(hint, style = NoteTextStyle)
+    if (picking) CardSheet(title, { picking = false }) {
+        PanelRow(AppIcons.Document, follow, selected = model.isBlank()) {
             storage.put(key, "")
             picking = false
         }
-        ConfiguredModels(state.library, model) { _, config ->
+        ConfiguredModels(state.library, model, accepts = { it.modalities.chat || (preset == "judge" && it.modalities.decisions) }) { _, config ->
             storage.put(key, config.id)
             picking = false
         }

@@ -20,7 +20,7 @@ internal fun MemoryModelPicker(
     state: AppState, title: String, selected: String?, back: (() -> Unit)? = null, select: (String?) -> Unit
 ) {
     PanelTitle(title, back)
-    PanelRow(AppIcons.HardDrive, "跟随聊天模型", selected = selected == null) { select(null) }
+    PanelRow(AppIcons.HardDrive, "跟随快速模型", selected = selected == null) { select(null) }
     ConfiguredModels(state.library, selected) { _, model -> select(model.id) }
 }
 

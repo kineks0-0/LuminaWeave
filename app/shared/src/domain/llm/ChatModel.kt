@@ -1,7 +1,7 @@
 package io.github.kineks0_0.luminaweave.domain.llm
 
 internal enum class Modality(val label: String) {
-    Text("文本"), Image("图片"), Audio("音频");
+    Text("文本"), Image("图片"), Audio("音频"), Decisions("判别");
 
     companion object {
         fun parse(values: Iterable<String>) = entries.filterTo(linkedSetOf()) { it.name.lowercase() in values }
@@ -14,6 +14,7 @@ internal data class Modalities(
     val output: Set<Modality> = setOf(Modality.Text)
 ) {
     val chat get() = Modality.Text in input && Modality.Text in output
+    val decisions get() = Modality.Text in input && Modality.Decisions in output
     val draw get() = Modality.Text in input && Modality.Image in output
     val edit get() = Modality.Image in input && Modality.Image in output
     fun supportsImage(withImages: Boolean? = null) = when (withImages) {

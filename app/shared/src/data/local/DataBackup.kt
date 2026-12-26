@@ -7,6 +7,7 @@ import androidx.sqlite.SQLiteStatement
 import io.github.kineks0_0.luminaweave.StartupTimer
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
+import io.github.kineks0_0.luminaweave.domain.library.TaskModel
 import io.github.kineks0_0.luminaweave.domain.library.WallpaperStyle
 import io.github.kineks0_0.luminaweave.domain.plugin.ArtPluginId
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
@@ -413,7 +414,7 @@ private class BackupMerge(
                             stmt.bindInt(index, chats.getValue(row.text(key).toInt()))
                         key == "chat" && table in bindings -> {
                             val slot = row.text(key).toInt()
-                            require(slot == 0 || table == "model_use" && slot in -4..-1)
+                            require(slot == 0 || table == "model_use" && (slot in -4..-1 || TaskModel.from(slot) != null))
                             stmt.bindInt(index, slot)
                         }
                         table == "model_config" && key in setOf("tokenizer", "modalities") && key !in row -> stmt.bindNull(index)

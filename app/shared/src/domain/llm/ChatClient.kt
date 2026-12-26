@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.domain.llm
 
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import kotlinx.serialization.json.JsonObject
 
 internal enum class MvuFormat(val label: String) {
     Text("聊天消息"), Tool("工具调用"), Json("格式化输出"), V4("格式化输出（v4 兼容）")
@@ -10,6 +11,9 @@ internal interface ChatClient {
     fun withDiagnostics(report: (RequestTrace) -> Unit): ChatClient = this
 
     suspend fun models(service: ChatService): List<ListedModel>
+
+    suspend fun decisions(service: ChatService, model: ChatModel, task: DecisionTask): JsonObject =
+        throw ChatFailure("不支持判断请求")
 
     suspend fun mvu(service: ChatService, model: ChatModel, parts: List<PromptPart>, format: MvuFormat): String {
         val output = StringBuilder()

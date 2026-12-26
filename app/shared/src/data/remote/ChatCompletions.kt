@@ -31,6 +31,11 @@ import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.domain.llm.withoutImagePath
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
+import io.github.kineks0_0.luminaweave.domain.llm.DecisionProvider
+import io.github.kineks0_0.luminaweave.domain.llm.DecisionTask
+import io.ktor.client.request.*
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.*
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.*
@@ -143,9 +148,46 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
         )
     }
 
+    override suspend fun decisions(service: ChatService, model: ChatModel, task: DecisionTask): JsonObject {
+        val google = service.protocol == ServiceProtocol.GeminiDecision
+        val endpoint = if (service.protocol.decisionOnly) service.endpoint else "${service.url}/decisions"
+        val body = buildJsonObject {
+            put("model", model.modelId)
+            if (google) put("input", task.state.toString()) else put("state", task.state)
+            put("questions", task.questions)
+        }.toString()
+        return transport().use { client ->
+            val response = client.post(endpoint) {
+                contentType(ContentType.Application.Json)
+                if (google) header("x-goog-api-key", service.key)
+                else if (service.key.isNotBlank()) bearerAuth(service.key)
+                setBody(body)
+            }
+            val raw = response.bodyAsText()
+            report?.invoke(RequestTrace(buildJsonObject {
+                put("model", model.modelId)
+                put("status", response.status.value)
+            }.toString(), body, raw))
+            if (!response.status.isSuccess()) throw ChatFailure("判断请求失败 (${response.status.value})")
+            Json.parseToJsonElement(raw).jsonObject.getValue("answers").jsonObject
+        }
+    }
+
     override suspend fun models(service: ChatService): List<ListedModel> = withContext(Dispatchers.IO) {
+        val provider = DecisionProvider.entries.find { it.url == service.url && it.protocol == service.protocol }
+        if (provider != null && provider.ids.isNotEmpty()) return@withContext provider.ids.map {
+            ListedModel(it, output = setOf(Modality.Decisions))
+        }
         try {
             val (body, imageList) = transport().use { client ->
+                if (provider == DecisionProvider.OpenRouter) {
+                    val response = client.get("${service.url}/models") {
+                        parameter("output_modalities", "decisions")
+                        if (service.key.isNotBlank()) bearerAuth(service.key)
+                    }
+                    if (!response.status.isSuccess()) throw ChatFailure("获取判别模型失败 (${response.status.value})")
+                    return@use response.bodyAsText() to false
+                }
                 client.koogClient(service).use fetch@{ api ->
                     if (service.protocol == ServiceProtocol.Images) {
                         try {

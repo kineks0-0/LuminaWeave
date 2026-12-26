@@ -62,7 +62,8 @@ internal data class EntryRules(
     val weight: Int = 100,
     val priority: Boolean = false,
     val outlet: String = "",
-    val originalIndex: Int? = null
+    val originalIndex: Int? = null,
+    val aiCondition: String? = null
 )
 
 internal data class WorldEntry(
@@ -97,6 +98,7 @@ internal data class WorldEntry(
     val trigger get() = when {
         unsupported != null -> unsupported
         constant -> "常驻"
+        rules.aiCondition != null -> "AI 条件 · ${rules.aiCondition}"
         keys.isEmpty() -> "关键词"
         else -> buildString {
             append(when {

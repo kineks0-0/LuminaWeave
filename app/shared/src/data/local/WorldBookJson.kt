@@ -46,11 +46,13 @@ internal fun JsonObject.entryRules(index: Int? = null): EntryRules {
         preventRecursion = flag("preventRecursion", "prevent_recursion"),
         group = field("group"), weight = int("groupWeight", "group_weight", default = 100),
         priority = flag("groupOverride", "group_override"), outlet = field("outletName", "outlet_name"),
+        aiCondition = field("lumina_ai_condition").takeIf { it.isNotBlank() || "lumina_ai_condition" in this },
         originalIndex = index ?: field("originalIndex").toIntOrNull()
     )
 }
 
 internal fun EntryRules.json() = buildJsonObject {
+    aiCondition?.let { put("lumina_ai_condition", it) }
     regex?.let { put("use_regex", it) }
     put("matchWholeWords", whole)
     put("depth", depth)
@@ -101,7 +103,8 @@ internal fun JsonObject.toWorldEntry(index: Int): WorldEntry {
         entry.invalidKey != null -> "无效的正则：${entry.invalidKey}"
         secondary.isNotEmpty() && condition == null -> "暂不支持附加条件：$logic"
         !constant && rawDepth.isNotBlank() && depth == null -> "扫描深度无效：$rawDepth"
-        !constant && keys.isEmpty() -> "缺少关键词"
+        !constant && entry.rules.aiCondition?.isBlank() == true -> "缺少 AI 条件"
+        !constant && keys.isEmpty() && entry.rules.aiCondition == null -> "缺少关键词"
         position == BookPosition.Outlet && entry.rules.outlet.isBlank() -> "缺少插槽名称"
         else -> null
     }

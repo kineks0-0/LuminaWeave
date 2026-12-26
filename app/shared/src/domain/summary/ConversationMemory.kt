@@ -26,7 +26,7 @@ internal class ConversationMemory(
 ) {
     private val library = chat.library
     val chatModel get() = library.textModel(library.models[chat.id])
-    val model get() = library.textModel(library.summaryModel) ?: chatModel
+    val model get() = library.fastModel(chat.id, library.summaryModel)
 
     fun compress(
         scope: CoroutineScope, branch: Branch, at: Int, covered: Int, base: MemorySummary?,
@@ -49,7 +49,7 @@ internal class ConversationMemory(
             val message = source[index]
             if (story == null) message else message.copy(text = story.prompt(message))
         }
-        val scopeKey = RequestScope(branch.id, preset.id, service.endpoint, config.modelId)
+        val scopeKey = RequestScope(branch.id, preset.id, service.endpoint, config)
         val snapshot = chat.lastRequest?.takeIf { settings.useSnapshot && it.scope == scopeKey }
             ?.forCompression(path, base, covered, render = { story?.prompt(it) ?: it.text }) {
                 chat.promptPlan(path.take(covered), "", branch).compose().parts

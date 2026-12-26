@@ -88,6 +88,18 @@ ZIP 根目录只放 `manifest.json` 和清单声明的 JavaScript 文件。安�
 | `prompt.scanAfterRegex` | 在会话中启用并声明 `prompt.compose` 后，主聊天世界书按提示词正则处理后的消息扫描。无需声明界面或读取正文，局部书目仍使用原文。 | `"prompt": {"scanAfterRegex": true}` |
 | `onCompose`、`onResult` | 用 `requests` 声明按钮。`prompt.compose` 允许组合，派生另需 `message.read`，显式发送另需 `model.request`。结果回调只接收入口 ID 与本次回答。 | [港城地图](harbor-map/main.js) |
 
+### 判断任务
+
+会话插件声明 `reply.completed` 和 `model.decide` 后，可在 `onReplyCompleted` 中用 `host.decide` 提交任务。启用后可自动发送并计费，读取正文另需 `message.read`。安装试运行只检查任务，不发送请求。
+
+`mode` 默认 `auto`，优先判别模型，必要时在总时限内最多转交一次 LLM。也可指定 `decision` 或 `llm`。只在 `state` 中提供任务所需的数据。自动降级可能将内容交给两家服务。
+
+`questions` 按问题 ID 组织。每题包含 `instructions` 和 `type`。是非题 `noul` 返回布尔值，单选题 `choice` 的 `criteria` 将选项键映射到说明，返回选中的键。评分题 `score` 的 `criteria` 是从低到高的 2 至 10 个等级说明，结果从 0 开始，可为小数。
+
+[抵达王城示例](arrival/main.js)在每次回复后判断一行人是否已经进城。完整的权限声明见 [manifest.json](arrival/manifest.json)。
+
+`host.decide` 返回任务 ID。结果回调在新的脚本环境执行，通过 `taskId` 和 `messageId` 关联请求。成功时返回实际来源 `source` 和 `answers`，判别模型的肯定概率见 `probabilities`。示例保存标题需要 `extension.write`，会更新该插件在本条消息上的扩展。
+
 ### 回复配图
 
 会话插件声明 `reply.completed` 订阅正常完成的回复，声明 `image.generate` 后可以提交生图任务。读取回复正文另需 `message.read`。每次生图可能计费，请在能力声明中写清触发条件和次数。单个插件每次回复最多提交 8 张，所有插件共用 16 张的回复额度。
@@ -123,6 +135,7 @@ host.onImageResult(({ taskId, error }) => {
 | [剧情时间线](timeline/) | 监听消息编辑，提取首行并保存标题。 |
 | [会话时间线](timeline-session/) | 在启用或手动刷新时补齐待更新的标题。 |
 | [Kotlin/JS 时间线](timeline-kotlin/) | 用 Kotlin 声明宿主接口。打包前需将源码编译为 `main.js`。 |
+| [抵达王城](arrival/) | 在回复完成后异步判断剧情事件，命中时写入消息扩展。 |
 | [港城地图](harbor-map/) | 通过局部世界书对比独立请求与派生请求。 |
 | [角色书架 · Kotlin](../plugins/role-shelf/src/RoleShelf.kt) | 用角色列表构建首页，点击封面打开角色。 |
 | [剧情阅读 · Kotlin](../plugins/galgame/src/Galgame.kt) | 组合提示词、结构化回复与交互按钮。 |

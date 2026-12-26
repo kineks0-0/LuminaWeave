@@ -11,6 +11,7 @@ internal const val EditEvents = "message.edited"
 internal const val ReadMessage = "message.read"
 internal const val WriteExtension = "extension.write"
 internal const val ComposePrompt = "prompt.compose"
+internal const val RequestDecision = "model.decide"
 internal const val RequestModel = "model.request"
 
 internal const val ArtPluginId = "luminaweave.illustration"
@@ -29,6 +30,7 @@ internal val PluginPermissions = mapOf(
     TavernSend to "点击酒馆按钮发送消息或请求生成",
     FillDraft to "点击选项填入草稿",
     ComposePrompt to "编排提示词",
+    RequestDecision to "自动请求判别模型或 LLM（可能产生费用）",
     RequestModel to "单独请求聊天模型"
 )
 
