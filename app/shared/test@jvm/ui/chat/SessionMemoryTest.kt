@@ -31,7 +31,9 @@ class SessionMemoryTest {
             onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?, onReasoning: ((String) -> Unit)?): Int? {
             requests.add(parts)
             onSent()
-            onText("修订后的东码头记忆 ${requests.size}")
+            if (parts.last().text.startsWith("仅分析")) {
+                onText("""<lw-plugin id="luminaweave.memory">{"operations":[{"op":"add","content":"在钟楼碰面"}]}</lw-plugin>""")
+            } else onText("修订后的东码头记忆 ${requests.size}")
             return null
         }
     }
@@ -137,6 +139,36 @@ class SessionMemoryTest {
             assertNotNull(scene.find("修订后的东码头记忆 1"))
             assertNotNull(scene.find("旧版"))
             assertEquals(2, requests.size)
+        }
+    }
+
+    @Test fun manualExtractionConfirmsTheSelectedRangeOnANarrowScreen() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        chat.select(chat.active, 115)
+        ImageComposeScene(320, 700) {
+            LuminaTheme(true) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            scene.click("长期记忆")
+            scene.click("立即提取")
+            fun fields() = scene.nodes().filter { SemanticsActions.SetText in it.config }
+                .map { it.config[SemanticsProperties.EditableText].text }
+            assertEquals(listOf("106", "115"), fields())
+            scene.setText(0, "109")
+            scene.setText(1, "116")
+            assertTrue(SemanticsProperties.Disabled in assertNotNull(scene.find("开始提取")).config)
+            assertTrue(requests.isEmpty())
+            scene.setText(1, "111")
+            scene.click("开始提取")
+            withTimeout(5000) { while (chat.active.extractionStatus?.startsWith("已更新长期记忆") != true) delay(10) }
+            scene.settle()
+            assertNotNull(scene.find("在钟楼碰面"))
+            assertNotNull(scene.find("来源 · 第 109–111 条"))
+            assertEquals(listOf("对话 109", "改到周日。", "对话 111"),
+                requests.single().filter { it.role != "system" }.map { it.text })
+            scene.click("立即提取")
+            assertEquals(listOf("112", "115"), fields())
         }
     }
 

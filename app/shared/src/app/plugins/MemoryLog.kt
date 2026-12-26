@@ -133,7 +133,7 @@ internal class MemoryLog(
         if (changes.isEmpty() && progress == null) return@withLock true
         val time = Clock.System.now().toEpochMilliseconds()
         var index = operations.lastOrNull()?.sequence ?: 0
-        val prior = replay(path)
+        val prior = if (changes.isEmpty()) null else replay(path)
         val current = prior?.read(mapped).orEmpty().associateTo(mutableMapOf()) { it.fact.id to it.fact }
         // 在整批操作开始前排除提取期间被修改或遗忘的条目，同一批内可以继续更新和引用。
         if (expected != null) current.values.retainAll(expected.toSet())

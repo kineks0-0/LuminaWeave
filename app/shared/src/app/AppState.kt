@@ -15,6 +15,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.MvuAnalysis
 import io.github.kineks0_0.luminaweave.domain.prompt.RequestSnapshot
 import io.github.kineks0_0.luminaweave.app.plugins.PluginPreview
 import io.github.kineks0_0.luminaweave.app.plugins.executeRequest
+import io.github.kineks0_0.luminaweave.app.plugins.extractMemory
 import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
 import io.github.kineks0_0.luminaweave.data.remote.OpenAIChatClient
@@ -1176,6 +1177,11 @@ internal class AppState(
     fun showMemory(message: Int? = null) {
         memoryMessage = message
         panel = Panel.Memory
+    }
+
+    fun extractMemory(range: IntRange) {
+        val chat = current
+        viewModelScope.launch { plugins.native.extractMemory(chat, range, client) }
     }
 
     fun recompress(plan: RecompressionPlan) {

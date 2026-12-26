@@ -87,6 +87,9 @@ internal class NativeHost(
         else -> plugin.id in plugins.enabledNative(chat)
     }
 
+    fun outputModel(chat: Conversation, plugin: OutputPlugin, preset: String = chat.preset.id) =
+        chat.library.fastModel(chat.id, storage(plugin.id).get("model:$preset")?.ifEmpty { null })
+
     override fun lookup(chat: Conversation, branch: Branch, path: List<ChatMessage>, terms: Set<String>, turn: String): List<Fact> {
         val memory = provider(chat) ?: return emptyList()
         val available = log(chat).available(chat.messageContext(path, branch, turn))
@@ -128,8 +131,7 @@ internal class NativeHost(
                 if (summary != (timing == Timing.Summary)) continue
                 val independent = timing == Timing.Turn || timing == Timing.Periodic || mode == OutputMode.Independent
                 val decision = !independent && timing == Timing.Decide && config.get("judge:$preset") == "true"
-                val modelId = config.get("model:$preset").orEmpty()
-                val model = chat.library.fastModel(chat.id, modelId.ifEmpty { null })
+                val model = outputModel(chat, plugin, preset)
                 val service = model?.let { chat.library.services[it.serviceId] }
                 for (field in plugin.fields(session(plugin, chat, branch, path), query)) {
                     add(FieldRequest(plugin, field, if (independent) OutputMode.Independent else mode,
@@ -153,6 +155,24 @@ internal class NativeHost(
             val value = runCatching { plugin.receive(request.field, data) }.getOrNull() ?: continue
             put("plugin:${request.id}", MessageExtension(revision, value.toString()))
         }
+    }
+
+    internal suspend fun saveMemory(
+        chat: Conversation, context: MessageContext, request: FieldRequest, range: IntRange, value: JsonObject
+    ) {
+        val plugin = request.plugin as MemoryPlugin
+        val visible = request.facts.mapTo(mutableSetOf()) { it.id }
+        val changes = plugin.changes(value, visible).filter { it.id == null || it.id in visible }
+        val source = context.path[range.last]
+        val key = if (request.timing == Timing.Periodic) batchKey(chat.preset.id, source, request.field.key)
+            else extractionKey(source)
+        val versions = storage(plugin.id, chat.id).checkedVersions(key, context.path, range)
+        val progress = NativeRow(chat.id, plugin.id, key, versions)
+        if (!log(chat).append(context.path.subList(0, range.last + 1), changes, progress, context.source(range),
+                request.facts, mapped = chat.role.inventoryPath.isNotEmpty())) {
+            throw ChatFailure("长期记忆保存失败，请检查本地存储")
+        }
+        values[Triple(chat.id, plugin.id, key)] = progress.value
     }
 
     override fun completed(chat: Conversation, branch: Branch, path: List<ChatMessage>, plan: ReplyOutput,
@@ -180,11 +200,6 @@ internal class NativeHost(
             (request.plugin !is MemoryPlugin || request.timing == timing(request.plugin.id, preset)) &&
             (!request.decision || storage(request.plugin.id).get("judge:$preset") == "true")
 
-        fun batchKey(request: FieldRequest, message: ChatMessage): String {
-            val suffix = request.field.key.takeIf { it.isNotEmpty() }?.let { "/$it" }.orEmpty()
-            return "batch:$preset:${message.id}$suffix"
-        }
-
         val context by lazy { chat.messageContext(path, branch) }
         suspend fun deliver(request: FieldRequest, range: IntRange, data: JsonObject): Boolean {
             if (!valid(request, range)) return false
@@ -192,18 +207,13 @@ internal class NativeHost(
             val source = path[range.last]
             val value = runCatching { plugin.receive(request.field, data) }.getOrNull() ?: return false
             if (plugin is MemoryPlugin) {
-                val visible = request.facts.mapTo(mutableSetOf()) { it.id }
-                val changes = plugin.changes(value, visible).filter { it.id == null || it.id in visible }
-                val progress = if (request.timing == Timing.Periodic)
-                    NativeRow(chat.id, plugin.id, batchKey(request, source), source.contentRevision.toString()) else null
-                val evidence = context.source(range)
-                if (!log(chat).append(path.subList(0, range.last + 1), changes, progress, evidence, request.facts,
-                        mapped = chat.role.inventoryPath.isNotEmpty())) {
-                    if (chat.active == branch) chat.notice = "长期记忆保存失败，请检查本地存储"
-                    return false
+                return try {
+                    saveMemory(chat, context, request, range, value)
+                    true
+                } catch (e: ChatFailure) {
+                    if (chat.active == branch) chat.notice = e.hint
+                    false
                 }
-                if (progress != null) values[Triple(chat.id, plugin.id, progress.name)] = progress.value
-                return true
             }
             return chat.saveExtension(source.id, "plugin:${request.id}", MessageExtension(source.contentRevision, value.toString()))
         }
@@ -234,8 +244,16 @@ internal class NativeHost(
                     })
                     val range = (path.size - 2).coerceAtLeast(0)..path.lastIndex
                     val result = client.decide(chat.library, chat.id, TaskModel.Memory, task) { valid(request, range) }
-                    if (result?.yes("extract") != true || !valid(request, range)) continue
-                } else if (request.decision && block?.get("extract") != JsonPrimitive(true)) continue
+                    if (result == null || !valid(request, range)) continue
+                    if (!result.yes("extract")) {
+                        storage(request.plugin.id, chat.id).markChecked(path, range)
+                        continue
+                    }
+                } else if (request.decision && block?.get("extract") != JsonPrimitive(true)) {
+                    if (block?.get("extract") == JsonPrimitive(false))
+                        storage(request.plugin.id, chat.id).markChecked(path, (path.size - 2).coerceAtLeast(0)..path.lastIndex)
+                    continue
+                }
                 val model = request.model ?: continue
                 if (request.service?.needsKey != false || chat.library.configs[model.id] != model ||
                     chat.library.services[model.serviceId] != request.service) continue
@@ -265,21 +283,17 @@ internal class NativeHost(
                 for (group in groups) {
                     val current = group.filter {
                         val request = it.request
-                        val chosen = storage(request.plugin.id).get("model:$preset").orEmpty()
-                        val config = chat.library.fastModel(chat.id, chosen.ifEmpty { null })
+                        val config = outputModel(chat, request.plugin, preset)
                         valid(request, it.range) && config == request.model && config != null &&
                             chat.library.services[config.serviceId] == request.service
                     }
                     val first = current.firstOrNull()?.request ?: continue
-                    val output = StringBuilder()
-                    try {
-                        client.forTask(first.plugin.name).stream(checkNotNull(first.service), checkNotNull(first.model), current.parts(),
-                            retries = 0, onSent = {}, onText = { output.append(it) })
+                    val result = try {
+                        client.requestBlocks(current)
                     } catch (e: ChatFailure) {
                         PluginLog.write(first.plugin.name, e.hint, "ERROR")
                         continue
                     }
-                    val result = parseBlocks(output.toString())
                     for (task in current) {
                         val data = result[task.request.id] ?: continue
                         val delivered = deliver(task.request, task.range, data)
@@ -297,7 +311,9 @@ internal class NativeHost(
                 lock.withLock {
                     if (!valid(request, path.lastIndex..path.lastIndex)) return@withLock
                     val progress = storage(plugin.id, chat.id)
-                    var start = path.indexOfLast { progress.get(batchKey(request, it)) == it.contentRevision.toString() } + 1
+                    var start = path.indexOfLast {
+                        progress.get(batchKey(preset, it, request.field.key))?.substringBefore(',') == it.contentRevision.toString()
+                    } + 1
                     if (start == 0) {
                         val base = progress.get("begin:$preset")
                         if (base == null) {
@@ -306,16 +322,21 @@ internal class NativeHost(
                         } else start = path.indexOfFirst { it.id == base.toIntOrNull() } + 1
                     }
                     val interval = storage(plugin.id).get("interval:$preset")?.toIntOrNull() ?: 10
-                    if (path.subList(start, path.size).count { !it.hiddenFromPrompt } < interval) return@withLock
+                    val checked = progress.checkedIndices(path, start)
+                    if ((start until path.size).count { it !in checked && !path[it].hiddenFromPrompt } < interval) return@withLock
                     while (start < path.size) {
-                        if (context.compact(start).isBlank()) {
+                        if (start in checked || context.compact(start).isBlank()) {
                             start++
                             continue
                         }
                         val before = path.subList(0, start)
-                        val query = (start until minOf(start + interval, path.size)).joinToString("\n") { context.compact(it) }
+                        // 手动提取过的片段不重复发送，也不跳过它之前未处理的消息。
+                        val end = checked.filter { it > start }.minOrNull() ?: path.size
+                        val query = (start until minOf(start + interval, end)).joinToString("\n") { context.compact(it) }
                         val facts = plugin.recall(session(plugin, chat, branch, before), memory.available(chat.messageContext(before, branch)), query)
-                        val batch = withContext(Dispatchers.Default) { request.copy(facts = facts).batch(context.modelPath, start) }
+                        val batch = withContext(Dispatchers.Default) {
+                            request.copy(facts = facts).batch(context.modelPath.subList(0, end), start)
+                        }
                         if (batch == null) {
                             val hint = "第 ${start + 1} 条消息超出独立模型输入上限，已跳过该条记忆提取"
                             PluginLog.write(plugin.name, hint, "WARN")

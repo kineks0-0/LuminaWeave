@@ -4,10 +4,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.plugins.*
@@ -26,6 +28,8 @@ internal fun MemoryEntries(state: AppState, visit: (Int) -> Unit) {
     val host = state.plugins.native
     val log = host.log(chat)
     val position = log.position(chat)
+    val provider = host.provider(chat)
+    var extracting by remember(chat.active, position.path) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var view by remember(chat) { mutableStateOf("") }
     var path by remember(chat) { mutableStateOf("") }
@@ -56,8 +60,14 @@ internal fun MemoryEntries(state: AppState, visit: (Int) -> Unit) {
         Box(Modifier.weight(1f)) {
             PanelRow(AppIcons.ListChecks, names.getValue(view)) { picking = true }
         }
+        if (provider != null) TextButton({ extracting = true },
+            enabled = enabled && chat.active.organizing == null && chat.active.compression?.result?.isActive != true) {
+            Text("立即提取")
+        }
         TextButton({ edit(null) }, enabled = enabled) { Text("新增") }
     }
+    if (extracting && provider != null) ExtractionSheet(state, position, enabled) { extracting = false }
+    chat.active.extractionStatus?.let { Text(it, style = NoteTextStyle) }
     if (picking) CardSheet("查看方式", { picking = false }) {
         for ((id, label) in names) PanelRow(if (id in position.schemas) AppIcons.Grid else AppIcons.ListChecks,
             label, selected = view == id) {
@@ -70,7 +80,7 @@ internal fun MemoryEntries(state: AppState, visit: (Int) -> Unit) {
         Text("对话开始后可添加记忆", style = SectionTextStyle)
         return
     }
-    if (host.provider(chat) == null) Text("可在会话插件中启用长期记忆", style = NoteTextStyle)
+    if (provider == null) Text("可在会话插件中启用长期记忆", style = NoteTextStyle)
     if (view == "/") {
         val prefix = path.takeIf { it.isNotBlank() }?.plus("/").orEmpty()
         val folders = position.entries.mapNotNull {
@@ -101,6 +111,44 @@ internal fun MemoryEntries(state: AppState, visit: (Int) -> Unit) {
     }
     form?.let { item ->
         MemoryEditor(item, position, mapped, enabled, error, { form = null }, ::save, visit)
+    }
+}
+
+@Composable
+private fun ExtractionSheet(state: AppState, position: MemoryPosition, enabled: Boolean, close: () -> Unit) {
+    val chat = state.current
+    val host = state.plugins.native
+    val plugin = host.provider(chat) ?: return
+    val model = host.outputModel(chat, plugin)
+    val size = position.path.size
+    val pending = remember { host.pendingExtraction(chat, position) }
+    var start by remember { mutableStateOf(pending?.let { (it.first + 1).toString() }.orEmpty()) }
+    var end by remember { mutableStateOf((pending?.last?.plus(1) ?: size).toString()) }
+    val first = start.toIntOrNull() ?: 0
+    val last = end.toIntOrNull() ?: 0
+    val valid = first in 1..size && last in first..size
+    CardSheet("提取长期记忆", close) {
+        if (pending == null && start.isEmpty()) Text("暂无待提取消息，可指定范围重新提取", style = NoteTextStyle)
+        Row(Modifier.fillMaxWidth().padding(vertical = RowPadding), horizontalArrangement = Arrangement.spacedBy(IconGap)) {
+            AppTextField(start, { start = it.filter(Char::isDigit) }, Modifier.weight(1f),
+                label = { Text("起始序号") }, placeholder = { Text("1–$size") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+            AppTextField(end, { end = it.filter(Char::isDigit) }, Modifier.weight(1f),
+                label = { Text("结束序号") }, placeholder = { Text("1–$size") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+        }
+        if (!valid && start.isNotEmpty() && end.isNotEmpty()) Text("序号范围为 1–$size，起始序号不能大于结束序号", style = NoteTextStyle)
+        if (valid && chat.tree.node(position.path[first - 1].id).references > 1)
+            Text("写入共用位置的记忆在其他分支也可见", style = NoteTextStyle)
+        if (model == null) Text("请先配置长期记忆提取模型或聊天模型", style = NoteTextStyle)
+        else Text("调用 ${state.library.modelLabel(model.id) ?: model.modelId}，较长内容将分批提取", style = NoteTextStyle)
+        Spacer(Modifier.height(RowPadding))
+        PrimaryButton({
+            close()
+            state.extractMemory(first - 1 until last)
+        }, Modifier.fillMaxWidth().height(ItemHeight), enabled = enabled && valid && model != null) {
+            Text("开始提取")
+        }
     }
 }
 
