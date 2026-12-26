@@ -66,7 +66,7 @@ class TranscriptTest {
             settle()
             val menu = buttons("打开会话侧边栏").single().boundsInRoot
             val preview = buttons("提示词预览").single().boundsInRoot
-            for (name in listOf(title, model.modelId)) {
+            for (name in listOf(title, "Magnum V4 72b")) {
                 val label = nodes().single { node ->
                     val text = node.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text
                     !text.isNullOrEmpty() && name.startsWith(text) && node.boundsInRoot.center.y in menu.top..menu.bottom

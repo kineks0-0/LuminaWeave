@@ -45,6 +45,7 @@ internal fun ServiceForm(
     mode: ServiceMode = ServiceMode.Picker,
     sources: ModelSources = rememberModelSources(state),
     back: (() -> Unit)? = null,
+    editExit: ModelEditExit? = null,
     done: () -> Unit
 ) {
     val showConnection = mode != ServiceMode.Model || service?.needsKey == true
@@ -130,12 +131,19 @@ internal fun ServiceForm(
             if (!showConnection && target != null) Text(target.name, style = SectionTextStyle)
             ModelBatchFields(state, target, source, batch, existing, mode == ServiceMode.NewService, done)
         } else {
-            val title = state.library.name(model.id).takeUnless { it == model.modelId }
+            val title = state.library.item(model.id)?.title?.takeUnless { it == model.modelId }
             val initial = ModelDraft(model, title.orEmpty(), edited = true)
-            ModelEditor(initial, source, existing, state.library.tokenUnit,
-                if (state.tab == Tab.Settings) "保存" else "保存并选用") { draft ->
+            fun save(draft: ModelDraft) {
                 state.configureModel(draft.model.item(draft.displayName), target, draft.model)
                 done()
+            }
+            var pending by remember { mutableStateOf<ModelDraft?>(null) }
+            ModelEditor(initial, source, existing, state.library.tokenUnit,
+                if (state.tab == Tab.Settings) "保存" else "保存并选用", editExit) { draft ->
+                if (state.library.affectedUses(draft.model).isEmpty()) save(draft) else pending = draft
+            }
+            pending?.let { draft ->
+                ConfirmModelChange(state, draft.model, { pending = null }) { save(draft) }
             }
         }
     }
@@ -260,9 +268,8 @@ private fun ModelBatchFields(
                     Glyph(modelIcon(model.modelId, provider), tint = Color.Unspecified)
                     Column(Modifier.weight(1f)) {
                         Text(row.title, style = RowTextStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        val capacity = if (model.estimated) "估算" else "上下文"
                         val detail = if (model.modalities == Modalities())
-                            "$capacity ${unit.format(model.capacity)} · 输出 ${unit.format(model.maxOutput)}" else model.modalities.label
+                            unit.contextSummary(model.capacity, model.maxOutput, model.estimated) else model.modalities.label
                         Text(detail, style = NoteTextStyle)
                     }
                     Glyph(AppIcons.ChevronRight, size = 18, tint = Muted)
@@ -297,7 +304,7 @@ private fun ModelBatchFields(
             }) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = RowPadding),
                     verticalArrangement = Arrangement.spacedBy(RowPadding)) {
-                    ModelEditor(draft, source, existing + (ids - draft.model.modelId), unit, "保存") {
+                    ModelEditor(draft, source, existing + (ids - draft.model.modelId), unit, "完成") {
                         batch.replace(it)
                         close()
                     }

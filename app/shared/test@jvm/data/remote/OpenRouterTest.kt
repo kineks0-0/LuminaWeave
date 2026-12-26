@@ -140,7 +140,9 @@ data: [DONE]
         }
         server.start()
         try {
-            val models = ChatCompletions.models(service)
+            val log = RequestLog()
+            val client = OpenAIChatClient(log = { log })
+            val models = client.models(service)
             assertEquals(listOf("art", "both", "chat", "edit", "jev"), models.map { it.id })
             val options = ModelOptions(preset, emptyMap(), models.associateBy { it.id })
             val batch = ModelBatch(service.id)
@@ -149,7 +151,7 @@ data: [DONE]
             assertTrue(saved.values.all { it.serviceId == service.id })
             assertTrue(saved.getValue("chat").modalities.chat)
             val text = StringBuilder()
-            ChatCompletions.stream(service, saved.getValue("chat"), listOf(PromptPart("user", "你好")), 0, {}, { text.append(it) })
+            client.stream(service, saved.getValue("chat"), listOf(PromptPart("user", "你好")), 0, {}, { text.append(it) })
             assertEquals("好", text.toString())
             val mixed = saved.getValue("both")
             assertEquals(32000, mixed.capacity)
@@ -160,9 +162,14 @@ data: [DONE]
             val judge = saved.getValue("jev")
             assertTrue(judge.modalities.decisions && !judge.modalities.chat)
             val task = DecisionTask(buildJsonObject {}, buildJsonObject { put("show", yesNo("显示？")) })
-            assertTrue(task.decode(ChatCompletions.decisions(service, judge, task), DecisionMode.decision).yes("show"))
-            assertContentEquals(png, ImageApi.generate(ImageEndpoint(service, "art"), "雨景", emptyList()))
-            assertContentEquals(png, ImageApi.generate(ImageEndpoint(service, "edit"), "雪景", listOf(png)))
+            assertTrue(task.decode(client.decisions(service, judge, task), DecisionMode.decision).yes("show"))
+            assertContentEquals(png, ImageApi.generate(ImageEndpoint(service, "art", log), "雨景", emptyList()))
+            assertContentEquals(png, ImageApi.generate(ImageEndpoint(service, "edit", log), "雪景", listOf(png)))
+            val protocols = log.records.value.asReversed().map {
+                Json.parseToJsonElement(it.trace!!.overview).jsonObject.getValue("protocol").jsonPrimitive.content
+            }
+            assertEquals(listOf("OpenAI Chat Completions", "OpenAI Images", "OpenAI Chat Completions",
+                "Decisions", "OpenAI Images", "OpenAI Images"), protocols)
             val body = Json.parseToJsonElement(requests.last().second).jsonObject
             val ref = body.getValue("input_references").jsonArray.single().jsonObject
             assertEquals("image_url", ref.getValue("type").jsonPrimitive.content)

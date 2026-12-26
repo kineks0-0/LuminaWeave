@@ -83,6 +83,10 @@ internal enum class TokenUnit(val size: Int) {
     }
 }
 
+internal fun defaultModelName(modelId: String) = modelId.split('/').joinToString("/") { part ->
+    part.split('-', ' ').filter(String::isNotEmpty).joinToString(" ") { it.replaceFirstChar(Char::uppercaseChar) }
+}
+
 /** id 标识本地配置，modelId 是发送给服务的模型名。不同服务可以使用相同的模型名。 */
 internal data class ChatModel(
     val id: String,

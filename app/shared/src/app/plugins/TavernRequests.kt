@@ -122,7 +122,7 @@ private suspend fun ChatClient.generateTavern(
         for ((chunk, thinking) in tokens) delta(chunk, thinking)
     }
     try {
-        stream(service, model, parts, retries = 0, onSent = {}, onText = {
+        forTask("酒馆脚本").stream(service, model, parts, retries = 0, onSent = {}, onText = {
             text.append(it)
             if (streaming) tokens.trySend(it to false)
         }, effort = model.thinking.chatEffort, onReasoning = if (!detailed) null else { chunk ->

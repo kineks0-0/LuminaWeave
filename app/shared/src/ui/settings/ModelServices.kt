@@ -37,7 +37,7 @@ internal fun LibraryData.modelGroups(query: String = ""): List<ModelGroup> {
         val group = ModelGroup(services[id], items)
         if (group.name.contains(term, ignoreCase = true)) group else {
             val matches = items.filter {
-                it.title.contains(term, ignoreCase = true) ||
+                displayName(it).contains(term, ignoreCase = true) ||
                     configs[it.id]?.modelId.orEmpty().contains(term, ignoreCase = true)
             }
             if (matches.isEmpty()) null else ModelGroup(group.service, matches)
@@ -46,6 +46,10 @@ internal fun LibraryData.modelGroups(query: String = ""): List<ModelGroup> {
 }
 
 private class Editor(val mode: ServiceMode, val service: ChatService?, val item: LibraryItem? = null)
+
+internal class ModelEditExit(val state: AppState, val close: () -> Unit) {
+    var back = close
+}
 
 @Composable
 internal fun ModelServicesPage(state: AppState) {
@@ -94,13 +98,15 @@ internal fun ModelServicesPage(state: AppState) {
             ServiceMode.NewService -> current.service?.name ?: "自定义服务"
             else -> "编辑模型"
         }
-        DetailPage(title, { editor = null }, {
+        val exit = remember(current) { ModelEditExit(state) { editor = null } }
+        val autoSave = model != null && current.service?.needsKey == false
+        DetailPage(title, { exit.back() }, {
             if (current.mode == ServiceMode.Model && current.service != null && !current.service.needsKey) {
                 IconButton({ addModels(current.service) }) { Glyph(AppIcons.ListChecks, "批量添加模型") }
             }
         }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = RowPadding)) {
-                ServiceForm(state, current.service, model, current.mode, sources) {
+                ServiceForm(state, current.service, model, current.mode, sources, editExit = exit.takeIf { autoSave }) {
                     if (choosing) {
                         query = ""
                         choosing = false
@@ -183,7 +189,7 @@ private fun ServiceGroup(state: AppState, group: ModelGroup, add: (ChatService) 
             } else {
                 val types = state.library.configs[item.id]?.modalities
                 val label = types?.takeUnless { it == Modalities() }?.label.orEmpty()
-                SettingsLink(item.title, label, state.library.modelIcon(item.id)) {
+                SettingsLink(state.library.displayName(item), label, state.library.modelIcon(item.id)) {
                     edit(Editor(ServiceMode.Model, service, item))
                 }
             }

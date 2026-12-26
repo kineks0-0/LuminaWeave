@@ -111,8 +111,9 @@ internal suspend fun ChatClient.decide(
         val service = library.services[model.serviceId]?.takeUnless { it.needsKey } ?: return null
         if (!active() || source == DecisionMode.decision && !task.supportedBy(service.protocol)) return null
         return try {
-            val raw = if (source == DecisionMode.decision) decisions(service, model, task)
-                else judgeText(service, model, task)
+            val client = forTask("${use.label}判断")
+            val raw = if (source == DecisionMode.decision) client.decisions(service, model, task)
+                else client.judgeText(service, model, task)
             task.decode(raw, source)
         } catch (e: CancellationException) {
             throw e

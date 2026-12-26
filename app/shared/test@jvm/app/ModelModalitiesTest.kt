@@ -88,6 +88,37 @@ class ModelModalitiesTest {
     }
 
     @Test
+    fun returningFromModelEditorKeepsCompatibleAssignmentsAcrossRestarts() = withDatabase { path ->
+        val mixed = text.copy(modalities = Modalities(output = setOf(Text, Image)))
+        val other = text.copy(id = "other", modelId = "other")
+        val changed = mixed.copy(maxOutput = 2048)
+        reopen(path) { state ->
+            state.configureModel(other.item(""), service, other)
+            state.configureModel(mixed.item(""), service, mixed)
+            state.selectSummaryModel(mixed.id)
+            state.selectImageModel(mixed.id)
+            val before = state.library.models.toMap()
+            assertEquals(other.id, state.library.defaultModel)
+            assertTrue(state.editModel(ModelDraft(changed, "通用")))
+            assertEquals(before, state.library.models)
+        }
+        reopen(path) { state ->
+            assertEquals("通用", state.library.name(mixed.id))
+            assertEquals(changed, state.library.configs[mixed.id])
+            val imageOnly = changed.copy(modalities = draw.modalities)
+            val affected = state.library.affectedUses(imageOnly)
+            assertTrue(SummaryModel in affected)
+            assertFalse(ImageModel in affected)
+            assertTrue(state.editModel(ModelDraft(imageOnly, "生图")))
+        }
+        reopen(path) { state ->
+            assertNull(state.library.summaryModel)
+            assertEquals(mixed.id, state.library.imageModel?.id)
+            assertEquals(other.id, state.library.defaultModel)
+        }
+    }
+
+    @Test
     fun mixedBatchAndEditsKeepOnlyCompatibleUsesAcrossRestarts() = withDatabase { path ->
         val batch = ModelBatch(service.id)
         val options = ModelOptions(null, emptyMap(), listOf(draw, text, speech).associate { model ->

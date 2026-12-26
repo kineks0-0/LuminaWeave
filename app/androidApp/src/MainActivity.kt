@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
             LuminaApp(
                 showWelcome = !preferences.getBoolean("seen", false),
                 databasePath = noBackupFilesDir.resolve("chats.db").path,
+                cacheDirectory = cacheDir,
                 beginModelTask = {
                     val finish = GenerationService.begin(applicationContext)
                     if (Build.VERSION.SDK_INT >= 33 && !preferences.getBoolean("askedNotifications", false) &&

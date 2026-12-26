@@ -7,6 +7,12 @@ internal enum class MvuFormat(val label: String) {
     Text("聊天消息"), Tool("工具调用"), Json("格式化输出"), V4("格式化输出（v4 兼容）")
 }
 
+internal interface TaskChatClient : ChatClient {
+    fun withTask(purpose: String): ChatClient
+}
+
+internal fun ChatClient.forTask(purpose: String) = (this as? TaskChatClient)?.withTask(purpose) ?: this
+
 internal interface ChatClient {
     fun withDiagnostics(report: (RequestTrace) -> Unit): ChatClient = this
 

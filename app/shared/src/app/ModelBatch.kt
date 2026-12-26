@@ -5,7 +5,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.*
 import kotlin.uuid.Uuid
 
 internal data class ModelDraft(val model: ChatModel, val displayName: String = "", val edited: Boolean = false) {
-    val title get() = displayName.ifBlank { model.modelId }
+    val title get() = displayName.ifBlank { defaultModelName(model.modelId) }
 }
 
 internal class ModelOptions(

@@ -35,7 +35,7 @@ internal suspend fun ChatClient.predictInput(
     if (service.needsKey) return@withContext ""
     val result = StringBuilder()
     try {
-        stream(service, model.copy(maxOutput = minOf(model.maxOutput, 128)), parts, retries = 0,
+        forTask("输入预测").stream(service, model.copy(maxOutput = minOf(model.maxOutput, 128)), parts, retries = 0,
             onSent = {}, onText = { result.append(it) }, effort = Effort.None.takeIf { it in model.thinking.levels })
     } catch (_: ChatFailure) {
         return@withContext ""

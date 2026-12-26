@@ -1,0 +1,225 @@
+package io.github.kineks0_0.luminaweave.ui.settings
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.use
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.NavigationEventInput
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import coil3.PlatformContext
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
+import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
+import io.github.kineks0_0.luminaweave.domain.library.item
+import io.github.kineks0_0.luminaweave.domain.display.AppearanceSettings
+import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.platform.portraitPng
+import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
+import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
+import kotlin.io.path.createTempDirectory
+import kotlin.test.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+
+class ModelEditingTest {
+    private var time = 0L
+    private fun ImageComposeScene.settle() = repeat(24) {
+        Snapshot.sendApplyNotifications()
+        render(time++ * 16_666_667L).close()
+    }
+    private fun ImageComposeScene.nodes() = semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+    private fun ImageComposeScene.find(label: String) = nodes().lastOrNull {
+        it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true ||
+            it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+    }
+    private fun ImageComposeScene.click(label: String) {
+        assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!()
+        settle()
+    }
+    private fun ImageComposeScene.replace(previous: String, text: String) {
+        nodes().last { it.config.getOrNull(SemanticsProperties.EditableText)?.text == previous }
+            .config[SemanticsActions.SetText].action!!(AnnotatedString(text))
+        settle()
+    }
+
+    @Test
+    fun displayNameFollowsIdUntilEditedAndClearingRestoresAutomaticNaming() = runBlocking {
+        val state = AppState(false)
+        val service = ChatService("service", "本地", "https://example.com/v1", "")
+        val model = ChatModel("model", service.id, "demo-small", 8192, 512)
+        state.configureModel(model.item(""), service, model)
+        state.loadCatalog()
+        state.openServices(service.id)
+        ImageComposeScene(320, 720) { LuminaTheme(false) { ModelServicesPage(state) } }.use { scene ->
+            scene.settle()
+            scene.click("Demo Small")
+            scene.replace("demo-small", "gemini-2.5-flash")
+            scene.replace("Gemini 2.5 Flash", "常用-A")
+            scene.replace("gemini-2.5-flash", "demo-large")
+            scene.click("返回")
+            assertEquals("常用-A", state.library.name(model.id))
+            scene.click("常用-A")
+            scene.replace("常用-A", "")
+            scene.click("返回")
+            assertEquals("Demo Large", state.library.name(model.id))
+            assertEquals("demo-large", state.library.configs.getValue(model.id).modelId)
+        }
+    }
+
+    @Test
+    fun cancellingImageModelPickerRetainsSavedCapabilities() = runBlocking {
+        val state = AppState(false, client = object : ChatClient by ChatCompletions {
+            override suspend fun models(service: ChatService) =
+                listOf(ListedModel("paint", input = setOf(Modality.Text), output = setOf(Modality.Image)))
+        })
+        val service = ChatService("art", "画图", "https://example.com/v1", "", protocol = ServiceProtocol.Images)
+        val model = ChatModel("m", service.id, "paint", 8192, 512,
+            modalities = Modalities(setOf(Modality.Text, Modality.Image), setOf(Modality.Image)))
+        state.configureModel(model.item(""), service, model)
+        state.loadCatalog()
+        state.openServices(service.id)
+        ImageComposeScene(360, 720) { LuminaTheme(false) { ModelServicesPage(state) } }.use { scene ->
+            scene.settle()
+            scene.click("Paint")
+            scene.click("获取模型")
+            assertNotNull(scene.find("文本 → 图片"))
+            scene.click("取消")
+            scene.click("返回")
+            assertEquals(model, state.library.configs[model.id])
+        }
+    }
+
+    @Test
+    fun backSavesValidChangesAndAsksOnlyAboutLostAssignments() = runBlocking {
+        val state = AppState(false)
+        val service = ChatService("service", "本地", "https://example.com/v1", "")
+        val model = ChatModel("model", service.id, "Flash", 8192, 512)
+        state.configureModel(model.item("日常"), service, model)
+        state.selectSummaryModel(model.id)
+        state.loadCatalog()
+        state.openServices(service.id)
+        val back = object : NavigationEventInput() {
+            fun press() = dispatchOnBackCompleted()
+        }
+        val owner = object : NavigationEventDispatcherOwner {
+            override val navigationEventDispatcher = NavigationEventDispatcher().apply { addInput(back) }
+        }
+        ImageComposeScene(320, 720) {
+            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+                LuminaTheme(false) { ModelServicesPage(state) }
+            }
+        }.use { scene ->
+            scene.settle()
+            scene.click("日常")
+            assertNull(scene.find("保存"))
+            assertNull(scene.find("输出"))
+            assertNotNull(scene.find("上下文 8.192K · 输出 512 Token"))
+            scene.replace("日常", "改名")
+            scene.click("高级设置")
+            fun top(title: String) = assertNotNull(scene.find(title), title).positionInRoot.y
+            assertTrue(top("上下文与输出") < top("模型能力"))
+            assertTrue(top("模型能力") < top("推理与思考"))
+            assertNull(scene.find("上下文 8.192K · 输出 512 Token"))
+            val output = assertNotNull(scene.find("输出"))
+            val chip = assertNotNull(scene.find("判别"))
+            val center = output.positionInRoot.y + output.size.height / 2
+            assertTrue(center in chip.positionInRoot.y..(chip.positionInRoot.y + chip.size.height))
+            scene.replace("512", "9000")
+            scene.click("高级设置")
+            assertNotNull(scene.find("最大输出须大于 0 且小于上下文容量"))
+            scene.click("返回")
+            scene.click("继续编辑")
+            scene.replace("9000", "1024")
+            scene.click("返回")
+            assertEquals("改名", state.library.name(model.id))
+            assertEquals(1024, state.library.configs.getValue(model.id).maxOutput)
+            scene.click("改名")
+            assertNull(scene.find("输出"))
+            assertNotNull(scene.find("上下文 8.192K · 输出 1.024K"))
+            scene.click("高级设置")
+            scene.click("判别")
+            assertNotNull(scene.find("模型能力"))
+            assertNull(scene.find("上下文与输出"))
+            assertNull(scene.find("推理与思考"))
+            back.press()
+            scene.settle()
+            scene.click("取消")
+            assertEquals(model.id, state.library.summaryModel)
+            back.press()
+            scene.settle()
+            scene.click("确认更改")
+            assertNull(state.library.summaryModel)
+            assertTrue(state.library.configs.getValue(model.id).modalities.decisions)
+        }
+    }
+
+    @Test
+    fun imageDetailsOpenLocalPreviewsAndKeepOverviewAfterEviction() = runBlocking {
+        val directory = createTempDirectory().toFile()
+        val images = libraryImageLoader(PlatformContext.INSTANCE)
+        try {
+            val log = RequestLog(directory)
+            val entry = assertNotNull(log.start("图片编辑", "示例", "Art"))
+            log.finish(entry, RequestTrace("""{"status":200}""", "底图", "结果"), null, 123,
+                listOf(portraitPng(null, "雨")), portraitPng(null, "雪"))
+            ImageComposeScene(360, 720) {
+                CompositionLocalProvider(LocalLibraryImages provides images) {
+                    LuminaTheme(false, AppearanceSettings(seed = 0xff236b58.toInt())) { ModelRequestsPage(log, true) {} }
+                }
+            }.use { scene ->
+                suspend fun await(label: String) = withTimeout(5000) {
+                    while (scene.find(label) == null) {
+                        delay(10)
+                        scene.settle()
+                    }
+                }
+                scene.settle()
+                scene.click("图片编辑")
+                for ((tab, body) in listOf("请求" to "底图", "响应" to "结果")) {
+                    scene.click(tab)
+                    await(body)
+                    scene.nodes().last { it.config.getOrNull(SemanticsActions.OnClick)?.label == "预览图片 1" }
+                        .config[SemanticsActions.OnClick].action!!()
+                    scene.settle()
+                    assertNotNull(scene.find("图片预览"))
+                    scene.click("关闭")
+                }
+                directory.deleteRecursively()
+                scene.click("概览")
+                assertNotNull(scene.find("200"))
+                scene.click("请求")
+                await("原始数据已清除")
+            }
+        } finally {
+            images.shutdown()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun requestPageUpdatesInPlaceAndShowsBothBodies() = runBlocking {
+        val log = RequestLog()
+        val entry = assertNotNull(log.start("输入预测", "示例", "Flash"))
+        ImageComposeScene(360, 740) { LuminaTheme(true) { ModelRequestsPage(log, true) {} } }.use { scene ->
+            scene.settle()
+            scene.click("输入预测")
+            assertNotNull(scene.find("进行中"))
+            log.finish(entry, RequestTrace("{}", "请求原文", "响应原文", "最终内容"), null, 123)
+            scene.settle()
+            scene.click("请求")
+            assertNotNull(scene.find("请求原文"))
+            scene.click("响应")
+            assertNotNull(scene.find("最终内容"))
+            scene.click("原始响应")
+            assertNotNull(scene.find("响应原文"))
+            scene.click("返回")
+            scene.replace("", "未匹配")
+            assertTrue(scene.find("没有匹配的请求") != null)
+        }
+    }
+}

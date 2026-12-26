@@ -29,12 +29,12 @@ class ThinkingTest {
     fun rawRequestsExpireAcrossChats() {
         val log = RequestLog()
         val trace = RequestTrace("{}", "request", "response")
-        for (chat in 1..9) log[chat, 1] = trace
+        for (chat in 1..101) log[chat, 1] = trace
         assertNull(log[1, 1])
         assertEquals(trace, log[2, 1])
         log.removeChat(2)
         assertNull(log[2, 1])
-        assertEquals(trace, log[9, 1])
+        assertEquals(trace, log[101, 1])
     }
 
     @Test

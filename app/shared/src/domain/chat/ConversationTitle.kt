@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.domain.chat
 
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
+import io.github.kineks0_0.luminaweave.domain.llm.forTask
 import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
@@ -33,7 +34,7 @@ internal suspend fun ChatClient.generateTitle(
     )
     val title = StringBuilder()
     try {
-        stream(service, config.copy(maxOutput = budget), parts, retries = 0,
+        forTask("会话标题").stream(service, config.copy(maxOutput = budget), parts, retries = 0,
             onSent = {}, onText = { title.append(it) }, effort = level)
     } catch (_: ChatFailure) {
         return firstLineTitle(input)

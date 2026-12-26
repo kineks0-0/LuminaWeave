@@ -71,6 +71,7 @@ import io.github.kineks0_0.luminaweave.ui.sessions.SessionDialogs
 import io.github.kineks0_0.luminaweave.ui.sessions.Sidebar
 import io.github.kineks0_0.luminaweave.ui.settings.Settings
 import io.github.kineks0_0.luminaweave.ui.settings.PluginLogPage
+import io.github.kineks0_0.luminaweave.ui.settings.ModelRequestsPage
 import io.github.kineks0_0.luminaweave.ui.settings.DesignSystemPage
 import io.github.kineks0_0.luminaweave.ui.settings.DeveloperOptionsPage
 import io.github.kineks0_0.luminaweave.ui.settings.AboutPage
@@ -291,7 +292,7 @@ internal fun AppContent(
         val panel = state.panel
         val detail = when (panel) {
             Panel.Role, Panel.Services, Panel.Overview, Panel.SendPreview, Panel.StreamingPreview,
-            Panel.Display, Panel.Colors, Panel.ChatStyle, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog -> panel
+            Panel.Display, Panel.Colors, Panel.ChatStyle, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog, Panel.ModelRequests -> panel
             Panel.Preset, Panel.Books -> panel.takeIf { state.tab == Tab.Settings }
             else -> null
         }
@@ -312,6 +313,9 @@ internal fun AppContent(
                 Panel.About -> AboutPage(state.updates) { state.panel = null }
                 Panel.DeveloperOptions -> DeveloperOptionsPage(state)
                 Panel.PluginLog -> if (state.developerMode) PluginLogPage(state.tavern.session) { state.panel = Panel.DeveloperOptions }
+                Panel.ModelRequests -> state.requestLog?.let { log ->
+                    ModelRequestsPage(log, state.library.requestTimeInMs) { state.panel = Panel.DeveloperOptions }
+                }
                 Panel.DesignSystem -> DesignSystemPage { state.panel = Panel.DeveloperOptions }
                 Panel.Preset -> PresetPage(state)
                 Panel.Books -> WorldBookSettings(state)

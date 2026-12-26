@@ -170,7 +170,7 @@ private fun ChatSheet(
                 Panel.Wallpaper -> WallpaperPanel(state, generatingWallpaper, { generatingWallpaper = it }) { go(Panel.Options) }
                 Panel.Plugins -> ChatPluginsPanel(state) { go(Panel.Options) }
                 Panel.Overview, Panel.Role, Panel.Preview, Panel.Services, Panel.SendPreview, Panel.StreamingPreview,
-                Panel.Display, Panel.Colors, Panel.ChatStyle, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog -> Unit
+                Panel.Display, Panel.Colors, Panel.ChatStyle, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog, Panel.ModelRequests -> Unit
             }
         }
     }

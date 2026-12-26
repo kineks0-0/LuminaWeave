@@ -15,6 +15,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.generateTitle
 import io.github.kineks0_0.luminaweave.domain.chat.reasoning
 import io.github.kineks0_0.luminaweave.domain.llm.Thinking
 import io.github.kineks0_0.luminaweave.domain.llm.Modality
+import io.github.kineks0_0.luminaweave.domain.llm.RequestPart
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
@@ -449,6 +450,46 @@ class ChatCompletionsTest {
     }
 
     @Test
+    fun modelRequestsSeparateRetriesAndShareCachedBodiesWithChat() = localServer { service, config ->
+        val cache = createTempDirectory().toFile()
+        try {
+            val state = AppState(false, requestDirectory = cache)
+            state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service, config)
+            state.listModels(service)
+            assertNull(state.requestLog)
+            state.changeDeveloperMode(true)
+            val log = assertNotNull(state.requestLog)
+            state.listModels(service)
+            val chat = state.current
+            chat.submit(this, "retry")
+            while (chat.title != "第一段第二段") delay(10)
+            val records = log.records.value
+            assertEquals(listOf("会话标题", "聊天 · 重试 1", "聊天", "获取模型"), records.map { it.purpose })
+            val (_, success, failed, models) = records
+            assertContains(models.trace!!.text(RequestPart.Request)!!, "GET /proxy/v1/models")
+            assertContains(models.trace.text(RequestPart.Response)!!, "deepseek-flash")
+            assertNotNull(failed.error)
+            assertContains(failed.trace!!.overview, "503")
+            assertNull(success.error)
+            val trace = assertNotNull(success.trace)
+            assertEquals("", trace.request)
+            assertContains(trace.text(RequestPart.Request)!!, "retry")
+            assertContains(trace.text(RequestPart.Response)!!, "第一段")
+            assertEquals("第一段第二段", trace.text(RequestPart.Reply))
+            assertEquals(trace.directory, log[chat.id, chat.messages.last().id]?.directory)
+            assertFalse(cache.walk().filter { it.isFile }.any { service.key in it.readText() })
+            chat.submit(this, "partial")
+            val partial = log.records.value.first()
+            assertNotNull(partial.error)
+            assertContains(partial.trace!!.text(RequestPart.Response)!!, "第一段")
+            state.changeDeveloperMode(false)
+            assertTrue(log.records.value.isEmpty())
+            while (cache.exists()) delay(10)
+            assertNotNull(chat.lastRequest)
+        } finally { cache.deleteRecursively() }
+    }
+
+    @Test
     fun failedReplyRetainsRedactedResponseInMemory() = localServer { service, config ->
         val state = AppState(false)
         state.changeDeveloperMode(true)
@@ -640,6 +681,7 @@ class ChatCompletionsTest {
     @Test
     fun stopAndConnectionFailureKeepLastSentSnapshot() = localServer { service, config ->
         val state = AppState(false)
+        state.changeDeveloperMode(true)
         val chat = state.current
         val item = LibraryItem(config.id, Kind.Model, config.modelId)
         state.configureModel(item, service, config)
@@ -649,6 +691,9 @@ class ChatCompletionsTest {
         chat.draft = "下一条"
         chat.stop()
         delay(500)
+        val stopped = state.requestLog!!.records.value.first { it.purpose == "聊天" }
+        assertEquals("已停止", stopped.error)
+        assertContains(stopped.trace!!.response, "第一段")
         assertEquals("第一段", chat.messages.last().text)
         assertFalse(chat.messages.last().interrupted)
         assertEquals("下一条", chat.draft)
@@ -657,6 +702,9 @@ class ChatCompletionsTest {
         state.configureModel(item, ChatService(service.id, "离线", "http://127.0.0.1:$closedPort/v1", ""), config)
         state.retryCount(0)
         chat.submit(this, "未连接")
+        val failed = state.requestLog!!.records.value.first()
+        assertNotNull(failed.error)
+        assertTrue(failed.trace!!.response.isEmpty())
         assertTrue(chat.active.awaitingFirstChunk)
         assertSame(sent, chat.lastRequest)
         assertEquals(1, calls.size)

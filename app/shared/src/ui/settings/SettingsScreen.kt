@@ -170,7 +170,7 @@ internal fun DisplayPage(state: AppState) {
     val reply = state.styles.type(false).size
     DetailPage("外观与显示", { state.panel = null }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = GroupSpacing)) {
-            DisplaySection("主题与样式")
+            SettingsHeading("主题与样式")
             MenuSetting("明暗模式", state.appearance.label) {
                 for (mode in Appearance.entries) {
                     Option(mode.label, mode == state.appearance) { state.changeAppearance(mode) }
@@ -191,7 +191,7 @@ internal fun DisplayPage(state: AppState) {
             LauncherIconSetting()
 
             HorizontalDivider()
-            DisplaySection("通用显示")
+            SettingsHeading("通用显示")
             ScaleSettings(state)
             NavSwitch(state)
             MenuSetting("Token 单位", library.tokenUnit.name) {
@@ -201,7 +201,7 @@ internal fun DisplayPage(state: AppState) {
             }
 
             HorizontalDivider()
-            DisplaySection("聊天界面")
+            SettingsHeading("聊天界面")
             SettingsLink("发送动画", state.sendAnimation.label) { state.panel = Panel.SendPreview }
             SettingsLink("流式输出", state.streamingAnimation.label) { state.panel = Panel.StreamingPreview }
             SwitchRow("显示角色名称", state.showChatRole, state::changeShowChatRole)
@@ -209,7 +209,7 @@ internal fun DisplayPage(state: AppState) {
             SwitchRow("自动加载 Markdown 图片", state.markdownImages, state::changeMarkdownImages)
 
             HorizontalDivider()
-            DisplaySection("输入框")
+            SettingsHeading("输入框")
             SwitchRow("紧凑布局", state.compactComposer, state::changeCompactComposer)
             SwitchRow("显示会话选项按钮", state.showComposerOptions, state::changeShowComposerOptions)
         }
@@ -217,7 +217,7 @@ internal fun DisplayPage(state: AppState) {
 }
 
 @Composable
-private fun DisplaySection(title: String) {
+internal fun SettingsHeading(title: String) {
     Text(title, Modifier.semantics { heading() }.padding(top = 14.dp, bottom = 6.dp),
         style = SectionTextStyle, fontWeight = Title)
 }
@@ -228,6 +228,7 @@ internal fun DeveloperOptionsPage(state: AppState) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = GroupSpacing)) {
             SwitchRow("开发者模式", state.developerMode, state::changeDeveloperMode)
             Expandable(state.developerMode) {
+                SettingsLink("模型请求") { state.panel = Panel.ModelRequests }
                 val inMs = state.library.requestTimeInMs
                 MenuSetting("请求详情时间单位", if (inMs) "ms" else "s") {
                     Option("秒（s）", !inMs) { state.changeRequestTimeInMs(false) }

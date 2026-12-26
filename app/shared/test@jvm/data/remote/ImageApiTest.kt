@@ -8,6 +8,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
 import io.github.kineks0_0.luminaweave.domain.llm.ListedModel
 import io.github.kineks0_0.luminaweave.domain.llm.Modality
+import io.github.kineks0_0.luminaweave.domain.llm.RequestLog
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
 import io.github.kineks0_0.luminaweave.platform.cropAvatar
@@ -85,7 +86,8 @@ class ImageApiTest {
         val calls = CopyOnWriteArrayList<Triple<String, String?, String>>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val base = "http://127.0.0.1:${server.address.port}"
-        val endpoint = ImageEndpoint(ChatService("local", "local", "$base/v1", "secret"), "art-model")
+        val log = RequestLog()
+        val endpoint = ImageEndpoint(ChatService("local", "local", "$base/v1", "secret"), "art-model", log)
         server.createContext("/") { request ->
             val path = request.requestURI.path
             val body = request.requestBody.readBytes().decodeToString()
@@ -107,6 +109,16 @@ class ImageApiTest {
             assertContentEquals(image, ImageApi.generate(endpoint, "雨景", emptyList()))
             assertContentEquals(image, ImageApi.generate(endpoint, "改图", listOf(card)))
             assertContentEquals(image, ImageApi.generate(endpoint, "双图", listOf(card, image)))
+            val (edit, _, generated) = log.records.value
+            val trace = assertNotNull(edit.trace)
+            assertContains(trace.request, "双图")
+            assertFalse(base in trace.response)
+            assertEquals(2, trace.inputs.size)
+            assertContentEquals(portraitPng(card, ""), trace.inputs[0].read())
+            assertContentEquals(portraitPng(image, ""), trace.inputs[1].read())
+            assertContentEquals(image, trace.output?.read())
+            assertFalse(Base64.encode(image) in generated.trace!!.response)
+            assertContentEquals(image, generated.trace.output?.read())
             assertEquals("/v1/images/generations", calls[0].first)
             assertEquals("Bearer secret", calls[0].second)
             assertContains(calls[0].third, "art-model")
@@ -131,6 +143,9 @@ class ImageApiTest {
             assertEquals("解码 Base64 图片失败（HTTP 200）", broken.summary)
             val proxy = assertFailsWith<ImageFailure> { ImageApi.generate(endpoint, "proxy", emptyList()) }
             assertEquals("读取生图响应失败（HTTP 200）\nbad key [已隐藏]", proxy.message)
+            val failed = log.records.value.first()
+            assertEquals(proxy.summary, failed.error)
+            assertContains(failed.trace!!.response, "bad key [已隐藏]")
             Unit
         } finally { server.stop(0) }
     }

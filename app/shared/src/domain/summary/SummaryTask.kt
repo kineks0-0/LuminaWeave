@@ -4,6 +4,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.ReplyEnvelope
 import kotlinx.serialization.json.JsonObject
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
+import io.github.kineks0_0.luminaweave.domain.llm.forTask
 import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
@@ -86,7 +87,7 @@ internal class SummaryTask(val input: SummaryInput, val model: ChatModel) {
             val batch = withContext(Dispatchers.Default) { nextBatch() }
             val output = StringBuilder()
             val decoder = if (input.extract) ReplyEnvelope { output.append(it) } else null
-            client.stream(service, model, batch.parts, retries, onSent = {}, onText = {
+            client.forTask("记忆压缩").stream(service, model, batch.parts, retries, onSent = {}, onText = {
                 if (decoder != null) decoder.append(it) else output.append(it)
             }, effort = model.thinking.compressionEffort)
             val blocks = decoder?.finish().orEmpty()

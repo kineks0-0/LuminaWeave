@@ -47,6 +47,7 @@ fun App() = LuminaApp()
 @Composable
 fun LuminaApp(
     showWelcome: Boolean = true, databasePath: String? = null,
+    cacheDirectory: java.io.File? = null,
     recoveryActions: (@Composable () -> Unit)? = null,
     beginModelTask: (() -> () -> Unit)? = null,
     onReady: () -> Unit = {},
@@ -58,7 +59,7 @@ fun LuminaApp(
     val state = viewModel {
         val store = databasePath?.let(createStore)
         databasePath?.let { Tokenizers.configure(java.io.File(it).resolveSibling("tokenizers")) }
-        AppState(showWelcome, store).also { app ->
+        AppState(showWelcome, store, requestDirectory = cacheDirectory?.resolve("model-requests")).also { app ->
             app.viewModelScope.launch { app.restore() }
             if (store != null) app.viewModelScope.launch(Dispatchers.Default) { AppIcons.preload(system) }
         }

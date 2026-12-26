@@ -17,6 +17,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.PluginPreview
 import io.github.kineks0_0.luminaweave.app.plugins.executeRequest
 import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
+import io.github.kineks0_0.luminaweave.data.remote.OpenAIChatClient
 import io.github.kineks0_0.luminaweave.data.remote.ModelCatalog
 import io.github.kineks0_0.luminaweave.data.remote.bundledCatalog
 import io.github.kineks0_0.luminaweave.data.remote.downloadCatalog
@@ -102,8 +103,12 @@ internal enum class StreamingFollow(val label: String) {
 internal class AppState(
     showWelcome: Boolean,
     private val store: ChatStore? = null,
-    private val client: ChatClient = ChatCompletions
+    client: ChatClient = ChatCompletions,
+    private val requestDirectory: java.io.File? = null
 ) : ViewModel() {
+    var requestLog by mutableStateOf<RequestLog?>(null)
+        private set
+    private val client = if (client === ChatCompletions) OpenAIChatClient(log = { requestLog }) else client
     var beginModelTask: (() -> () -> Unit)? = null
 
     private fun trackModelTask(job: Job) {
@@ -122,9 +127,9 @@ internal class AppState(
     val events = MessageEvents()
     val plugins = DeveloperPlugins(store, events, chats, viewModelScope)
     val art = Artwork(store)
-    val imageTasks = ImageTasks(this, viewModelScope, client, ::trackModelTask)
-    val tavern = TavernRuntime(this, store, client)
-    val mvu = MvuAnalysis(this, viewModelScope, client)
+    val imageTasks = ImageTasks(this, viewModelScope, this.client, ::trackModelTask)
+    val tavern = TavernRuntime(this, store, this.client)
+    val mvu = MvuAnalysis(this, viewModelScope, this.client)
 
     private fun completed(chat: Conversation, branch: Branch, message: ChatMessage,
                           snapshot: RequestSnapshot?) {
@@ -168,7 +173,6 @@ internal class AppState(
     var saving by mutableStateOf(false)
         private set
     private var navigation by mutableStateOf(true)
-    private var requestLog by mutableStateOf<RequestLog?>(null)
     val developerMode get() = requestLog != null
     fun changeRequestTimeInMs(enabled: Boolean) {
         library.requestTimeInMs = enabled
@@ -177,7 +181,8 @@ internal class AppState(
 
     fun changeDeveloperMode(enabled: Boolean) {
         if (developerMode == enabled) return
-        requestLog = if (enabled) RequestLog() else null
+        requestLog?.close()
+        requestLog = if (enabled) RequestLog(requestDirectory) else null
         PluginLog.enable(enabled)
         store?.preference("developerMode", enabled)
     }
@@ -353,6 +358,7 @@ internal class AppState(
     var filter by mutableStateOf<Role?>(null)
 
     init {
+        RequestLog.clearCache(requestDirectory)
         if (store == null) {
             library.seed()
             chats.add(newChat(library.roles.first()))
@@ -466,7 +472,8 @@ internal class AppState(
         library = saved.library
         updates.restore(saved.updates)
         tavern.scopes.putAll(saved.tavernScopes)
-        requestLog = if (saved.developerMode) RequestLog() else null
+        requestLog?.close()
+        requestLog = if (saved.developerMode) RequestLog(requestDirectory) else null
         PluginLog.enable(developerMode)
         webPreferences = saved.webPreferences
         tavern.frames.restore(saved.webFrames)
@@ -512,6 +519,7 @@ internal class AppState(
     }
 
     override fun onCleared() {
+        requestLog?.close()
         PluginLog.enable(false)
     }
 
@@ -874,6 +882,19 @@ internal class AppState(
 
     fun configureModel(item: LibraryItem = demoModel, service: ChatService? = null, config: ChatModel? = null) {
         configureModels(service, listOf(item to config), item.id)
+    }
+
+    suspend fun editModel(draft: ModelDraft): Boolean {
+        val model = draft.model
+        val item = model.item(draft.displayName)
+        val index = library.items.indexOfFirst { it.id == model.id }
+        if (index < 0) return false
+        val removed = library.affectedUses(model)
+        if (store?.editModel(item, model, removed) == false) return false
+        library.items[index] = item
+        library.configs[model.id] = model
+        for (slot in removed) library.models.remove(slot)
+        return true
     }
 
     val setsDefaultModel get() = library.defaultModel == null ||

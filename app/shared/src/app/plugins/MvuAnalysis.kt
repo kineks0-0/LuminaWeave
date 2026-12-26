@@ -80,7 +80,7 @@ internal class MvuAnalysis(
                 throw ChatFailure("变量解析输入超限，请减少历史消息数", overLimit = true)
             }
             val preview = requestMvu(options) {
-                val output = client.mvu(service, model, parts, options.format)
+                val output = client.forTask("MVU 分析").mvu(service, model, parts, options.format)
                 val updates = MvuSyntax.use { blocks(output) }
                 if (updates.isEmpty()) throw ChatFailure("没有有效的变量更新块")
                 val combined = if (correction == null) updates else {

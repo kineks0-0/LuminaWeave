@@ -10,6 +10,7 @@ import io.github.kineks0_0.luminaweave.data.remote.compactCatalog
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
 import io.github.kineks0_0.luminaweave.ui.settings.ModelSources
+import io.github.kineks0_0.luminaweave.ui.settings.modelGroups
 import io.github.kineks0_0.luminaweave.ui.settings.save
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
@@ -50,6 +51,27 @@ class ModelBatchTest {
         assertNotSame(source, page.get(ChatService("other", service.name, service.url, ""), catalog))
         assertNotSame(source, page.get(ChatService(service.id, service.name, service.url, "new"), catalog))
         assertNotSame(source, ModelSources(state, this).get(service, catalog))
+    }
+
+    @Test
+    fun automaticNamesSurviveRestartAndPreserveServiceIds() = withDatabase { path ->
+        val ids = listOf("gemini-2.5-flash", "Qwen/Qwen3-32B", "openai/GPT-4o-mini")
+        val names = listOf("Gemini 2.5 Flash", "Qwen/Qwen3 32B", "Openai/GPT 4o Mini")
+        val batch = ModelBatch(service.id)
+        batch.applySelection(ids, emptySet(), options)
+        assertEquals(names, batch.rows.map { it.title })
+        reopen(path) { batch.save(it, service) }
+        reopen(path) { state ->
+            val library = state.library
+            for ((index, row) in batch.rows.withIndex()) {
+                assertEquals(ids[index], library.configs.getValue(row.model.id).modelId)
+                assertEquals(names[index], library.name(row.model.id))
+            }
+            assertEquals("Gemini 2.5 Flash · Example", state.modelName)
+            for (term in listOf("gemini-2.5", "gemini 2.5")) {
+                assertEquals(batch.rows.first().model.id, library.modelGroups(term).single().models.single().id)
+            }
+        }
     }
 
     @Test

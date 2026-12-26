@@ -75,7 +75,7 @@ internal data class CardDialogue(
             }
             put("用户要求", input)
         }
-        val result = client.runAgent(service, model, cardTool, context) { it }
+        val result = client.forTask("对话制卡").runAgent(service, model, cardTool, context) { it }
             .singleOrNull()?.output ?: invalidAction()
         val question = result["question"]?.jsonPrimitive?.content?.trim().orEmpty()
         val proposed = result["changes"]?.jsonObject.orEmpty()

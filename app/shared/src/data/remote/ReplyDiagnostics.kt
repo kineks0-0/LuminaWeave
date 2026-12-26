@@ -12,24 +12,30 @@ import okio.ForwardingSource
 import okio.buffer
 import kotlin.time.TimeSource
 
-private const val BodyLimit = 1024L * 1024
 internal class ReplyDiagnostics(protocol: ServiceProtocol, model: String, effort: Effort?) : Interceptor {
     private val started = TimeSource.Monotonic.markNow()
     private val request = Buffer()
     private val response = Buffer()
     val reply = StringBuilder()
+    val inputImages = mutableListOf<ByteArray>()
+    var outputImage: ByteArray? = null
+    val elapsed get() = started.elapsedNow().inWholeMilliseconds
     private var firstText: Long? = null
     private var firstThought: Long? = null
-    private val values = linkedMapOf("protocol" to protocol.label, "requestModel" to model)
+    private val values = linkedMapOf("protocol" to protocol.label)
     private val fields = linkedSetOf<String>()
 
     init {
+        if (model.isNotEmpty()) values["requestModel"] = model
         if (effort != null) values["requestEffort"] = effort.value
     }
 
     // 只复制正文，不读取鉴权头。响应随调用方读取，避免阻塞流式输出。
     override fun intercept(chain: Interceptor.Chain): Response {
         val call = chain.request()
+        values["endpoint"] = "${call.method} ${call.url.encodedPath}"
+        if (call.method == "GET") request.writeUtf8("GET ${call.url.encodedPath}" +
+            (call.url.encodedQuery?.let { "?$it" } ?: ""))
         call.body?.takeUnless { it.isOneShot() }?.writeTo(request)
         val result = chain.proceed(call)
         values["status"] = result.code.toString()
@@ -37,12 +43,21 @@ internal class ReplyDiagnostics(protocol: ServiceProtocol, model: String, effort
         val source = object : ForwardingSource(body.source()) {
             override fun read(sink: Buffer, byteCount: Long): Long {
                 val count = super.read(sink, byteCount)
-                val remaining = BodyLimit + 1 - response.size
-                if (count > 0 && remaining > 0) sink.copyTo(response, sink.size - count, minOf(count, remaining))
+                if (count > 0) sink.copyTo(response, sink.size - count, count)
                 return count
             }
         }
         return result.newBuilder().body(source.buffer().asResponseBody(body.contentType(), body.contentLength())).build()
+    }
+
+    fun imageRequest(path: String, body: String) {
+        values["endpoint"] = "POST $path"
+        request.writeUtf8(body)
+    }
+
+    fun imageResponse(status: Int, body: String) {
+        values["status"] = status.toString()
+        response.writeUtf8(body)
     }
 
     fun record(data: String) {
@@ -86,22 +101,20 @@ internal class ReplyDiagnostics(protocol: ServiceProtocol, model: String, effort
     }
 
     fun result(key: String, error: String? = null): RequestTrace {
-        val total = started.elapsedNow().inWholeMilliseconds
+        val total = elapsed
+        fun redact(text: String) = if (key.isEmpty()) text else text.replace(key, "[已隐藏]")
+        val raw = response.readUtf8()
+        if (raw.startsWith('{') && "requestModel" in values) runCatching { record(raw) }
         val overview = buildJsonObject {
-            for ((name, value) in values) put(name, value)
+            for ((name, value) in values) put(name, redact(value))
             if (fields.isNotEmpty()) put("fields", fields.joinToString(", "))
-            if (error != null) put("error", error)
+            if (error != null) put("error", redact(error))
             put("totalMs", total)
             firstText?.let { put("firstTextMs", it) }
             firstThought?.let { put("thinkingMs", (firstText ?: total) - it) }
             val output = values["output"]?.toLongOrNull()
             if (output != null && total > 0) put("tokensPerSecond", output * 1000 / total)
         }
-        fun redact(text: String) = if (key.isEmpty()) text else text.replace(key, "[已隐藏]")
-        fun Buffer.bodyText(): String {
-            val truncated = size > BodyLimit
-            return redact(readUtf8(minOf(BodyLimit, size))) + if (truncated) "\n…（仅保留前 1 MiB）" else ""
-        }
-        return RequestTrace(overview.toString(), request.bodyText(), response.bodyText(), redact(reply.toString()))
+        return RequestTrace(overview.toString(), redact(request.readUtf8()), redact(raw), redact(reply.toString()))
     }
 }

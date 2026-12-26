@@ -235,7 +235,7 @@ internal class NativeHost(
                     val first = current.firstOrNull()?.request ?: continue
                     val output = StringBuilder()
                     try {
-                        client.stream(checkNotNull(first.service), checkNotNull(first.model), current.parts(),
+                        client.forTask(first.plugin.name).stream(checkNotNull(first.service), checkNotNull(first.model), current.parts(),
                             retries = 0, onSent = {}, onText = { output.append(it) })
                     } catch (e: ChatFailure) {
                         PluginLog.write(first.plugin.name, e.hint, "ERROR")

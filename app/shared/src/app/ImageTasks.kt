@@ -56,7 +56,7 @@ internal class ImageTasks(
                 check(imageCount <= limit) { "当前模型最多支持 $limit 张参考图（含底图），已选 $imageCount 张" }
             }
             check(!service.needsKey) { "请在模型服务中填写密钥" }
-            return ImageEndpoint(service, model.modelId)
+            return ImageEndpoint(service, model.modelId, state.requestLog)
         }
 
         suspend fun generate(prompt: String, refs: List<LibraryImage>) = queue.withPermit {
@@ -261,7 +261,7 @@ internal class ImageTasks(
             PromptPart("user", "角色：${role.title}\n${role.bio}\n场景：${role.scenario}"), turn, task)
         check(reuse || fits(parts)) { "绘图上下文超出模型输入限制" }
         val output = StringBuilder()
-        client.stream(service, model, parts, retries = 0, onSent = {}, onText = { output.append(it) })
+        client.forTask("绘画提示词").stream(service, model, parts, retries = 0, onSent = {}, onText = { output.append(it) })
         val prompts = drawingPrompts(output.toString(), plain)
         check((judge && prompts.isEmpty()) || (prompts.size == group.count && prompts.none { it.isBlank() })) {
             "需要 ${group.count} 条非空绘画提示词，模型返回了 ${prompts.size} 条" + if (manual) "\n$output" else ""

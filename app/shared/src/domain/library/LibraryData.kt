@@ -12,7 +12,9 @@ import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.PendingHistoryStart
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
+import io.github.kineks0_0.luminaweave.domain.llm.Modalities
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
+import io.github.kineks0_0.luminaweave.domain.llm.defaultModelName
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
 import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
@@ -96,8 +98,9 @@ internal class LibraryData {
     fun separateJudge(use: TaskModel) = models[use.slot] != null || models[TaskModel.Decision.slot] != null ||
         models[TaskModel.Fallback.slot] != null || models[TaskModel.Fast.slot] != null
 
-    fun supportsTask(slot: Int, id: String): Boolean {
-        val types = configs[id]?.modalities
+    fun supportsTask(slot: Int, id: String) = supportsTask(slot, configs[id]?.modalities)
+
+    private fun supportsTask(slot: Int, types: Modalities?): Boolean {
         return when {
             slot == ImageModel -> types?.supportsImage() == true
             slot == TaskModel.Decision.slot -> types?.decisions == true
@@ -106,6 +109,9 @@ internal class LibraryData {
         }
     }
     fun invalidModelUses() = models.filterNot { (slot, id) -> supportsTask(slot, id) }.keys
+    fun affectedUses(model: ChatModel) = models.filter { (slot, id) ->
+        id == model.id && !supportsTask(slot, model.modalities)
+    }.keys
     val summaryModel get() = models[SummaryModel]
     val organizationModel get() = models[OrganizationModel]
 
@@ -127,7 +133,12 @@ internal class LibraryData {
         return personas[PersonaUse(chat.id, branch)] ?: personas[PersonaUse(chat.id)]
     }
 
-    fun name(id: String?) = items.firstOrNull { it.id == id }?.title
+    fun item(id: String?) = items.firstOrNull { it.id == id }
+    fun name(id: String?) = item(id)?.let { displayName(it) }
+
+    // 自动命名的模型沿用原始 ID 存储，改 ID 后名称随之更新。
+    fun displayName(item: LibraryItem) =
+        if (item.kind == Kind.Model && item.title == configs[item.id]?.modelId) defaultModelName(item.title) else item.title
 
     fun book(id: String) = worldBooks[id] ?: WorldBook(id, name(id).orEmpty())
     fun book(item: LibraryItem) = worldBooks[item.id] ?: WorldBook(item.id, item.title)
@@ -190,16 +201,16 @@ internal class LibraryData {
                 if (item.id in use.linked || item.id in use.disabled) add("会话「${chat.title}」")
             }
         }
-        Kind.Model -> models.filterValues { it == item.id }.keys.map { id ->
-            when (id) {
-                0 -> "聊天模型"
-                SummaryModel -> "记忆压缩模型"
-                PredictionModel -> "输入预测模型"
-                ImageModel -> "生图模型"
-                OrganizationModel -> "记忆整理模型"
-                else -> TaskModel.from(id)?.label ?: chats.first { it.id == id }.title
-            }
-        }
+        Kind.Model -> models.filterValues { it == item.id }.keys.map { modelUseLabel(it, chats) }
+    }
+
+    fun modelUseLabel(id: Int, chats: List<Conversation>) = when (id) {
+        0 -> "聊天模型"
+        SummaryModel -> "记忆压缩模型"
+        PredictionModel -> "输入预测模型"
+        ImageModel -> "生图模型"
+        OrganizationModel -> "记忆整理模型"
+        else -> TaskModel.from(id)?.label ?: chats.first { it.id == id }.title
     }
 
     fun remove(item: LibraryItem, replacement: LibraryItem?, chats: List<Conversation>) {

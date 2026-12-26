@@ -117,18 +117,26 @@ internal suspend fun ChatStore.saveCatalog(data: String) = writer.commit {
     models().putModelCatalog(ModelCatalogRow(1, data))
 }
 
+private suspend fun ChatDatabase.saveModel(item: LibraryItem, model: ChatModel?) {
+    library().putLibrary(LibraryRow(item.id, item.kind.name, item.title))
+    if (model == null) return
+    val dao = models()
+    dao.putModelConfig(model.row())
+    dao.putModelLimits(ModelLimitsRow(model.id, model.maxInput, model.outputLimit, model.estimated))
+    dao.saveThinking(model.id, model.thinking)
+}
+
+internal suspend fun ChatStore.editModel(item: LibraryItem, model: ChatModel, removed: Set<Int>) = writer.commit {
+    saveModel(item, model)
+    for (slot in removed) models().deleteModelUseByChat(slot)
+}
+
 internal fun ChatStore.configureModels(assignments: Map<Int, String?>, service: ChatService?,
                     models: List<Pair<LibraryItem, ChatModel?>>) {
     writer.writeTransaction {
         val dao = models()
         if (service != null) dao.saveService(service)
-        for ((item, model) in models) {
-            library().putLibrary(LibraryRow(item.id, item.kind.name, item.title))
-            if (model == null) continue
-            dao.putModelConfig(model.row())
-            dao.putModelLimits(ModelLimitsRow(model.id, model.maxInput, model.outputLimit, model.estimated))
-            dao.saveThinking(model.id, model.thinking)
-        }
+        for ((item, model) in models) saveModel(item, model)
         for ((slot, id) in assignments) {
             if (id == null) dao.deleteModelUseByChat(slot) else dao.putModelUse(ModelUseRow(slot, id))
         }

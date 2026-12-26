@@ -145,7 +145,7 @@ internal suspend fun DeveloperPlugins.executeRequest(preview: PluginPreview, cli
     check(latest.parts == preview.result.parts) { "提示词已变化，请重新预览。" }
     val answer = StringBuilder()
     val effort = Effort.None.takeIf { service.preset == ServicePreset.DeepSeek && service.protocol == ServiceProtocol.ChatCompletions }
-    client.stream(service, model, latest.parts, retries = 0, onSent = {}, onText = { answer.append(it) }, effort = effort)
+    client.forTask("插件 · ${plugin.name}").stream(service, model, latest.parts, retries = 0, onSent = {}, onText = { answer.append(it) }, effort = effort)
     current()
     // 插件只接收它自己的模型结果。回调失败时仍可查看已计费的原始回复。
     val output = answer.toString()

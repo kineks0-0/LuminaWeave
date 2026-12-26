@@ -17,7 +17,7 @@ fun DesktopApp(databasePath: String) {
     var generation by remember { mutableIntStateOf(0) }
     key(generation) {
         CompositionLocalProvider(LocalViewModelStoreOwner provides rememberViewModelStoreOwner()) {
-            LuminaApp(databasePath = databasePath, recoveryActions = {
+            LuminaApp(databasePath = databasePath, cacheDirectory = File(databasePath).resolveSibling("cache"), recoveryActions = {
                 ClearDataButton(databasePath) { generation++ }
             })
         }

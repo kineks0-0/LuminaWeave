@@ -44,8 +44,9 @@ internal suspend fun Conversation.assist(
     var result = ChatAssistance()
     var reviewing = false
 
+    val assistant = client.forTask("聊天辅助")
     suspend fun step(previous: () -> List<AgentResult> = { emptyList() }) =
-        client.runAgent(service, model, lookup, context, previous) { args ->
+        assistant.runAgent(service, model, lookup, context, previous) { args ->
             if (!active()) throw CancellationException()
             val terms = args.terms("memory")
             val facts = if (terms.isEmpty() || !input.usesMemory()) emptyList() else memory.getOrPut(terms) {

@@ -20,6 +20,8 @@ import io.github.kineks0_0.luminaweave.domain.llm.AgentRequest
 import io.github.kineks0_0.luminaweave.domain.llm.AgentCall
 import io.github.kineks0_0.luminaweave.domain.llm.ToolsUnsupported
 import io.github.kineks0_0.luminaweave.domain.llm.RequestTrace
+import io.github.kineks0_0.luminaweave.domain.llm.RequestLog
+import io.github.kineks0_0.luminaweave.domain.llm.TaskChatClient
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
 import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
@@ -124,8 +126,42 @@ private fun Exception.toChatFailure(preset: ServicePreset?): ChatFailure {
 
 internal object ChatCompletions : ChatClient by OpenAIChatClient()
 
-private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = null) : ChatClient {
-    override fun withDiagnostics(report: (RequestTrace) -> Unit): ChatClient = OpenAIChatClient(report)
+internal suspend fun <T> modelRequest(
+    log: RequestLog?, service: ChatService, model: String, purpose: String, effort: Effort? = null,
+    report: ((RequestTrace) -> Unit)? = null, protocol: ServiceProtocol = service.protocol,
+    block: suspend (ReplyDiagnostics?) -> T
+): T {
+    val entry = log?.start(purpose, service.name, model)
+    if (entry == null && report == null) return block(null)
+    val diagnostics = ReplyDiagnostics(protocol, model, effort)
+    var error: String? = null
+    try {
+        return block(diagnostics)
+    } catch (e: Exception) {
+        error = when {
+            e is CancellationException || !currentCoroutineContext().isActive -> "已停止"
+            e is ImageFailure -> e.summary
+            else -> e.toChatFailure(service.preset).hint
+        }
+        throw e
+    } finally {
+        val duration = diagnostics.elapsed
+        // 停止流式生成时也要写完已经收到的内容，并结束列表中的进行中状态。
+        withContext(NonCancellable) {
+            val trace = withContext(Dispatchers.IO) { diagnostics.result(service.key, error) }
+            val stored = if (entry == null) trace else log.finish(entry, trace, error, duration,
+                diagnostics.inputImages, diagnostics.outputImage)
+            report?.invoke(stored)
+        }
+    }
+}
+
+internal class OpenAIChatClient(
+    private val log: () -> RequestLog? = { null }, private val purpose: String = "聊天",
+    private val report: ((RequestTrace) -> Unit)? = null
+) : TaskChatClient {
+    override fun withDiagnostics(report: (RequestTrace) -> Unit) = OpenAIChatClient(log, purpose, report)
+    override fun withTask(purpose: String) = OpenAIChatClient(log, purpose, report)
 
     private fun transport(onSent: () -> Unit = {}, diagnostics: ReplyDiagnostics? = null) = HttpClient(OkHttp) {
         followRedirects = false
@@ -152,28 +188,25 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
     }
 
     override suspend fun decisions(service: ChatService, model: ChatModel, task: DecisionTask): JsonObject {
-        val google = service.protocol == ServiceProtocol.GeminiDecision
-        val endpoint = if (service.protocol.decisionOnly) service.endpoint else "${service.url}/decisions"
+        val protocol = if (service.protocol.decisionOnly) service.protocol else ServiceProtocol.Decisions
+        val google = protocol == ServiceProtocol.GeminiDecision
         val body = buildJsonObject {
             put("model", model.modelId)
             if (google) put("input", task.state.toString()) else put("state", task.state)
             put("questions", task.questions)
         }.toString()
-        val diagnostics = report?.let { ReplyDiagnostics(service.protocol, model.modelId, null) }
-        return transport(diagnostics = diagnostics).use { client ->
-            val response = client.post(endpoint) {
-                contentType(ContentType.Application.Json)
-                if (google) header("x-goog-api-key", service.key)
-                else if (service.key.isNotBlank()) bearerAuth(service.key)
-                setBody(body)
+        return modelRequest(log(), service, model.modelId, purpose, report = report, protocol = protocol) { diagnostics ->
+            transport(diagnostics = diagnostics).use { client ->
+                val response = client.post("${service.url}/${protocol.path}") {
+                    contentType(ContentType.Application.Json)
+                    if (google) header("x-goog-api-key", service.key)
+                    else if (service.key.isNotBlank()) bearerAuth(service.key)
+                    setBody(body)
+                }
+                val raw = response.bodyAsText()
+                if (!response.status.isSuccess()) throw ChatFailure("判断请求失败 (${response.status.value})")
+                Json.parseToJsonElement(raw).jsonObject.getValue("answers").jsonObject
             }
-            val raw = response.bodyAsText()
-            if (diagnostics != null) {
-                if (response.status.isSuccess()) diagnostics.record(raw)
-                report.invoke(diagnostics.result(service.key))
-            }
-            if (!response.status.isSuccess()) throw ChatFailure("判断请求失败 (${response.status.value})")
-            Json.parseToJsonElement(raw).jsonObject.getValue("answers").jsonObject
         }
     }
 
@@ -184,8 +217,9 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
         }
         try {
             val router = service.preset == ServicePreset.OpenRouter && service.protocol in ServiceProtocol.chatProtocols
-            suspend fun <T> fetch(path: String, parse: (String) -> T): T {
-                val body = transport().use { client ->
+            suspend fun <T> fetch(path: String, parse: (String) -> T) = modelRequest(log(), service, "", "获取模型",
+                protocol = if (path == "images/models") ServiceProtocol.Images else service.protocol) { diagnostics ->
+                val body = transport(diagnostics = diagnostics).use { client ->
                     if (router) {
                         val response = client.get("${service.url}/$path") {
                             if (path == "models") parameter("output_modalities", "text,decisions")
@@ -198,7 +232,7 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
                         client.koogClient(service).use { it.get(path, String::class) }
                     }
                 }
-                return parse(body)
+                parse(body)
             }
             var failure: Exception? = null
             suspend fun <T> catalog(path: String, empty: T, parse: (String) -> T): T = try {
@@ -268,8 +302,8 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
         }
     }
 
-    private suspend fun post(service: ChatService, body: JsonObject) =
-        transport().use { http ->
+    private suspend fun post(service: ChatService, body: JsonObject, diagnostics: ReplyDiagnostics?) =
+        transport(diagnostics = diagnostics).use { http ->
             http.koogClient(service).use { api ->
                 api.post(service.protocol.path, body, JsonObject::class, String::class)
             }
@@ -279,7 +313,9 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
         withContext(Dispatchers.IO) {
             try {
                 val payload = agentRequest(service, model, request)
-                agentReply(service.protocol, request, post(service, payload))
+                modelRequest(log(), service, model.modelId, purpose, report = report) { diagnostics ->
+                    agentReply(service.protocol, request, post(service, payload, diagnostics))
+                }
             } catch (e: Exception) {
                 ensureActive()
                 val http = generateSequence<Throwable>(e) { it.cause }.filterIsInstance<KoogHttpClientException>().firstOrNull()
@@ -296,8 +332,9 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
         return withContext(Dispatchers.IO) {
             try {
                 val request = mvuRequest(service, model, parts, format)
-                val body = post(service, request)
-                mvuResult(service.protocol, format, Json.parseToJsonElement(body).jsonObject)
+                modelRequest(log(), service, model.modelId, "MVU 分析") { diagnostics ->
+                    mvuResult(service.protocol, format, Json.parseToJsonElement(post(service, request, diagnostics)).jsonObject)
+                }
             } catch (e: Exception) {
                 ensureActive()
                 throw e.toChatFailure(service.preset)
@@ -365,26 +402,25 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
         var receivedText = false
         var retryCount = 0
         while (true) {
-            val diagnostics = if (report != null) ReplyDiagnostics(service.protocol, model.modelId, level) else null
-            fun deliver(text: String) {
-                receivedText = true
-                diagnostics?.reply?.append(text)
-                onText(text)
-            }
             try {
-                transport(onSent, diagnostics).use { http ->
-                    val transport = http.koogClient(service)
-                    val client = OpenAILLMClient(settings, StreamingClient(transport, responses, diagnostics))
-                    val inputTokens = client.use { it.executeStreaming(request, llm).collectReply(responses, ::deliver, onReasoning) }
-                    if (!receivedText) throw ChatFailure("模型未返回正文")
-                    if (diagnostics != null) report?.invoke(diagnostics.result(service.key))
-                    return inputTokens
+                val task = if (retryCount == 0) purpose else "$purpose · 重试 $retryCount"
+                return modelRequest(log(), service, model.modelId, task, level, report) { diagnostics ->
+                    fun deliver(text: String) {
+                        receivedText = true
+                        diagnostics?.reply?.append(text)
+                        onText(text)
+                    }
+                    transport(onSent, diagnostics).use { http ->
+                        val transport = http.koogClient(service)
+                        val client = OpenAILLMClient(settings, StreamingClient(transport, responses, diagnostics))
+                        val inputTokens = client.use { it.executeStreaming(request, llm).collectReply(responses, ::deliver, onReasoning) }
+                        if (!receivedText) throw ChatFailure("模型未返回正文")
+                        inputTokens
+                    }
                 }
             } catch (e: Exception) {
                 val failure = e.toChatFailure(service.preset)
                 if (!currentCoroutineContext().isActive || receivedText || !failure.transient || retryCount >= retries) {
-                    if (diagnostics != null) report?.invoke(diagnostics.result(service.key,
-                        if (currentCoroutineContext().isActive) failure.hint else "已停止"))
                     currentCoroutineContext().ensureActive()
                     throw failure
                 }
