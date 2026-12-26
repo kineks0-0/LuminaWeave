@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import io.github.kineks0_0.luminaweave.sdk.ChatPlugin
 import io.github.kineks0_0.luminaweave.sdk.MemoryPlugin
 import io.github.kineks0_0.luminaweave.ui.settings.MemoryPanel
+import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -25,6 +26,9 @@ internal fun ChatPluginsPanel(state: AppState, back: () -> Unit) {
     val chat = state.current
     val plugins = state.plugins
     val scope = rememberCoroutineScope()
+    var diagnosing by remember(chat) { mutableStateOf(false) }
+    SettingsLink("角色卡诊断") { diagnosing = true }
+    if (diagnosing) CardDiagnostics(state) { diagnosing = false }
     if (chat.tavernEnabled && chat.role.tavernScripts.isNotEmpty()) {
         Text("角色卡脚本", style = SubheadingStyle)
         for (script in chat.role.tavernScripts) {

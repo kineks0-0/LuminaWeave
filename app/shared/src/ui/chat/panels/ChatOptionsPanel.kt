@@ -42,9 +42,7 @@ internal fun ChatOptionsPanel(state: AppState, go: (Panel?) -> Unit) {
         add(ChatOption(AppIcons.Document, "正则", Panel.Regex))
         add(ChatOption(AppIcons.Sliders, "预设", Panel.Preset))
         add(ChatOption(AppIcons.ListChecks, "记忆摘要", Panel.Memory))
-        if (state.plugins.chatPlugins.isNotEmpty() || (chat.tavernEnabled && chat.role.tavernScripts.isNotEmpty())) {
-            add(ChatOption(AppIcons.Grid, "会话插件", Panel.Plugins))
-        }
+        add(ChatOption(AppIcons.Grid, "会话插件", Panel.Plugins))
         if (chat.openings.size > 1) add(ChatOption(AppIcons.Chat, "开场白", Panel.Opening))
         if (chat.branches.size > 1) add(ChatOption(AppIcons.Branch, "分支总览", Panel.Overview))
     }
@@ -66,12 +64,6 @@ internal fun ChatOptionsPanel(state: AppState, go: (Panel?) -> Unit) {
         }
     }
     HorizontalDivider(Modifier.padding(vertical = Spacing.Sm.size))
-    var diagnosing by remember(chat) { mutableStateOf(false) }
-    SettingsLink("角色卡诊断") { diagnosing = true }
-    if (diagnosing) CardDiagnostics(state, { diagnosing = false }) {
-        diagnosing = false
-        go(Panel.Plugins)
-    }
     val current = state.art.wallpaper(chat)
     SettingsLink("对话背景", when {
         current != null -> if (current.picture == null) "无背景" else "自定义"

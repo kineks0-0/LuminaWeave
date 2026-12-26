@@ -48,8 +48,7 @@ internal fun AppState.cardLimitations(webSupported: Boolean): List<String> = bui
 }
 
 @Composable
-internal fun CardDiagnostics(state: AppState, close: () -> Unit, scripts: () -> Unit) {
-    val chat = state.current
+internal fun CardDiagnostics(state: AppState, close: () -> Unit) {
     var settings by remember { mutableStateOf(false) }
     CardSheet("角色卡诊断", close) {
         val limitations = state.cardLimitations(supportsWebPanels)
@@ -57,9 +56,6 @@ internal fun CardDiagnostics(state: AppState, close: () -> Unit, scripts: () -> 
             Text(line, Modifier.padding(vertical = RowPadding), style = RowTextStyle)
         }
         SettingsLink("酒馆兼容设置") { settings = true }
-        if (chat.tavernEnabled && chat.role.tavernScripts.isNotEmpty()) {
-            SettingsLink("角色卡脚本", click = scripts)
-        }
     }
     if (settings) CardSheet("酒馆兼容", { settings = false }) { TavernSettings(state) }
 }

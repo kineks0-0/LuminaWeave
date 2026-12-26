@@ -5,9 +5,11 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.*
+import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatOptionsPanel
+import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPluginsPanel
 import io.github.kineks0_0.luminaweave.ui.chat.panels.cardLimitations
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import kotlinx.coroutines.Dispatchers
@@ -118,12 +120,20 @@ class CardDiagnosticsTest {
         val state = sampleState()
         state.plugins.enableTavern(false)
         ImageComposeScene(360, 780) {
-            LuminaTheme(dark = false) { Column { ChatOptionsPanel(state) {} } }
+            LuminaTheme(dark = false) {
+                Column {
+                    if (state.panel == Panel.Plugins) ChatPluginsPanel(state) { state.panel = Panel.Options }
+                    else ChatOptionsPanel(state) { state.panel = it }
+                }
+            }
         }.use { scene ->
             var time = 0L
             fun settle() = repeat(30) { scene.render(time++ * 16_666_667L).close() }
             fun find(text: String) = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                 .firstOrNull { it.config.getOrNull(SemanticsProperties.Text)?.any { value -> text in value.text } == true }
+            settle()
+            assertNull(find("角色卡诊断"))
+            assertNotNull(find("会话插件")).config[SemanticsActions.OnClick].action!!.invoke()
             settle()
             assertNotNull(find("角色卡诊断")).config[SemanticsActions.OnClick].action!!.invoke()
             settle()
