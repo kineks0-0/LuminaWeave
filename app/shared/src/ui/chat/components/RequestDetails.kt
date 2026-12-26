@@ -18,6 +18,7 @@ import io.github.kineks0_0.luminaweave.ui.components.SegmentTab
 import io.github.kineks0_0.luminaweave.ui.components.SegmentedTabs
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.serialization.json.*
+import kotlin.math.roundToInt
 
 private val prettyJson = Json { prettyPrint = true }
 
@@ -64,7 +65,7 @@ internal fun RequestDetails(payload: String, trace: RequestTrace?, inMs: Boolean
     key(tab, responseTab) {
         val lines = remember(raw, inMs) {
             when (tab) {
-                0 -> overview(Json.parseToJsonElement(raw).jsonObject, inMs)
+                0 -> requestOverview(Json.parseToJsonElement(raw).jsonObject, inMs)
                 1 -> runCatching { prettyJson.encodeToString(JsonElement.serializer(), Json.parseToJsonElement(raw)) }
                     .getOrDefault(raw).lines()
                 else -> raw.lines()
@@ -106,7 +107,7 @@ private fun RequestLines(matches: List<String>, overview: Boolean) {
     }
 }
 
-private fun overview(data: JsonObject, inMs: Boolean) = buildList {
+internal fun requestOverview(data: JsonObject, inMs: Boolean) = buildList {
     fun duration(label: String, key: String) {
         val ms = data[key]?.jsonPrimitive?.longOrNull
         val text = when {
@@ -135,7 +136,17 @@ private fun overview(data: JsonObject, inMs: Boolean) = buildList {
     field("输入 Token", "input")
     field("输出 Token", "output")
     field("思考 Token", "reasoningTokens")
+    val cached = data["cached"]?.jsonPrimitive?.longOrNull
+    val input = data["input"]?.jsonPrimitive?.longOrNull
+    val missed = data["cacheMiss"]?.jsonPrimitive?.longOrNull
+        ?: if (input != null && cached != null && cached in 0..input) input - cached else null
+    val rate = if (cached != null && missed != null && cached + missed > 0) {
+        val percent = (cached * 1000.0 / (cached + missed)).roundToInt() / 10.0
+        percent.toString().removeSuffix(".0") + "%"
+    } else "未知"
+    add("缓存命中率\t$rate")
     field("缓存读取", "cached", unit = " Token")
+    if (missed != null) add("缓存未命中\t$missed Token")
     field("缓存写入", "cacheWrite", unit = " Token")
     field("HTTP 状态", "status")
     field("结束原因", "finish")

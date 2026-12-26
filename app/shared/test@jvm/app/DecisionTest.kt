@@ -113,7 +113,8 @@ class DecisionTest {
             val input = exchange.requestBody.readBytes().decodeToString()
             seen.add(listOf(exchange.requestURI.path, exchange.requestHeaders.getFirst("authorization"),
                 exchange.requestHeaders.getFirst("x-goog-api-key"), input))
-            val body = """{"answers":{"arrived":{"noul":0.75},"kind":{"choice":"a"},"level":{"score":1.5}}}""".encodeToByteArray()
+            val body = """{"answers":{"arrived":{"noul":0.75},"kind":{"choice":"a"},"level":{"score":1.5}},
+                "usage":{"input_tokens":128,"input_tokens_details":{"cached_tokens":64}}}""".encodeToByteArray()
             exchange.sendResponseHeaders(200, body.size.toLong())
             exchange.responseBody.use { it.write(body) }
         }
@@ -130,7 +131,11 @@ class DecisionTest {
                 val google = protocol == ServiceProtocol.GeminiDecision
                 for ((key, q) in questions) {
                     val current = task.copy(questions = JsonObject(mapOf(key to q)))
-                    val raw = ChatCompletions.decisions(api, judge, current)
+                    var trace: RequestTrace? = null
+                    val raw = ChatCompletions.withDiagnostics { trace = it }.decisions(api, judge, current)
+                    val overview = Json.parseToJsonElement(assertNotNull(trace).overview).jsonObject
+                    assertEquals(128, overview.getValue("input").jsonPrimitive.int)
+                    assertEquals(64, overview.getValue("cached").jsonPrimitive.int)
                     val value = current.decode(raw, DecisionMode.decision).answers[key]
                     assertEquals(mapOf("arrived" to JsonPrimitive(true), "kind" to JsonPrimitive("a"),
                         "level" to JsonPrimitive(1.5))[key], value)

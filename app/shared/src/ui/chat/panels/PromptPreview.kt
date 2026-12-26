@@ -18,11 +18,15 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
-import io.github.kineks0_0.luminaweave.domain.llm.TokenCount
+import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
 import io.github.kineks0_0.luminaweave.domain.llm.countInput
+import io.github.kineks0_0.luminaweave.domain.llm.estimateTokens
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptFragment
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPrefix
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptResult
+import io.github.kineks0_0.luminaweave.domain.prompt.RequestScope
+import io.github.kineks0_0.luminaweave.domain.prompt.commonPrefix
 import io.github.kineks0_0.luminaweave.domain.prompt.fragments
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
@@ -34,6 +38,7 @@ import io.github.kineks0_0.luminaweave.ui.components.SegmentTab
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 private enum class PreviewView(val title: String) {
     Messages("提示词预览"), ModelInput("模型输入"), Sources("来源目录"), Debug("片段调试")
@@ -106,8 +111,17 @@ internal fun promptPreviewContent(state: AppState, close: () -> Unit): (@Composa
                     }
                 }
                 if (!history && config != null) {
-                    val tokens by produceState<TokenCount?>(null, config, parts, Tokenizers.revision) {
-                        value = withContext(Dispatchers.Default) { countInput(config, parts) }
+                    val endpoint = chat.library.services[config.serviceId]?.endpoint
+                    val previous = chat.lastRequest?.takeIf {
+                        endpoint != null && it.scope == RequestScope(chat.active.id, chat.preset.id, endpoint, config)
+                    }?.parts
+                    val usage by produceState<ContextUsage?>(null, config, parts, previous, Tokenizers.revision) {
+                        value = null
+                        value = withContext(Dispatchers.Default) {
+                            val input = countInput(config, parts)
+                            val prefix = previous?.let { parts.commonPrefix(it) }
+                            ContextUsage(input.total, input.encoding, prefix, prefix?.estimateTokens(config) ?: 0)
+                        }
                     }
                     val optional = chat.optionalUIInstruction
                     val extra by produceState<Int?>(null, optional, config, Tokenizers.revision) {
@@ -117,12 +131,19 @@ internal fun promptPreviewContent(state: AppState, close: () -> Unit): (@Composa
                             }
                         }
                     }
-                    tokens?.let {
+                    usage?.let { context ->
                         val unit = chat.library.tokenUnit
-                        Text("${it.encoding ?: "估算"} · ${unit.format(it.total)} / ${unit.format(config.inputLimit)}",
-                            Modifier.padding(bottom = 10.dp), color = Muted, fontSize = NoteTextStyle.fontSize)
+                        ContextSummary(context, unit, fragments, sources) { index ->
+                            sources = true
+                            target = index
+                            scroll.requestScrollToItem(index)
+                        }
+                        extra?.let { Text("OpenUI 按需 +${unit.compact(it)}", style = NoteTextStyle) }
+                        if (sources || context.total > config.inputLimit) {
+                            Text("${context.encoding ?: "估算"} · 上限 ${unit.format(config.inputLimit)}", style = NoteTextStyle)
+                        }
+                        Spacer(Modifier.height(10.dp))
                     }
-                    extra?.let { Text("OpenUI 按需 +${chat.library.tokenUnit.format(it)}", style = NoteTextStyle) }
                 }
                 if (!history && parts.isEmpty()) Text("暂无预览内容", color = Muted)
                 LaunchedEffect(target, view) {
@@ -180,6 +201,47 @@ internal fun promptPreviewContent(state: AppState, close: () -> Unit): (@Composa
     }
     return {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.84f).padding(horizontal = ChatInset), content = content)
+    }
+}
+
+private data class ContextUsage(val total: Int, val encoding: String?, val prefix: PromptPrefix?, val reusable: Int)
+
+private fun TokenUnit.compact(tokens: Int): String {
+    if (tokens < size) return format(tokens)
+    val step = size / 10
+    return format((tokens.toDouble() / step).roundToInt() * step)
+}
+
+@Composable
+private fun ContextSummary(
+    usage: ContextUsage, unit: TokenUnit, fragments: List<PromptFragment>, sources: Boolean, locate: (Int) -> Unit
+) {
+    val total = "总上下文 ${unit.compact(usage.total)}"
+    val prefix = usage.prefix
+    if (prefix == null) {
+        Text(total, style = NoteTextStyle)
+        return
+    }
+    val percent = (usage.reusable * 100.0 / usage.total).roundToInt()
+    val before = prefix.previousSource
+    val after = prefix.currentSource
+    val change = when {
+        before == null && after == null -> "与上次一致"
+        before == null -> "新增 · $after"
+        after == null -> "已移除 · $before"
+        before == after -> "首个变化 · $after"
+        else -> "首个变化 · $before → $after"
+    }
+    val target = fragments.indexOfFirst { it.position == prefix.position && it.source == after }
+        .takeIf { it >= 0 } ?: fragments.indexOfFirst { it.position == prefix.position }
+    val click = if (target >= 0) Modifier.clickable(onClickLabel = "定位首个变化") { locate(target) } else Modifier
+    Row(Modifier.fillMaxWidth().then(click).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(total, style = NoteTextStyle)
+            Text("预计可复用 ${unit.compact(usage.reusable)} / $percent%", style = NoteTextStyle)
+            if (sources) Text(change, maxLines = 1, overflow = TextOverflow.Ellipsis, style = NoteTextStyle)
+        }
+        if (target >= 0) Glyph(AppIcons.ChevronRight, size = IconSizes.Compact)
     }
 }
 

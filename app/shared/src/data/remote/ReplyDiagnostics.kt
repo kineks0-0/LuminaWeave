@@ -64,7 +64,8 @@ internal class ReplyDiagnostics(protocol: ServiceProtocol, model: String, effort
             save("output", usage["completion_tokens"] ?: usage["output_tokens"])
             val input = (usage["prompt_tokens_details"] ?: usage["input_tokens_details"]) as? JsonObject
             save("cached", input?.get("cached_tokens") ?: usage["prompt_cache_hit_tokens"] ?: usage["cache_read_input_tokens"])
-            save("cacheWrite", usage["cache_creation_input_tokens"] ?: input?.get("cache_creation_tokens"))
+            save("cacheMiss", usage["prompt_cache_miss_tokens"])
+            save("cacheWrite", input?.get("cache_write_tokens") ?: usage["cache_creation_input_tokens"] ?: input?.get("cache_creation_tokens"))
             val details = (usage["completion_tokens_details"] ?: usage["output_tokens_details"]) as? JsonObject
             save("reasoningTokens", details?.get("reasoning_tokens"))
         }

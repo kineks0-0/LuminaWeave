@@ -48,6 +48,40 @@ internal fun List<PromptPart>.modelMessages(): List<PromptPart> {
 private val historyStart = PromptPart("system", "<对话历史>", "聊天历史")
 private val historyEnd = PromptPart("system", "</对话历史>", "聊天历史")
 
+internal data class PromptPrefix(
+    val messages: List<PromptPart>, val previousSource: String?, val currentSource: String?, val position: Int
+)
+
+/** 按模型收到的角色和正文比较，来源只用于定位。历史边界定位到相邻的历史消息。 */
+internal fun List<PromptPart>.commonPrefix(previous: List<PromptPart>): PromptPrefix {
+    val old = previous.modelMessages()
+    val current = modelMessages()
+    var i = 0
+    while (i < old.size && i < current.size && old[i].role == current[i].role && old[i].text == current[i].text) i++
+    val before = old.getOrNull(i)
+    val after = current.getOrNull(i)
+    val shared = if (before != null && after != null && before.role == after.role)
+        after.text.commonPrefixWith(before.text) else ""
+    val matched = current.subList(0, i)
+    val prefix = if (after != null && shared.isNotEmpty()) matched + after.copy(text = shared) else matched
+    // 整段新增或移除时，首个差异是合并片段之间的换行，来源从下一字符开始。
+    fun PromptPart.appendedSource(other: PromptPart?) =
+        if (other?.text == shared && text.getOrNull(shared.length) == '\n') origins[shared.length + 1] else null
+    after?.appendedSource(before)?.let { source ->
+        return PromptPrefix(prefix, null, source, indexOfFirst { it === after })
+    }
+    before?.appendedSource(after)?.let { return PromptPrefix(prefix, it, null, -1) }
+
+    fun PromptPart.sourceAtChange() = origins.keys.filter { it <= shared.length }.maxOrNull()?.let { origins[it] }
+        ?: source.ifBlank { roleLabel }
+    val anchor = when {
+        after === historyStart -> current[i + 1]
+        after === historyEnd -> current[i - 1]
+        else -> after
+    }
+    return PromptPrefix(prefix, before?.sourceAtChange(), after?.sourceAtChange(), indexOfFirst { it === anchor })
+}
+
 internal data class RequestScope(val branch: Int, val preset: String, val endpoint: String, val modelKey: String) {
     // 沿用快照的 model 列。旧记录只有模型名，不能确定服务归属，不再复用。
     constructor(branch: Int, preset: String, endpoint: String, model: ChatModel) : this(

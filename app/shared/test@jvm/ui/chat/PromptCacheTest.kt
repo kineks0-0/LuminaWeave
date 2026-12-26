@@ -1,0 +1,78 @@
+package io.github.kineks0_0.luminaweave.ui.chat
+
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.use
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
+import io.github.kineks0_0.luminaweave.data.remote.ReplyDiagnostics
+import io.github.kineks0_0.luminaweave.domain.chat.*
+import io.github.kineks0_0.luminaweave.domain.library.item
+import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.prompt.*
+import io.github.kineks0_0.luminaweave.ui.chat.components.requestOverview
+import io.github.kineks0_0.luminaweave.ui.chat.panels.promptPreviewContent
+import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
+import kotlin.test.*
+
+class PromptCacheTest {
+    @Test fun usageDistinguishesMissingCacheDataFromZeroHits() {
+        fun overview(event: String): List<String> {
+            val diagnostics = ReplyDiagnostics(ServiceProtocol.ChatCompletions, "test", null)
+            diagnostics.record(event)
+            return requestOverview(Json.parseToJsonElement(diagnostics.result("").overview).jsonObject, false)
+        }
+        val chat = overview("""{"usage":{"prompt_tokens":21,"prompt_tokens_details":{"cached_tokens":9}}}""")
+        assertContains(chat, "缓存命中率\t42.9%")
+        assertContains(chat, "缓存未命中\t12 Token")
+        val responses = overview("""{"response":{"usage":{"input_tokens":12,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":7}}}}""")
+        assertContains(responses, "缓存命中率\t0%")
+        assertContains(responses, "缓存写入\t7 Token")
+        assertContains(responses, "缓存未命中\t12 Token")
+        val deepSeek = overview("""{"usage":{"prompt_cache_hit_tokens":900,"prompt_cache_miss_tokens":100}}""")
+        assertContains(deepSeek, "缓存命中率\t90%")
+        assertContains(deepSeek, "缓存未命中\t100 Token")
+        assertContains(overview("""{"usage":{"prompt_tokens":50}}"""), "缓存命中率\t未知")
+        assertContains(overview("""{"usage":{"prompt_tokens":0,"prompt_cache_hit_tokens":0}}"""), "缓存命中率\t未知")
+    }
+
+    @Test fun previewLocatesTheChangedFragmentOnlyForTheSameModel() = runBlocking {
+        val state = AppState(false)
+        val model = ChatModel("m", "s", "model", 8192, 512)
+        val service = ChatService("s", "测试", "https://example.invalid", "")
+        state.configureModel(model.item(""), service, model)
+        val original = state.current
+        val scope = RequestScope(original.active.id, original.preset.id, service.endpoint, model)
+        original.draft = "到东岸"
+        val last = RequestSnapshot(1, 0, original.preview.parts, scope)
+        state.chats[0] = Conversation(original.id, original.role, "", "", original.branches, original.active.id,
+            null, ChatCompletions, state.library, MessageEvents(), lastRequest = last)
+        state.current.draft = "到西岸"
+        ImageComposeScene(320, 640) {
+            LuminaTheme(dark = false) { promptPreviewContent(state) {}?.invoke() }
+        }.use { scene ->
+            var frame = 0L
+            fun find(label: String): SemanticsNode? {
+                Snapshot.sendApplyNotifications()
+                scene.render(frame++ * 16_666_667L).close()
+                return scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true).firstOrNull {
+                    it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text.startsWith(label) } == true
+                }
+            }
+            withTimeout(5000) { while (find("总上下文") == null) delay(10) }
+            assertNotNull(find("总上下文 27 Token"))
+            val row = assertNotNull(find("预计可复用 22 Token / 81%"))
+            assertNull(find("首个变化"))
+            row.config[SemanticsActions.OnClick].action!!.invoke()
+            withTimeout(5000) { while (find("隐藏来源") == null) delay(10) }
+            assertNotNull(find("首个变化 · 本轮输入"))
+            assertNotNull(find("本轮输入"))
+            state.library.configs[model.id] = model.copy(modelId = "other")
+            repeat(3) { find("发送前预览") }
+            assertNull(find("预计可复用"))
+        }
+    }
+}

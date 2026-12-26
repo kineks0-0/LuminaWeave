@@ -156,7 +156,8 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
             if (google) put("input", task.state.toString()) else put("state", task.state)
             put("questions", task.questions)
         }.toString()
-        return transport().use { client ->
+        val diagnostics = report?.let { ReplyDiagnostics(service.protocol, model.modelId, null) }
+        return transport(diagnostics = diagnostics).use { client ->
             val response = client.post(endpoint) {
                 contentType(ContentType.Application.Json)
                 if (google) header("x-goog-api-key", service.key)
@@ -164,10 +165,10 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
                 setBody(body)
             }
             val raw = response.bodyAsText()
-            report?.invoke(RequestTrace(buildJsonObject {
-                put("model", model.modelId)
-                put("status", response.status.value)
-            }.toString(), body, raw))
+            if (diagnostics != null) {
+                if (response.status.isSuccess()) diagnostics.record(raw)
+                report.invoke(diagnostics.result(service.key))
+            }
             if (!response.status.isSuccess()) throw ChatFailure("判断请求失败 (${response.status.value})")
             Json.parseToJsonElement(raw).jsonObject.getValue("answers").jsonObject
         }

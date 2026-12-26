@@ -2,6 +2,9 @@ package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
+import io.github.kineks0_0.luminaweave.domain.llm.countInput
+import io.github.kineks0_0.luminaweave.domain.llm.estimateTokens
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
@@ -15,6 +18,59 @@ class PromptPreviewTest {
         WorldEntry("暗门", "暗号", listOf("码头"), enabled = false)))
     private val path = listOf(ChatMessage(1, 0, false, "码头见"), ChatMessage(2, 1, true, "等我"),
         ChatMessage(3, 2, false, "好"))
+
+    @Test
+    fun prefixComparesOnlyWireContentAndLocatesMergedSources() {
+        val first = PromptPart("system", "同一规则", "主提示词")
+        val role = PromptPart("system", "角色\n身份甲", "角色与身份", origins = mapOf(0 to "角色设定", 3 to "用户设定"))
+        val current = listOf(first, role)
+        val previous = listOf(first.copy(source = "旧标题"), role.copy(text = "角色\n身份乙"))
+        val prefix = current.commonPrefix(previous)
+        assertEquals(listOf("同一规则", "角色\n身份"), prefix.messages.map { it.text })
+        assertEquals(1, prefix.position)
+        assertEquals("用户设定", prefix.currentSource)
+        assertTrue(current.commonPrefix(listOf(first.copy(role = "user"))).messages.isEmpty())
+        assertNull(current.commonPrefix(current).currentSource)
+        assertNull(current.commonPrefix(current).previousSource)
+        assertNull(current.commonPrefix(current.dropLast(1)).previousSource)
+        assertEquals("角色设定", current.dropLast(1).commonPrefix(current).previousSource)
+    }
+
+    @Test
+    fun addingOrRemovingIdentityLocatesTheMergedFragment() {
+        fun parts(persona: Persona?) = PromptPlan(Role.Assistant, persona, emptyList(), "你好", emptyList()).compose().parts
+        val plain = parts(null)
+        val merged = parts(Persona(name = "小雨"))
+        val added = merged.commonPrefix(plain)
+        assertNull(added.previousSource)
+        assertEquals("用户设定", added.currentSource)
+        assertEquals(0, added.position)
+        assertEquals(plain.first().text, added.messages.single().text)
+        val removed = plain.commonPrefix(merged)
+        assertEquals("用户设定", removed.previousSource)
+        assertNull(removed.currentSource)
+        assertEquals(-1, removed.position)
+        assertEquals(plain.first().text, removed.messages.single().text)
+    }
+
+    @Test
+    fun movingHistoryBoundaryIsCountedOnlyUpToTheFirstDifferentMessage() {
+        val model = ChatModel("m", "s", "unknown", 8192, 1024)
+        val history = PromptPart("user", "你好", "消息 1", purpose = PromptPurpose.History)
+        val response = PromptPart("assistant", "好", "消息 2", purpose = PromptPurpose.History)
+        val previous = listOf(history)
+        val current = listOf(history, response)
+        val prefix = current.commonPrefix(previous)
+        assertEquals(listOf("<对话历史>", "你好"), prefix.messages.map { it.text })
+        assertEquals("聊天历史", prefix.previousSource)
+        assertEquals("消息 2", prefix.currentSource)
+        assertEquals(1, prefix.position)
+        val wire = prefix.messages.map { it.copy(purpose = PromptPurpose.Fixed) }
+        assertEquals(countInput(model, wire).total - 3, prefix.estimateTokens(model))
+        assertEquals(countInput(model, current).total - 3, current.commonPrefix(current).estimateTokens(model))
+        assertEquals(0, previous.commonPrefix(current).position)
+        assertEquals(0, previous.commonPrefix(emptyList()).estimateTokens(model))
+    }
 
     @Test
     fun traceIdentifiesTheInputAndNeverChangesTheOutput() {

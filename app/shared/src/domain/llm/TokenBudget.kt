@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.domain.llm
 
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPrefix
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
 import io.github.kineks0_0.luminaweave.platform.getPlatform
@@ -68,10 +69,16 @@ internal fun List<PromptPart>.budgetPart(index: Int): PromptPart {
 internal fun countInput(model: ChatModel?, parts: List<PromptPart>) =
     countInput(model?.modelId.orEmpty(), parts, model?.tokenizer)
 
-internal fun countInput(model: String, parts: List<PromptPart>, selected: String? = null): TokenCount {
-    val messages = parts.modelMessages()
-    // 聊天格式的开销按每次请求 3 个、每条消息 4 个 Token 预留。
-    val overhead = 3 + 4 * messages.size
+// 聊天格式的开销按每次请求 3 个、每条消息 4 个 Token 预留。
+internal fun countInput(model: String, parts: List<PromptPart>, selected: String? = null) =
+    countMessages(model, parts.modelMessages(), selected, requestOverhead = 3)
+
+// 前缀已经包含实际匹配的历史标签，不再补齐结束标签或整次请求的开销。
+internal fun PromptPrefix.estimateTokens(model: ChatModel) =
+    countMessages(model.modelId, messages, model.tokenizer, requestOverhead = 0).total
+
+private fun countMessages(model: String, messages: List<PromptPart>, selected: String?, requestOverhead: Int): TokenCount {
+    val overhead = requestOverhead + 4 * messages.size
     val resource = tokenResource(model, selected)
     if (resource != null) {
         val content = Tokenizers.count(resource, messages)
