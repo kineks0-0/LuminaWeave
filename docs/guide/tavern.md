@@ -66,4 +66,4 @@ Android 开启「Vue 3」后，使用常见 Vue 3 模块地址的表单可离线
 
 目前仅支持部分酒馆助手接口和 MVU 脚本。依赖特定扩展或未支持接口的角色卡可能无法完整运行。
 
-[使用指南](README.md) · [常见问题](faq.md) · [兼容接口说明](../../app/samples/README.md#酒馆助手)
+[使用指南](README.md) · [常见问题](faq.md) · [兼容接口说明](../../app/samples/README.md#酒馆助手) · [兼容性矩阵](../tavern-compatibility.md) · [Android 真机验收](../tavern-android-acceptance.md)

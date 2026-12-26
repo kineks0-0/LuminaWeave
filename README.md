@@ -62,15 +62,16 @@
 
 支持 SillyTavern V2、V3 角色卡，兼容酒馆预设、世界书与正则脚本。
 
-在「设置 → 酒馆兼容」中启用内置插件，即可体验以下功能：
+在 Android 的「设置 → 酒馆兼容」开启内置插件后，可在聊天中打开前端卡。
 
-- **前端卡渲染**　支持 HTML、CSS 与 JavaScript，实现动态状态栏、交互界面与剧情选项。
-- **酒馆助手**　兼容部分 TavernHelper API，支持消息读取、变量操作与事件监听。
-- **MVU 变量**　支持变量初始化、更新与状态管理，兼容部分 Zod 校验脚本。
+- **前端卡与离线依赖**　支持 HTML、CSS 和 JavaScript。启用对应的内置库后，常见的 Vue 3 表单和使用 jQuery、Lodash、Zod 的脚本可离线运行。
+- **酒馆助手与脚本**　支持部分 TavernHelper 和 SillyTavern Context 接口，可读写消息、变量和关联世界书，执行常用 Slash 命令、STscript、宏和事件回调。
+- **消息与生成**　`/send` 追加用户消息，`/trigger` 让模型回复。`/gen`、`/genraw` 和助手的 `generate`、`generateRaw` 将结果返回卡片，默认不写入聊天记录。
+- **MVU 变量**　支持初始变量、按楼层更新、分支重放和部分 Zod 校验脚本。
 
-> 当前仅 Android 端支持内嵌网页，部分依赖第三方扩展的角色卡可能无法完整运行。
+> 内嵌网页目前仅支持 Android。依赖酒馆原生界面或未适配扩展的卡片可能无法完整运行。只为可信卡片开放对话访问权限，点击生成按钮可能产生模型费用。
 
-[示例角色卡](app/samples/tavern-page.json) · [兼容接口说明](app/samples/README.md#酒馆助手) · [网页权限设置](docs/guide/tavern.md#酒馆网页权限)
+[示例角色卡](app/samples/tavern-page.json) · [网页权限设置](docs/guide/tavern.md#酒馆网页权限) · [兼容接口说明](app/samples/README.md#酒馆助手) · [兼容性矩阵](docs/tavern-compatibility.md) · [Android 真机验收](docs/tavern-android-acceptance.md)
 
 ## 开发指南
 

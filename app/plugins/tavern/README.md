@@ -12,7 +12,7 @@
 
 ## 接口对照
 
-运行 `node test/inventory.mjs /path/to/JS-Slash-Runner/@types` 可列出当前网页适配包缺少的接口。按 4.13.1 的类型声明，`function/*.d.ts` 中 145 个去重后的函数、类和常量有 76 个同名入口，`SillyTavern.getContext()` 中有 43 个字段与 114 个顶层只读声明同名。此检查只比较名称，参数、返回值和行为由回归测试验证。不同环境的权限和功能范围见[酒馆助手](../../samples/README.md#酒馆助手)。
+运行 `node test/inventory.mjs /path/to/JS-Slash-Runner/@types` 可列出当前网页适配包缺少的接口。对照版本、同名入口数量和行为限制见[兼容性矩阵](../../../docs/tavern-compatibility.md)，调用示例见[酒馆助手](../../samples/README.md#酒馆助手)。
 
 ## 会话数据
 
@@ -81,8 +81,6 @@ TAVERN_CARDS_DIR=/path/to/png-cards \
 
 适配包打包使用 `./scripts/pack-plugins.sh`。共用解析器和变量操作随应用发布。
 
-### Android 状态栏验收
+### Android 真机验收
 
-1. 导入「青空 理」，选开场白 3。展开角色信息、切换「仅显示变更」，再打开全屏网页。切换开场白 2 后切回，核对身份和时间。
-2. 通过助手追加角色消息 `夜深了。<UpdateVariable>_.set('时间', '09:00', '01:00');</UpdateVariable> <StatusPlaceHolderImpl/>`。正文与状态栏应分开显示，时间变为次日 01:00。切换分支再返回、冷启动后分别核对日期和差量。
-3. 导入 `青空 理_initvar_variant.png`，选开场白 4。在全屏状态栏展开「理的信息」，开启「仅显示变更」，核对好感度从 0 变为 60、主导感从 0.1 变为 1。
+[验收步骤与实测记录](../../../docs/tavern-android-acceptance.md)覆盖前端卡、MVU 状态栏、离线模块、脚本回调和远程模型生成。
