@@ -43,6 +43,16 @@ internal fun List<ChatMessage>.applyTavernEdits(edits: JsonArray): List<TavernRo
         val remove = op.getValue("remove").jsonPrimitive.int
         val added = op.getValue("rows").jsonArray
         require(remove in 0..1 && at in 0..(rows.size - remove) && (remove == 0 || added.size <= 1))
+        if ("middle" in op) {
+            val middle = op.getValue("middle").jsonPrimitive.int
+            val end = op.getValue("end").jsonPrimitive.int
+            require(at < middle && middle < end && end <= rows.size && remove == 0 && added.isEmpty())
+            val range = rows.subList(at, end)
+            range.reverse()
+            range.subList(0, end - middle).reverse()
+            range.subList(end - middle, range.size).reverse()
+            continue
+        }
         val old = if (remove == 1) rows.removeAt(at) else null
         rows.addAll(at, added.map {
             val patch = it.jsonObject

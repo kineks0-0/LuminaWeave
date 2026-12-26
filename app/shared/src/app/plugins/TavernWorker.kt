@@ -7,6 +7,8 @@ import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.function
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
+import io.github.kineks0_0.luminaweave.domain.plugin.tavernModule
+import io.github.kineks0_0.luminaweave.domain.plugin.tavernModuleSource
 import io.github.kineks0_0.luminaweave.plugins.MvuSyntax
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -58,17 +60,12 @@ private val zodFile = Regex("""zod/(?:[\w-]+/)*[\w-]+\.js""")
 private val zodScript = Regex("""\bz\s*\.|\bwindow\.z\b|\bzod\b|mvu_zod\.js|registerMvuSchema|registerVariableSchema""", RegexOption.IGNORE_CASE)
 
 /** 每个会话独享模块、事件和全局变量。QuickJS 只能导入随应用提供的依赖。 */
-private fun resolveModule(name: String): String? = when {
-    name == "zod" || name == "zod/v4" || "/zod@" in name || "/zod/" in name || name.substringBefore('?').endsWith("/zod") ->
-        "export * from 'zod/index.js'; export {default} from 'zod/index.js'"
-    zodFile.matches(name) -> webLibrary("zod/4.6.5/" + name.removePrefix("zod/"))
-    name.substringBefore('?').endsWith("/mvu_zod.js") || name == "mvu_zod" ->
-        "export const registerMvuSchema = globalThis.registerMvuSchema; export default registerMvuSchema"
-    name == "lodash" || "/lodash@" in name || name.endsWith("/lodash") -> "export default globalThis._"
-    name == "js-yaml" || "/js-yaml@" in name || name.endsWith("/js-yaml") -> "export default globalThis.jsyaml; export const {load,dump}=globalThis.jsyaml"
-    name == "yaml" || "/yaml@" in name || name.substringBefore('?').endsWith("/yaml") -> "export default globalThis.YAML; export const {parse,stringify}=globalThis.YAML"
-    name.contains("/MagVarUpdate/", true) || name.contains("/MagVarUpdate@", true) -> "export default globalThis.Mvu"
-    else -> null
+private fun resolveModule(name: String): String? {
+    if (zodFile.matches(name)) return webLibrary("zod/4.6.5/" + name.removePrefix("zod/"))
+    return when (val module = tavernModule(name)) {
+        "zod" -> "export * from 'zod/index.js'; export {default} from 'zod/index.js'"
+        else -> tavernModuleSource(module)
+    }
 }
 
 internal class TavernWorker(private val label: String) {
@@ -76,10 +73,12 @@ internal class TavernWorker(private val label: String) {
         if (type == ModuleImportType.Js) resolveModule(name)?.let { ModuleContent.Source(it) } else null
     })
     private var input = ""
+    private var clicking = false
 
     init {
         js.memoryLimit = 64L * 1024 * 1024
         js.evaluationTimeoutMillis = 2000
+        js.function("canRequestModel") { clicking }
         js.function("readSnapshot") { input }
         js.function("pluginConsole") { args ->
             PluginLog.write(label, args[1].toString(), args[0].toString())
@@ -99,12 +98,18 @@ internal class TavernWorker(private val label: String) {
             globalThis.console = {log:output("INFO"), info:output("INFO"), debug:output("DEBUG"),
                 warn:output("WARN"), error:output("ERROR")};
             const ready = [], domReady = [], actions = [];
-            globalThis.addEventListener = (name, fn) => {
-                if (name === 'DOMContentLoaded') domReady.push(fn);
+            let loaded = false;
+            globalThis.addEventListener = (name, fn, options) => {
+                if (name === 'DOMContentLoaded' && !globalThis.updateSnapshot) domReady.push(fn);
+                else if (name === 'DOMContentLoaded' || name === 'load' || options?.once) eventOnce(name, fn);
                 else eventOn(name, fn);
             };
             globalThis.removeEventListener = (name, fn) => eventRemoveListener(name, fn);
-            globalThis.$ = globalThis.jQuery = fn => { if (typeof fn === "function") ready.push(fn) };
+            globalThis.$ = globalThis.jQuery = fn => {
+                if (typeof fn !== "function") return;
+                if (loaded) return Promise.resolve().then(fn);
+                ready.push(fn);
+            };
             const host = {onTavernPages(){}, onTavernRuntime(boot) {
                 globalThis.updateSnapshot = boot(JSON.parse(readSnapshot()), null, action => actions.push(action))
             }};
@@ -112,6 +117,8 @@ internal class TavernWorker(private val label: String) {
                 ${plugin.script}
             })();
             if (typeof updateSnapshot !== "function") throw Error("适配包缺少会话入口");
+            const dispatchLocal = updateSnapshot.emit ?? eventEmit;
+            updateSnapshot.enableRelay?.();
         """.trimIndent())
         if (scripts.any { zodScript.containsMatchIn(it.code) }) {
             evaluate("import * as zod from 'zod'; globalThis.z = globalThis.Zod = zod;", "zod.mjs", true)
@@ -127,16 +134,25 @@ internal class TavernWorker(private val label: String) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                evaluate("ready.length = 0; globalThis.eventClearAll?.(); void 0")
                 PluginLog.write(label, "${script.name} · ${e.message?.lineSequence()?.firstOrNull()}", "ERROR")
             }
         }
         flushReady()
-        evaluate("(async()=>{await updateSnapshot.activate(); for (const fn of domReady.splice(0)) await fn()})()")
+        evaluate("""
+            (async () => {
+                loaded = true;
+                await updateSnapshot.activate();
+                for (const fn of domReady.splice(0)) await fn();
+                await dispatchLocal('DOMContentLoaded');
+                await dispatchLocal('load');
+            })()
+        """.trimIndent())
         input = ""
     }
 
     private suspend fun flushReady() {
-        evaluate("(async()=>{for (const fn of ready.splice(0)) await fn()})()")
+        evaluate("(async()=>{while (ready.length) await ready.shift()()})()")
     }
 
     suspend fun update(snapshot: String) {
@@ -146,7 +162,26 @@ internal class TavernWorker(private val label: String) {
     }
 
     suspend fun event(name: String, args: JsonArray = JsonArray(emptyList())) {
-        evaluate("eventEmit(${JsonPrimitive(name)}, ...$args)")
+        evaluate("dispatchLocal(${JsonPrimitive(name)}, ...$args)")
+    }
+
+    // 按钮回调可以等待模型。只运行当前微任务，后续由 reply 恢复 Promise。
+    suspend fun click(name: String) {
+        clicking = true
+        try {
+            evaluate("void dispatchLocal(${JsonPrimitive(name)})")
+        } finally {
+            clicking = false
+        }
+    }
+
+    suspend fun reply(message: JsonObject) {
+        input = message.toString()
+        try {
+            evaluate("void updateSnapshot.reply(JSON.parse(readSnapshot()))")
+        } finally {
+            input = ""
+        }
     }
 
     suspend fun prepareRequest(payload: JsonObject): JsonArray {
@@ -154,7 +189,7 @@ internal class TavernWorker(private val label: String) {
         return try {
             val result = evaluate("""
                 await (async request => {
-                    await eventEmit('chat_completion_settings_ready', request);
+                    await dispatchLocal('chat_completion_settings_ready', request);
                     return JSON.stringify(request.messages);
                 })(JSON.parse(readSnapshot()))
             """.trimIndent())

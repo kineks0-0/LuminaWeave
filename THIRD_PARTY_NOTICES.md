@@ -15,6 +15,7 @@ LuminaWeave 的 [MIT 许可证](LICENSE) 适用于项目自身代码。下表列
 | 组件 | 版本 | 许可 |
 | --- | --- | --- |
 | [Tailwind CSS Browser](https://github.com/tailwindlabs/tailwindcss/tree/v4.1.12) | 4.1.12 | [MIT](app/shared/composeResources/files/TailwindCSS-LICENSE.txt) |
+| [Vue](https://github.com/vuejs/core/tree/v3.5.22) | 3.5.22 | [MIT](app/shared/resources@android/tavern/Vue-LICENSE.txt) |
 | [jQuery](https://github.com/jquery/jquery/tree/3.7.1) | 3.7.1 | [MIT](app/shared/composeResources/files/jQuery-LICENSE.txt) |
 | [MagVarUpdate](https://github.com/MagicalAstrogy/MagVarUpdate/tree/d8c59bf) | d8c59bf | [MIT](app/shared/composeResources/files/MagVarUpdate-LICENSE.txt) |
 | [JSON5](https://github.com/json5/json5) | 2.2.3 | MIT |

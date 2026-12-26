@@ -1,0 +1,13 @@
+{
+  "name": "luminaweave-tavern",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && esbuild ../mvu/typescript/syntax.ts ../mvu/typescript/operations.ts --bundle --format=iife --target=es2020 --outdir=../mvu/resources/mvu --legal-comments=inline && esbuild src/mvu.ts --target=es2020 --outfile=../../shared/composeResources/files/plugins/luminaweave.tavern/mvu.js && esbuild src/main.ts --bundle --format=iife --target=es2020 --outfile=../../shared/composeResources/files/plugins/luminaweave.tavern/main.js",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@types/lodash": "4.17.21",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2"
+  }
+}

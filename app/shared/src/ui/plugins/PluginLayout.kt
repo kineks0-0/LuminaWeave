@@ -62,7 +62,7 @@ internal expect fun WebStatsButton(source: String, fullScreen: Boolean)
 
 internal class WebBridge(
     val script: String, val data: String, val background: Boolean = false,
-    val onBounds: ((IntRect) -> Unit)? = null, val action: (String) -> Unit
+    val message: ChatMessage? = null, val onBounds: ((IntRect) -> Unit)? = null, val action: (String) -> Unit
 )
 internal val LocalTavernWeb = staticCompositionLocalOf { TavernWebSettings(null, true) }
 

@@ -52,6 +52,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
 
+      - name: Check Tavern adapter
+        working-directory: app/plugins/tavern
+        run: |
+          npm ci
+          npm test
+          git diff --exit-code -- ../../shared/composeResources/files/plugins/luminaweave.tavern/{main,mvu}.js ../mvu/resources/mvu/{syntax,operations}.js
+
       - name: Build Android Debug
         run: ./kotlin build -m androidApp -p android
 

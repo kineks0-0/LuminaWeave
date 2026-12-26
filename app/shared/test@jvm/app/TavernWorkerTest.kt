@@ -37,6 +37,31 @@ class TavernWorkerTest {
     }
 
     @Test
+    fun versionedModulesUseTheBundledLibraries() = runBlocking {
+        val script = TavernScript("modules", "依赖", """
+            import {get, clamp} from 'https://cdn.jsdelivr.net/npm/lodash-es@4.17.21/+esm'
+            import JSON5 from 'https://esm.sh/json5@2.2.3?bundle'
+            import {jsonrepair} from 'jsonrepair'
+            import {applyPatch} from 'fast-json-patch'
+            import {parse} from 'yaml'
+            const data = JSON5.parse("{n:1,}")
+            applyPatch(data, [{op:'replace', path:'/n', value:parse('n: 9').n}])
+            insertOrAssignVariables({result:clamp(get(data,'n'),0,7), valid:JSON.parse(jsonrepair('{ok:true}')).ok})
+        """, true)
+        assertFalse(script.browser)
+        assertTrue(script.copy(code = "import {ref} from 'vue'").browser)
+        val worker = TavernWorker("依赖")
+        try {
+            worker.start(readTavernFrontend(), listOf(script), """{"variables":{},"messages":[]}""")
+            val chat = worker.drain().single().getValue("chat").jsonObject
+            assertEquals(JsonPrimitive(7), chat["result"])
+            assertEquals(JsonPrimitive(true), chat["valid"])
+        } finally {
+            worker.close()
+        }
+    }
+
+    @Test
     fun cardsKeepScriptOrderAndDisabledFolders() {
         val scripts = readTavernHelper("""{"data":{"extensions":{"tavern_helper":{"scripts":[
             {"type":"folder","enabled":false,"scripts":[{"id":"child","content":"f()"}]},
@@ -89,6 +114,65 @@ class TavernWorkerTest {
             val chat = state.current
             assertFalse(state.plugins.scriptEnabled(chat, chat.role.tavernScripts.single()))
             assertEquals("east", chat.storyVariables["port"])
+        }
+    }
+
+    @Test
+    fun scriptSignalsReachPagesWithoutReplayingButtonsOrLocalListeners() = withDatabase { path ->
+        val code = """
+            replaceScriptButtons([{name:'启程'}])
+            eventOn('route', () => triggerSlash('/incvar visits'))
+            eventOnButton('启程', () => eventEmit('route', '东'))
+        """
+        val card = readCharacterCard("""{"name":"领航员","first_mes":"码头","description":"航线",
+            "extensions":{"tavern_helper":{"scripts":[{"id":"port","content":${JsonPrimitive(code)}}]}}}
+        """.encodeToByteArray())
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path) { state ->
+                state.plugins.enableTavern(true)
+                assertTrue(state.saveCharacter(card, true))
+                state.panel = null
+                state.tavern.refresh()
+                val session = assertNotNull(state.tavern.session)
+                val page = async(start = CoroutineStart.UNDISPATCHED) { session.branch.tavernEvents.first() }
+                state.tavern.click(session, "port", "启程")
+                val signal = withTimeout(3000) { page.await() }
+                assertEquals(listOf(JsonPrimitive("route"), JsonPrimitive("东")), signal.drop(2))
+                assertEquals("1", state.current.storyVariables["visits"])
+            }
+        }
+    }
+
+    @Test
+    fun readyCallbacksKeepTheirOwnerAndFailedModulesLeaveNoListeners() = runBlocking {
+        val worker = TavernWorker("生命周期")
+        val code = """
+            const id = getScriptId()
+            $(() => $(() => insertOrAssignVariables({['ready_'+id]:getScriptId()})))
+            addEventListener('DOMContentLoaded', async () => {
+                await Promise.resolve()
+                insertOrAssignVariables({['dom_'+id]:getScriptId()})
+            })
+            addEventListener('load', () => insertOrAssignVariables({['load_'+id]:getScriptId()}))
+            addEventListener('tick', () => insertOrAssignVariables({['tick_'+id]:getScriptId()}), {once:true})
+        """
+        val scripts = listOf("a","broken","b").map {
+            TavernScript(it, it, if (it == "broken") code + "\nthrow Error('初始化中断')" else code, true)
+        }
+        try {
+            worker.start(readTavernFrontend(), scripts, """{"messages":[],"variables":{}}""")
+            worker.event("tick")
+            val data = worker.drain().flatMap { it.getValue("chat").jsonObject.entries }.associate { it.key to it.value }
+            val expected = buildMap {
+                for (id in listOf("a","b")) for (event in listOf("ready","dom","load","tick")) {
+                    put("${event}_$id", JsonPrimitive(id))
+                }
+            }
+            assertEquals(expected, data)
+            worker.event("tick")
+            assertTrue(worker.drain().isEmpty())
+        } finally {
+            worker.close()
         }
     }
 
@@ -150,6 +234,38 @@ class TavernWorkerTest {
             assertTrue(engine.drain().isEmpty())
         } finally {
             engine.close()
+        }
+    }
+
+    @Test
+    fun mvuSetterSharesDisplayChangesAndOnlyRecursesOnRequest() = runBlocking {
+        val worker = TavernWorker("状态栏")
+        val script = TavernScript("status", "联动", """
+            const seen = []
+            eventOn(Mvu.events.SINGLE_VARIABLE_UPDATED, async (stat, path, old, value) => {
+                seen.push([path, old, value])
+                if (path === 'hp') await Mvu.setMvuVariable({stat_data:stat}, 'hero.mp', 7, {reason:'联动'})
+            })
+            eventOn('check', async () => {
+                const data = await Mvu.parseMessage("_.add('hp', -1);", {stat_data:{hp:5, hero:{mp:[3,'魔力']}}})
+                const display = Mvu.getMvuVariable(data, 'hero.mp', {category:'display'})
+                const delta = Mvu.getMvuVariable(data, 'hero.mp', {category:'delta'})
+                const missing = await Mvu.setMvuVariable(data, 'hero.unknown', 0)
+                await Mvu.setMvuVariable(data, 'hero.mp', 8, {is_recursive:true})
+                insertOrAssignVariables({seen, display, delta, missing, hero:data.stat_data.hero})
+            })
+        """, true)
+        try {
+            worker.start(readTavernFrontend(), listOf(script), """{"messages":[{"id":1,"text":"状态","data":{}}],"variables":{}}""")
+            worker.event("check")
+            val chat = worker.drain().single().getValue("chat").jsonObject
+            assertEquals("""[["hp",5,4],["hero.mp",7,8]]""", chat["seen"].toString())
+            assertEquals(JsonPrimitive("3->7 (联动)"), chat["display"])
+            assertEquals(chat["display"], chat["delta"])
+            assertEquals(JsonPrimitive(false), chat["missing"])
+            assertEquals("""{"mp":[8,"魔力"]}""", chat["hero"].toString())
+        } finally {
+            worker.close()
         }
     }
 

@@ -168,17 +168,14 @@ class TavernHelperTest {
     fun runtimeAndHelperWorkWithoutMvuLayer() = runBlocking {
         val dir = generateSequence(File(".").absoluteFile) { it.parentFile }
             .map { it.resolve("shared/composeResources/files/plugins/luminaweave.tavern") }.first { it.isDirectory }
-        val runtime = dir.resolve("runtime.js").readText()
-        val helper = dir.resolve("helper.js").readText()
-        val result = readTavernFrontend().runScript("测试", """
-            $runtime
-            $helper
+        val bundled = readTavernFrontend()
+        val plugin = bundled.copy(script = bundled.script.replace(dir.resolve("mvu.js").readText(), "function createTavernMvu() { return null }"))
+        val helper = assertNotNull(plugin.tavernPages("<div>出发</div>", "测试").single().helper)
+        val result = plugin.runScript("测试", """
             const window = {addEventListener() {}}, actions = []
             const state = {chatId: "1:0", user: "我", character: "向导", variables: {体力: 10},
                 messages: [{id: 1, name: "向导", user: false, text: "出发。", data: {路线: "西"}}]}
-            const rt = createTavernRuntime(state, 1, a => actions.push(a))
-            const h = createTavernHelper(rt)
-            const update = rt.boot(h, null)
+            const update = ($helper)(state, 1, a => actions.push(a))
             window.TavernHelper.replaceVariables({体力: 8})
             await window.TavernHelper.triggerSlash("/send 前进 {{getvar::体力}}")
             await Promise.resolve()
@@ -275,6 +272,24 @@ class TavernHelperTest {
             JSON.stringify(log)
         """)
         assertEquals("""[{"n":4,"a":1},5,6,"a","b","a",true,false,{"3":{"n":7}}]""", result)
+    }
+
+    @Test
+    fun stscriptRunsLazyBlocksAndSendsOneAction() = runBlocking {
+        val plugin = readTavernFrontend()
+        val helper = assertNotNull(plugin.tavernPages("<div>登船</div>", "测试").single().helper)
+        val result = plugin.runScript("测试", """
+            const window = {addEventListener() {}}, actions = []
+            const update = ($helper)({variables:{},messages:[]}, null, action => actions.push(action))
+            const ctx = update.scriptApi("ferry","渡船").SillyTavern.getContext()
+            ctx.registerMacro("port", "雾港")
+            const execution = await ctx.executeSlashCommandsWithOptions(
+                '/setvar key=n 0 | /times 3 {: /incvar n :} | ' +
+                '/if left=n rule=eq right=3 else={: /send 取消 :} {: /send {{port}}-{{getvar::n}} | /trigger :}')
+            if (execution.isError) throw Error(execution.errorMessage)
+            JSON.stringify(actions)
+        """)
+        assertEquals("""[{"chat":{"n":3},"send":"雾港-3","trigger":true}]""", result)
     }
 
     @Test

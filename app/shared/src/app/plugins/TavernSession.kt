@@ -23,7 +23,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 
-private val bookAccess = Regex("worldbook|lorebook", RegexOption.IGNORE_CASE)
+private val profileAccess = Regex("SillyTavern|getChar(?:acter|Data)|RawCharacter|getPersona|TavernRegex|getScriptTrees|getScriptInfo", RegexOption.IGNORE_CASE)
+private val presetAccess = Regex("""\bgetPreset\b""")
+private val requestHook = Regex("chat_completion_settings_ready|injectPrompts|setExtensionPrompt", RegexOption.IGNORE_CASE)
+private val bookAccess = Regex("(?:get|replace|update|set|create|delete)[a-z]*(?:worldbook|lorebook)|WorldInfo|RawCharacter|getCharacterBook", RegexOption.IGNORE_CASE)
 private val swipeAccess = Regex("swipe|getChatMessages|SillyTavern", RegexOption.IGNORE_CASE)
 private val macro = Regex("""\{\{(user|char|lastMessageId|lastMessage|lastUserMessage|lastCharMessage|messageId|getvar::([^{}]+))\}\}|<(user|char)>""", RegexOption.IGNORE_CASE)
 
@@ -66,6 +69,8 @@ internal class TavernSession(
 
     private fun uses(pattern: Regex) = scripts.any { pattern.containsMatchIn(it.code) } ||
         chat.scripts.any { pattern.containsMatchIn(it.replace) }
+    private val includePreset = bridge && uses(presetAccess)
+    private val includeProfile = bridge && uses(profileAccess)
     private val includeBooks = bridge && uses(bookAccess)
     private val includeSwipes = bridge && uses(swipeAccess)
     private fun List<ChatMessage>.usesInline(pattern: Regex) = bridge && any {
@@ -79,6 +84,9 @@ internal class TavernSession(
 
     fun active() = state.plugins.tavernHelper && attached()
 
+    private val profilePersona by derivedStateOf { chat.library.persona(chat, background ?: chat.storyPath, branch) }
+    private val profile by derivedStateOf { chat.tavernProfile(profilePersona, scripts) }
+
     val input by derivedStateOf {
         if (background == null && (!currentPath() || engine == null && !bridge)) return@derivedStateOf null
         val path = background ?: chat.storyPath
@@ -89,9 +97,25 @@ internal class TavernSession(
         val books = library.bookUses(chat, persona).filterNot { it.disabled }
         fun book(id: String) = library.worldBooks[id]?.withTavernEntries(story.books[id])
         buildJsonObject {
+            put("hostApi", TavernCompatibility.hostApi)
             put("chatId", "${chat.id}:${branch.id}")
             put("user", user)
             put("character", chat.role.title)
+            put("avatar", "${chat.role.id}.png")
+            put("personaId", persona)
+            put("preset", chat.preset.title)
+            put("metadata", story.metadata)
+            chat.memory.chatModel?.let {
+                put("model", it.modelId)
+                put("capacity", it.capacity)
+                put("maxOutput", it.maxOutput)
+            }
+            val needsPreset = includePreset || path.usesInline(presetAccess)
+            if (needsPreset) put("presetData", chat.tavernPresetData())
+            val needsProfile = needsPreset || includeProfile || path.usesInline(profileAccess)
+            if (needsProfile) {
+                put("profile", profile)
+            }
             changes?.let { put("changes", it) }
             putJsonObject("buttons") { for (script in scripts) script.buttons?.let { put(script.id, it) } }
             put("variables", story.variables)
@@ -101,14 +125,15 @@ internal class TavernSession(
                     for (i in chat.role.openings.indices) add(chat.role.greeting(i, user))
                 }
             }
-            if (includeBooks || path.usesInline(bookAccess)) putJsonArray("books") {
+            val fullBooks = includeBooks || path.usesInline(bookAccess)
+            if (fullBooks || needsProfile) putJsonArray("books") {
                 for (use in books) {
                     val book = library.worldBooks[use.id] ?: continue
                     addJsonObject {
                         put("id", book.id)
                         put("name", book.title)
                         putJsonArray("sources") { for (source in use.sources) add(source.name) }
-                        put("entries", story.books[book.id] ?: book.tavernEntries())
+                        if (fullBooks) put("entries", story.books[book.id] ?: book.tavernEntries())
                     }
                 }
             }
@@ -136,6 +161,7 @@ internal class TavernSession(
                     put("name", if (message.fromUser) library.name(message.senderId) ?: user else chat.role.title)
                     put("user", message.fromUser)
                     put("text", message.text)
+                    message.sentAt?.let { put("sentAt", it) }
                     message.tavernMetadata?.let { metadata ->
                         metadata.forEach { (key, value) -> put(key, value) }
                         put("origin", "extension")
@@ -208,7 +234,7 @@ internal class TavernSession(
 
     val waitForBrowserHook get() = io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels &&
         WebDependency.Helper in state.webPreferences.dependencies &&
-        scripts.any { it.browser && it.code.contains("chat_completion_settings_ready", true) }
+        scripts.any { it.browser && requestHook.containsMatchIn(it.code) }
     var browserRequest by mutableStateOf<(suspend (JsonObject) -> JsonArray)?>(null)
     var buttons by mutableStateOf(buildMap {
         for (script in scripts.filterNot { it.browser }) script.buttons?.let { put(script.id, it.visibleNames()) }
@@ -365,8 +391,26 @@ internal class TavernSession(
             id to entries
         }
         val changes = action["chat"]?.jsonObject.orEmpty()
-        val variables = action["messages"]?.jsonObject.orEmpty()
-        val hasPatch = changes.isNotEmpty() || variables.isNotEmpty() || books.isNotEmpty()
+        val rows = when {
+            edits != null -> path.applyTavernEdits(edits)
+            text != null -> listOf(TavernRow(null, buildJsonObject { put("role", "user"); put("text", text) }))
+            else -> null
+        }
+        val variables = buildJsonObject {
+            // 后续楼层可能保存了对前一楼层的修改。旋转后按原消息取最终值，再绑定到新分支。
+            if (edits?.any { "middle" in it.jsonObject } == true) {
+                val story = requireNotNull(chat.story)
+                for ((index, row) in requireNotNull(rows).withIndex()) {
+                    val original = row.original ?: continue
+                    if (path.getOrNull(index) === original || "data" in row.patch) continue
+                    val data = story.data(original).jsonObject
+                    if (data.isNotEmpty() || original.extension(owner) != null) put(index.toString(), data)
+                }
+            }
+            action["messages"]?.jsonObject?.forEach { (index, value) -> put(index, value) }
+        }
+        val metadata = action["metadata"] as? JsonObject
+        val hasPatch = metadata != null || changes.isNotEmpty() || variables.isNotEmpty() || books.isNotEmpty()
         fun patch(result: List<ChatMessage>, key: String): MessageExtension? {
             if (!hasPatch) return null
             val tip = result.last()
@@ -376,16 +420,12 @@ internal class TavernSession(
             }
             val data = buildJsonObject {
                 previous?.forEach { (field, value) -> put(field, value) }
+                if (metadata != null) put("metadata", metadata)
                 if (books.isNotEmpty()) put("books", JsonObject(previous?.get("books")?.jsonObject.orEmpty() + books))
                 if (changes.isNotEmpty()) put("chat", JsonObject(previous?.get("chat")?.jsonObject.orEmpty() + changes))
                 if (messages.isNotEmpty()) put("messages", JsonObject(previous?.get("messages")?.jsonObject.orEmpty() + messages))
             }
             return MessageExtension(tip.contentRevision, data.toString())
-        }
-        val rows = when {
-            edits != null -> path.applyTavernEdits(edits)
-            text != null -> listOf(TavernRow(null, buildJsonObject { put("role", "user"); put("text", text) }))
-            else -> null
         }
         val size = if (text != null) path.size + 1 else rows?.size ?: path.size
         if (hasPatch && (size == 0 || variables.keys.any { it.toInt() !in 0 until size })) return false

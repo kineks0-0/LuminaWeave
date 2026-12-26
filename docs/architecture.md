@@ -305,6 +305,10 @@ flowchart TD
 
 网页自身的交互和读写会话数据走不同路径。以[示例角色卡](../app/samples/tavern-page.json)为例，翻页由网页自行处理。填写草稿则需要[酒馆助手](../app/samples/README.md#酒馆助手)向 [TavernSession](../app/shared/src/app/plugins/TavernSession.kt) 提交操作。宿主检查当前分支、来源消息和正文版本，确认草稿为空后才填入内容。用户决定是否发送。
 
+[酒馆适配包](../app/plugins/tavern/README.md)的运行时、事件总线、脚本宏、Slash 与 STscript、异步通信、独立生成、SillyTavern Context、消息、变量、世界书、MVU、资料读取和提示词注入使用 TypeScript。[网页提取](../app/plugins/tavern/src/pages.ts)和[酒馆助手](../app/plugins/tavern/src/helper.ts)随入口编译到 `main.js`，清单单独加载 `mvu.js`。QuickJS 和 WebView 共用[运行时](../app/plugins/tavern/src/runtime.ts)，按快照到达顺序等待异步钩子，卸载时清理监听和待处理请求。
+
+用户点击按钮后，`generate` 和 `generateRaw` 将带编号的请求交给 [TavernRequests](../app/shared/src/app/plugins/TavernRequests.kt)。宿主检查会话、授权、模型和输入预算，调用当前聊天模型。等待期间 QuickJS 可继续处理事件。流式片段和结果按编号返回发起环境，脚本自行决定如何使用结果。释放运行环境时一并取消请求。
+
 ### MVU 变量管理
 
 **分叉前共享历史，分叉后分别计算变量。** MVU 将每条消息视为一个楼层。回看某一层时，只重放当前路径上截至该层的更新。
@@ -328,7 +332,7 @@ flowchart TD
 
 #### 初始化、重放与校验
 
-开启酒馆兼容会联动启用 MVU，也可以单独启用 MVU。无后台角色脚本时使用 [Kotlin 引擎](../app/plugins/mvu/src/MvuEngine.kt)。启用非浏览器角色脚本后，整条路径由 [JS 引擎](../app/shared/composeResources/files/plugins/luminaweave.tavern/mvu.js)处理，以支持动态注册的解析器、事件和 Zod 校验。两种路径共用楼层状态和面板。
+开启酒馆兼容会联动启用 MVU，也可以单独启用 MVU。无后台角色脚本时使用 [Kotlin 引擎](../app/plugins/mvu/src/MvuEngine.kt)。启用非浏览器角色脚本后，QuickJS 通过 [replay.ts](../app/plugins/tavern/src/replay.ts) 逐层重放，由 [mvu.ts](../app/plugins/tavern/src/mvu.ts) 处理更新命令、事件和 Zod 校验。两个引擎和网页共用宿主提供的[解析器](../app/plugins/mvu/typescript/syntax.ts)和[变量操作](../app/plugins/mvu/typescript/operations.ts)。重放输入和历史楼层不变时只处理新增楼层，网页直接读取宿主准备好的结果。两种路径共用楼层状态和面板。
 
 1. **初始化**　宿主从角色世界书读取标题包含 `[initvar]` 的条目。引擎也可以读取开场白中的 `<initvar>`，生成初始的 `stat_data`。
 2. **重放更新**　引擎沿当前路径处理模型回复中的 `<UpdateVariable>`，支持旧版命令和 JSON Patch。例如，图中回复 1A 的更新可以写成 `<UpdateVariable>_.add('power', -3);</UpdateVariable>`。用户输入和已标记为停止生成的回复中的更新指令会被跳过。

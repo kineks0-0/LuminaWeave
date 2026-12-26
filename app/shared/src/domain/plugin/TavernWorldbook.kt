@@ -37,6 +37,12 @@ internal fun WorldBook.tavernEntries() = buildJsonArray {
             put("order", entry.insertionOrder ?: 100.0)
         }
         put("probability", rules.probability)
+        if (entry.caseSensitive) put("caseSensitive", true)
+        if (rules.whole) put("matchWholeWords", true)
+        if (rules.group.isNotEmpty()) put("group", rules.group)
+        if (rules.priority) put("groupOverride", true)
+        if (rules.weight != 100) put("groupWeight", rules.weight)
+        if (rules.outlet.isNotEmpty()) put("outletName", rules.outlet)
         putJsonObject("recursion") {
             put("prevent_incoming", rules.excludeRecursion)
             put("prevent_outgoing", rules.preventRecursion)
@@ -70,12 +76,18 @@ internal fun WorldBook.withTavernEntries(rows: JsonArray?): WorldBook {
             keys = strategy.getValue("keys").jsonArray.map { it.jsonPrimitive.content },
             secondaryKeys = secondary.getValue("keys").jsonArray.map { it.jsonPrimitive.content },
             condition = conditions.entries.first { it.value == secondary.getValue("logic").jsonPrimitive.content }.key,
+            caseSensitive = row["caseSensitive"]?.jsonPrimitive?.booleanOrNull ?: original.caseSensitive,
             scanDepth = strategy["scan_depth"]?.jsonPrimitive?.intOrNull,
             position = placement ?: original.position, insertionOrder = position["order"]?.jsonPrimitive?.doubleOrNull,
             rules = original.rules.copy(
                 originalIndex = uid, depth = position.getValue("depth").jsonPrimitive.int,
                 role = PromptRole.entries.first { it.wire == position.getValue("role").jsonPrimitive.content },
                 probability = row.getValue("probability").jsonPrimitive.double,
+                whole = row["matchWholeWords"]?.jsonPrimitive?.booleanOrNull ?: original.rules.whole,
+                group = row["group"]?.jsonPrimitive?.contentOrNull ?: original.rules.group,
+                priority = row["groupOverride"]?.jsonPrimitive?.booleanOrNull ?: original.rules.priority,
+                weight = row["groupWeight"]?.jsonPrimitive?.intOrNull?.coerceAtLeast(0) ?: original.rules.weight,
+                outlet = row["outletName"]?.jsonPrimitive?.contentOrNull ?: original.rules.outlet,
                 excludeRecursion = recursion["prevent_incoming"] == JsonPrimitive(true),
                 preventRecursion = recursion["prevent_outgoing"] == JsonPrimitive(true),
                 recursionOnly = (recursion["delay_until"]?.jsonPrimitive?.intOrNull ?: 0) > 0,

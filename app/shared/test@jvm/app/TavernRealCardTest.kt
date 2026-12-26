@@ -1,14 +1,24 @@
 package io.github.kineks0_0.luminaweave.app
 
 import com.dokar.quickjs.QuickJs
+import com.dokar.quickjs.binding.function
+import io.github.kineks0_0.luminaweave.app.plugins.runScript
+import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
+import io.github.kineks0_0.luminaweave.domain.plugin.tavernEntries
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernVueUrl
+import io.github.kineks0_0.luminaweave.domain.plugin.localTavernPage
+import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
+import io.github.kineks0_0.luminaweave.domain.plugin.withTavernEntries
 import io.github.kineks0_0.luminaweave.app.plugins.TavernWorker
 import io.github.kineks0_0.luminaweave.app.plugins.zodWebLibrary
+import io.github.kineks0_0.luminaweave.data.local.CharacterExport
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
 import io.github.kineks0_0.luminaweave.domain.plugin.readTavernHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import java.io.File
@@ -16,6 +26,98 @@ import kotlin.test.*
 
 class TavernRealCardTest {
     private val cardsDir get() = File(requireNotNull(System.getenv("MVU_CARDS_DIR")))
+
+    private fun pngFiles() = File(requireNotNull(System.getenv("TAVERN_CARDS_DIR"))).listFiles().orEmpty()
+        .filter { it.extension.equals("png", true) }.also { assertTrue(it.isNotEmpty()) }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "TAVERN_CARDS_DIR", matches = ".+")
+    fun pngLibraryPreservesOpeningsBooksAndScriptsThroughJson() {
+        val files = pngFiles()
+        for (file in files) {
+            val card = readCharacterCard(file.readBytes())
+            val restored = readCharacterCard(CharacterExport(card.role).json())
+            assertTrue(card.role.openings == restored.role.openings, file.name)
+            assertTrue(card.role.tavernScripts == restored.role.tavernScripts, file.name)
+            assertEquals(card.role.scripts.size, restored.role.scripts.size, file.name)
+            assertEquals(card.book?.entries?.size, restored.book?.entries?.size, file.name)
+        }
+        println("PNG 角色卡往返检查通过 ${files.size} 张")
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "TAVERN_CARDS_DIR", matches = ".+")
+    fun pngDataSupportsOpeningSelectionVariablesAndBookEdits() = runBlocking {
+        val plugin = readTavernFrontend()
+        val helper = assertNotNull(plugin.tavernPages("<div>选项</div>", "测试").single().helper)
+        for (file in pngFiles()) {
+            val card = readCharacterCard(file.readBytes())
+            for (rule in card.role.scripts) {
+                val address = "https://unpkg.com/vue@3/dist/vue.esm-browser.js"
+                if (address !in rule.replace || "importmap" !in rule.replace) continue
+                val page = plugin.tavernPages(rule.replace, "开局表单").single { address in it.html }
+                assertTrue(TavernVueUrl in page.html.localTavernPage(setOf(WebDependency.Vue)))
+            }
+            val book = card.bundledBook
+            val snapshot = buildJsonObject {
+                put("chatId", "sample")
+                put("character", card.role.title)
+                putJsonObject("variables") {}
+                put("swipe", 0)
+                putJsonArray("swipes") { card.role.openings.forEach { add(it) } }
+                putJsonArray("messages") {
+                    addJsonObject {
+                        put("id", 1)
+                        put("name", card.role.title)
+                        put("text", card.role.openings.first())
+                        putJsonObject("data") {}
+                    }
+                }
+                if (book != null) putJsonArray("books") {
+                    addJsonObject {
+                        put("name", book.title)
+                        putJsonArray("sources") { add("Character") }
+                        put("entries", book.tavernEntries())
+                    }
+                }
+            }.toString()
+            // 只通过数据绑定传入外部样本，执行固定的助手调用。
+            val edits = plugin.runScript("角色卡数据", """
+                const window = {addEventListener() {}}, actions = []
+                const data = JSON.parse(readFixture())
+                const update = ($helper)(data, 1, action => actions.push(action))
+                const h = window.TavernHelper
+                const [first] = h.getChatMessages('0-{{lastMessageId}}', {role:'assistant', include_swipes:true})
+                if (first.swipes.length !== data.swipes.length) throw Error('候选数')
+                if (first.swipes.length > 1) {
+                    const selected = first.swipes.length - 1
+                    await h.setChatMessages([{message_id:0, swipe_id:selected}])
+                    const [row] = h.getChatMessages(0, {include_swipes:true})
+                    if (row.swipe_id !== selected || h.getChatMessages(-1)[0].message !== first.swipes[selected]) throw Error('开场白')
+                    if (actions[0].opening !== selected) throw Error('切换开场白')
+                }
+                h.updateVariablesWith(v => ({...v, media:{items:[1]}}), {type:'chat'})
+                h.replaceVariables({floor:1}, {type:'message', message_id:h.getCurrentMessageId()})
+                if (h.getAllVariables().media.items[0] !== 1 || h.getChatMessages(0)[0].data.floor !== 1) throw Error('变量')
+                const {primary} = h.getCharWorldbookNames('current')
+                if (primary && data.books[0].entries.length) {
+                    const rows = await h.getWorldbook(primary)
+                    const info = await window.SillyTavern.loadWorldInfo(primary)
+                    if (rows.some(r => info.entries[r.uid].content !== r.content)) throw Error('世界书')
+                    await h.setLorebookEntries(primary, [{uid:rows[0].uid, content:'新条目',
+                        group:'航线', group_prioritized:true, group_weight:42, match_whole_words:true}])
+                }
+                JSON.stringify(actions.find(a => a.books)?.books[primary] ?? [])
+            """) { function("readFixture") { snapshot } }
+            if (book == null || book.entries.isEmpty()) continue
+            val restored = book.withTavernEntries(Json.parseToJsonElement(edits).jsonArray)
+            assertEquals("新条目", restored.entries.first().text)
+            val rules = book.entries.map { it.rules }.toMutableList()
+            rules[0] = rules[0].copy(group = "航线", priority = true, weight = 42, whole = true)
+            assertEquals(rules, restored.entries.map { it.rules }, file.name)
+            assertEquals(book.entries.map { it.keys }, restored.entries.map { it.keys }, file.name)
+        }
+    }
 
     private fun loadCard(name: String) = readCharacterCard(cardsDir.resolve(name).readBytes())
 
@@ -231,6 +333,66 @@ class TavernRealCardTest {
             assertEquals("给 旅人 写信", chat.getValue("beforeSeen").jsonPrimitive.content)
         } finally {
             worker.close()
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "MVU_CARDS_DIR", matches = ".+")
+    fun realCardKeepsMidnightUpdateAcrossOpeningSwitchAndRestart() = withDatabase { path ->
+        val plugin = readTavernFrontend()
+        val helper = assertNotNull(plugin.tavernPages("<div>时钟</div>", "测试").single().helper)
+        suspend fun AppState.floor(): JsonObject {
+            tavern.refresh()
+            assertNull(tavern.error)
+            val snapshot = assertNotNull(tavern.session?.snapshot)
+            val data = plugin.runScript("查看时钟", """
+                const window = {addEventListener() {}}
+                const snapshot = JSON.parse(readFixture())
+                const update = ($helper)(snapshot, snapshot.messages.at(-1).id, () => {})
+                const {stat_data, delta_data} = window.Mvu.getCurrentMvuData()
+                JSON.stringify({stat_data, delta_data})
+            """) { function("readFixture") { snapshot } }
+            return Json.parseToJsonElement(data).jsonObject
+        }
+        fun checkMidnight(data: JsonObject) {
+            val stat = data.getValue("stat_data").jsonObject
+            assertEquals("3月16日", stat.getValue("日期").jsonArray[0].jsonPrimitive.content)
+            assertEquals("01:00", stat.getValue("时间").jsonArray[0].jsonPrimitive.content)
+            assertEquals("09:00->01:00", data.getValue("delta_data").jsonObject["时间"]?.jsonPrimitive?.content)
+        }
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path) { state ->
+                state.plugins.enableTavern(true)
+                assertTrue(state.saveCharacter(loadCard("青空 理.png"), true))
+                state.panel = null
+                val chat = state.current
+                chat.rename("跨日")
+                chat.selectOpening(chat.role.openingIds[2])
+                val start = state.floor()
+                assertEquals("09:00", start.getValue("stat_data").jsonObject.getValue("时间").jsonArray[0].jsonPrimitive.content)
+                val session = assertNotNull(state.tavern.session)
+                val snapshot = assertNotNull(session.snapshot)
+                val action = plugin.runScript("推进时间", """
+                    const window = {addEventListener() {}}, actions = []
+                    const snapshot = JSON.parse(readFixture())
+                    const update = ($helper)(snapshot, snapshot.messages[0].id, a => actions.push(a))
+                    await window.createChatMessages([{role:'assistant',
+                        message:"夜深了。<UpdateVariable>_.set('时间', '09:00', '01:00');</UpdateVariable> <StatusPlaceHolderImpl/>"}])
+                    await Promise.resolve()
+                    JSON.stringify(actions[0])
+                """) { function("readFixture") { snapshot } }
+                assertTrue(session.apply(chat.messages.first(), action))
+                checkMidnight(state.floor())
+                val display = chat.displayText(chat.messages.last(), 0)
+                val page = plugin.tavernPages(display, "跨日状态栏").single()
+                assertEquals("夜深了。", display.removeRange(page.range).trim())
+                assertContains(page.html, "getChatMessages")
+                chat.selectOpening(chat.role.openingIds[1])
+                assertNotEquals("3月16日", state.floor().getValue("stat_data").jsonObject.getValue("日期").jsonArray[0].jsonPrimitive.content)
+                chat.selectOpening(chat.role.openingIds[2])
+                checkMidnight(state.floor())
+            }
+            reopen(path) { state -> checkMidnight(state.floor()) }
         }
     }
 

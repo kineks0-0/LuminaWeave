@@ -15,10 +15,16 @@ import androidx.webkit.WebViewStartupException
 import kotlinx.coroutines.asExecutor
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
+import io.github.kineks0_0.luminaweave.app.plugins.TavernRequests
 import io.github.kineks0_0.luminaweave.app.plugins.lodashLibrary
 import io.github.kineks0_0.luminaweave.app.plugins.yamlLibrary
 import io.github.kineks0_0.luminaweave.app.plugins.patchLibrary
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernVueUrl
+import io.github.kineks0_0.luminaweave.domain.plugin.localTavernPage
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernLibraryOrigin as LibraryOrigin
+import io.github.kineks0_0.luminaweave.domain.plugin.tavernModuleSource
+import io.github.kineks0_0.luminaweave.domain.plugin.moduleDependency
 import io.github.kineks0_0.luminaweave.domain.plugin.WebPerformance
 import io.github.kineks0_0.luminaweave.app.plugins.webLibrary
 import io.github.kineks0_0.luminaweave.app.plugins.zodWebLibrary
@@ -104,7 +110,9 @@ private class WebPage(val web: WebView, val html: String, val scripts: Boolean, 
     var frame: Pair<PageKey, TavernSession>? = null
     private var initialCapture: Job? = null
     var action: ((String) -> Unit)? = null
-    var requestResult: CompletableDeferred<JsonArray>? = null
+    var requests: TavernRequests? = null
+    var prepareId = 0
+    val pendingPrompts = mutableMapOf<Int, CompletableDeferred<JsonArray>>()
     var data: String? = null
     val loaded = mutableStateOf(false)
     val visualReady = mutableStateOf(false)
@@ -342,8 +350,6 @@ internal actual fun WebPanelScope(settings: TavernWebSettings, content: @Composa
     }
 }
 
-private const val LibraryOrigin = "https://scripts.lumina.invalid/"
-
 // 每个库独立延迟读取。关闭的库既不写入文档，也不响应网页的资源请求。
 private val libraries = mapOf(
     WebDependency.JQuery to lazy { webLibrary("jquery/3.7.1/jquery.min.js").encodeToByteArray() },
@@ -351,6 +357,9 @@ private val libraries = mapOf(
     WebDependency.Yaml to lazy { yamlLibrary.encodeToByteArray() },
     WebDependency.Patch to lazy { patchLibrary.encodeToByteArray() },
     WebDependency.Zod to lazy { zodWebLibrary.encodeToByteArray() },
+    WebDependency.Vue to lazy {
+        requireNotNull(WebPanelCache::class.java.getResourceAsStream("/tavern/vue.esm-browser.prod.js")).use { it.readBytes() }
+    },
     WebDependency.Tailwind to lazy {
         requireNotNull(WebPanelCache::class.java.getResourceAsStream("/tavern/tailwindcss.min.js")).use { it.readBytes() }
     }
@@ -359,11 +368,15 @@ private val WebDependency.url get() = "$LibraryOrigin$name.js"
 
 private fun scriptTag(url: String) = """<script src="$url"></script>"""
 
-private fun offlinePolicy(scripts: Boolean) = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${if (scripts) "'unsafe-inline' $LibraryOrigin" else "'none'"}; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'">"""
+private fun offlinePolicy(scripts: Boolean, vue: Boolean): String {
+    // Vue 的浏览器构建使用 Function 编译模板，只在加载该模块的文档开启。
+    val compiler = if (vue) " 'unsafe-eval'" else ""
+    return """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${if (scripts) "'unsafe-inline' $LibraryOrigin$compiler" else "'none'"}; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'">"""
+}
 
-private fun header(scripts: Boolean, dark: Boolean, allowNetwork: Boolean) = """<!doctype html><html><head><meta charset="UTF-8">
+private fun header(scripts: Boolean, dark: Boolean, allowNetwork: Boolean, vue: Boolean) = """<!doctype html><html><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-${if (allowNetwork) "" else offlinePolicy(scripts)}
+${if (allowNetwork) "" else offlinePolicy(scripts, vue)}
 <link rel="icon" href="data:,">
 <style>html,body{margin:0;min-height:100%;font-family:sans-serif}
 html{color:var(--lw-text,${if (dark) "#ffffff" else "#101010"});color-scheme:var(--lw-scheme,${if (dark) "dark" else "light"})}</style>"""
@@ -401,8 +414,9 @@ private fun document(
     dependencies: Set<WebDependency>, bridge: WebBridge?, throttle: Boolean
 ): String {
     val script = bridge?.script.takeIf { scripts }
-    val body = if (html.startsWith("<!doctype", true) || html.startsWith("<html", true)) html
-        else "</head><body>$html</body></html>"
+    val source = if (bridge?.background == true) html else html.localTavernPage(dependencies)
+    val body = if (source.startsWith("<!doctype", true) || source.startsWith("<html", true)) source
+        else "</head><body>$source</body></html>"
     val init = if (bridge == null || script == null) "" else {
         """<script>window.__lwUpdate = (${script.replace("</", "<\\/")})(
             ${bridge.data.asScriptData()},
@@ -413,9 +427,10 @@ private fun document(
     }
     val libs = buildString {
         if (scripts && throttle) append(OffscreenThrottle)
-        for (lib in libraries.keys) if (lib in dependencies) append(scriptTag(lib.url))
+        for (lib in libraries.keys) if (lib != WebDependency.Vue && lib in dependencies) append(scriptTag(lib.url))
     }
-    return header(scripts, dark, allowNetwork) + libs + init + body
+    val compiler = WebDependency.Vue in dependencies && TavernVueUrl in source && (bridge?.background == true || source != html)
+    return header(scripts, dark, allowNetwork, compiler) + libs + init + body
 }
 
 @Composable
@@ -560,6 +575,21 @@ private fun LiveWebPanel(
             stats.reload = { page.discard = true; revision++ }
         }
         val session = tavern?.session
+        if (session != null && bridge != null && scripts && !preloading) {
+            val scope = rememberCoroutineScope()
+            DisposableEffect(page, session) {
+                val requests = TavernRequests(session, scope, bridge.message) { message ->
+                    if (!page.retired) web.evaluateJavascript(
+                        "window.__lwUpdate?.reply?.(${message.toString().asScriptData()})", null)
+                }
+                page.requests = requests
+                onDispose {
+                    if (requests.running) page.discard = true
+                    requests.close()
+                    page.requests = null
+                }
+            }
+        }
         if (pageKey?.frame != null && session != null && !preloading && page.visualReady.value) {
             SideEffect { page.bindFrame(pageKey, session) }
             LaunchedEffect(page) { onReady?.invoke() }
@@ -586,20 +616,21 @@ private fun LiveWebPanel(
         if (loaded && bridge?.background == true && scripts && session?.waitForBrowserHook == true) DisposableEffect(page, session) {
             session.browserRequest = { data ->
                 val result = CompletableDeferred<JsonArray>()
-                page.requestResult = result
+                val id = ++page.prepareId
+                page.pendingPrompts[id] = result
                 web.evaluateJavascript("""(async () => {
                     const request = ${data.toString().asScriptData()};
                     try {
                         await window.__lwUpdate.emit('chat_completion_settings_ready', request);
-                        location.href = "lumina://prepared?messages=" + encodeURIComponent(JSON.stringify(request.messages));
-                    } catch (_) { location.href = "lumina://prepared"; }
+                        location.href = "lumina://prepared?id=$id&messages=" + encodeURIComponent(JSON.stringify(request.messages));
+                    } catch (_) { location.href = "lumina://prepared?id=$id"; }
                 })()""", null)
                 try { result.await() }
-                finally { page.requestResult = null }
+                finally { page.pendingPrompts.remove(id) }
             }
             onDispose {
                 session.browserRequest = null
-                page.requestResult?.completeExceptionally(IllegalStateException("脚本已卸载"))
+                page.pendingPrompts.values.toList().forEach { it.completeExceptionally(IllegalStateException("脚本已卸载")) }
             }
         }
         if (loaded && bridge != null && scripts && session != null) LaunchedEffect(page, session) {
@@ -699,22 +730,26 @@ private fun LiveWebPanel(
                         if (page.retired || !request.isForMainFrame || !view.isAttachedToWindow || stats.status == "预加载") return true
                         val uri = request.url
                         if (uri.scheme == "lumina" && uri.host == "prepared") {
-                            page.requestResult?.let { result ->
+                            val id = uri.getQueryParameter("id")?.toIntOrNull() ?: return true
+                            page.pendingPrompts[id]?.let { result ->
                                 runCatching { Json.parseToJsonElement(requireNotNull(uri.getQueryParameter("messages"))).jsonArray }
                                     .fold(result::complete, result::completeExceptionally)
                             }
                         } else if (uri.scheme == "lumina" && uri.host == "signal" && bridge != null) {
                             uri.getQueryParameter("event")?.let { session?.relay(it) }
+                        } else if (uri.scheme == "lumina" && uri.host == "tavern") {
+                            val payload = uri.getQueryParameter("action") ?: return true
+                            val values = runCatching { Json.parseToJsonElement(payload).jsonObject }.getOrNull() ?: return true
+                            val clicked = request.hasGesture()
+                            val batch = values["requests"] as? JsonArray
+                            if (batch != null) page.requests?.accept(batch, clicked)
+                            val action = values - "requests"
+                            if (action.isNotEmpty() && (clicked || bridge?.background == true)) {
+                                val allowed = if (clicked) action else action - "draft" - "opening" - "send" - "trigger"
+                                page.action?.invoke(JsonObject(allowed).toString())
+                            }
                         } else if (request.hasGesture() || bridge?.background == true) {
-                            if (uri.scheme == "lumina" && uri.host == "tavern") {
-                                uri.getQueryParameter("action")?.let { payload ->
-                                    if (request.hasGesture()) page.action?.invoke(payload)
-                                    else {
-                                        val values = runCatching { Json.parseToJsonElement(payload).jsonObject }.getOrNull()
-                                        if (values != null) page.action?.invoke(JsonObject(values - "draft" - "opening" - "send" - "trigger").toString())
-                                    }
-                                }
-                            } else parseViewAction(uri.toString())?.let { onClick?.invoke(it) }
+                            parseViewAction(uri.toString())?.let { onClick?.invoke(it) }
                         }
                         return true
                     }
@@ -724,11 +759,20 @@ private fun LiveWebPanel(
                         if (page.retired || request.isForMainFrame) return null
                         val url = request.url.toString()
                         if (url.startsWith(LibraryOrigin)) {
+                            val module = url.removePrefix("${LibraryOrigin}esm/")
+                            if (moduleDependency(module) in dependencies) {
+                                tavernModuleSource(module)?.let { source ->
+                                    return WebResourceResponse("application/javascript", "UTF-8", 200, "OK",
+                                        mapOf("Access-Control-Allow-Origin" to "*"), source.byteInputStream())
+                                }
+                            }
                             val lib = libraries.keys.firstOrNull { it in dependencies && url == it.url }
                             if (lib != null) {
                                 val bytes = libraries.getValue(lib).value
                                 stats.resources[lib] = bytes.size
-                                return WebResourceResponse("application/javascript", "UTF-8", bytes.inputStream())
+                                return WebResourceResponse("application/javascript", "UTF-8", bytes.inputStream()).apply {
+                                    if (lib == WebDependency.Vue) responseHeaders = mapOf("Access-Control-Allow-Origin" to "*")
+                                }
                             }
                             return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), "".byteInputStream())
                         }

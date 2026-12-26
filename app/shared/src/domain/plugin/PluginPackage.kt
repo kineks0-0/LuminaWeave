@@ -34,6 +34,7 @@ internal val PluginPermissions = mapOf(
 
 internal object TavernCompatibility {
     const val id = "luminaweave.tavern"
+    const val hostApi = 4
     const val name = "酒馆兼容"
 }
 
@@ -52,6 +53,7 @@ internal data class PluginPackage(
     private val info = Json.parseToJsonElement(manifest).jsonObject
     val id = info.field("id")
     val tavernPages = id == TavernCompatibility.id
+    val tavernApi = if (tavernPages) info["hostApi"]?.jsonPrimitive?.int ?: 1 else 0
     val builtIn = tavernPages || id in BuiltInPluginDefaults
     val name = info.field("name")
     val version = info.field("version")
@@ -91,6 +93,7 @@ internal data class PluginPackage(
     init {
         require(tavernPages || TavernSend !in declarations) { "发送酒馆消息仅限酒馆适配包。" }
         if (tavernPages) {
+            require(tavernApi <= TavernCompatibility.hostApi) { "请先升级应用再安装此酒馆适配包。" }
             require(info["tavernPages"] == JsonPrimitive(true) && name == TavernCompatibility.name &&
                 scope == "session" && views.isEmpty() &&
                 (declarations.keys == setOf(ReadMessage) || declarations.keys == setOf(ReadMessage, FillDraft, WriteExtension) ||

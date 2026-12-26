@@ -19,6 +19,8 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
+import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
+import io.github.kineks0_0.luminaweave.domain.plugin.localImports
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -27,7 +29,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 
 // DOM 脚本运行在各自的子窗口，悬浮控件挂到共同的父文档。
-private fun scriptDocument(scripts: List<TavernScript>): String = buildString {
+private fun scriptDocument(scripts: List<TavernScript>, dependencies: Set<WebDependency>): String = buildString {
     append("""<div id="chat"></div><script>
         // 固定定位的按钮不参与文档流，按可见元素的包围盒裁剪宿主窗口。
         (() => {
@@ -78,7 +80,7 @@ private fun scriptDocument(scripts: List<TavernScript>): String = buildString {
             const api = window.__lwUpdate.scriptApi(id, name);
             Object.assign(w, api, {TavernHelper:api});
             if (api.getScriptButtons && api.getScriptButtons().length) api.replaceScriptButtons(api.getScriptButtons());
-            for (const key of ['Mvu','SillyTavern','jQuery','$','_','jsyaml','YAML','jsonpatch','toastr','z','Zod']) {
+            for (const key of ['Mvu','SillyTavern','jQuery','$','_','jsyaml','YAML','JSON5','JSONRepair','registerMvuSchema','jsonpatch','toastr','z','Zod']) {
                 if (key in window && !(key in api)) w[key] = window[key];
             }
             const script = w.document.createElement("script");
@@ -89,7 +91,7 @@ private fun scriptDocument(scripts: List<TavernScript>): String = buildString {
     """)
     for (script in scripts) {
         fun encoded(value: String) = JsonPrimitive(value).toString().replace("<", "\\u003c")
-        append("runCardScript(${encoded(script.id)},${encoded(script.name)},${encoded(script.code)});\n")
+        append("runCardScript(${encoded(script.id)},${encoded(script.name)},${encoded(script.code.localImports(dependencies))});\n")
     }
     append("</script>")
 }
@@ -109,10 +111,11 @@ internal fun TavernScripts(state: AppState, panel: TavernPanel, chatSettled: Boo
             minOf(window.height / 3, 360.dp.roundToPx()).coerceAtLeast(1))
     }
     val source = "角色脚本 · 会话 ${session.chat.id}"
-    key(session, state.restrictTavernNetwork) {
+    val dependencies = state.webPreferences.dependencies
+    key(session, state.restrictTavernNetwork, dependencies) {
         var document by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(Unit) {
-            document = withContext(Dispatchers.Default) { scriptDocument(scripts) }
+            document = withContext(Dispatchers.Default) { scriptDocument(scripts, dependencies) }
         }
         var helper by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(Unit) {

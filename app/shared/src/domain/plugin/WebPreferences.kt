@@ -2,7 +2,7 @@ package io.github.kineks0_0.luminaweave.domain.plugin
 
 internal enum class WebDependency(val label: String) {
     Helper("酒馆助手注入"), JQuery("jQuery"), Lodash("Lodash"), Yaml("js-yaml"),
-    Patch("JSON Patch"), Zod("Zod"), Tailwind("Tailwind CSS")
+    Patch("JSON Patch"), Zod("Zod"), Tailwind("Tailwind CSS"), Vue("Vue 3")
 }
 
 internal data class WebPerformance(

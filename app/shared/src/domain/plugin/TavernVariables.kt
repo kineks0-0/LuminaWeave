@@ -109,6 +109,8 @@ internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val
     private val typed = mutableMapOf<String, JsonElement>()
     private val updates = mutableMapOf<String, String>()
     fun update(message: ChatMessage) = updates[message.variableKey]
+    var metadata = JsonObject(emptyMap())
+        private set
     val books = mutableMapOf<String, JsonArray>()
     private val messageData = mutableMapOf<String, JsonElement>()
     fun data(message: ChatMessage) = messageData[message.variableKey] ?: JsonObject(emptyMap())
@@ -122,6 +124,7 @@ internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val
             val changes = message.extension(tavernPageOwner(branch)) ?: continue
             val patch = Json.parseToJsonElement(changes).jsonObject
             patch["analysis"]?.jsonPrimitive?.contentOrNull?.let { updates[message.variableKey] = it }
+            patch["metadata"]?.let { metadata = it.jsonObject }
             patch["books"]?.jsonObject?.forEach { (id, entries) -> books[id] = entries.jsonArray }
             messageData.putAll(patch["messages"]?.jsonObject.orEmpty())
             for ((key, value) in patch["chat"]?.jsonObject.orEmpty()) {

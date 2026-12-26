@@ -117,7 +117,7 @@ internal class AppState(
     val plugins = DeveloperPlugins(store, events, chats, viewModelScope)
     val art = Artwork(store)
     val imageTasks = ImageTasks(this, viewModelScope, client, ::trackModelTask)
-    val tavern = TavernRuntime(this, store)
+    val tavern = TavernRuntime(this, store, client)
     val mvu = MvuAnalysis(this, viewModelScope, client)
 
     private fun completed(chat: Conversation, branch: Branch, message: ChatMessage,

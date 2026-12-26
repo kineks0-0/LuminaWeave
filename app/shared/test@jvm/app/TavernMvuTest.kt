@@ -6,6 +6,7 @@ import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.plugins.MvuPlugin
 import io.github.kineks0_0.luminaweave.sdk.VariableInput
@@ -15,6 +16,92 @@ import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class TavernMvuTest {
+    @Test
+    fun replayMacrosReadTheSameFloorOnAppendAndColdStart() = runBlocking {
+        fun snapshot(count: Int, step: Int) = buildJsonObject {
+            putJsonObject("variables") { put("step", step) }
+            putJsonArray("initvars") { add("power: 10") }
+            putJsonArray("messages") {
+                repeat(count) { id ->
+                    addJsonObject {
+                        put("id", id)
+                        put("text", """<UpdateVariable>
+                            _.add('power', {{messageId}});
+                            _.add('power', {{get_chat_variable::step}});
+                            _.add('power', {{get_message_variable::stat_data.power}});
+                        </UpdateVariable>""")
+                        putJsonObject("data") {}
+                    }
+                }
+            }
+        }.toString()
+        val plugin = readTavernFrontend()
+        val live = TavernWorker("追加")
+        val cold = TavernWorker("重开")
+        try {
+            live.start(plugin, emptyList(), snapshot(1, 1))
+            live.update(snapshot(2, 1))
+            cold.start(plugin, emptyList(), snapshot(2, 1))
+            assertEquals(cold.frames(), live.frames())
+            assertEquals(JsonPrimitive(44), live.frames().getValue("1").jsonObject["power"])
+            live.update(snapshot(2, 2))
+            assertEquals(JsonPrimitive(47), live.frames().getValue("1").jsonObject["power"])
+        } finally {
+            live.close()
+            cold.close()
+        }
+    }
+
+    @Test
+    fun replayAppendsOnceAndInvalidatesEditedFloorsAndBranches() = runBlocking {
+        fun snapshot(values: List<Int>, branch: String = "a", manual: Int? = null) = buildJsonObject {
+            put("chatId", branch)
+            putJsonObject("variables") {}
+            putJsonArray("initvars") { add("power: 10") }
+            putJsonArray("messages") {
+                values.forEachIndexed { i, n ->
+                    addJsonObject {
+                        put("id", i)
+                        put("text", "<UpdateVariable>_.add('power', $n);</UpdateVariable>")
+                        putJsonObject("data") {
+                            if (i == 0 && manual != null) putJsonObject("stat_data") { put("power", manual) }
+                        }
+                    }
+                }
+            }
+        }.toString()
+        val worker = TavernWorker("重放")
+        val script = TavernScript("watch", "计数", """
+            let count = 0
+            eventOn(Mvu.events.VARIABLE_UPDATE_ENDED, async data => {
+                await Promise.resolve()
+                data.display_data.count = ++count
+            })
+        """, true)
+        try {
+            worker.start(readTavernFrontend(), listOf(script), snapshot(listOf(1)))
+            val first = worker.frames()
+            worker.update(snapshot(listOf(1)))
+            assertEquals(first, worker.frames())
+            worker.update(snapshot(listOf(1, 2)))
+            val second = worker.frames()
+            val details = second.getValue("details").jsonObject
+            assertEquals(first.getValue("details").jsonObject["0"], details["0"])
+            assertEquals(JsonPrimitive(2), details.getValue("1").jsonObject.getValue("display_data").jsonObject["count"])
+            assertEquals(JsonPrimitive(13), second.getValue("1").jsonObject["power"])
+            worker.update(snapshot(listOf(3, 2)))
+            assertEquals(JsonPrimitive(15), worker.frames().getValue("1").jsonObject["power"])
+            worker.update(snapshot(listOf(3, 2), manual = 20))
+            assertEquals(JsonPrimitive(22), worker.frames().getValue("1").jsonObject["power"])
+            worker.update(snapshot(listOf(3), branch = "b"))
+            val rolled = worker.frames()
+            assertEquals(JsonPrimitive(13), rolled.getValue("0").jsonObject["power"])
+            assertFalse("1" in rolled || "1" in rolled.getValue("applied").jsonObject)
+        } finally {
+            worker.close()
+        }
+    }
+
     @Test
     fun bothEnginesRespectOriginalCommandAndPatchBoundaries() = runBlocking {
         val initial = "cash: 0\nbag: [a, b, c]\nname: {{user}}"

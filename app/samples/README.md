@@ -159,6 +159,75 @@ eventOnButton('出航', async () => {
 })
 ```
 
+内置适配包 1.19.0 需要宿主接口 4。
+
+- Android 消息网页和角色脚本可从内置库导入 jQuery、Lodash、Zod、js-yaml、JSON5、jsonrepair 和 JSON Patch 的常用接口。应用保留 importmap 中的自定义地址。「网页依赖」控制对应的离线模块。
+- `generate` 和 `generateRaw` 也会等待角色脚本的 `CHAT_COMPLETION_SETTINGS_READY` 回调。常驻提示词只注入一次，宿主按最终消息核算预算。并发生成各自接收对应的消息和流式片段。
+
+内置适配包 1.18.0 与配套应用一起更新了网页、模块和独立生成。
+
+- 页面提取保留脚本模板和样式字符串中的 HTML。Android 开启「网页依赖 → Vue 3」后，可离线使用 `import {createApp} from 'vue'`，也支持通过 importmap 引用 unpkg 的 Vue 3 浏览器构建。
+- QuickJS 使用内置库解析 Lodash、Zod、js-yaml、YAML、JSON5、jsonrepair 和 fast-json-patch 的常用模块导入。脚本指定的版本号不会触发下载。
+- `generate` 和 `generateRaw` 可通过 `overrides` 临时替换角色描述、性格、场景、示例对话、人设、世界书前后段和历史。传入 `chat_history: {prompts: []}` 可清空本次请求的历史。通过 `custom_api.max_tokens` 可调低本次输出上限。服务和模型必须与当前会话一致。
+
+内置适配包 1.17.0 补齐了 `Mvu.setMvuVariable` 的联动更新。路径不存在时返回 `false`。传入 `{reason:'休息'}` 会在状态栏的显示和差量中记录原因。需要继续派发 `SINGLE_VARIABLE_UPDATED` 时显式传入 `is_recursive:true`，避免同一个监听器反复触发。通过 `Mvu.replaceCurrentMvuData` 回写楼层时，派生的 `display_data` 和 `delta_data` 不随变量存档。
+
+内置适配包 1.16.0 与配套应用一起更新了脚本生命周期和 MVU 重放。
+
+- QuickJS 的 `DOMContentLoaded` 和 `load` 回调保留注册脚本的身份。加载失败的脚本会移除自己的事件监听器。页面卸载或切换会话后，尚未完成的独立生成会拒绝对应的 Promise。
+- 原有楼层和重放输入不变时，追加消息只处理新增楼层。更新块里的 `{{messageId}}` 按所在楼层展开，`{{get_message_variable::stat_data.power}}` 读取该层更新前的值。
+
+内置适配包 1.15.0 更新了消息、变量和世界书接口。
+
+- 通过 `setChatMessages([{message_id:0, swipe_id:1}])` 切换开场白后，页面可立即用 `getChatMessages(0, {include_swipes:true})` 读取选择。候选回复分别保留正文、变量和附加信息。实际分支以宿主返回的快照为准。
+- `getVariables({type:'extension', extension_id:'map'})` 与 `SillyTavern.extensionSettings.map` 共用当前角色的扩展设置。聊天变量中的对象和数组可按索引更新。异步的 `updateVariablesWith` 和 `updateWorldbookWith` 在会话切换后拒绝向新会话写入。
+- 旧版 `getLorebookEntries` 支持按字段筛选。编辑关联世界书时，分组、组内优先级和权重、大小写与整词匹配设置可随当前分支保存。完整读写需要配套的应用版本。
+
+内置适配包 1.14.0 支持常用 STscript。卡片脚本可通过 `triggerSlash` 运行命令。
+
+```js
+const tickets = await triggerSlash(`
+  /let total 0 |
+  /times 3 {: /add total 2 | /var key=total :} |
+  /if left=total rule=gte right=6 else={: /pass 票数不足 :} {: /pass 已备{{var::total}}张票 :}
+`)
+```
+
+- 用 `|` 传递结果，`{{pipe}}` 读取上一步输出。用双引号或 `\|` 保留正文中的竖线。`/let` 声明局部变量或闭包，`/var` 读取或修改变量，`/run` 执行闭包。
+- 支持 `/test`、`/if`、`/times`、`/while`、`/break`、`/return` 和 `/abort`。循环索引 `{{timesIndex}}` 从 0 开始。支持基本算术、`/messages` 读取楼层，以及 `/len`、`/upper`、`/lower` 等文本处理。
+- `/gen` 使用会话编排，`/genraw` 以指定文本为输入。两者都通过独立生成返回管道结果，沿用点击授权和计费规则。
+- `triggerSlash` 遇到未支持的命令会抛出异常，执行 `/abort` 返回 `undefined`。需要区分错误和主动中止时，可用 `SillyTavern.executeSlashCommandsWithOptions(text, {handleExecutionErrors:true})` 查看 `pipe`、`isAborted` 和 `isError`。
+- `substitudeMacros` 支持嵌套宏。通过 `SillyTavern.registerMacro` 注册命名宏，通过 `registerMacroLike` 注册正则替换。自定义宏只在当前脚本运行环境生效。
+- `eventMakeFirst`、`eventMakeLast` 调整顺序，订阅返回的 `stop()` 可取消监听。`eventClearAll()` 只清理调用脚本的监听。`await eventEmit(...)` 等待本地回调完成，跨页面事件通过宿主异步送达。QuickJS 向网页转发需要配套的应用版本。
+
+内置适配包 1.13.0 增加以下会话接口，完整功能需要宿主接口 3。
+
+- `getCharacter`、`getCharData`、`RawCharacter`、`getPersona` 和 `getPreset` 读取当前会话的资料。名称和 ID 列表仅列出当前选择。角色头像 ID 不代表可访问的图片地址。
+- `getScriptTrees` 返回当前启用的角色脚本，按执行顺序展开。通过 `getScriptInfo` 和 `getAllEnabledScriptButtons` 查看脚本说明和可见按钮。正则可按来源读取，并通过 `formatAsTavernRegexedString` 处理文本。
+- `SillyTavern.getContext()` 可读角色字段、当前模型名称和容量。修改 `chatMetadata` 后用 `saveMetadata()` 保存，修改已有楼层后用 `saveChat()` 保存。增删消息使用消息接口。扩展设置按角色保存。Token 数量按文本估算。
+- `rotateChatMessages(begin, middle, end)` 交换相邻的两个楼层区间。修改已有剧情和旋转楼层会创建分支。旧版 Lorebook 条目接口和 `loadWorldInfo` 使用当前分支已关联、已启用的世界书。
+- 角色脚本可用 `injectPrompts`、`uninjectPrompts` 或 `setExtensionPrompt` 向聊天请求注入文本，支持深度、角色、异步过滤和单次注入。独立生成也接受 `injects`。注入不参与世界书扫描。消息网页中的注入仅用于该网页自己的独立请求。
+- `generate('normal')` 触发主聊天回复，`generateQuietPrompt` 和 `generate('quiet')` 返回独立生成结果。`stopGeneration` 仅停止发起脚本的独立请求。写入和请求生成沿用点击授权。
+- 暂不支持跨会话管理资料、酒馆服务器文件、扩展安装、音频控制或完整酒馆页面 DOM。
+
+内置适配包 1.12.0 增加独立文本生成。点击网页或脚本按钮时可以请求当前聊天模型，结果返回脚本，不追加聊天消息。每次请求都可能计费。详见[适配包构建与测试](../plugins/tavern/README.md)。
+
+```js
+eventOnButton('规划航线', async () => {
+    const route = await generateRaw({
+        generation_id: 'route',
+        user_input: '从码头到灯塔',
+        ordered_prompts: [{role: 'system', content: '用一句话描述航线。'}, 'user_input'],
+        should_stream: true
+    })
+    console.log(route)
+})
+```
+
+- `generate` 使用当前会话编排，`generateRaw` 按 `ordered_prompts` 排列文本消息和占位符，省略时使用 `placeholder_prompt_default_order`。未指定 `user_input` 位置时，输入跟在历史之后，没有历史则放在末尾。
+- 支持 `user_input`、`max_chat_history`、`generation_id`、`should_stream` 和 `should_return_reasoning`。默认返回字符串，要求思考时返回 `{content, reasoning?}`。不支持切换服务、其他预设、图片、工具和结构化输出。
+- 通过 `iframe_events` 监听请求、开始、累计或增量文本、思考和结束事件。用 `stopGenerationById(id)` 或 `stopAllGeneration()` 停止当前脚本环境的独立请求。停止或失败时 Promise 被拒绝。
+
 内置适配包 1.11.0 支持以下操作。
 
 - `createChatMessages`、`setChatMessages` 和 `deleteChatMessages` 支持批量操作。增删消息和修改正文需要点击授权，修改已有剧情会新建分支。候选回复只包含卡片提供的开场白或当前分支写入的候选项。
@@ -167,11 +236,11 @@ eventOnButton('出航', async () => {
 
 内置适配包 1.9.0 增加 `tavern.send`。发送和生成要求在当前会话点击按钮，加载、定时器和后台通知不能触发。生成请求可能计费。旧版只读包及仅声明读取、写入扩展和填草稿的适配包保留原权限。
 
-内置适配包 1.10.0 使用随应用提供的 [MVU 解析器](../plugins/mvu/resources/mvu/syntax.js)。全局世界书与角色世界书中标题含 `[initvar]` 的条目提供初始 `stat_data`。同一本书内按条目顺序合并，数组整体替换。跨书的同名顶层字段以先加载的为准。开场白中的 `<initvar>` 覆盖主角色世界书的初值，仍可从其他书补充字段。
+内置适配包 1.10.0 使用随应用提供的 [MVU 解析器](../plugins/mvu/typescript/syntax.ts)。全局世界书与角色世界书中标题含 `[initvar]` 的条目提供初始 `stat_data`。同一本书内按条目顺序合并，数组整体替换。跨书的同名顶层字段以先加载的为准。开场白中的 `<initvar>` 覆盖主角色世界书的初值，仍可从其他书补充字段。
 
 旧版命令以分号结束，例如 `_.add('金币', 2);`。独立的 `<JSONPatch>` 与 `<UpdateVariable>` 内的补丁均按原文顺序转换为命令。一次楼层更新触发一次 `mag_command_parsed`，监听器可以增删、修改或重排命令。普通 MVU 按命令触发 `mag_variable_updated`。注册 `registerMvuSchema` 后由 Zod 接管命令，逐条校验，保留根对象的扩展字段，不额外触发单变量事件。
 
-[普通变量更新](../plugins/mvu/resources/mvu/operations.js)从 `$meta` 和 `$arrayMeta` 提取扩展、必填和模板规则。初值支持 `{{user}}`、`{{char}}`、`{{getvar::键}}` 和 YAML 合并键。数值参数支持纯数学表达式，日期增量的单位为毫秒。
+[普通变量更新](../plugins/mvu/typescript/operations.ts)从 `$meta` 和 `$arrayMeta` 提取扩展、必填和模板规则。初值支持 `{{user}}`、`{{char}}`、`{{getvar::键}}` 和 YAML 合并键。数值参数支持纯数学表达式，日期增量的单位为毫秒。
 
 正则替换模板中的 `<script>` 保留 `$$`，选择器 `$` 和 `$$` 可在同一页使用。`$1`、`$2` 等捕获组照常替换。
 

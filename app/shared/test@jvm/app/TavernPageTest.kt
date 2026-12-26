@@ -2,6 +2,9 @@ package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernCompatibility
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernVueUrl
+import io.github.kineks0_0.luminaweave.domain.plugin.localTavernPage
+import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
 import io.github.kineks0_0.luminaweave.data.local.readPluginArchive
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
@@ -20,9 +23,43 @@ class TavernPageTest {
     private fun tavernPages(text: String) = runBlocking { bundled.tavernPages(text, "测试") }
 
     @Test
+    fun inlineTemplatesKeepPageBoundariesAndVueMappings() {
+        val html = """<div><script>const template = '</div>';</script><style>p:before{content:"<div>"}</style>
+            <script type="importmap">{"imports":{"vue":"https://unpkg.com/vue@3/dist/vue.esm-browser.js"}}</script>
+            <script type="module">import {createApp} from 'vue'</script></div>"""
+        val text = "出发。🌙" + html + "到港。"
+        val page = tavernPages(text).single()
+        assertEquals(html, text.substring(page.range))
+        assertEquals(html.replace("https://unpkg.com/vue@3/dist/vue.esm-browser.js", TavernVueUrl), page.html.localTavernPage(setOf(WebDependency.Vue)))
+        val older = html.replace("vue@3", "vue@2")
+        assertEquals(older, older.localTavernPage(setOf(WebDependency.Vue)))
+        val bare = """<script type="module">import('vue')</script>"""
+        assertEquals(bare.replace("'vue'", "'$TavernVueUrl'"), bare.localTavernPage(setOf(WebDependency.Vue)))
+    }
+
+    @Test
+    fun webModulesRespectImportsAndDependencySwitches() {
+        val html = """<p>import 'lodash'</p>
+            <script type="importmap">{"imports":{"zod":"./custom/zod","util":"https://esm.sh/lodash-es@4.17.21"}}</script>
+            <script type="module">import {z} from 'zod'; import $ from 'jquery'; import('json5')</script>"""
+        val result = html.localTavernPage(setOf(WebDependency.JQuery, WebDependency.Lodash, WebDependency.Zod))
+        assertTrue("https://scripts.lumina.invalid/esm/lodash-es" in result)
+        assertTrue("from 'https://scripts.lumina.invalid/esm/jquery'" in result)
+        assertTrue("./custom/zod" in result && "from 'zod'" in result && "import('json5')" in result && "<p>import 'lodash'</p>" in result)
+        assertEquals(html, html.localTavernPage(emptySet()))
+    }
+
+    private val pageOnly = bundled.copy(script = """
+        host.onTavernPages(text => {
+            const start = text.indexOf('<div>')
+            return [{start, end: text.indexOf('</div>') + 6, html: '<div>新版</div>'}]
+        })
+    """.trimIndent())
+
+    @Test
     fun updatePersistsAndRestoringBuiltInKeepsGlobalSwitch() = withDatabase { path ->
         val sample = "<div>船票</div>"
-        val update = bundled.copy(script = bundled.script.replace("return pages;", "return pages.map(p => ({...p, html: '<div>新版</div>'}));"))
+        val update = pageOnly
         reopen(path) { state ->
             val chat = state.current
             state.plugins.enableTavern(true)
@@ -44,7 +81,7 @@ class TavernPageTest {
 
     @Test
     fun legacyPageAdapterKeepsTheBundledVariableEngine() = withDatabase { path ->
-        val adapter = bundled.copy(script = bundled.script.substringBefore("if (host.onTavernRuntime)"))
+        val adapter = pageOnly
         reopen(path) { state ->
             state.plugins.enableTavern(true)
             state.plugins.install(adapter)
@@ -137,6 +174,11 @@ class TavernPageTest {
             assertEquals("出发\n\n抵达", text.removeRange(page.range))
         }
         val script = """<script>const r = /\<tag/g; const s = "\\<foo>";</script><style>p:before{content:"\<a"}</style>"""
+        val inline = "抵达。🌙 ```html $body ```"
+        val page = tavernPages(inline).single()
+        assertEquals("抵达。🌙 ", inline.removeRange(page.range))
+        assertEquals(body, page.html)
+        assertTrue(tavernPages("示例 ```js $body ```").isEmpty())
         assertEquals(script, tavernPages("```html $script ```").single().html)
         assertEquals(body, tavernPages("```html $body ```").single().html)
         assertTrue(tavernPages("```js $body ```").isEmpty())

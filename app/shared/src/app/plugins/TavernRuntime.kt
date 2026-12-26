@@ -1,6 +1,8 @@
 package io.github.kineks0_0.luminaweave.app.plugins
 
 import androidx.compose.runtime.*
+import androidx.lifecycle.viewModelScope
+import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.data.local.ChatStore
 import io.github.kineks0_0.luminaweave.data.local.saveTavernScopes
@@ -20,7 +22,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** 会话脚本的生命周期跟随角色和分支。翻页、滚动和 WebView 回收都不重新启动脚本。 */
-internal class TavernRuntime(private val state: AppState, private val store: ChatStore?) {
+internal class TavernRuntime(private val state: AppState, private val store: ChatStore?, val client: ChatClient) {
     val frames = WebFrames(state, store)
     val pageSizes = TavernPageSizes(state.events, state.renderStore)
     val scopes = mutableStateMapOf<String, JsonObject>()
@@ -39,6 +41,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         TavernSession(state, chat)
     }
     private val lock = Mutex()
+    private var requests: TavernRequests? = null
     private var worker: TavernWorker? = null
     private var owner: TavernSession? = null
     private var previous: JsonObject? = null
@@ -77,7 +80,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
                     js.event(name, JsonArray(event.drop(1)))
                     js.drain()
                 }
-                for (action in actions) current.write(null, action)
+                applyActions(current, actions, interactive = false)
             } catch (e: Exception) {
                 if (e is CancellationException && e !is TimeoutCancellationException) throw e
                 PluginLog.write("酒馆脚本", "$name · 事件处理失败", "ERROR")
@@ -91,11 +94,36 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
             if (name !in current.buttons[script].orEmpty() || !current.active()) return
             withContext(Dispatchers.Default) {
                 js.drain()
-                js.event("script_button_$script:$name")
+                js.click("script_button_$script:$name")
                 js.drain()
             }
         }
-        for (action in actions) current.write(null, action, interactive = true)
+        applyActions(current, actions, interactive = true)
+    }
+
+    private suspend fun applyActions(current: TavernSession, actions: List<JsonObject>, interactive: Boolean) {
+        for (action in actions) {
+            if (current !== owner || current !== session) return
+            val signal = action["signal"] as? JsonArray
+            if (signal != null) {
+                if (current.active() && signal.firstOrNull() == JsonPrimitive("__lwRelay")) current.branch.tavernEvents.tryEmit(signal)
+                continue
+            }
+            val batch = action["requests"] as? JsonArray
+            if (batch == null || action.size > 1) current.write(null, action, interactive)
+            if (batch != null && current === owner) requests?.accept(batch, interactive)
+        }
+    }
+
+    private suspend fun reply(current: TavernSession, message: JsonObject) {
+        val actions = lock.withLock {
+            val js = worker?.takeIf { current === owner && current === session && current.active() } ?: return
+            withContext(Dispatchers.Default) {
+                js.reply(message)
+                js.drain()
+            }
+        }
+        applyActions(current, actions, interactive = false)
     }
 
     suspend fun prepareRequest(chat: Conversation, branch: Branch, parts: List<PromptPart>): List<PromptPart> {
@@ -114,7 +142,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
             val (updated, actions) = withContext(Dispatchers.Default) {
                 js.prepareRequest(request(original)) to js.drain()
             }
-            for (action in actions) current.write(null, action)
+            applyActions(current, actions, interactive = false)
             updated
         }
         val final = if (current.waitForBrowserHook) {
@@ -133,6 +161,8 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
     }
 
     private suspend fun dispose() {
+        requests?.close()
+        requests = null
         val old = worker
         worker = null
         owner = null
@@ -205,6 +235,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
                 if (js == null) {
                     val created = TavernWorker(source)
                     worker = created
+                    requests = TavernRequests(current, state.viewModelScope) { reply(current, it) }
                     created.start(requireNotNull(state.plugins.tavernEngine), scripts, snapshot)
                 } else js.update(snapshot)
                 val engine = requireNotNull(worker)
@@ -215,7 +246,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
             previous = data
             current.publish(data, frames)
             current.branch.cardChanges = null
-            for (action in actions) current.write(null, action)
+            applyActions(current, actions, interactive = false)
         } catch (e: Exception) {
             if (e is CancellationException && e !is TimeoutCancellationException) throw e
             dispose()

@@ -4,17 +4,17 @@ import kotlinx.serialization.json.*
 
 internal data class TavernScript(
     val id: String, val name: String, val code: String, val enabled: Boolean, val data: JsonObject? = null,
-    val buttons: JsonArray? = null
+    val buttons: JsonArray? = null, val info: String = ""
 ) {
     val key get() = "${TavernCompatibility.id}:script:$id"
     val browser by lazy {
-        usesBrowser.containsMatchIn(code) || module.findAll(code).any { !localLibrary.containsMatchIn(it.groupValues[1]) }
+        usesBrowser.containsMatchIn(code) || module.findAll(code).any { tavernModule(it.groupValues[1]) in browserModules }
     }
 
     private companion object {
         val usesBrowser = Regex("""\b(?:document|HTMLElement|MutationObserver|fetch|localStorage|setTimeout|setInterval)\b|\$\s*\(\s*['"`]""")
-        val module = Regex("""(?:\bfrom\s*|\bimport\s*\(?\s*)['"](https?://[^'"]+)""")
-        val localLibrary = Regex("""(?:/mvu_zod\.js|/MagVarUpdate(?:@[^/]+)?/|/(?:zod|lodash|js-yaml|yaml)(?:@|/|\?|$))""", RegexOption.IGNORE_CASE)
+        val browserModules = setOf(null, "jquery", "vue")
+        val module = Regex("""(?:\bfrom\s*|\bimport\s*\(?\s*)['"](https?://[^'"]+|vue|jquery)['"]""")
     }
 }
 
@@ -55,7 +55,7 @@ internal fun readTavernHelper(original: String?): TavernHelper {
                 val code = value("content")?.takeIf { it.isNotBlank() } ?: continue
                 val id = value("id")?.takeIf { it.isNotBlank() } ?: "script-$size"
                 add(TavernScript(id, value("name").orEmpty().ifBlank { "脚本 ${size + 1}" }, code, enabled, item["data"] as? JsonObject,
-                    (item["button"] as? JsonObject)?.takeUnless { it["enabled"] == JsonPrimitive(false) }?.get("buttons") as? JsonArray))
+                    (item["button"] as? JsonObject)?.takeUnless { it["enabled"] == JsonPrimitive(false) }?.get("buttons") as? JsonArray, value("info").orEmpty()))
             }
         }
         collect(rawScripts, true)

@@ -1,10 +1,11 @@
 {
   "id": "luminaweave.tavern",
   "name": "酒馆兼容",
-  "version": "1.11.0",
+  "version": "1.19.0",
   "sdk": 1,
+  "hostApi": 4,
   "scope": "session",
-  "modules": ["pages.js", "runtime.js", "helper.js", "mvu.js"],
+  "modules": ["mvu.js"],
   "entry": "main.js",
   "tavernPages": true,
   "declarations": [
