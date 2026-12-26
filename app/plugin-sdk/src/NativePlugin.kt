@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.sdk
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import kotlinx.serialization.json.JsonObject
 
@@ -88,6 +89,9 @@ interface OutputPlugin : NativePlugin {
     suspend fun completed(session: PluginSession) {}
     fun receive(field: OutputField, data: JsonObject): JsonObject?
 }
+
+/** 当前代码块的渲染诊断。错误消失时传入 null。 */
+val LocalBlockDiagnostics = compositionLocalOf<((String?) -> Unit)?> { null }
 
 interface MarkdownBlockPlugin : NativePlugin {
     val language: String

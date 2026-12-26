@@ -72,9 +72,12 @@ internal fun RequestContent(payload: String, trace: RequestTrace?, inMs: Boolean
     val overview = if (decision && judge != null) judge.overview else payload
     val content = key(selected, tab) {
         when {
-            part == null -> remember(overview, inMs) {
-                val lines = requestOverview(Json.parseToJsonElement(overview).jsonObject, inMs)
-                RequestDocument(lines.joinToString("\n"), lines.map { RequestLine(it) })
+            part == null -> {
+                val errors = selected?.renderErrors?.toMap().orEmpty()
+                remember(overview, inMs, errors) {
+                    val lines = requestOverview(Json.parseToJsonElement(overview).jsonObject, inMs, errors.values)
+                    RequestDocument(lines.joinToString("\n"), lines.map { RequestLine(it) })
+                }
             }
             part == RequestPart.Reply && selected?.hasReply != true -> null
             selected?.directory == null && selected?.text(part).orEmpty().length <= 8192 ->
@@ -291,7 +294,7 @@ private fun RequestPictures(pictures: List<LibraryImage>) {
 internal fun requestDuration(ms: Long, inMs: Boolean) =
     if (inMs) "$ms ms" else (ms / 1000.0).toString().removeSuffix(".0") + " s"
 
-internal fun requestOverview(data: JsonObject, inMs: Boolean) = buildList {
+internal fun requestOverview(data: JsonObject, inMs: Boolean, renderErrors: Collection<String> = emptyList()) = buildList {
     fun duration(label: String, key: String) {
         val ms = data[key]?.jsonPrimitive?.longOrNull
         val text = if (ms == null) "未测得" else requestDuration(ms, inMs)
@@ -309,6 +312,7 @@ internal fun requestOverview(data: JsonObject, inMs: Boolean) = buildList {
     field("聊天辅助", "chatAgent")
     field("OpenUI 判断", "uiDecision")
     field("提示词注入", "uiIncluded")
+    for (error in renderErrors) add("OpenUI 渲染\t$error")
     val streaming = "endpoint" !in data || "firstTextMs" in data || "fields" in data
     field("返回模型", "model", if (streaming) "未返回" else null)
     field("请求强度", "requestEffort", if (streaming) "未指定" else null)

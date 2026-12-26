@@ -52,7 +52,7 @@ const prompt = generateSystemPrompt({ library, promptOptions })
   .replace(/Before finishing, walk your output and verify:\n1\..*/,
     'Check every openui-lang fence independently before finishing.\n' +
     '1. Each fence starts with root = Col(...) on its first code line and ends with a closing fence on its own line.')
-  .trimEnd() + '\n'
+  .trimEnd() + '\n\n' + read(join(__dirname, 'roleplay.txt')).trim() + '\n'
 
 if (/@OpenUrl|ENTIRE response|Before finishing, walk/.test(prompt) ||
     prompt.split('```openui-lang\nroot =').length !== promptOptions.examples.length + 3) {

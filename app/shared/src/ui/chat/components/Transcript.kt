@@ -14,6 +14,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -98,6 +99,8 @@ internal fun Transcript(
     val awaiting = chat.active.awaitingFirstChunk && !inHistory
     val bottomIndex = messages.size + if (awaiting) 1 else 0
     val scroll = rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex)
+    val dragging by scroll.interactionSource.collectIsDraggedAsState()
+    val flinging = remember(scroll) { derivedStateOf { scroll.isScrollInProgress && !dragging } }
     if (offset > 0) LaunchedEffect(chat, chat.active, chat.historyPosition, offset) {
         snapshotFlow { scroll.layoutInfo.visibleItemsInfo.firstOrNull()?.index }.first { it != null && it <= 5 }
         val start = (offset - HistoryPageSize).coerceAtLeast(0)
@@ -235,11 +238,9 @@ internal fun Transcript(
                             }
                         }
                         val content = if (message.fromUser || streaming) null else replyContent(message)
-                        val blocks = chat.markdownPlugin?.takeUnless {
-                            message.fromUser || (message.interrupted && !streaming)
-                        }?.let { plugin ->
-                            remember(chat, chat.active, message, plugin, streaming) {
-                                MessageBlocks(chat, chat.active, message, plugin, streaming)
+                        val blocks = chat.markdownPlugin?.takeUnless { message.fromUser }?.let { plugin ->
+                            remember(chat, chat.active, message, plugin, streaming, flinging) {
+                                MessageBlocks(chat, chat.active, message, plugin, streaming, flinging)
                             }
                         }
                         CompositionLocalProvider(

@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.data.local
 
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
+import io.github.kineks0_0.luminaweave.domain.chat.CardSize
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
@@ -79,10 +80,17 @@ internal class MessagePageRow(
 ) {
     fun cachedHeight(): CachedHeight? {
         if (layout == null || height == null) return null
-        // 正文保存宽x高，旧记录只有高度。
+        // 正文保存宽x高，后接各卡片的起始位置和宽高。旧记录只有高度。
         if (',' !in height) {
-            val pixels = height.substringAfter('x').toIntOrNull() ?: return null
-            return CachedHeight(layout, pixels, width = height.substringBefore('x', "").toIntOrNull())
+            val body = height.substringBefore(';')
+            val pixels = body.substringAfter('x').toIntOrNull() ?: return null
+            val cards = if (';' !in height) emptyMap() else height.substringAfter(';').split(';').associate {
+                val offset = it.substringBefore(':').toIntOrNull() ?: return null
+                val width = it.substringAfter(':').substringBefore('x').toIntOrNull() ?: return null
+                val cardHeight = it.substringAfter('x').toIntOrNull() ?: return null
+                offset to CardSize(width, cardHeight)
+            }
+            return CachedHeight(layout, pixels, width = body.substringBefore('x', "").toIntOrNull(), cards = cards)
         }
         // 首项是整条回复高度，内嵌网页按出现顺序追加各页高度。
         val values = height.split(',').map { it.toIntOrNull() ?: return null }

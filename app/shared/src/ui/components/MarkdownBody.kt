@@ -72,13 +72,12 @@ private val components = markdownComponents(
     codeFence = { model ->
         val blocks = LocalMessageBlocks.current
         val node = model.node
-        val closed = node.children.lastOrNull()?.type == MarkdownTokenTypes.CODE_FENCE_END
-        @Composable fun code() = MarkdownCodeFence(model.content, node, model.typography.code)
-        if (blocks != null && (blocks.streaming || closed) && node.matchesFence(model.content, blocks.plugin.language)) {
+        if (blocks != null && node.matchesFence(model.content, blocks.plugin.language)) {
+            val closed = node.children.lastOrNull()?.type == MarkdownTokenTypes.CODE_FENCE_END
             val start = node.children.firstOrNull { it.type == MarkdownTokenTypes.EOL }?.endOffset ?: node.endOffset
             val end = if (closed) node.children.last().startOffset else node.endOffset
-            blocks.Render(node.startOffset, model.content.substring(start, end).trimEnd()) { code() }
-        } else code()
+            blocks.Render(node.startOffset, model.content.substring(start, end).trimEnd(), closed)
+        } else MarkdownCodeFence(model.content, node, model.typography.code)
     },
     paragraph = { model ->
         val gap = if (model.node.extraParagraph()) LocalParagraphGap.current else 0
@@ -226,7 +225,7 @@ internal fun MarkdownBody(
             components = components,
             annotator = annotator,
             success = { document, elements, body ->
-                if (text.length > MessageBlockSize || firstLineAction != null) {
+                if (text.length > MessageBlockSize || firstLineAction != null || height?.cardLanguage != null) {
                     MarkdownBlocks(document, elements, body, style, cache, height, onReady, firstLineAction)
                 } else {
                     MarkdownSuccess(document, elements, body.messageHeight(height, ready = true))

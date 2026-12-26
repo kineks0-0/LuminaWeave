@@ -1,6 +1,14 @@
 package io.github.kineks0_0.luminaweave.app
 
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.plugins.tavernPrompts
 import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
@@ -16,7 +24,17 @@ import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import kotlinx.coroutines.*
+import io.github.kineks0_0.luminaweave.sdk.LocalBlockDiagnostics
 import io.github.kineks0_0.luminaweave.sdk.MarkdownBlockPlugin
+import io.github.kineks0_0.luminaweave.ui.chat.components.LocalMessageBlocks
+import io.github.kineks0_0.luminaweave.ui.chat.components.MessageBlocks
+import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
+import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
+import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
+import io.github.kineks0_0.luminaweave.ui.components.RenderCache
+import io.github.kineks0_0.luminaweave.ui.components.rememberMessageHeight
+import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
+import io.github.kineks0_0.luminaweave.ui.theme.ReplyMessageStyle
 import kotlinx.serialization.json.*
 import kotlin.test.*
 
@@ -42,6 +60,112 @@ class MarkdownBlockTest {
         1, Role.Assistant, "商店", "", listOf(Branch(1, listOf(reply, ChatMessage(2, 1, true, "离开")))),
         1, store, client, LibraryData().apply { seed() }, MessageEvents(), requestLog = { log }, features = { features }
     )
+
+    @Test fun interruptedReplyKeepsPartialCardsAndFoldsOnlyEmptyOnes() = runBlocking {
+        val plugin = object : MarkdownBlockPlugin by Card {
+            @Composable
+            override fun Render(
+                source: String, streaming: Boolean, images: Boolean, saved: String?, save: (String) -> Unit,
+                choose: (String, JsonObject?) -> Unit, fallback: @Composable () -> Unit
+            ) {
+                val report = LocalBlockDiagnostics.current
+                val partial = source == "partial"
+                SideEffect { report?.invoke(if (partial) "type-mismatch" else "parse-failed") }
+                if (partial) Text("仍可阅读") else fallback()
+            }
+        }
+        features = features.copy(markdown = plugin)
+        val chat = conversation()
+        val source = "broken\nlast line"
+        chat.active.messages.clear()
+        chat.active.messages.add(reply.copy(interrupted = true,
+            text = "```openui-lang\npartial\n```\n\n```openui-lang\n$source"))
+        val trace = RequestTrace("{}", "", "")
+        log[chat.id, reply.id] = trace
+        val cache = RenderCache()
+        ImageComposeScene(320, 720) {
+            CompositionLocalProvider(LocalRenderCache provides cache) {
+                LuminaTheme(false) { Transcript(chat, {}, {}, {}, {}) }
+            }
+        }.use { scene ->
+            var frame = 0L
+            fun render() {
+                Snapshot.sendApplyNotifications()
+                scene.render(frame++ * 16_666_667L).close()
+            }
+            fun find(text: String) = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true)
+                .firstOrNull { it.config.getOrNull(SemanticsProperties.Text)?.any { s -> s.text == text } == true }
+            val label = "卡片无法显示 · 查看源码"
+            withTimeout(5000) { do { render(); delay(5) } while (find(label) == null) }
+            assertNotNull(find("仍可阅读"))
+            assertNull(find(source))
+            assertEquals(setOf("type-mismatch", "parse-failed"), trace.renderErrors.values.toSet())
+            fun cards() = assertNotNull(cache.heights[chat.id to reply.id]).cards
+            val collapsed = cards()
+            val second = chat.messages.first().text.lastIndexOf("```openui-lang")
+            assertEquals(setOf(0, second), collapsed.keys)
+            assertTrue(collapsed.values.all { it.width > 0 && it.height > 0 })
+            assertNotNull(find(label)).config[SemanticsActions.OnClick].action!!.invoke()
+            repeat(24) { render() }
+            assertNotNull(find(source))
+            assertEquals(collapsed[0], cards()[0])
+            assertTrue(cards().getValue(second).height > collapsed.getValue(second).height)
+            assertNotNull(find("收起源码")).config[SemanticsActions.OnClick].action!!.invoke()
+            repeat(24) { render() }
+            assertNull(find(source))
+            assertEquals(collapsed, cards())
+        }
+    }
+
+    @Test fun flingDefersOnlyNewlyVisibleCardsWithMatchingSizes() = runBlocking {
+        var mounts = 0
+        var visible by mutableStateOf(true)
+        val flinging = mutableStateOf(true)
+        val plugin = object : MarkdownBlockPlugin by Card {
+            @Composable
+            override fun Render(
+                source: String, streaming: Boolean, images: Boolean, saved: String?, save: (String) -> Unit,
+                choose: (String, JsonObject?) -> Unit, fallback: @Composable () -> Unit
+            ) {
+                DisposableEffect(Unit) { mounts++; onDispose {} }
+                Text("药水")
+            }
+        }
+        val chat = conversation()
+        val blocks = MessageBlocks(chat, chat.active, reply, plugin, false, flinging)
+        val cache = RenderCache()
+        var size = IntSize.Zero
+        ImageComposeScene(320, 640) {
+            if (visible) CompositionLocalProvider(LocalMessageBlocks provides blocks) {
+                val height = rememberMessageHeight(cache, chat.id, reply, reply.text, ReplyMessageStyle)
+                MarkdownBody(reply.text, Modifier.onSizeChanged { size = it }, ReplyMessageStyle, cache, height)
+            }
+        }.use { scene ->
+            var frame = 0L
+            fun render() {
+                Snapshot.sendApplyNotifications()
+                scene.render(frame++ * 16_666_667L).close()
+            }
+            withTimeout(5000) { while (mounts == 0) { render(); delay(5) } }
+            val measured = size
+            visible = false
+            render()
+            size = IntSize.Zero
+            visible = true
+            render()
+            assertEquals(measured, size)
+            assertEquals(1, mounts)
+            flinging.value = false
+            repeat(3) { render() }
+            assertEquals(2, mounts)
+            flinging.value = true
+            render()
+            flinging.value = false
+            render()
+            assertEquals(2, mounts)
+            assertEquals(measured, size)
+        }
+    }
 
     @Test fun attachmentIsOptionalAndNeverOverwritesAnExistingDraft() = withEmptyDatabase {
         val chat = conversation()
@@ -133,14 +257,14 @@ class MarkdownBlockTest {
         features = features.copy(uiLevel = OpenUILevel.Prefer, uiModel = "j")
         chat.draft = "检查信箱"
         assertTrue(chat.preview.parts.none { Card.instruction in it.text })
-        assertContains(assertNotNull(chat.optionalUIInstruction), "letter")
+        val prefer = "${Card.instruction}\n\n${OpenUILevel.Prefer.guidance}"
+        assertEquals(prefer, chat.optionalUIInstruction)
         chat.send(this)
         chat.awaitIdle()
         assertEquals(listOf("j", "m"), requests.models)
-        assertContains(requests.parts.first().first().text, "推进叙事")
+        assertContains(requests.parts.first().first().text, assertNotNull(OpenUILevel.Prefer.question))
         val format = requests.parts.last().single { it.purpose == PromptPurpose.Format }.text
-        assertContains(format, Card.instruction)
-        assertContains(format, "letter")
+        assertContains(format, prefer)
         requests.judge = { """{"useOpenUI":false}""" }
         chat.draft = "谢谢"
         chat.send(this)
@@ -150,11 +274,12 @@ class MarkdownBlockTest {
         features = features.copy(uiLevel = OpenUILevel.Always)
         chat.draft = "再见"
         assertNull(chat.optionalUIInstruction)
-        assertTrue(chat.preview.parts.any { "at least one" in it.text })
+        val always = "${Card.instruction}\n\n${OpenUILevel.Always.guidance}"
+        assertTrue(chat.preview.parts.any { always in it.text })
         chat.send(this)
         chat.awaitIdle()
         assertEquals(listOf("j", "m", "j", "m", "m"), requests.models)
-        assertTrue(requests.parts.last().any { "at least one" in it.text && Card.instruction in it.text })
+        assertTrue(requests.parts.last().any { always in it.text })
         features = features.copy(uiLevel = OpenUILevel.Off)
         chat.draft = "离开"
         chat.send(this)
@@ -170,16 +295,18 @@ class MarkdownBlockTest {
         val chat = configured(requests)
         chat.chooseBlock(chat.active, reply, "改成购买表单", data)
         assertTrue(chat.preview.parts.none { Card.instruction in it.text })
-        assertEquals(Card.instruction, chat.optionalUIInstruction)
+        val auto = "${Card.instruction}\n\n${OpenUILevel.Auto.guidance}"
+        assertEquals(auto, chat.optionalUIInstruction)
         assertTrue(requests.parts.isEmpty())
         chat.send(this)
         chat.awaitIdle()
         assertEquals(listOf("j", "m"), requests.models)
+        assertContains(requests.parts.first().first().text, assertNotNull(OpenUILevel.Auto.question))
         val context = requests.parts.first().last().text
         assertContains(context, "[OpenUI]")
         assertContains(context, "改成购买表单")
         assertFalse("药水" in context || "formState" in context || "root =" in context)
-        assertEquals(1, requests.parts.last().count { Card.instruction in it.text })
+        assertEquals(1, requests.parts.last().count { auto in it.text })
         assertTrue(requests.parts.last().any { data in it.text })
         val trace = log[chat.id, chat.messages.last().id]!!
         assertEquals(context, trace.uiDecision?.request)

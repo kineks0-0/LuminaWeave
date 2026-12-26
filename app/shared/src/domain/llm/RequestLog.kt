@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.domain.llm
 
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import java.io.File
 import java.io.IOException
@@ -18,7 +19,8 @@ internal enum class RequestPart { Request, Response, Reply }
 internal data class RequestTrace(
     val overview: String, val request: String, val response: String, val reply: String = "",
     val uiDecision: RequestTrace? = null, val directory: File? = null, val hasReply: Boolean = reply.isNotEmpty(),
-    val inputs: List<LibraryImage> = emptyList(), val output: LibraryImage? = null
+    val inputs: List<LibraryImage> = emptyList(), val output: LibraryImage? = null,
+    val renderErrors: SnapshotStateMap<String, String> = mutableStateMapOf()
 ) {
     fun text(part: RequestPart): String? {
         if (directory != null) return try {

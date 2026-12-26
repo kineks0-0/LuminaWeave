@@ -1,12 +1,15 @@
 package io.github.kineks0_0.luminaweave.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -31,8 +34,13 @@ import com.mikepenz.markdown.compose.MarkdownElement
 import com.mikepenz.markdown.compose.components.MarkdownComponents
 import com.mikepenz.markdown.compose.elements.MarkdownText
 import com.mikepenz.markdown.model.State
+import io.github.kineks0_0.luminaweave.domain.chat.CardSize
+import io.github.kineks0_0.luminaweave.domain.chat.matchesFence
+import io.github.kineks0_0.luminaweave.ui.chat.components.LocalMessageBlocks
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageBlockSize
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalParagraphGap
+import io.github.kineks0_0.luminaweave.ui.theme.Quiet
+import io.github.kineks0_0.luminaweave.ui.theme.Radius
 import io.github.kineks0_0.luminaweave.ui.theme.TouchTarget
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.MarkdownElementTypes as Elements
@@ -44,12 +52,14 @@ import kotlin.time.TimeSource
 
 internal data class LayoutInput(
     val text: String, val width: Int, val style: TextStyle, val density: Density,
-    val direction: LayoutDirection, val resolver: FontFamily.Resolver, val images: Boolean, val paragraph: Int = 0
+    val direction: LayoutDirection, val resolver: FontFamily.Resolver, val images: Boolean, val paragraph: Int = 0,
+    val cardLayout: String? = null
 )
 
 @Composable
-internal fun layoutInput(text: String, width: Int, style: TextStyle, images: Boolean = false) =
-    LayoutInput(text, width, style, LocalDensity.current, LocalLayoutDirection.current, LocalFontFamilyResolver.current, images, LocalParagraphGap.current)
+internal fun layoutInput(text: String, width: Int, style: TextStyle, images: Boolean = false, cardLayout: String? = null) =
+    LayoutInput(text, width, style, LocalDensity.current, LocalLayoutDirection.current, LocalFontFamilyResolver.current,
+        images, LocalParagraphGap.current, cardLayout)
 
 private fun MarkdownTypography.styleFor(node: ASTNode): TextStyle? = when (node.type) {
     Elements.PARAGRAPH -> paragraph
@@ -90,7 +100,7 @@ private fun State.Success.blocks(typography: MarkdownTypography) = buildList {
 }
 
 private suspend fun LayoutInput.measureParagraphs(
-    blocks: List<Block>, typography: MarkdownTypography, settings: AnnotatorSettings, spacing: Int
+    blocks: List<Block>, typography: MarkdownTypography, settings: AnnotatorSettings, spacing: Int, cards: Map<Int, CardSize>
 ): Array<IntSize?> = withContext(Dispatchers.Default) {
     val measurer = TextMeasurer(resolver, density, direction, cacheSize = 0)
     val bounds = Constraints(maxWidth = width)
@@ -99,8 +109,13 @@ private suspend fun LayoutInput.measureParagraphs(
         ensureActive()
         val nodes = blocks[index].nodes
         if (blocks[index].complex) {
-            // 屏外复杂块先按原文排版预留空间，进入预加载范围后用组件实测尺寸替换。
             val node = nodes.single()
+            val cached = cards[node.startOffset]
+            if (cached != null) {
+                sizes[index] = IntSize(cached.width, cached.height)
+                continue
+            }
+            // 没有实测尺寸的屏外复杂块先按原文预留空间。
             val source = AnnotatedString(text.substring(node.startOffset, node.endOffset))
             val size = measurer.measure(source, style, constraints = bounds).size
             sizes[index] = IntSize(size.width, size.height + spacing)
@@ -157,35 +172,64 @@ private fun FirstLineWithAction(
 }
 
 @Composable
+private fun CardBlock(height: MessageHeight, offset: Int, spacing: Int, content: @Composable () -> Unit) {
+    @Composable fun card() {
+        Column(Modifier.layout { measurable, constraints ->
+            val child = measurable.measure(constraints)
+            val size = height.card(constraints.maxWidth, offset, CardSize(child.width, child.height), spacing)
+            layout(constraints.constrainWidth(size.width), constraints.constrainHeight(size.height)) { child.place(0, 0) }
+        }) { content() }
+    }
+    // 只推迟惯性滚动期间新进入的卡片，已经显示的控件保持挂载。
+    val flinging = LocalMessageBlocks.current?.flinging
+    val defer = remember(height.cardLayout, offset) { height.available && flinging?.value == true }
+    if (!defer) return card()
+    BoxWithConstraints {
+        val cached = height.get(constraints.maxWidth)?.cards?.get(offset)
+        var pending by remember { mutableStateOf(true) }
+        if (pending && cached != null && flinging?.value == true) {
+            val size = with(LocalDensity.current) { Modifier.size(cached.width.toDp(), cached.height.toDp()) }
+            Spacer(size.background(Quiet, RoundedCornerShape(Radius.Sm)))
+        } else {
+            if (pending) SideEffect { pending = false }
+            card()
+        }
+    }
+}
+
+@Composable
 internal fun MarkdownBlocks(
     state: State.Success, components: MarkdownComponents, modifier: Modifier, style: TextStyle, cache: RenderCache?,
     height: MessageHeight?, onReady: (() -> Unit)?, firstLineAction: (@Composable () -> Unit)?
 ) {
     val first = if (firstLineAction == null) null else state.node.children.firstOrNull { it.type != MarkdownTokenTypes.EOL }
+    val spacing = with(LocalDensity.current) { LocalMarkdownPadding.current.block.roundToPx() }
     @Composable
     fun render(node: ASTNode) {
-        if (node === first && firstLineAction != null) FirstLineWithAction(node, components, state.content, firstLineAction)
+        if (height?.cardLanguage != null && node.matchesFence(state.content, height.cardLanguage)) {
+            CardBlock(height, node.startOffset, spacing) { MarkdownElement(node, components, state.content) }
+        } else if (node === first && firstLineAction != null) FirstLineWithAction(node, components, state.content, firstLineAction)
         else MarkdownElement(node, components, state.content)
     }
     if (state.content.length <= MessageBlockSize) {
-        Column(modifier) { state.node.children.forEach { render(it) } }
+        Column(modifier.messageHeight(height, ready = true)) { state.node.children.forEach { render(it) } }
         if (onReady != null) SideEffect(onReady)
         return
     }
     val typography = LocalMarkdownTypography.current
     val blocks = remember(state) { state.blocks(typography) }
     BoxWithConstraints(modifier) {
-        val input = layoutInput(state.content, constraints.maxWidth, style, LocalMarkdownImages.current)
+        val input = layoutInput(state.content, constraints.maxWidth, style, LocalMarkdownImages.current, height?.cardLayout)
         var measured by remember(cache, input) { mutableStateOf(cache?.markdownSizes?.get(input)) }
         // 同一篇正文改变窗口宽度或字号时，继续使用上一次的尺寸，避免滚动范围归零。
         var previous by remember(state.content) { mutableStateOf<Array<IntSize?>?>(null) }
         if (measured == null) {
             val settings = annotatorSettings()
-            val spacing = with(input.density) { LocalMarkdownPadding.current.block.roundToPx() }
+            val cards = height?.get(input.width)?.cards.orEmpty()
             LaunchedEffect(cache, input) {
                 suspend fun measure(): Array<IntSize?> {
                     val start = TimeSource.Monotonic.markNow()
-                    val result = input.measureParagraphs(blocks, typography, settings, spacing)
+                    val result = input.measureParagraphs(blocks, typography, settings, spacing, cards)
                     cache?.markdownSizes?.store(input, result, start.elapsedNow().inWholeNanoseconds)
                     return result
                 }

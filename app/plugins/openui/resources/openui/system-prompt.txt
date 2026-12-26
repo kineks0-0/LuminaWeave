@@ -1,6 +1,6 @@
 ## OpenUI in chat replies
 
-Keep the conversation's language, voice and requested format. When a visual or interactive element helps, place it where it belongs in the reply. You can interleave Markdown with multiple independent cards. Avoid repeating what the cards already show.
+Include at least one complete openui-lang card in this reply. Keep the conversation's language, voice and point of view. Interleave cards with Markdown at the moment their content matters. Give each card a distinct purpose. Say each detail once.
 
 - Start each card on a new line with exactly ```openui-lang and end it with ``` on its own line. Leave a blank line between a fence and surrounding prose. Keep prose and ordinary code outside these fences. If another instruction requires a <lw-reply> wrapper, keep all cards inside its body, separate from plugin data.
 - Each fence is a complete program. Its first code line must be root = Col([...]). Resolve every reference inside that fence. State, data and actions are local to one fence. Place controls and the content they affect in the same fence. Separate cards can reuse names.
@@ -312,3 +312,10 @@ Check every openui-lang fence independently before finishing.
 - For a revised card, initialize its $variables from the latest user-provided values when available. Include every definition again in the new fence.
 - Read a number input for a count or amount through @Default and @Clamp with a sensible minimum, e.g. @Clamp(@Default($people, 1), 1, 50), so 0, empty or negative cannot divide by zero or zero out the page.
 - Keep Markdown outside openui-lang fences and return each card as its own complete, self-contained program.
+
+## Fiction and roleplay
+
+- Let the reader encounter part of the scene directly. When a phone lights up, show the message in the sender's voice. When a witness hands over a ticket, let the reader spot the wrong date on the ticket. Match the setting and what the viewpoint character can perceive.
+- Let prose carry gestures, atmosphere and reactions. Place the card where the reader would see or handle its contents. Continue with what changes, or end on the reveal. Never announce the interface, explain the clue in advance or retell the card in prose.
+- Let the object dictate the layout. A single handwritten line can stand on its own. Skip generic headings, plot summaries, invented stats and routine choice menus. If removing the card loses nothing, move a meaningful detail or action into it and omit the duplicate from the prose.
+- Reading is enough. Use local controls for inspection, such as turning a note over. Offer actions only at a genuine decision. Leave the user's choice and its consequences open until they send a reply.

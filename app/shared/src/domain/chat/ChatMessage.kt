@@ -10,8 +10,10 @@ internal fun messageTime() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT
 internal const val HistoryPageSize = 50
 
 internal data class CachedDisplay(val signature: String, val text: String, val markdown: Boolean)
+internal data class CardSize(val width: Int, val height: Int)
 internal data class CachedHeight(
-    val layout: String, val pixels: Int, val pages: List<Int> = emptyList(), val width: Int? = null
+    val layout: String, val pixels: Int, val pages: List<Int> = emptyList(), val width: Int? = null,
+    val cards: Map<Int, CardSize> = emptyMap()
 )
 
 internal data class MessageBody(

@@ -23,6 +23,7 @@ import io.github.kineks0_0.luminaweave.app.reopen
 import io.github.kineks0_0.luminaweave.app.withDatabase
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.data.local.signature
+import io.github.kineks0_0.luminaweave.domain.chat.CardSize
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
@@ -126,6 +127,34 @@ class RenderCacheTest {
             assertNull(rememberMessageHeight(cache, 1, message, "**替换后**", ReplyMessageStyle).get(320))
             assertNull(rememberMessageHeight(cache, 1, message, message.text, ReplyMessageStyle.copy(fontSize = 24.sp)).get(320))
         }.use { it.render(0).close() }
+    }
+
+    @Test
+    fun cardSizesSurviveRestartUntilRemeasuredAtTheSameWidth() = withDatabase { path ->
+        val first = CardSize(320, 72)
+        val second = CardSize(280, 120)
+        val pending = CardSize(0, 8)
+        repeat(2) { pass ->
+            reopen(path) { state ->
+                val chat = state.chats.first { it.title == "东岸来信" }
+                state.open(chat)
+                val message = chat.messages.last()
+                val height = MessageHeight(RenderCache(state.renderStore), chat.id, message, "cards", "openui-lang")
+                if (pass == 0) {
+                    height.card(320, 0, first, 8)
+                    height.card(320, 80, second, 8)
+                    height.record(320, 320, 240)
+                } else {
+                    assertEquals(first, height.card(320, 0, pending, 8))
+                    assertEquals(second, height.card(320, 80, pending, 8))
+                    val resized = CardSize(320, 96)
+                    assertEquals(resized, height.card(320, 0, resized, 8))
+                    height.record(320, 320, 264)
+                    assertEquals(mapOf(0 to resized, 80 to second), height.get(320)?.cards)
+                    assertEquals(pending, height.card(280, 0, pending, 8))
+                }
+            }
+        }
     }
 
     @Test
