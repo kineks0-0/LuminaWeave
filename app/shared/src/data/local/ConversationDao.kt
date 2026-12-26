@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.data.local
 
 import androidx.room.*
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernMessageOwner
 
 @Dao
 internal interface ConversationDao {
@@ -26,7 +27,11 @@ internal interface ConversationDao {
         ORDER BY c.status='Hidden', c.recent DESC, c.id DESC""")
     suspend fun chats(): List<ChatPreview>
 
-    @Query("SELECT id,parent,fromUser,interrupted,revision,sender,sentAt FROM message WHERE chat=:chat ORDER BY id DESC")
+    @Query("""SELECT m.id,m.parent,m.fromUser,m.interrupted,m.revision,m.sender,m.sentAt,
+        json_type(e.payload, '$.is_hidden') IS 'true' AS hidden
+        FROM message m LEFT JOIN message_extension e ON e.chat=m.chat AND e.message=m.id
+            AND e.owner='$TavernMessageOwner' AND e.revision=m.revision
+        WHERE m.chat=:chat ORDER BY m.id DESC""")
     suspend fun nodes(chat: Int): List<MessageNode>
 
     @Query("""SELECT m.id, m.body, r.signature, r.output, r.markdown, h.signature AS layout, h.output AS height
@@ -159,7 +164,7 @@ internal interface ConversationDao {
 
 internal class MessageNode(
     val id: Int, val parent: Int, val fromUser: Boolean, val interrupted: Boolean,
-    val revision: Int, val sender: String?, val sentAt: String?
+    val revision: Int, val sender: String?, val sentAt: String?, val hidden: Boolean
 )
 
 internal data class SessionPreview(val id: Int, val preview: String?)

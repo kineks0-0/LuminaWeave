@@ -36,7 +36,8 @@ internal data class ChatMessage(
     val contentRevision: Int,
     val page: MessagePage?,
     val senderId: String?,
-    val sentAt: String?
+    val sentAt: String?,
+    val pagedHidden: Boolean? = null
 ) {
     constructor(
         id: Int, parentId: Int, fromUser: Boolean, text: String,

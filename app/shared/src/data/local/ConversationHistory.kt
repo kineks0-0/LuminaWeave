@@ -139,7 +139,7 @@ internal suspend fun preloadTavernHistory(path: List<ChatMessage>) {
 }
 
 private fun MessageNode.message(page: MessagePage) =
-    ChatMessage(id, parent, fromUser, null, interrupted, revision, page, sender, sentAt)
+    ChatMessage(id, parent, fromUser, null, interrupted, revision, page, sender, sentAt, hidden)
 
 // 普通单分支按主键倒序即可还原。导入记录的 ID 可能乱序，仍以父节点为准。
 private suspend fun ConversationDao.linearPath(

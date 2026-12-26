@@ -29,7 +29,7 @@ class PresetExampleTest {
         val edited = settings.copy(blocks = settings.blocks + custom).move(settings.blocks.size, 0)
         val chat = PresetExample.chat(edited)
         assertEquals("小雨与潮汐", chat.first().text)
-        assertEquals("本轮输入", chat.last().source)
+        assertEquals(listOf("本轮输入", "扩展示例 · 回复格式"), chat.takeLast(2).map { it.source })
         assertEquals(3, chat.count { it.source.startsWith("世界书") })
         val paused = PresetExample.chat(edited.copy(worldBooks = false))
         // 移除世界书后相邻的角色与身份会合并为一条系统消息，仍保留原来的片段顺序。
@@ -45,7 +45,7 @@ class PresetExampleTest {
         assertEquals("system", parts.first().role)
         assertEquals(2, parts.first().origins.size)
         assertContains(parts.first().text, "\n用户身份：小雨。")
-        val turns = parts.takeLast(3)
+        val turns = parts.filter { it.dialogue }
         assertEquals(listOf("user", "assistant", "user"), turns.map { it.role })
         assertEquals(listOf("用户 · 小雨", "助手 · 潮汐", "用户 · 小雨"), turns.map { it.label })
         assertEquals(listOf("我们在哪里见？", "七点，钟楼下。", "船票带了吗？"), turns.map { it.text })

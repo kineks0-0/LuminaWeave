@@ -3,8 +3,8 @@ package io.github.kineks0_0.luminaweave.domain.plugin
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import kotlinx.serialization.json.*
 
-private const val Metadata = "luminaweave.tavern:message"
-internal val ChatMessage.tavernMetadata get() = extension(Metadata)?.let { Json.parseToJsonElement(it).jsonObject }
+internal const val TavernMessageOwner = "luminaweave.tavern:message"
+internal val ChatMessage.tavernMetadata get() = extension(TavernMessageOwner)?.let { Json.parseToJsonElement(it).jsonObject }
 private val metadataKeys = setOf("role", "name", "is_hidden", "extra", "swipe_id", "swipes", "swipes_info", "swipes_data")
 
 internal data class TavernRow(val original: ChatMessage?, val patch: JsonObject) {
@@ -29,7 +29,7 @@ internal data class TavernRow(val original: ChatMessage?, val patch: JsonObject)
             if (!changed) original.extensions.forEach { (owner, value) ->
                 if (!owner.startsWith("luminaweave.tavern:page:")) put(owner, value)
             }
-            if (metadata.isNotEmpty()) put(Metadata, MessageExtension(item.contentRevision, metadata.toString()))
+            if (metadata.isNotEmpty()) put(TavernMessageOwner, MessageExtension(item.contentRevision, metadata.toString()))
             if (page.isNotEmpty()) put(tavernPageOwner(to), MessageExtension(item.contentRevision, page.toString()))
         }
         return item.copy(extensions).withVariableCommands()

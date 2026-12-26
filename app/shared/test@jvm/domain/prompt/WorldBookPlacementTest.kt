@@ -36,7 +36,7 @@ class WorldBookPlacementTest {
         assertEquals("角色设定", parts[5].source)
         assertEquals("暗号", parts[6].text)
         assertEquals("用户设定", parts[7].source)
-        assertEquals(listOf("示例对话：示例", "清晨", "默认", "简短回答", "码头"), parts.drop(8).map { it.text })
+        assertEquals(listOf("示例对话：示例", "清晨", "默认", "码头", "简短回答"), parts.drop(8).map { it.text })
         assertEquals(parts.indices.toList(), debug.traces.mapNotNull { it.position })
         assertEquals(1, debug.traces.count { it.position == null })
         for (trace in debug.traces) trace.position?.let { assertEquals(trace.source, parts[it].source) }

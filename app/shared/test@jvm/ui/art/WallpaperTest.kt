@@ -111,9 +111,10 @@ class WallpaperTest {
             repeat(10) { scene.render(it * 16_666_667L).close() }
             scene.render(200_000_000L).use { frame ->
                 val pixels = frame.toComposeImageBitmap().toPixelMap()
-                for (y in listOf(730, 779)) {
+                for ((y, blue) in listOf(730 to .45f, 779 to .5f)) {
                     val color = pixels[4, y]
-                    assertTrue(color.red < .05f && color.green in 0.48f..0.52f && color.blue in 0.48f..0.52f, "$y: $color")
+                    assertTrue(color.red < .05f && kotlin.math.abs(color.blue - blue) < .02f &&
+                        kotlin.math.abs(color.green - (1f - blue)) < .02f, "$y: $color")
                 }
             }
             state.tab = Tab.Settings

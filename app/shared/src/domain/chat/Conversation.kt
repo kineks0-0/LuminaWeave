@@ -612,7 +612,7 @@ internal class Conversation(
         val persona = personaId?.let { library.profiles[it] }
         val uses = library.bookUses(this, persona?.id).filterNot { it.disabled }
         val summary = branch.summaryAt(path.size)
-        fun hidden(m: ChatMessage) = m.tavernMetadata?.get("is_hidden") == JsonPrimitive(true)
+        fun hidden(m: ChatMessage) = m.pagedHidden ?: (m.tavernMetadata?.get("is_hidden") == JsonPrimitive(true))
         val visible = path.filterNot(::hidden)
         val recent = if (summary == null) visible else path.drop(summary.covered).filterNot(::hidden)
         val snapshot = when {

@@ -3,7 +3,7 @@ package io.github.kineks0_0.luminaweave.app
 import io.github.kineks0_0.luminaweave.app.plugins.TimelinePlugin
 import io.github.kineks0_0.luminaweave.app.samples.ExperienceSamples
 import io.github.kineks0_0.luminaweave.data.local.readPluginArchive
-import io.github.kineks0_0.luminaweave.domain.plugin.PluginPermissions
+import io.github.kineks0_0.luminaweave.domain.plugin.*
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -22,7 +22,8 @@ class DeveloperPluginTest {
     private fun archive(js: String = script, sdk: Int = 1, version: String = "1", entry: String = "main.js",
         id: String = "example.timeline"): ByteArray {
         val output = ByteArrayOutputStream()
-        val permissions = PluginPermissions.entries.joinToString { (name, purpose) ->
+        val permissions = listOf(EditEvents, ReadMessage, WriteExtension).joinToString { name ->
+            val purpose = PluginPermissions.getValue(name)
             """{"name":"$name","purpose":"$purpose"}"""
         }
         val manifest = """{"sdk":$sdk,"id":"$id","name":"时间线","version":"$version",

@@ -20,6 +20,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.data.local.preloadTavernHistory
 import io.github.kineks0_0.luminaweave.domain.library.Kind
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernMessageOwner
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlin.test.*
@@ -153,6 +154,9 @@ class PagingTest {
                 INSERT INTO message(chat,id,parent,fromUser,body,interrupted)
                 SELECT 100,n,n-1,n%2,n||printf('%01024d',0),0 FROM seq""")
             db.execSQL("INSERT INTO message(chat,id,parent,fromUser,body,interrupted) VALUES(100,10001,9900,0,'分支',0)")
+            db.execSQL("""INSERT INTO message_extension VALUES
+                (100,1,'$TavernMessageOwner',0,'{"is_hidden":true}'),
+                (100,2,'$TavernMessageOwner',1,'{"is_hidden":true}')""")
             db.execSQL("INSERT INTO message_extension VALUES(100,9900,'test',0,'旧扩展')")
         }
         val start = TimeSource.Monotonic.markNow()
@@ -163,6 +167,7 @@ class PagingTest {
             assertEquals(50, messages.count { it.page?.loaded == true })
             assertFalse(chat.branches.last().messages.last().page!!.loaded)
             val plan = chat.promptPlan(input = "下一句")
+            assertSame(messages[1], plan.input.scan.path.first())
             assertEquals(messages.takeLast(plan.input.settings.historyLimit), plan.input.history)
             assertTrue(plan.input.history.size > 50)
             val before = TimeSource.Monotonic.markNow()
