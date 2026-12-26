@@ -95,7 +95,7 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
 
     private suspend fun ChatDatabase.insertSummary(chat: Int, branch: Int, summary: MemorySummary) {
         conversations().insertChatSummary(ChatSummaryRow(chat, branch, summary.version, summary.at,
-            summary.covered, summary.baseVersion, summary.text, summary.stale))
+            summary.covered, summary.baseVersion, summary.text, summary.stale, summary.details))
     }
 
     override suspend fun saveSummary(chat: Int, branch: Int, summary: MemorySummary) = writer.commit {

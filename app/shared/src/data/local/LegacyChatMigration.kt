@@ -103,6 +103,13 @@ internal fun legacyMigrations() = (1..14).map { version ->
         val exists = connection.prepare("SELECT 1 FROM pragma_table_info('chat_summary') WHERE name='stale'").use { it.step() }
         if (!exists) connection.execSQL("ALTER TABLE chat_summary ADD COLUMN stale INTEGER NOT NULL DEFAULT 0")
     }
+} + object : Migration(25, 26) {
+    override fun migrate(connection: SQLiteConnection) {
+        for (table in listOf("chat_summary", "memory_operation")) {
+            val exists = connection.prepare("SELECT 1 FROM pragma_table_info('$table') WHERE name='details'").use { it.step() }
+            if (!exists) connection.execSQL("ALTER TABLE $table ADD COLUMN details TEXT")
+        }
+    }
 }
 
 // 旧表主键和普通列允许 NULL。按 Room 的约束重建，保留按 rowid 排序的资料与缓存顺序。

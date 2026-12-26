@@ -402,6 +402,8 @@ private class BackupMerge(
                     when {
                         table == "chat" && key == "status" && (singleChat || key !in row) -> stmt.bindText(index, "Saved")
                         table == "chat_summary" && key == "stale" && key !in row -> stmt.bindInt(index, 0)
+                        (table == "chat_summary" || table == "memory_operation") && key == "details" && key !in row ->
+                            stmt.bindNull(index)
                         key == "credential" -> {
                             val service = keys[row.text("id")]?.takeIf { it.url == row.text("url") }
                             val local = service?.credential

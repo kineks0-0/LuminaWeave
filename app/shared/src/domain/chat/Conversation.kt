@@ -119,7 +119,7 @@ internal class Conversation(
     val story by derivedStateOf { if (variablesEnabled) TavernStory(storyPath, active.id, active.tavernFrames) else null }
     val storyVariables get() = story?.values.orEmpty()
     val memory = ConversationMemory(this, client, store)
-    val summary get() = active.summaryAt(messages.size)
+    val summary get() = memory.active(active, messages.size)
     val uncoveredIndices by derivedStateOf { messages.visibleIndices(summary?.covered ?: 0) }
     /** 选择器按新版卡片排序，已开始的旧版本仍可沿原分支继续。 */
     val openings: List<Int> get() = buildSet {
@@ -713,7 +713,7 @@ internal class Conversation(
         val settings = library.settingsFor(preset)
         val persona = personaId?.let { library.profiles[it] }
         val uses = library.bookUses(this, persona?.id).filterNot { it.disabled }
-        val summary = branch.summaryAt(path.size)
+        val summary = memory.active(branch, path.size, input)
         val visible = path.filterNot { it.hiddenFromPrompt }
         val recent = if (summary == null) visible else path.subList(summary.covered, path.size).filterNot { it.hiddenFromPrompt }
         val snapshot = storyAt(path, branch)
@@ -768,7 +768,7 @@ internal class Conversation(
     private fun checkHistory(scope: CoroutineScope, branch: Branch, path: List<ChatMessage>, keep: Int? = null) {
         val summaryModel = memory.model ?: return
         val model = memory.chatModel ?: summaryModel
-        val base = branch.summaryAt(path.size)
+        val base = memory.active(branch, path.size)
         val covered = base?.covered ?: 0
         branch.backgroundCheck?.cancel()
         branch.backgroundCheck = scope.launch {
@@ -779,7 +779,7 @@ internal class Conversation(
             val budget = withContext(Dispatchers.Default) {
                 plan.input.checkBudget(plan.compose().parts, model, summaryModel, positions.size, keep)
             }
-            if (budget.compress == 0 || branch.summaryAt(path.size) != base || !summaryModel.matchesExceptThinking(memory.model) ||
+            if (budget.compress == 0 || memory.active(branch, path.size) != base || !summaryModel.matchesExceptThinking(memory.model) ||
                 !model.matchesExceptThinking(memory.chatModel ?: summaryModel)) return@launch
             if (keep == null && (path != branch.messages || branch.compression != null)) return@launch
             memory.compress(scope, branch, path.size, positions[budget.compress - 1] + 1, base, summaryModel)
@@ -804,7 +804,7 @@ internal class Conversation(
         }
         val branch = active
         val sender = library.persona(this, path)
-        val base = branch.summaryAt(path.size)
+        val base = memory.active(branch, path.size, input)
         val covered = base?.covered ?: 0
         val summaryModel = memory.model ?: model
         val selected = experience(this)
@@ -918,7 +918,7 @@ internal class Conversation(
                     if (changed()) return@launch
                 }
                 val pending = branch.compression?.takeIf { plan.input.settings.history && it.at <= path.size }
-                val updated = branch.summaryAt(path.size) != base
+                val updated = memory.active(branch, path.size, input) != base
                 val request = when {
                     pending != null && (pending.error == null || budget.compress > 0) -> pending.result
                     !updated && budget.compress > 0 ->

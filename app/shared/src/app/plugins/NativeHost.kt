@@ -73,16 +73,18 @@ internal class NativeHost(
 
     override fun lookup(chat: Conversation, branch: Branch, path: List<ChatMessage>, terms: Set<String>): List<Fact> {
         val memory = provider(chat) ?: return emptyList()
-        val matches = log(chat).at(path).filter { fact -> terms.any { fact.content.contains(it, ignoreCase = true) } }
+        val matches = log(chat).available(chat.messageContext(path, branch)).filter { fact -> terms.any { fact.content.contains(it, ignoreCase = true) } }
         return memory.recall(session(memory, chat, branch, path), matches, terms.joinToString(" "))
     }
 
     override fun plan(chat: Conversation, branch: Branch, path: List<ChatMessage>, query: String, preset: String,
                       summary: Boolean, assistance: ChatAssistance?): ReplyOutput {
         val memory = provider(chat)
-        val recalled = memory?.recall(session(memory, chat, branch, path), log(chat).at(path), query).orEmpty()
+        val available = if (memory == null) emptyList() else
+            log(chat).available(chat.messageContext(path, branch, query.takeUnless { path.lastOrNull()?.fromUser == true }.orEmpty()))
+        val recalled = memory?.recall(session(memory, chat, branch, path), available, query).orEmpty()
         val facts = if (memory == null || assistance == null || assistance.facts.isEmpty()) recalled
-            else (recalled + assistance.facts).distinctBy { it.id }
+            else (recalled + assistance.facts.filter { it in available }).distinctBy { it.id }
         val presetSettings = chat.library.presets.find { it.id == preset }?.let { chat.library.settingsFor(it) }
         val enabled = presetSettings?.blocks?.none { it.type == BlockType.Format && !it.enabled } != false
         val listeners = nativePlugins.values.filterIsInstance<OutputPlugin>().filter { active(it, chat) }
@@ -164,7 +166,8 @@ internal class NativeHost(
                 val changes = plugin.changes(value, visible).filter { it.id == null || it.id in visible }
                 val progress = if (request.timing == Timing.Periodic)
                     NativeRow(chat.id, plugin.id, batchKey(request, source), source.contentRevision.toString()) else null
-                if (!log(chat).append(path.subList(0, range.last + 1), changes, progress)) {
+                val evidence = context.source(range)
+                if (!log(chat).append(path.subList(0, range.last + 1), changes, progress, evidence, request.facts)) {
                     if (chat.active == branch) chat.notice = "长期记忆保存失败，请检查本地存储"
                     return false
                 }
@@ -181,7 +184,11 @@ internal class NativeHost(
                 if (!valid(request, path.lastIndex..path.lastIndex)) continue
                 val block = blocks[request.id]
                 if (request.mode == OutputMode.Main && !request.decision) {
-                    if (block != null && request.plugin is MemoryPlugin) deliver(request, path.indices, block)
+                    if (block != null && request.plugin is MemoryPlugin) {
+                        val start = if (request.timing == Timing.Summary) 0
+                            else if (path.getOrNull(path.lastIndex - 1)?.fromUser == true) path.lastIndex - 1 else path.lastIndex
+                        deliver(request, start until path.size, block)
+                    }
                     continue
                 }
                 if (request.separateJudge) {
@@ -276,7 +283,7 @@ internal class NativeHost(
                             continue
                         }
                         val before = path.subList(0, start)
-                        val facts = plugin.recall(session(plugin, chat, branch, before), memory.at(before), context.prompt(start))
+                        val facts = plugin.recall(session(plugin, chat, branch, before), memory.available(chat.messageContext(before, branch)), context.prompt(start))
                         val batch = withContext(Dispatchers.Default) { request.copy(facts = facts).batch(context.modelPath, start) }
                         if (batch == null) {
                             val hint = "第 ${start + 1} 条消息超出独立模型输入上限，已跳过该条记忆提取"

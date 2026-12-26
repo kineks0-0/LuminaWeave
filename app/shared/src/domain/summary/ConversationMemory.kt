@@ -10,6 +10,9 @@ import io.github.kineks0_0.luminaweave.domain.prompt.RequestScope
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.plugin.context
 import io.github.kineks0_0.luminaweave.domain.chat.messageContext
+import io.github.kineks0_0.luminaweave.domain.chat.MemorySource
+import io.github.kineks0_0.luminaweave.domain.chat.allows
+import io.github.kineks0_0.luminaweave.domain.chat.source
 import io.github.kineks0_0.luminaweave.domain.plugin.OutputMode
 import kotlinx.coroutines.*
 
@@ -27,6 +30,12 @@ internal class ConversationMemory(
     private val library = chat.library
     val chatModel get() = library.textModel(library.models[chat.id])
     val model get() = library.fastModel(chat.id, library.summaryModel)
+
+    fun active(branch: Branch, at: Int, turn: String = ""): MemorySummary? {
+        val latest = branch.summaryAt(at) ?: return null
+        val context = chat.messageContext(branch.messages.take(at), branch, turn)
+        return latest.takeIf { context.allows(it.source ?: MemorySource(0 until it.covered)) }
+    }
 
     fun compress(
         scope: CoroutineScope, branch: Branch, at: Int, covered: Int, base: MemorySummary?,
@@ -74,7 +83,7 @@ internal class ConversationMemory(
                 val text = task.run(client, service, retries)
                 ensureActive()
                 if (source != branch.messages.subList(start, covered)) throw ChatFailure("原文已修改，请重新压缩")
-                if (!append(branch, at, covered, base?.version, text)) throw ChatFailure("摘要保存失败，请检查本地存储")
+                if (!append(branch, at, covered, base?.version, text, context.source(0 until covered))) throw ChatFailure("摘要保存失败，请检查本地存储")
                 if (output != null && output.fields.isNotEmpty()) {
                     if (output.fields.any { it.mode == OutputMode.Independent }) {
                         val separate = output.copy(fields = output.fields.filter { it.mode == OutputMode.Independent }
@@ -107,14 +116,14 @@ internal class ConversationMemory(
 
     suspend fun edit(branch: Branch, at: Int, current: MemorySummary, text: String): Boolean {
         if (text.isBlank() || current != branch.summaryAt(at) || branch.compression?.result?.isActive == true) return false
-        val saved = append(branch, at, current.covered, current.baseVersion, text.trim())
+        val saved = append(branch, at, current.covered, current.baseVersion, text.trim(), current.source)
         if (saved) branch.compression = null
         return saved
     }
 
-    private suspend fun append(branch: Branch, at: Int, covered: Int, base: Int?, text: String): Boolean {
+    private suspend fun append(branch: Branch, at: Int, covered: Int, base: Int?, text: String, source: MemorySource?): Boolean {
         val version = (branch.summaries.lastOrNull()?.version ?: 0) + 1
-        val record = MemorySummary(version, at, covered, base, text)
+        val record = MemorySummary(version, at, covered, base, text, source = source)
         if (store?.saveSummary(chat.id, branch.id, record) == false) return false
         branch.summaries.add(record)
         return true

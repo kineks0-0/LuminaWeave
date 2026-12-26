@@ -13,7 +13,7 @@ import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.sdk.*
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
-import kotlinx.coroutines.launch
+import io.github.kineks0_0.luminaweave.ui.chat.panels.MemoryEntries
 
 @Composable
 internal fun ReplyFormatPage(state: AppState, preset: PromptPreset, back: () -> Unit, update: (PromptSettings) -> Unit) {
@@ -101,7 +101,6 @@ internal fun IndependentModel(
 internal fun MemoryPanel(state: AppState) {
     val host = state.plugins.native
     val chat = state.current
-    val scope = rememberCoroutineScope()
     val selection = host.selection(chat.id)
     val options = listOf("" to "跟随全局", "off" to "关闭") + host.providers.map { it.id to it.name }
     var choosing by remember { mutableStateOf(false) }
@@ -113,30 +112,9 @@ internal fun MemoryPanel(state: AppState) {
         }
     }
     val provider = host.provider(chat) ?: return
-    val path = chat.messages.toList()
-    provider.Panel(host.session(provider, chat, chat.active, path))
-    val log = host.log(chat)
-    val facts = log.at(path)
-    var editing by remember(chat, path) { mutableStateOf<Fact?>(null) }
-    var text by remember { mutableStateOf("") }
+    provider.Panel(host.session(provider, chat, chat.active, chat.messages.toList()))
+    val position = host.log(chat).position(chat)
     var expanded by remember { mutableStateOf(false) }
-    TextButton({ expanded = !expanded }) { Text("${provider.name} · ${facts.size} 条") }
-    if (expanded) {
-        for (fact in facts) Row {
-            Text(fact.content, Modifier.weight(1f).clickable { editing = fact; text = fact.content }.padding(vertical = 10.dp))
-            TextButton({ scope.launch { log.append(path, listOf(Change(fact.id, null))) } }, enabled = !chat.busy) { Text("遗忘") }
-        }
-        if (path.isNotEmpty() && !chat.busy) {
-            AppTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(if (editing == null) "新增记忆" else "修改记忆") })
-            Row {
-                if (editing != null) TextButton({ editing = null; text = "" }) { Text("取消") }
-                TextButton({
-                    val change = Change(editing?.id, text.trim())
-                    scope.launch { log.append(path, listOf(change)) }
-                    editing = null
-                    text = ""
-                }, enabled = text.isNotBlank()) { Text("保存") }
-            }
-        }
-    }
+    TextButton({ expanded = !expanded }) { Text("${provider.name} · ${position.entries.size} 条") }
+    if (expanded) MemoryEntries(state)
 }

@@ -5,7 +5,7 @@ import androidx.room.*
 @Entity(tableName = "memory_operation", primaryKeys = ["chat", "sequence"])
 internal data class MemoryRow(
     val chat: Int, val sequence: Int, val message: Int, val revision: Int,
-    val fact: String, val content: String?, val time: Long
+    val fact: String, val content: String?, val time: Long, val details: String? = null
 )
 
 @Entity(tableName = "native_data", primaryKeys = ["chat", "plugin", "name"])
