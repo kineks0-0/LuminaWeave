@@ -8,17 +8,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.plugins.currentPlace
 import io.github.kineks0_0.luminaweave.app.plugins.inventory
+import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
 import io.github.kineks0_0.luminaweave.domain.summary.*
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.library.CardSheet
 import io.github.kineks0_0.luminaweave.ui.settings.ConfiguredModels
-import io.github.kineks0_0.luminaweave.ui.settings.NumberSetting
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable
@@ -59,8 +59,9 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
                 when (page) {
                     0 -> MemoryOverview(state, history, !working, ::visit)
                     1 -> {
+                        if (target == null) CompressionControls(state, working, go)
                         StageSummaries(state, history, target, !working, ::visit)
-                        CompressionControls(state, working, go)
+                        if (target != null) CompressionControls(state, working, go)
                     }
                     2 -> MemoryEntries(state, ::visit)
                 }
@@ -141,30 +142,68 @@ private fun MemoryOverview(state: AppState, history: SummaryHistory, idle: Boole
     }
 }
 
+internal data class MemoryRange(
+    val label: String, val detail: String, val value: Int, val actionable: Boolean = true, val menuDetail: String = detail
+)
+
+@Composable
+internal fun MemoryAction(title: String, options: List<MemoryRange>, enabled: Boolean, run: (Int) -> Unit) {
+    var selected by remember(options) { mutableStateOf(options.first()) }
+    var adjusting by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(selected.detail, Modifier.weight(1f), style = RowTextStyle)
+        if (options.size > 1) TextButton({ adjusting = true }) { Text("调整范围") }
+    }
+    if (adjusting) CardSheet("调整范围", { adjusting = false }) {
+        for (option in options) PanelRow(AppIcons.ListChecks, option.label, option.menuDetail,
+            selected = option == selected, showChevron = false) {
+            selected = option
+            adjusting = false
+        }
+    }
+    if (selected.actionable) PrimaryButton({ run(selected.value) }, Modifier.fillMaxWidth().height(ItemHeight), enabled = enabled) {
+        Text(title, fontSize = RowTextStyle.fontSize)
+    }
+}
+
 @Composable
 private fun CompressionControls(state: AppState, working: Boolean, go: (Panel?) -> Unit) {
     val chat = state.current
     val settings = state.library.settingsFor(chat.preset)
     val model = chat.memory.model
-    val positions = chat.uncoveredIndices
-    val available = positions.size - if (positions.lastOrNull()?.let { chat.messages[it].fromUser } == true) 1 else 0
     when {
         working -> Unit
         !settings.history -> Text("当前预设已关闭聊天历史", color = Muted)
         model == null -> Text("请先在设置中配置聊天模型或记忆压缩模型", color = Muted)
-        available <= 0 -> Text("暂无可压缩的历史消息", color = Muted)
         else -> {
-            var keep by remember(available) { mutableIntStateOf(minOf(settings.retentionTarget(), available - 1)) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("记忆压缩模型")
-                Text(state.library.modelLabel(model.id).orEmpty(), Modifier.weight(1f).padding(start = IconGap),
-                    color = Muted, textAlign = TextAlign.End)
+            val plan by remember(chat) { derivedStateOf { chat.promptPlan(input = "") } }
+            val preview by produceState<List<Conversation.CompressionRange>?>(null, plan, model, chat.memory.chatModel, Tokenizers.revision) {
+                value = null
+                value = chat.compressionRanges(plan)
             }
-            NumberSetting("本次保留最近原文", keep, 0) { keep = it }
-            val valid = keep < available && keep < settings.historyLimit
-            if (!valid) Text("保留条数需小于待压缩消息数和历史上限", color = Muted)
-            PrimaryButton({ state.compress(keep); go(null) }, Modifier.fillMaxWidth().height(ItemHeight),
-                enabled = valid && !chat.busy) { Text(if (chat.summary == null) "压缩记忆" else "继续压缩", fontSize = RowTextStyle.fontSize) }
+            val ranges = preview ?: return
+            if (ranges.isEmpty()) {
+                Text("暂无可压缩的历史消息", color = Muted)
+                return
+            }
+            val options = ranges.mapIndexed { index, range ->
+                val label = when {
+                    index == 0 -> "跟随预设"
+                    range.target == 0 -> "全部压缩"
+                    else -> "保留最近 ${range.target} 条"
+                }
+                val detail = when {
+                    range.compress == 0 -> "暂无需压缩"
+                    range.keep == 0 -> "压缩 ${range.compress} 条"
+                    else -> "压缩 ${range.compress} 条，保留 ${range.keep} 条"
+                }
+                MemoryRange(label, detail, range.target, range.compress > 0,
+                    if (index > 0 && range.target == range.keep) "压缩 ${range.compress} 条" else detail)
+            }
+            MemoryAction(if (chat.summary == null) "压缩记忆" else "继续压缩", options, !chat.busy) {
+                state.compress(it)
+                go(null)
+            }
         }
     }
 }

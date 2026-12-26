@@ -1,6 +1,13 @@
 package io.github.kineks0_0.luminaweave.app
 
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.app.plugins.*
+import io.github.kineks0_0.luminaweave.data.local.BackupGroup
+import io.github.kineks0_0.luminaweave.data.local.DataBackup
+import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
+import io.github.kineks0_0.luminaweave.ui.chat.BranchMemory
+import java.io.ByteArrayOutputStream
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.library.*
 import io.github.kineks0_0.luminaweave.domain.llm.*
@@ -68,7 +75,7 @@ class ManualMemoryTest {
         log.append(a.messages.take(20), listOf(Change(null, "周五相见")))
         log.append(a.messages.take(125), listOf(Change(null, "之后才知道的秘密")))
         chat.select(a, 115)
-        assertEquals(105..114, host.pending(chat))
+        assertEquals((0..114).toList(), host.pending(chat))
         assertTrue(calls.isEmpty())
         host.extractMemory(chat, 110..115, client)
         host.extractMemory(chat, 111..110, client)
@@ -84,7 +91,7 @@ class ManualMemoryTest {
         assertEquals(108..110, log.position(chat).entries.single().source?.range)
         assertEquals("周五相见", log.position(chat, a, 110).entries.single().fact.content)
         assertEquals("周五相见", log.position(chat, b).entries.single().fact.content)
-        assertEquals(111..114, host.pending(chat))
+        assertEquals((0..107) + (111..114), host.pending(chat))
         assertEquals(OutputMode.Off, host.mode(plugin.id, preset))
         assertEquals(Timing.Summary, host.timing(plugin.id, preset))
         assertTrue(a.summaries.isEmpty() && a.compression == null)
@@ -109,9 +116,19 @@ class ManualMemoryTest {
         val text = calls.single().filter { it.role != "system" }.single().text
         assertContains(text, "在东码头把银钥匙还给了阿遥")
         assertContains(text, "已归还")
-        for (secret in listOf("仅展示", "openui-lang", "UpdateVariable", "收到了", "还带着")) assertFalse(secret in text)
+        val excluded = listOf("仅展示", "openui-lang", "UpdateVariable", "收到了", "还带着")
+        for (secret in excluded) assertFalse(secret in text)
         assertTrue(host.log(chat).at(chat.messages).isEmpty())
         assertContains(branch.extractionStatus.orEmpty(), "无变化")
+
+        chat.select(branch)
+        calls.clear()
+        host.extractMemory(chat, chat.messages.indices, client, rebuild = true)
+        val rebuilt = calls.flatten().filter { it.role != "system" }.map { it.text }
+        assertEquals(chat.messages.size - 2, rebuilt.size)
+        assertContains(rebuilt, text)
+        assertTrue(rebuilt.none { body -> excluded.any { it in body } })
+        assertTrue(host.pending(chat).isEmpty())
     }
 
     @Test fun successfulEmptyResultsSurviveRestartAndOnlyCoverTheSelectedRange() = withDatabase { file ->
@@ -125,12 +142,12 @@ class ManualMemoryTest {
             val last = chat.messages.lastIndex
             assertTrue(last > 0)
             host.extractMemory(chat, last..last, client)
-            assertEquals(last - 1, host.pending(chat)?.last, chat.active.extractionStatus)
+            assertEquals(last - 1, host.pending(chat).lastOrNull(), chat.active.extractionStatus)
         }
         reopen(file, client) { state ->
             val chat = state.chats.first { it.title == "东岸来信" }
             val host = state.plugins.native
-            assertEquals(chat.messages.lastIndex - 1, host.pending(chat)?.last)
+            assertEquals(chat.messages.lastIndex - 1, host.pending(chat).lastOrNull())
             assertTrue(host.log(chat).at(chat.messages).isEmpty())
             assertEquals(1, calls.size)
         }
@@ -155,15 +172,15 @@ class ManualMemoryTest {
         assertEquals(2, calls.size)
         assertContains(calls.last().first().text, "山海相见")
         assertTrue(calls.all { countInput(small, it).total <= small.inputLimit })
-        assertEquals(109..109, host.pending(chat))
+        assertEquals((0..107) + 109, host.pending(chat))
         assertEquals(109, host.log(chat).at(chat.messages).single().message)
         assertContains(branch.extractionStatus.orEmpty(), "连接中断")
         reply = { "格式不正确" }
         host.extractMemory(chat, 109..109, client)
-        assertEquals(109..109, host.pending(chat))
+        assertEquals((0..107) + 109, host.pending(chat))
         reply = { response() }
         host.extractMemory(chat, 109..109, client)
-        assertEquals(107, host.pending(chat)?.last)
+        assertEquals(107, host.pending(chat).lastOrNull())
         assertEquals(4, calls.size)
     }
 
@@ -186,23 +203,22 @@ class ManualMemoryTest {
         assertContains(calls.last().first().text, "[M2] 后来改去看海")
     }
 
-    @Test fun reprocessingReusesExistingIdsAndAnEditedMessageBecomesPendingAgain() = runBlocking {
+    @Test fun updatesSkipCheckedMessagesAndIncludeEditsAgain() = runBlocking {
         val state = setup()
         val chat = state.current
         val host = state.plugins.native
         reply = { response("""{"op":"add","content":"相约去海港"}""") }
         host.extractMemory(chat, 130..139, client)
-        reply = { response("""{"op":"update","id":"M1","content":"相约去东港"}""") }
         host.extractMemory(chat, 130..139, client)
-        assertEquals(2, calls.size)
-        assertContains(calls.last().first().text, "[M1] 相约去海港")
-        assertEquals("相约去东港", host.log(chat).at(chat.messages).single().content)
-        assertEquals(129, host.pending(chat)?.last)
+        assertEquals(1, calls.size)
+        assertEquals("相约去海港", host.log(chat).at(chat.messages).single().content)
+        assertEquals(129, host.pending(chat).lastOrNull())
         assertTrue(chat.editMessage(chat.messages[134], "相约去西港"))
-        assertEquals(134..134, host.pending(chat))
+        assertEquals((0..129) + 134, host.pending(chat))
         reply = { response() }
-        host.extractMemory(chat, 134..134, client)
-        assertEquals(129, host.pending(chat)?.last)
+        host.extractMemory(chat, 130..139, client)
+        assertEquals(listOf("相约去西港"), calls.last().filter { it.role != "system" }.map { it.text })
+        assertEquals(129, host.pending(chat).lastOrNull())
     }
 
     @Test fun automaticDecisionsAndEmptyOperationsCountAsProcessed() = runBlocking {
@@ -220,10 +236,10 @@ class ManualMemoryTest {
                 if (judge) put("extract", false) else putJsonArray("operations") {}
             }
             host.completed(chat, chat.active, path, plan, mapOf(plugin.id to answer), client)
-            withTimeout(5000) { while (host.pending(chat)?.last != path.lastIndex - 2) delay(10) }
+            withTimeout(5000) { while (host.pending(chat).lastOrNull() != path.lastIndex - 2) delay(10) }
         }
         chat.select(chat.active, 139)
-        assertEquals(134, host.pending(chat)?.last)
+        assertEquals(134, host.pending(chat).lastOrNull())
         assertTrue(calls.isEmpty())
         assertTrue(host.log(chat).at(chat.messages).isEmpty())
     }
@@ -241,10 +257,177 @@ class ManualMemoryTest {
         host.extractMemory(chat, 132..134, client)
         val output = host.plan(chat, chat.active, path.dropLast(1), "", preset)
         host.completed(chat, chat.active, path, output, emptyMap(), client)
-        withTimeout(5000) { while (host.pending(chat)?.last != 129) delay(10) }
+        withTimeout(5000) { while (host.pending(chat).lastOrNull() != 129) delay(10) }
         val batches = calls.map { parts -> parts.filter { it.role != "system" }.map { it.text } }
         assertEquals(listOf(132..134, 130..131, 135..139).map { batch -> batch.map { path[it].text } }, batches)
         assertEquals(Timing.Periodic, host.timing(plugin.id, preset))
+    }
+
+    @Test fun rebuildIgnoresOldInputsAndOnlyChangesTheSelectedBranch() = runBlocking {
+        val state = setup()
+        val chat = state.current
+        val (main, other) = chat.branches
+        val host = state.plugins.native
+        val log = host.log(chat)
+        val summary = MemorySummary(1, 100, 80, null, "不应混入的摘要")
+        main.summaries.add(summary)
+        log.append(main.messages.take(20), listOf(Change(null, "手改约定")))
+        val progress = host.storage(plugin.id, chat.id)
+        progress.markChecked(main.messages, main.messages.indices)
+        main.messages[104] = main.messages[104].copy(extensions = hiddenExtension(0))
+        assertTrue(host.pending(chat).isEmpty())
+        val otherPending = host.pendingExtraction(chat, log.position(chat, other))
+        chat.select(main, 60)
+        host.extractMemory(chat, chat.messages.indices, client, rebuild = true)
+        chat.select(main)
+        host.extractMemory(chat, 10..20, client, rebuild = true)
+        assertTrue(calls.isEmpty())
+        reply = {
+            if (calls.size == 1) response("""{"op":"add","table":"place","fields":{"name":"新港口"}}""")
+            else response("""{"op":"add","content":"新的约定"}""")
+        }
+        host.extractMemory(chat, chat.messages.indices, client, rebuild = true)
+        assertEquals(2, calls.size, main.extractionStatus)
+        assertTrue(calls.flatten().none { "手改约定" in it.text || "不应混入的摘要" in it.text || "对话 105" in it.text })
+        assertEquals(139, calls.flatten().count { it.role != "system" })
+        assertContains(calls.last().first().text, "新港口")
+        assertEquals(listOf(summary), main.summaries.toList())
+        assertEquals("新港口", host.session(plugin, chat, main, main.messages).table("place")!!.rows.single().fact.fields["name"])
+        assertEquals(listOf("新港口", "新的约定"), log.available(chat.messageContext()).map { it.content })
+        assertEquals("手改约定", log.position(chat, other).entries.single().fact.content)
+        assertEquals(otherPending, host.pendingExtraction(chat, log.position(chat, other)))
+        assertTrue(BranchMemory(chat, log, main, 140, other).facts.none { it.shared != null })
+        assertTrue(host.pending(chat).isEmpty())
+        val message = TavernRow(null, buildJsonObject { put("text", "新支线"); put("role", "user") })
+        assertTrue(chat.saveCardRows(110, listOf(message)) { _, _ -> null })
+        val fork = chat.active
+        assertEquals("新港口", log.position(chat).entries.single().fact.content)
+        assertNull(fork.previousMemoryVersion)
+        chat.select(main)
+        host.restoreMemory(chat)
+        assertEquals("手改约定", log.position(chat).entries.single().fact.content)
+        assertEquals("新港口", log.position(chat, fork).entries.single().fact.content)
+        assertEquals(2, calls.size)
+    }
+
+    @Test fun anEmptyRebuildStillOwnsItsProgressAndRestoresThePreviousBatch() = runBlocking {
+        val state = setup()
+        val host = state.plugins.native
+        val chat = state.current
+        val (a, b) = chat.branches
+        val log = host.log(chat)
+        log.append(a.messages.take(20), listOf(Change(null, "旧记录")))
+        val storage = host.storage(plugin.id, chat.id)
+        storage.markChecked(chat.messages, 0..19)
+        val before = host.pending(chat)
+        host.extractMemory(chat, chat.messages.indices, client, rebuild = true)
+        assertTrue(log.position(chat).entries.isEmpty())
+        assertTrue(host.pending(chat).isEmpty())
+        assertEquals(before, host.pendingExtraction(chat, log.position(chat, b)))
+        assertEquals(1, log.position(chat, a, 20).references)
+        val emptyVersion = a.memoryVersion
+        reply = { response("""{"op":"add","content":"重建后新增"}""") }
+        host.extractMemory(chat, chat.messages.indices, client, rebuild = true)
+        assertEquals(emptyVersion, a.previousMemoryVersion)
+        assertEquals("重建后新增", log.position(chat).entries.single().fact.content)
+        host.restoreMemory(chat)
+        assertEquals(emptyVersion, a.memoryVersion)
+        assertTrue(log.position(chat).entries.isEmpty())
+        assertTrue(host.pending(chat).isEmpty())
+        assertEquals("旧记录", log.position(chat, b).entries.single().fact.content)
+        assertEquals(2, calls.size)
+    }
+
+    @Test fun interruptedRebuildNeverPublishesPartialResults() = runBlocking {
+        val state = setup()
+        val chat = state.current
+        val host = state.plugins.native
+        val log = host.log(chat)
+        log.append(chat.messages.take(20), listOf(Change(null, "保留旧版")))
+        chat.active.messages[89] = chat.messages[89].copy(extensions = hiddenExtension(0))
+        val before = host.pending(chat)
+        val started = CompletableDeferred<Unit>()
+        reply = {
+            if (calls.size % 2 == 1) response("""{"op":"add","content":"临时结果"}""")
+            else if (calls.size == 2) throw ChatFailure("中断")
+            else { started.complete(Unit); awaitCancellation() }
+        }
+        host.extractMemory(chat, chat.messages.indices, client, rebuild = true)
+        assertEquals("中断", chat.active.extractionStatus)
+        assertEquals(before, host.pending(chat))
+        val job = launch { host.extractMemory(chat, chat.messages.indices, client, rebuild = true) }
+        withTimeout(5000) { started.await() }
+        job.cancelAndJoin()
+        assertEquals("保留旧版", log.position(chat).entries.single().fact.content)
+        assertNull(chat.active.previousMemoryVersion)
+        assertEquals(before, host.pending(chat))
+    }
+
+    @Test fun rebuiltProgressAndBackupSurviveRestartAndSingleChatExport() = withDatabase { file ->
+        val bytes = ByteArrayOutputStream()
+        reopen(file, client) { state ->
+            val chat = state.chats.first { it.title == "东岸来信" }
+            state.open(chat)
+            state.configureModel(model.item(""), service, model)
+            state.plugins.enableBuiltIn("memory")
+            val host = state.plugins.native
+            host.select(chat.id, plugin.id)
+            host.log(chat).append(chat.messages.take(1), listOf(Change(null, "旧约定")))
+            host.storage(plugin.id, chat.id).markChecked(chat.messages, chat.messages.indices)
+            reply = { response("""{"op":"add","content":"新约定"}""") }
+            host.extractMemory(chat, chat.messages.indices, client, rebuild = true)
+            assertEquals(0, chat.active.previousMemoryVersion, chat.active.extractionStatus)
+            val selected = mapOf(BackupGroup.Chats to mapOf(chat.id.toString() to chat.title))
+            assertTrue(state.exportData(selected, bytes, singleChat = true))
+        }
+        val backup = DataBackup { bytes.toByteArray().inputStream() }
+        reopen("$file.copy", client) { assertTrue(it.importData(backup, backup.options, singleChat = true)) }
+        for (path in listOf(file, "$file.copy")) {
+            reopen(path, client) { state ->
+                val chat = state.chats.first { it.title == "东岸来信" }
+                state.open(chat)
+                state.plugins.enableBuiltIn("memory")
+                val host = state.plugins.native
+                host.select(chat.id, plugin.id)
+                assertEquals("新约定", host.log(chat).position(chat).entries.single().fact.content)
+                assertTrue(host.pending(chat).isEmpty())
+                assertTrue(chat.editMessage(chat.messages.last(), "修正原文"))
+                host.restoreMemory(chat)
+                assertEquals("旧约定", host.log(chat).position(chat).entries.single().fact.content)
+                assertEquals(listOf(chat.messages.lastIndex), host.pending(chat))
+                assertNull(chat.active.previousMemoryVersion)
+            }
+            reopen(path, client) { state ->
+                val chat = state.chats.first { it.title == "东岸来信" }
+                state.open(chat)
+                assertEquals("旧约定", state.plugins.native.log(chat).position(chat).entries.single().fact.content)
+            }
+        }
+        assertEquals(1, calls.size)
+    }
+
+    @Test fun failureSwitchingVersionsRollsBackRowsAndProgress() = withDatabase { file ->
+        BundledSQLiteDriver().open(file).use {
+            it.execSQL("CREATE TRIGGER reject_version BEFORE UPDATE OF memoryVersion ON branch BEGIN SELECT RAISE(ABORT,'reject version'); END")
+        }
+        reopen(file, client) { state ->
+            val chat = state.chats.first { it.title == "东岸来信" }
+            state.open(chat)
+            state.configureModel(model.item(""), service, model)
+            state.plugins.enableBuiltIn("memory")
+            val host = state.plugins.native
+            host.select(chat.id, plugin.id)
+            reply = { response("""{"op":"add","content":"未保存"}""") }
+            host.extractMemory(chat, chat.messages.indices, client, rebuild = true)
+            assertContains(chat.active.extractionStatus.orEmpty(), "保存失败")
+            assertEquals(0, chat.active.memoryVersion)
+        }
+        BundledSQLiteDriver().open(file).use { db ->
+            for (query in listOf("SELECT 1 FROM memory_operation WHERE memoryVersion>0",
+                "SELECT 1 FROM native_data WHERE plugin LIKE 'memory:%'")) {
+                db.prepare(query).use { assertFalse(it.step()) }
+            }
+        }
     }
 
     @Test fun cancellationOrChangingBranchCannotCommitALateResult() = runBlocking {
@@ -264,7 +447,7 @@ class ManualMemoryTest {
             pending.join()
         }
         assertNull(a.organizing)
-        assertEquals(130..139, host.pending(chat))
+        assertEquals((0..139).toList(), host.pending(chat))
         reply = {
             chat.select(b)
             response("""{"op":"add","content":"原分支的回忆"}""")
@@ -273,6 +456,6 @@ class ManualMemoryTest {
         assertEquals(2, calls.size)
         assertTrue(host.log(chat).at(a.messages).isEmpty())
         assertTrue(host.log(chat).at(b.messages).isEmpty())
-        assertEquals(130..139, host.pending(chat))
+        assertEquals((0..139).toList(), host.pending(chat))
     }
 }

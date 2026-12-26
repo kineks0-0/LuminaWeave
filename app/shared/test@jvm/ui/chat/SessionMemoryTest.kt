@@ -9,6 +9,7 @@ import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.*
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.plugins.inventory
+import io.github.kineks0_0.luminaweave.app.plugins.markChecked
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.display.AppearanceSettings
 import io.github.kineks0_0.luminaweave.domain.library.item
@@ -78,6 +79,12 @@ class SessionMemoryTest {
             node.config[SemanticsProperties.Text].any { it.text == label }
         } ?: matches.lastOrNull()
     }
+    private suspend fun ImageComposeScene.awaitLabel(label: String) {
+        withTimeout(5000) {
+            while (find(label) == null) { delay(10); settle(2) }
+        }
+    }
+
     private fun ImageComposeScene.click(label: String, frames: Int = 32) {
         val node = assertNotNull(find(label), label)
         assertTrue(assertNotNull(node.config.getOrNull(SemanticsActions.OnClick)?.action, label).invoke())
@@ -253,33 +260,89 @@ class SessionMemoryTest {
         assertTrue(requests.isEmpty())
     }
 
-    @Test fun manualExtractionConfirmsTheSelectedRangeOnANarrowScreen() = runBlocking {
+    @Test fun shortHistoryOffersManualCompressionWithoutSendingOnPreview() = runBlocking {
         val state = sample()
         val chat = state.current
-        chat.select(chat.active, 115)
+        chat.select(chat.active, 8)
+        ImageComposeScene(320, 700) {
+            LuminaTheme(false) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            scene.click("阶段摘要")
+            scene.awaitLabel("暂无需压缩")
+            assertNull(scene.find("压缩记忆"))
+            scene.click("调整范围")
+            scene.click("全部压缩")
+            assertNotNull(scene.find("压缩 7 条"))
+            assertTrue(requests.isEmpty())
+            scene.click("压缩记忆")
+            withTimeout(5000) { while (chat.summary == null) delay(10) }
+            assertEquals(7, chat.summary?.covered)
+        }
+    }
+
+    @Test fun updateCountsOnlyPendingMessagesInsideTheSelectedWindow() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        chat.select(chat.active, 120)
+        val storage = state.plugins.native.storage(LongTermMemory.id, chat.id)
+        for (range in listOf(0..19, 48..93, 102..115)) storage.markChecked(chat.messages, range)
         ImageComposeScene(320, 700) {
             LuminaTheme(true) { Surface { MemoryPanel(state, {}) } }
         }.use { scene ->
             scene.settle()
             scene.click("长期记忆")
-            scene.click("立即提取")
-            fun fields() = scene.nodes().filter { SemanticsActions.SetText in it.config }
-                .map { it.config[SemanticsProperties.EditableText].text }
-            assertEquals(listOf("106", "115"), fields())
-            scene.setText(0, "109")
-            scene.setText(1, "116")
-            assertTrue(SemanticsProperties.Disabled in assertNotNull(scene.find("开始提取")).config)
+            scene.awaitLabel("40 条待整理")
+            scene.click("调整范围")
+            assertNotNull(scene.find("12 条待整理"))
+            scene.click("最近 10 条消息")
+            assertNotNull(scene.find("4 条待整理"))
             assertTrue(requests.isEmpty())
-            scene.setText(1, "111")
-            scene.click("开始提取")
-            withTimeout(5000) { while (chat.active.extractionStatus?.startsWith("已更新长期记忆") != true) delay(10) }
+            scene.click("更新长期记忆")
+            scene.awaitLabel("36 条待整理")
+            assertNotNull(scene.find("来源 · 第 117–120 条"))
+            scene.click("更新长期记忆")
+            scene.awaitLabel("暂无待整理消息")
+            assertNull(scene.find("调整范围"))
+            assertEquals(listOf(116..119, 20..47, 94..101).map { range -> range.map { chat.messages[it].text } },
+                requests.map { parts -> parts.filter { it.role != "system" }.map { it.text } })
+        }
+    }
+
+    @Test fun rebuildingRequiresConfirmationAndCanBeRestoredWithoutARequest() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val host = state.plugins.native
+        host.storage(LongTermMemory.id, chat.id).markChecked(chat.messages, chat.messages.indices)
+        ImageComposeScene(320, 700) {
+            LuminaTheme(true) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            fun menu() {
+                val button = scene.nodes().first {
+                    it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("长期记忆更多操作") == true
+                }
+                button.config[SemanticsActions.OnClick].action!!.invoke()
+                scene.settle()
+            }
+            scene.settle()
+            scene.click("长期记忆")
+            scene.awaitLabel("暂无待整理消息")
+            menu()
+            scene.click("重建长期记忆")
+            assertTrue(requests.isEmpty())
+            scene.click("确认重建")
+            withTimeout(5000) { while (chat.active.previousMemoryVersion == null) delay(10) }
             scene.settle()
             assertNotNull(scene.find("在钟楼碰面"))
-            assertNotNull(scene.find("来源 · 第 109–111 条"))
-            assertEquals(listOf("对话 109", "改到周日。", "对话 111"),
-                requests.single().filter { it.role != "system" }.map { it.text })
-            scene.click("立即提取")
-            assertEquals(listOf("112", "115"), fields())
+            assertNull(scene.find("周日"))
+            menu()
+            scene.click("恢复上一版")
+            scene.click("确认恢复")
+            withTimeout(5000) { while (chat.active.previousMemoryVersion != null) delay(10) }
+            scene.settle()
+            assertNotNull(scene.find("周日"))
+            assertNull(scene.find("在钟楼碰面"))
+            assertEquals(1, requests.size)
         }
     }
 

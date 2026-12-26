@@ -5,7 +5,8 @@ import androidx.room.*
 @Entity(tableName = "memory_operation", primaryKeys = ["chat", "sequence"])
 internal data class MemoryRow(
     val chat: Int, val sequence: Int, val message: Int, val revision: Int,
-    val fact: String, val content: String?, val time: Long, val details: String? = null
+    val fact: String, val content: String?, val time: Long, val details: String? = null,
+    @ColumnInfo(defaultValue = "0") val memoryVersion: Int = 0
 )
 
 @Entity(tableName = "native_data", primaryKeys = ["chat", "plugin", "name"])
@@ -24,6 +25,15 @@ internal interface NativeDao {
 
     @Insert
     suspend fun append(rows: List<MemoryRow>)
+
+    @Query("UPDATE branch SET memoryVersion=:version, previousMemoryVersion=:previous WHERE chat=:chat AND id=:branch")
+    suspend fun switchMemory(chat: Int, branch: Int, version: Int, previous: Int?): Int
+
+    @Query("DELETE FROM memory_operation WHERE chat=:chat AND memoryVersion=:version")
+    suspend fun deleteVersion(chat: Int, version: Int)
+
+    @Query("DELETE FROM native_data WHERE chat=:chat AND plugin LIKE :prefix || '%'")
+    suspend fun deleteProgress(chat: Int, prefix: String)
 
     @Query("DELETE FROM memory_operation WHERE chat=:chat")
     suspend fun deleteMemory(chat: Int)

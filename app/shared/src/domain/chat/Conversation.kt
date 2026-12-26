@@ -407,6 +407,7 @@ internal class Conversation(
             replaceMessage(copy)
             next.messages[index] = copy
         }
+        next.memoryVersion = origin.memoryVersion
         next.summaries.addAll(origin.summaries.filter { it.at <= path.size })
         // 新分支继承分支起点及分叉前的身份切换，后续剧情中的身份不带过来。
         val nodes = path.mapTo(mutableSetOf(0)) { it.id }
@@ -760,11 +761,38 @@ internal class Conversation(
         val uiDecision: OpenUIDecision?, val agentDetail: String?
     )
 
-    private fun List<ChatMessage>.stageEnd(positions: List<Int>, count: Int): Int {
+    private fun List<ChatMessage>.stageCount(positions: List<Int>, count: Int): Int {
+        if (count == 0) return 0
         val end = positions[count - 1]
         val reply = positions.getOrNull(count)
         return if (this[end].fromUser && reply != null && !this[reply].fromUser && positions.size - count >= 3)
-            reply + 1 else end + 1
+            count + 1 else count
+    }
+
+    private fun List<ChatMessage>.stageEnd(positions: List<Int>, count: Int) =
+        positions[stageCount(positions, count) - 1] + 1
+
+    data class CompressionRange(val target: Int, val compress: Int, val keep: Int)
+
+    /** 只计算一次可容纳的原文上限。较短的保留选项仍按实际问答边界预览。 */
+    suspend fun compressionRanges(plan: PromptPlan = promptPlan(messages, "")): List<CompressionRange> {
+        val summaryModel = memory.model ?: return emptyList()
+        val path = messages.toList()
+        val positions = uncoveredIndices
+        val available = positions.size - if (plan.input.sent == null) 0 else 1
+        if (available <= 0) return emptyList()
+        val settings = plan.input.settings
+        if (!settings.history) return emptyList()
+        val targets = listOf(settings.retentionTarget(), 10, 0)
+        val model = memory.chatModel ?: summaryModel
+        val budget = withContext(Dispatchers.Default) {
+            plan.input.checkBudget(plan.compose().parts, model, summaryModel, positions.size, targets.max())
+        }
+        if (budget.turnTooLarge) return emptyList()
+        return targets.map { target ->
+            val count = path.stageCount(positions, maxOf(available - target, budget.compress))
+            CompressionRange(target, count, available - count)
+        }.distinctBy { it.compress }
     }
 
     private fun checkAfterReply(scope: CoroutineScope, branch: Branch) {
@@ -794,7 +822,7 @@ internal class Conversation(
             if (budget.compress == 0 || memory.active(branch, path.size) != base || !summaryModel.matchesExceptThinking(memory.model) ||
                 !model.matchesExceptThinking(memory.chatModel ?: summaryModel)) return@launch
             if (keep == null && (path != branch.messages || branch.compression != null)) return@launch
-            val end = if (keep == null) path.stageEnd(positions, budget.compress) else positions[budget.compress - 1] + 1
+            val end = path.stageEnd(positions, budget.compress)
             memory.compress(scope, branch, path.size, end, base, summaryModel)
         }
     }

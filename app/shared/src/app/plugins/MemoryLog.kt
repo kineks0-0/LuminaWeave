@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
+import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import kotlinx.serialization.json.*
 import io.github.kineks0_0.luminaweave.sdk.*
@@ -22,7 +23,7 @@ internal data class MemoryEntry(
 
 internal data class MemoryPosition(
     val path: List<ChatMessage>, val references: Int, val entries: List<MemoryEntry>, val summaries: List<MemorySummary>,
-    val schemas: Map<String, MemorySchema>
+    val schemas: Map<String, MemorySchema>, val version: Int
 ) {
     fun eventsAt(place: String) = entries.filter { it.fact.table == "event" && it.fact.fields["place"] == place }
         .sortedBy { it.source?.range?.first ?: it.recordedAt - 1 }
@@ -42,13 +43,22 @@ internal data class MemoryPosition(
     }
 }
 
+internal fun progressPrefix(version: Int) = if (version == 0) "" else "memory:$version:"
+
+internal class MemoryDraft(val log: MemoryLog) {
+    val progress = mutableListOf<NativeRow>()
+}
+
 internal class MemoryLog(
-    private val chat: Int, private val writer: StorageWriter?, rows: List<MemoryRow> = emptyList()
+    private val chat: Int, private val writer: StorageWriter?, rows: List<MemoryRow> = emptyList(), private val offset: Int = 0
 ) {
     private val lock = Mutex()
     private val batches = mutableMapOf<Pair<Int, String>, Mutex>()
     fun batchLock(branch: Int, plugin: String) = batches.getOrPut(branch to plugin) { Mutex() }
     private val operations = rows.toMutableStateList()
+    private val lastSequence get() = operations.lastOrNull()?.sequence ?: offset
+    fun draft() = MemoryDraft(MemoryLog(chat, null, offset = lastSequence))
+
     private val byNode by derivedStateOf { operations.groupBy { it.message } }
     private class Snapshot(val rows: List<MemoryRow>, val entries: List<MemoryEntry>, val schemas: Map<String, MemorySchema>) {
         val facts = entries.map { it.fact }
@@ -66,22 +76,24 @@ internal class MemoryLog(
     }
     private var snapshot: Snapshot? = null
 
-    fun at(path: List<ChatMessage>): List<Fact> = replay(path)?.facts.orEmpty()
+    fun at(path: List<ChatMessage>, version: Int = 0): List<Fact> = replay(path, version)?.facts.orEmpty()
 
     fun position(conversation: Conversation, branch: Branch = conversation.active, at: Int = if (branch == conversation.active) conversation.messages.size else branch.messages.size): MemoryPosition {
         require(conversation.id == chat && branch in conversation.branches && at in 0..branch.messages.size)
         val path = branch.messages.take(at)
-        val references = path.lastOrNull()?.let { conversation.tree.node(it.id).references } ?: 0
-        val state = replay(path)
+        val references = if (path.isEmpty()) 0 else conversation.branches.count {
+            it.memoryVersion == branch.memoryVersion && it.messages.getOrNull(at - 1)?.id == path.last().id
+        }
+        val state = replay(path, branch.memoryVersion)
         return MemoryPosition(path, references, state?.read(conversation.role.inventoryPath.isNotEmpty()).orEmpty(),
             branch.summaries.filter { it.at <= at },
-            state?.schemas ?: memorySchemas)
+            state?.schemas ?: memorySchemas, branch.memoryVersion)
     }
 
     fun available(context: MessageContext) = availableEntries(context).map { it.fact }
 
     fun availableEntries(context: MessageContext, path: List<ChatMessage> = context.path): List<MemoryEntry> {
-        val state = replay(path) ?: return emptyList()
+        val state = replay(path, context.memoryVersion) ?: return emptyList()
         return state.read(!context.input.role?.inventoryPath.isNullOrEmpty()).filter { entry ->
             val allowed = when {
                 entry.source != null -> context.allows(entry.source)
@@ -92,12 +104,12 @@ internal class MemoryLog(
         }
     }
 
-    private fun replay(path: List<ChatMessage>): Snapshot? {
+    private fun replay(path: List<ChatMessage>, version: Int): Snapshot? {
         if (operations.isEmpty()) return null
         val index = byNode
         val rows = buildList<MemoryRow> {
             for (message in path) {
-                index[message.id]?.filterTo(this) { it.revision == message.contentRevision }
+                index[message.id]?.filterTo(this) { it.memoryVersion == version && it.revision == message.contentRevision }
             }
         }
         if (rows.isEmpty()) return null
@@ -125,15 +137,53 @@ internal class MemoryLog(
         return Snapshot(rows, facts.values.toList(), schemas).also { snapshot = it }
     }
 
+    // 重建期间只写临时日志。记录、整理进度和分支指向在同一事务中切换。
+    suspend fun switchVersion(
+        conversation: Conversation, branch: Branch, draft: MemoryDraft?,
+        updateProgress: (List<NativeRow>, String?) -> Unit
+    ) = lock.withLock {
+        val old = branch.memoryVersion
+        val backup = branch.previousMemoryVersion
+        val branches = conversation.branches
+        if (draft != null && draft.log.offset != lastSequence) throw ChatFailure("记忆已变化，请重试")
+        val next = if (draft == null) backup ?: return@withLock else
+            branches.maxOf { maxOf(it.memoryVersion, it.previousMemoryVersion ?: 0) } + 1
+        val previous = if (draft == null) null else old
+        val rows = draft?.log?.operations.orEmpty().map { it.copy(memoryVersion = next) }
+        val progress = draft?.progress.orEmpty().map { it.copy(plugin = progressPrefix(next) + it.plugin) }
+        // 仍被其他分支使用或可恢复的版本必须保留。
+        val retired = (if (draft == null) old else backup)?.takeIf { version ->
+            version != 0 && branches.none { it !== branch && (it.memoryVersion == version || it.previousMemoryVersion == version) }
+        }
+        withContext(NonCancellable) {
+            val saved = writer?.commit {
+                val dao = nativeData()
+                if (rows.isNotEmpty()) dao.append(rows)
+                for (row in progress) dao.put(row)
+                check(dao.switchMemory(chat, branch.id, next, previous) == 1)
+                if (retired != null) {
+                    dao.deleteVersion(chat, retired)
+                    dao.deleteProgress(chat, progressPrefix(retired))
+                }
+            } != false
+            if (!saved) throw ChatFailure("长期记忆保存失败，请检查本地存储")
+            if (retired != null) operations.removeAll { it.memoryVersion == retired }
+            operations.addAll(rows)
+            updateProgress(progress, retired?.let(::progressPrefix))
+            branch.previousMemoryVersion = previous
+            branch.memoryVersion = next
+        }
+    }
+
     suspend fun append(
         path: List<ChatMessage>, changes: List<Change>, progress: NativeRow? = null,
-        evidence: MemorySource? = null, expected: List<Fact>? = null, mapped: Boolean = false
+        evidence: MemorySource? = null, expected: List<Fact>? = null, mapped: Boolean = false, version: Int = 0
     ): Boolean = lock.withLock {
         val source = path.lastOrNull() ?: return@withLock false
         if (changes.isEmpty() && progress == null) return@withLock true
         val time = Clock.System.now().toEpochMilliseconds()
-        var index = operations.lastOrNull()?.sequence ?: 0
-        val prior = if (changes.isEmpty()) null else replay(path)
+        var index = lastSequence
+        val prior = if (changes.isEmpty()) null else replay(path, version)
         val current = prior?.read(mapped).orEmpty().associateTo(mutableMapOf()) { it.fact.id to it.fact }
         // 在整批操作开始前排除提取期间被修改或遗忘的条目，同一批内可以继续更新和引用。
         if (expected != null) current.values.retainAll(expected.toSet())
@@ -168,7 +218,7 @@ internal class MemoryLog(
                 if (evidence == null) put("manual", true) else put("source", evidence.json())
                 resolved.writeDetails(this)
             }.toString()
-            MemoryRow(chat, ++index, source.id, source.contentRevision, id, content, time, details)
+            MemoryRow(chat, ++index, source.id, source.contentRevision, id, content, time, details, version)
         }
         if (rows.isEmpty() && progress == null) return@withLock true
         // 写入入队后不会随面板关闭而取消，持锁等到序号和数据库一致。

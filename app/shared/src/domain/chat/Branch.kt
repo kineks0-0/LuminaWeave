@@ -44,6 +44,8 @@ internal class Branch(
         tavernEvents.tryEmit(event)
     }
 
+    var memoryVersion by mutableIntStateOf(0)
+    var previousMemoryVersion by mutableStateOf<Int?>(null)
     val summaries = mutableStateListOf<MemorySummary>()
     var compression by mutableStateOf<Compression?>(null)
     var organizing by mutableStateOf<Job?>(null)

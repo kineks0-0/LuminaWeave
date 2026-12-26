@@ -231,6 +231,8 @@ internal fun storedDraft(text: String, data: String?) =
 
 private fun BranchRow.branch(path: List<ChatMessage>, opening: Int = this.opening): Branch {
     val result = Branch(id, path, draft, waiting, visited, opening, position)
+    result.memoryVersion = memoryVersion
+    result.previousMemoryVersion = previousMemoryVersion
     if (draft.startsWith(DraftPrefix)) {
         val parts = runCatching {
             Json.parseToJsonElement(draft.removePrefix(DraftPrefix)) as JsonObject

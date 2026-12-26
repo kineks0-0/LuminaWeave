@@ -65,6 +65,34 @@ class SummaryIntegrationTest {
     }
 
     @Test
+    fun manualCompressionPreviewsTheActualBoundaryWithoutChangingThePreset() = runBlocking {
+        val state = AppState(false, client = client)
+        val chat = state.setup()
+        val branch = chat.active
+        branch.messages.clear()
+        branch.messages.addAll((1..61).map { ChatMessage(it, it - 1, it % 2 == 1, "对话 $it") })
+        chat.select(branch, 8)
+        assertEquals(listOf(0, 8), chat.compressionRanges().map { it.compress })
+        chat.compress(this, 20)
+        branch.backgroundCheck?.join()
+        assertNull(branch.compression)
+        assertTrue(batches.isEmpty())
+        chat.select(branch, 60)
+        assertEquals(listOf(40 to 20, 50 to 10, 60 to 0), chat.compressionRanges().map { it.compress to it.keep })
+        chat.select(branch)
+        val options = chat.compressionRanges()
+        assertEquals(listOf(40, 50, 60), options.map { it.compress })
+        assertTrue(batches.isEmpty())
+        chat.compress(this, options[1].target)
+        branch.backgroundCheck?.join()
+        branch.compression?.result?.await()
+        assertEquals(50, chat.summary?.covered)
+        assertTrue(batches.single().none { it.text == "对话 61" })
+        assertEquals(20, state.library.settingsFor(chat.preset).keepRecent)
+        assertEquals(listOf(0, 10), chat.compressionRanges().map { it.compress })
+    }
+
+    @Test
     fun updatingSharedHistoryOnlyRetiresSummariesThatCoverTheEdit() = withDatabase { path ->
         reopen(path, client) { state ->
             val chat = state.setup()

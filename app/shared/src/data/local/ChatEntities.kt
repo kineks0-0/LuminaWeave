@@ -60,6 +60,8 @@ internal class BranchRow(
     @ColumnInfo(defaultValue = "0") val visited: Long,
     @ColumnInfo(defaultValue = "-2") val opening: Int,
     @ColumnInfo(defaultValue = "0") val position: Int,
+    @ColumnInfo(defaultValue = "0") val memoryVersion: Int = 0,
+    val previousMemoryVersion: Int? = null,
 )
 
 @Entity(tableName = "message", primaryKeys = ["chat", "id"])

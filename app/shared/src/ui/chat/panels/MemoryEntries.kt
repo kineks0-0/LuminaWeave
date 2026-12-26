@@ -4,12 +4,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.plugins.*
@@ -18,6 +16,8 @@ import io.github.kineks0_0.luminaweave.sdk.MemoryColumn
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.library.CardSheet
 import io.github.kineks0_0.luminaweave.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 
 private data class MemoryForm(val entry: MemoryEntry?, val schema: MemorySchema?, val directory: String)
@@ -29,17 +29,16 @@ internal fun MemoryEntries(state: AppState, visit: (Int) -> Unit) {
     val log = host.log(chat)
     val position = log.position(chat)
     val provider = host.provider(chat)
-    var extracting by remember(chat.active, position.path) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var view by remember(chat) { mutableStateOf("") }
-    var path by remember(chat) { mutableStateOf("") }
+    var view by remember(chat, position.version) { mutableStateOf("") }
+    var path by remember(chat, position.version) { mutableStateOf("") }
     var picking by remember { mutableStateOf(false) }
-    var form by remember(position.path) { mutableStateOf<MemoryForm?>(null) }
+    var form by remember(position.path, position.version) { mutableStateOf<MemoryForm?>(null) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     val schema = position.schemas[view]
     val names = mapOf("" to "全部记忆", "/" to "按目录查看") + position.schemas.mapValues { it.value.label }
-    val enabled = position.path.isNotEmpty() && !chat.busy && !saving
+    val enabled = position.path.isNotEmpty() && !chat.busy && !saving && chat.active.organizing == null
     val rows = when {
         schema != null -> position.entries.filter { it.fact.table == schema.id }
         view == "/" -> position.entries.filter { it.fact.path == path }
@@ -52,22 +51,47 @@ internal fun MemoryEntries(state: AppState, visit: (Int) -> Unit) {
     fun save(change: Change) {
         saving = true
         scope.launch {
-            if (log.append(position.path, listOf(change), mapped = chat.role.inventoryPath.isNotEmpty())) form = null else error = true
+            if (log.append(position.path, listOf(change), mapped = chat.role.inventoryPath.isNotEmpty(),
+                    version = position.version)) form = null else error = true
             saving = false
         }
     }
+    if (provider != null && position.path.isNotEmpty() && chat.active.organizing == null) {
+        val preview by produceState<List<Int>?>(null, chat, chat.active, position) {
+            value = null
+            snapshotFlow { host.pendingExtraction(chat, position) }
+                .flowOn(Dispatchers.Default).collect { value = it }
+        }
+        val pending = preview
+        val model = host.outputModel(chat, provider)
+        when {
+            pending == null -> Text("正在统计…", style = SectionTextStyle)
+            pending.isEmpty() -> Text("暂无待整理消息", style = SectionTextStyle)
+            model == null -> Text("${pending.size} 条待整理，请先配置长期记忆提取模型或聊天模型", style = SectionTextStyle)
+            else -> {
+                val size = position.path.size
+                val options = listOf(0, 30, 10).mapNotNull { recent ->
+                    val start = if (recent == 0) 0 else (size - recent).coerceAtLeast(0)
+                    val count = pending.count { it >= start }
+                    if (count == 0) null else MemoryRange(
+                        if (recent == 0) "全部消息" else "最近 $recent 条消息", "$count 条待整理", start)
+                }.distinctBy { it.detail }
+                MemoryAction("更新长期记忆", options, enabled && chat.active.compression?.result?.isActive != true) {
+                    state.extractMemory(it until size)
+                }
+            }
+        }
+    }
+    chat.active.extractionStatus?.let { Text(it, style = NoteTextStyle) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             PanelRow(AppIcons.ListChecks, names.getValue(view)) { picking = true }
         }
-        if (provider != null) TextButton({ extracting = true },
-            enabled = enabled && chat.active.organizing == null && chat.active.compression?.result?.isActive != true) {
-            Text("立即提取")
-        }
         TextButton({ edit(null) }, enabled = enabled) { Text("新增") }
+        if (provider != null && position.path.isNotEmpty()) {
+            MemoryVersions(state, enabled && chat.active.compression?.result?.isActive != true)
+        }
     }
-    if (extracting && provider != null) ExtractionSheet(state, position, enabled) { extracting = false }
-    chat.active.extractionStatus?.let { Text(it, style = NoteTextStyle) }
     if (picking) CardSheet("查看方式", { picking = false }) {
         for ((id, label) in names) PanelRow(if (id in position.schemas) AppIcons.Grid else AppIcons.ListChecks,
             label, selected = view == id) {
@@ -115,41 +139,41 @@ internal fun MemoryEntries(state: AppState, visit: (Int) -> Unit) {
 }
 
 @Composable
-private fun ExtractionSheet(state: AppState, position: MemoryPosition, enabled: Boolean, close: () -> Unit) {
+private fun MemoryVersions(state: AppState, enabled: Boolean) {
     val chat = state.current
-    val host = state.plugins.native
-    val plugin = host.provider(chat) ?: return
-    val model = host.outputModel(chat, plugin)
-    val size = position.path.size
-    val pending = remember { host.pendingExtraction(chat, position) }
-    var start by remember { mutableStateOf(pending?.let { (it.first + 1).toString() }.orEmpty()) }
-    var end by remember { mutableStateOf((pending?.last?.plus(1) ?: size).toString()) }
-    val first = start.toIntOrNull() ?: 0
-    val last = end.toIntOrNull() ?: 0
-    val valid = first in 1..size && last in first..size
-    CardSheet("提取长期记忆", close) {
-        if (pending == null && start.isEmpty()) Text("暂无待提取消息，可指定范围重新提取", style = NoteTextStyle)
-        Row(Modifier.fillMaxWidth().padding(vertical = RowPadding), horizontalArrangement = Arrangement.spacedBy(IconGap)) {
-            AppTextField(start, { start = it.filter(Char::isDigit) }, Modifier.weight(1f),
-                label = { Text("起始序号") }, placeholder = { Text("1–$size") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-            AppTextField(end, { end = it.filter(Char::isDigit) }, Modifier.weight(1f),
-                label = { Text("结束序号") }, placeholder = { Text("1–$size") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-        }
-        if (!valid && start.isNotEmpty() && end.isNotEmpty()) Text("序号范围为 1–$size，起始序号不能大于结束序号", style = NoteTextStyle)
-        if (valid && chat.tree.node(position.path[first - 1].id).references > 1)
-            Text("写入共用位置的记忆在其他分支也可见", style = NoteTextStyle)
-        if (model == null) Text("请先配置长期记忆提取模型或聊天模型", style = NoteTextStyle)
-        else Text("调用 ${state.library.modelLabel(model.id) ?: model.modelId}，较长内容将分批提取", style = NoteTextStyle)
-        Spacer(Modifier.height(RowPadding))
-        PrimaryButton({
-            close()
-            state.extractMemory(first - 1 until last)
-        }, Modifier.fillMaxWidth().height(ItemHeight), enabled = enabled && valid && model != null) {
-            Text("开始提取")
+    val branch = chat.active
+    var menu by remember(branch) { mutableStateOf(false) }
+    var confirmation by remember(branch, chat.inHistory) { mutableStateOf<Boolean?>(null) }
+    Box {
+        MoreButton("长期记忆更多操作") { menu = true }
+        PopupMenu(menu, { menu = false }, overIcon = true) {
+            if (chat.inHistory) {
+                ActionItem("回到最新位置", enabled = enabled) { chat.select(branch) }
+            } else {
+                ActionItem("重建长期记忆", enabled = enabled) { confirmation = true }
+                if (branch.previousMemoryVersion != null) {
+                    ActionItem("恢复上一版", enabled = enabled) { confirmation = false }
+                }
+            }
         }
     }
+    val rebuild = confirmation ?: return
+    val close = { confirmation = null }
+    PanelDialog(
+        onDismissRequest = close,
+        title = { Text(if (rebuild) "重建长期记忆？" else "恢复上一版长期记忆？") },
+        text = {
+            Text(if (rebuild) "将从当前分支的全部聊天原文重新整理。手动修改不会保留，已遗忘的内容可能重新出现。完成后可恢复上一版。"
+                else "当前分支的长期记忆和整理进度将回到重建前，重建后的记忆修改会丢失。聊天原文不变。")
+        },
+        dismissButton = { TextButton(close) { Text("取消") } },
+        confirmButton = {
+            TextButton({
+                close()
+                if (rebuild) state.rebuildMemory() else state.restoreMemory()
+            }, enabled = enabled) { Text(if (rebuild) "确认重建" else "确认恢复") }
+        }
+    )
 }
 
 private fun MemorySchema.visibleColumns(mapped: Boolean) = when {

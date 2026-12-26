@@ -105,7 +105,7 @@ class PagingTest {
     fun loadingReleasedHistoryDoesNotReenterStoryCalculation() = withDatabase { path ->
         BundledSQLiteDriver().open(path).use { db ->
             db.execSQL("INSERT INTO chat VALUES(100,'Lan','历史','',100,1,0,'Saved')")
-            db.execSQL("INSERT INTO branch VALUES(100,1,1,'',0,1,-1,0)")
+            db.execSQL("INSERT INTO branch(chat,id,tip,draft,waiting,visited,opening,position) VALUES(100,1,1,'',0,1,-1,0)")
             db.execSQL("INSERT INTO message(chat,id,parent,fromUser,body,interrupted) VALUES(100,1,0,0,'回复',0)")
         }
         reopen(path) { state ->
@@ -125,7 +125,7 @@ class PagingTest {
         BundledSQLiteDriver().open(path).use { db ->
             db.execSQL("INSERT OR REPLACE INTO preference VALUES('tavernEnabled',0)")
             db.execSQL("INSERT INTO chat VALUES(100,'Lan','顺序','',100,1,0,'Saved'),(101,'Lan','导入','',99,1,0,'Saved')")
-            db.execSQL("INSERT INTO branch VALUES(100,1,125,'',0,1,-1,0),(101,1,3,'',0,1,-1,0)")
+            db.execSQL("INSERT INTO branch(chat,id,tip,draft,waiting,visited,opening,position) VALUES(100,1,125,'',0,1,-1,0),(101,1,3,'',0,1,-1,0)")
             db.execSQL("""WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<125)
                 INSERT INTO message(chat,id,parent,fromUser,body,interrupted)
                 SELECT 100,n,n-1,n%2,'消息'||n,0 FROM seq""")
@@ -149,7 +149,7 @@ class PagingTest {
         BundledSQLiteDriver().open(path).use { db ->
             db.execSQL("INSERT OR REPLACE INTO preference VALUES('tavernEnabled',0)")
             db.execSQL("INSERT INTO chat VALUES(100,'Lan','长会话','',100,1,0,'Saved')")
-            db.execSQL("INSERT INTO branch VALUES(100,1,10000,'草稿',0,1,-1,0),(100,2,10001,'',0,2,-1,0)")
+            db.execSQL("INSERT INTO branch(chat,id,tip,draft,waiting,visited,opening,position) VALUES(100,1,10000,'草稿',0,1,-1,0),(100,2,10001,'',0,2,-1,0)")
             db.execSQL("""WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<10000)
                 INSERT INTO message(chat,id,parent,fromUser,body,interrupted)
                 SELECT 100,n,n-1,n%2,n||printf('%01024d',0),0 FROM seq""")
@@ -198,7 +198,7 @@ class PagingTest {
         BundledSQLiteDriver().open(path).use { db ->
             for (i in 100..200) {
                 db.execSQL("INSERT INTO chat VALUES($i,'Lan','会话$i','',900,1,0,'Saved')")
-                db.execSQL("INSERT INTO branch VALUES($i,1,0,'',0,1,-1,0)")
+                db.execSQL("INSERT INTO branch(chat,id,tip,draft,waiting,visited,opening,position) VALUES($i,1,0,'',0,1,-1,0)")
                 db.execSQL("INSERT INTO library VALUES('book$i','Book','书$i')")
             }
         }

@@ -25,10 +25,10 @@ internal fun Conversation.messageContext(
 ) = MessageContext(path, PromptInput(turn = turn, role = role, settings = library.settingsFor(preset),
     persona = library.persona(this, path, branch)?.let { library.profiles[it] },
     scripts = scripts, story = storyAt(path, branch), compactBlocks = compactBlocks,
-    profiles = library.profiles.toMap()))
+    profiles = library.profiles.toMap()), branch.memoryVersion)
 
 /** 深度按完整可见路径计算。切批和缩短历史时保留原下标，按需加载正文。 */
-internal class MessageContext(val path: List<ChatMessage>, val input: PromptInput) {
+internal class MessageContext(val path: List<ChatMessage>, val input: PromptInput, val memoryVersion: Int = 0) {
     val visible = path.visibleIndices()
     private val bodies = mutableMapOf<Int, String>()
 

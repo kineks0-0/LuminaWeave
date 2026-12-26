@@ -401,6 +401,9 @@ private class BackupMerge(
                     val index = i + 1
                     when {
                         table == "chat" && key == "status" && (singleChat || key !in row) -> stmt.bindText(index, "Saved")
+                        (table == "branch" || table == "memory_operation") && key == "memoryVersion" && key !in row ->
+                            stmt.bindInt(index, 0)
+                        table == "branch" && key == "previousMemoryVersion" && key !in row -> stmt.bindNull(index)
                         table == "chat_summary" && key == "stale" && key !in row -> stmt.bindInt(index, 0)
                         (table == "chat_summary" || table == "memory_operation") && key == "details" && key !in row ->
                             stmt.bindNull(index)

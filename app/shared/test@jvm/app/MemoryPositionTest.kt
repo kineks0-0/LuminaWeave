@@ -110,6 +110,9 @@ class MemoryPositionTest {
             store.closeAfter(state)
         }
         BundledSQLiteDriver().open(path).use {
+            it.execSQL("ALTER TABLE branch DROP COLUMN memoryVersion")
+            it.execSQL("ALTER TABLE branch DROP COLUMN previousMemoryVersion")
+            it.execSQL("ALTER TABLE memory_operation DROP COLUMN memoryVersion")
             it.execSQL("ALTER TABLE memory_operation DROP COLUMN details")
             it.execSQL("ALTER TABLE chat_summary DROP COLUMN details")
             it.execSQL("PRAGMA user_version = 25")

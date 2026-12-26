@@ -119,6 +119,8 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         val visited = branch.visited
         val position = branch.position
         val opening = branch.opening
+        val memoryVersion = branch.memoryVersion
+        val previousMemoryVersion = branch.previousMemoryVersion
         val summaries = if (copyHistory) branch.summaries.toList() else emptyList()
         val owner = tavernPageOwner(branch.id)
         val prefix = blockPrefix(branch.id)
@@ -133,7 +135,8 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
             if (additions.isNotEmpty() || message != null && (message.fromUser || message.interrupted)) dao.setStatus(chat, "Saved")
             for (row in additions) saveMessage(chat, row)
             if (message != null) saveMessage(chat, message)
-            dao.putBranch(BranchRow(chat, branch.id, tip, draft, waiting, visited, opening, position))
+            dao.putBranch(BranchRow(chat, branch.id, tip, draft, waiting, visited, opening, position,
+                memoryVersion, previousMemoryVersion))
             if (select) dao.activateBranch(branch.id, chat)
             for (summary in summaries) insertSummary(chat, branch.id, summary)
             for (change in changes) dao.addMissingMessageExtension(change)
