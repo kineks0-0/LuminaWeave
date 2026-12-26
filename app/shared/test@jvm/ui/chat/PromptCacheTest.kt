@@ -12,7 +12,7 @@ import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.ui.chat.components.requestOverview
-import io.github.kineks0_0.luminaweave.ui.chat.panels.promptPreviewContent
+import io.github.kineks0_0.luminaweave.ui.chat.panels.PromptPreview
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -52,7 +52,7 @@ class PromptCacheTest {
             null, ChatCompletions, state.library, MessageEvents(), lastRequest = last)
         state.current.draft = "到西岸"
         ImageComposeScene(320, 640) {
-            LuminaTheme(dark = false) { promptPreviewContent(state) {}?.invoke() }
+            LuminaTheme(dark = false) { PromptPreview(state, false, {}, {}) }
         }.use { scene ->
             var frame = 0L
             fun find(label: String): SemanticsNode? {
@@ -62,17 +62,36 @@ class PromptCacheTest {
                     it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text.startsWith(label) } == true
                 }
             }
+            fun tabsTop() = assertNotNull(find("发送顺序")).boundsInRoot.top
+            fun toggleDetails() {
+                val start = tabsTop()
+                assertNotNull(find("预计输入")).config[SemanticsActions.OnClick].action!!.invoke()
+                repeat(6) { find("预计输入") }
+                val middle = tabsTop()
+                repeat(18) { find("预计输入") }
+                val end = tabsTop()
+                assertTrue(middle > minOf(start, end) && middle < maxOf(start, end))
+            }
             withTimeout(5000) { while (find("预计输入") == null) delay(10) }
             assertNotNull(find("预计输入 27 /"))
             assertNotNull(find("变化 1"))
+            assertNull(find("预计可复用"))
+            val collapsedTop = tabsTop()
+            toggleDetails()
+            assertTrue(tabsTop() > collapsedTop)
             val row = assertNotNull(find("预计可复用 22 Token / 81%"))
             row.config[SemanticsActions.OnClick].action!!.invoke()
             withTimeout(5000) { while (find("本轮输入") == null) delay(10) }
             assertNotNull(find("首个变化 · 本轮输入"))
             assertNotNull(find("本轮输入"))
+            toggleDetails()
+            assertNull(find("预计可复用"))
+            assertEquals(collapsedTop, tabsTop())
+            toggleDetails()
             state.library.configs[model.id] = model.copy(modelId = "other")
             withTimeout(5000) { while (find("变化 1") == null) delay(10) }
             assertNull(find("预计可复用"))
+            assertFalse(SemanticsActions.OnClick in assertNotNull(find("预计输入")).config)
         }
     }
 }

@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
@@ -33,13 +35,13 @@ private enum class PreviewView(val title: String) {
 }
 
 @Composable
-internal fun promptPreviewContent(state: AppState, close: () -> Unit): (@Composable () -> Unit)? {
+internal fun PromptPreview(state: AppState, full: Boolean, setFull: (Boolean) -> Unit, close: () -> Unit) {
     val chat = state.current
     val initialTarget = remember(chat) { state.previewSource ?: -1 }
     LaunchedEffect(chat) { state.previewSource = null }
     val developer = state.developerMode
-    var full by remember { mutableStateOf(false) }
     var history by remember(chat) { mutableStateOf(false) }
+    var showDetails by remember(chat) { mutableStateOf(false) }
     var view by remember(chat, developer) { mutableStateOf(PreviewView.Messages) }
     var collect by remember(chat, developer) { mutableStateOf(false) }
     val draft by remember(chat, collect) {
@@ -59,11 +61,11 @@ internal fun promptPreviewContent(state: AppState, close: () -> Unit): (@Composa
     val scope = if (model != null && endpoint != null) RequestScope(branch, chat.preset.id, endpoint, model) else null
     val previous = last?.takeUnless { history }
     val comparable = previous?.scope?.branch == branch
-    val review by key(parts, previous, branch, scope, model, unit, Tokenizers.revision) {
+    val review = key(parts, previous, branch, scope, model, unit, Tokenizers.revision) {
         produceState<PromptReview?>(null) {
             value = withContext(Dispatchers.Default) { reviewPrompt(parts, model, unit, previous, branch, scope) }
         }
-    }
+    }.value
     val pages = remember(review) {
         buildList {
             review?.let {
@@ -83,7 +85,16 @@ internal fun promptPreviewContent(state: AppState, close: () -> Unit): (@Composa
             target = -1
         }
     }
-    val content: @Composable ColumnScope.() -> Unit = {
+    if (full) {
+        NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = true) {
+            when {
+                view != PreviewView.Messages -> view = PreviewView.Messages
+                search.open -> search.toggle()
+                else -> setFull(false)
+            }
+        }
+    }
+    Column(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = ChatInset), verticalAlignment = Alignment.CenterVertically) {
             if (view != PreviewView.Messages) {
                 IconButton({ view = PreviewView.Messages }) { Glyph(AppIcons.ChevronLeft, "返回预览") }
@@ -109,8 +120,10 @@ internal fun promptPreviewContent(state: AppState, close: () -> Unit): (@Composa
                     }
                 }
             }
-            IconButton({ full = !full }) {
-                if (full) Glyph(AppIcons.ChevronDown, "收起全屏") else Glyph(AppIcons.Expand, "展开全屏")
+            IconButton({ setFull(!full) }, Modifier.semantics {
+                contentDescription = if (full) "收起全屏" else "展开全屏"
+            }) {
+                FadeThrough(full) { expanded -> Glyph(if (expanded) AppIcons.ChevronDown else AppIcons.Expand) }
             }
         }
         val inset = Modifier.padding(horizontal = ChatInset)
@@ -134,15 +147,21 @@ internal fun promptPreviewContent(state: AppState, close: () -> Unit): (@Composa
                         if (search.open) {
                             search.Bar("搜索来源或正文", hits, inset)
                         } else Column(inset) {
-                            ContextSummary(data, history, model, unit, fragments) { target = it }
-                            if (!history && model != null) {
-                                val optional = chat.optionalUIInstruction
-                                val extra by produceState<Int?>(null, optional, model, Tokenizers.revision) {
-                                    value = optional?.let { text -> withContext(Dispatchers.Default) {
-                                        listOf(PromptPart("system", text)).inputBudget(model).counts.single()
-                                    } }
-                                }
-                                extra?.let { Text("OpenUI 按需 +${unit.format(it)}", style = NoteTextStyle) }
+                            val optional = if (!history && model != null) chat.optionalUIInstruction else null
+                            val hasDetails = data.prefix != null || optional != null
+                            ContextSummary(data, history, model, unit, showDetails.takeIf { hasDetails }) {
+                                showDetails = !showDetails
+                            }
+                            val extra = if (optional != null && model != null) key(optional, model, Tokenizers.revision) {
+                                produceState<Int?>(null, showDetails) {
+                                    if (showDetails && value == null) value = withContext(Dispatchers.Default) {
+                                        listOf(PromptPart("system", optional)).inputBudget(model).counts.single()
+                                    }
+                                }.value
+                            } else null
+                            if (hasDetails) Expandable(showDetails) {
+                                CacheDetails(data, unit, fragments) { target = it }
+                                if (optional != null) Text("OpenUI 按需 ${extra?.let(unit::signed) ?: "…"}", style = NoteTextStyle)
                             }
                         }
                         UnderlineTabs(pages.map { it.title }, pager, edgePadding = ChatInset, fixed = true)
@@ -153,7 +172,7 @@ internal fun promptPreviewContent(state: AppState, close: () -> Unit): (@Composa
                         }
                     }
                 }
-                if (!typing && initialTarget >= 0) TextButton({ full = false; close() }, Modifier.fillMaxWidth()) { Text("返回修改") }
+                if (!typing && initialTarget >= 0) TextButton(close, Modifier.fillMaxWidth()) { Text("返回修改") }
             }
             PreviewView.ModelInput -> {
                 val protocol = if (history) ServiceProtocol.forEndpoint(last?.scope?.endpoint)
@@ -181,28 +200,12 @@ internal fun promptPreviewContent(state: AppState, close: () -> Unit): (@Composa
             }
         }
     }
-    if (full) {
-        NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = true) {
-            when {
-                view != PreviewView.Messages -> view = PreviewView.Messages
-                search.open -> search.toggle()
-                else -> full = false
-            }
-        }
-        Surface(Modifier.fillMaxSize(), color = PageSurface) {
-            Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
-                Column(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize().padding(vertical = Spacing.Sm.size), content = content)
-            }
-        }
-        return null
-    }
-    return { Column(Modifier.fillMaxWidth().fillMaxHeight(.84f), content = content) }
 }
 
 @Composable
 private fun ContextSummary(
     review: PromptReview, history: Boolean, model: ChatModel?, unit: TokenUnit,
-    fragments: List<PromptFragment>, locate: (Int) -> Unit
+    expanded: Boolean?, toggle: () -> Unit
 ) {
     val budget = review.budget
     val total = unit.format(budget.total)
@@ -210,22 +213,36 @@ private fun ContextSummary(
     val label = if (history) "重新估算" else "预计输入"
     val numbers = if (limit == null || history) total else "${total.removeSuffix(" Token")} / ${unit.format(limit)}"
     val amount = "${numbers.removeSuffix(" Token")} Token"
-    FlowRow(Modifier.fillMaxWidth().padding(vertical = Spacing.Xs.size),
-        horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-        Text("$label $amount", style = TypeScale.Label, fontWeight = Title)
-        review.delta?.let { Text("较上次 ${unit.signed(it).removeSuffix(" Token")}", style = NoteTextStyle) }
-    }
-    Row(Modifier.fillMaxWidth().height(Spacing.Sm.size).clip(CircleShape)) {
-        for (group in review.sources) {
-            Spacer(Modifier.weight(group.tokens.toFloat()).fillMaxHeight().background(promptSourceColor(group.source)))
+    val click = if (expanded == null) Modifier else Modifier
+        .clickable(onClickLabel = if (expanded) "收起用量详情" else "展开用量详情", onClick = toggle)
+        .heightIn(min = TouchTarget)
+    Column(Modifier.fillMaxWidth().then(click), verticalArrangement = Arrangement.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(Modifier.weight(1f).padding(vertical = Spacing.Xs.size),
+                horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+                Text("$label $amount", style = TypeScale.Label, fontWeight = Title)
+                review.delta?.let { Text("较上次 ${unit.signed(it).removeSuffix(" Token")}", style = NoteTextStyle) }
+            }
+            if (expanded != null) DisclosureArrow(expanded, vertical = true)
+        }
+        Row(Modifier.fillMaxWidth().height(Spacing.Sm.size).clip(CircleShape)) {
+            for (group in review.sources) {
+                Spacer(Modifier.weight(group.tokens.toFloat()).fillMaxHeight().background(promptSourceColor(group.source)))
+            }
         }
     }
     if (limit != null && !history && budget.total > limit) {
         Text("超出 ${unit.format(budget.total - limit)}", color = RemovalInk, style = NoteTextStyle)
     }
     budget.encoding?.let { Text(it, style = NoteTextStyle) }
+}
+
+@Composable
+private fun CacheDetails(
+    review: PromptReview, unit: TokenUnit, fragments: List<PromptFragment>, locate: (Int) -> Unit
+) {
     val prefix = review.prefix ?: return
-    val percent = (review.reusable * 100.0 / budget.total).roundToInt()
+    val percent = (review.reusable * 100.0 / review.budget.total).roundToInt()
     val before = prefix.previousSource
     val after = prefix.currentSource
     val change = when {

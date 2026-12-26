@@ -2,16 +2,23 @@ package io.github.kineks0_0.luminaweave.ui.chat.panels
 
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -20,6 +27,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -71,25 +79,32 @@ private fun ChatSheet(
     state: AppState, panel: Panel, sheet: SheetState, back: (() -> Unit)?, go: (Panel?) -> Unit
 ) {
     val transition = updateTransition(panel)
-    val preview = if (panel == Panel.Preview || transition.currentState == Panel.Preview) {
-        promptPreviewContent(state, back ?: { go(null) }) ?: return
-    } else null
-    var generatingWallpaper by remember(panel) { mutableStateOf(false) }
     val expansion = rememberSheetExpansion(sheet)
+    val handle = expansion.takeIf { panel == Panel.Model || panel == Panel.Preview }
+    var full by remember(panel) { mutableStateOf(false) }
+    val progress by animateFloatAsState(if (full) 1f else 0f, motionTween(TransitionMillis))
+    val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val radius = Radius.Xxl * (1f - progress)
+    var generatingWallpaper by remember(panel) { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = { go(null) },
         sheetState = sheet,
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = back == null && !generatingWallpaper),
-        containerColor = PanelSurface,
+        sheetGesturesEnabled = !full,
+        sheetMaxWidth = lerp(BottomSheetDefaults.SheetMaxWidth, width, progress),
+        shape = if (panel == Panel.Preview) RoundedCornerShape(topStart = radius, topEnd = radius)
+            else BottomSheetDefaults.ExpandedShape,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = back == null && !generatingWallpaper && !full,
+            shouldDismissOnClickOutside = !full),
+        containerColor = if (progress == 0f) PanelSurface else lerp(PanelSurface, PageSurface, progress),
         scrimColor = OverlayScrim,
-        dragHandle = { ChatSheetHandle(expansion.takeIf { panel == Panel.Model }) }
+        dragHandle = if (progress == 1f) null else ({ ChatSheetHandle(handle, 1f - progress) })
     ) {
-        if (generatingWallpaper || back != null) {
+        if (!full && (generatingWallpaper || back != null)) {
             NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = true) {
                 if (generatingWallpaper) generatingWallpaper = false else back?.invoke()
             }
         }
-        transition.ChatSheetPages(expansion, generatingWallpaper, preview) { page ->
+        transition.ChatSheetPages(expansion, generatingWallpaper, progress) { page ->
             val pageBack = remember(page) { back }
             when (page) {
                 Panel.Welcome -> {
@@ -101,6 +116,7 @@ private fun ChatSheet(
                     }
                 }
                 Panel.Model -> ModelPicker(state, go, pageBack)
+                Panel.Preview -> PromptPreview(state, full, { full = it }, pageBack ?: { go(null) })
                 Panel.SummaryModel -> MemoryModelPicker(state, "记忆压缩模型", state.library.summaryModel) {
                     state.selectSummaryModel(it)
                     go(null)
@@ -169,7 +185,7 @@ private fun ChatSheet(
                 Panel.Options -> ChatOptionsPanel(state, go)
                 Panel.Wallpaper -> WallpaperPanel(state, generatingWallpaper, { generatingWallpaper = it }) { go(Panel.Options) }
                 Panel.Plugins -> ChatPluginsPanel(state) { go(Panel.Options) }
-                Panel.Overview, Panel.Role, Panel.Preview, Panel.Services, Panel.SendPreview, Panel.StreamingPreview,
+                Panel.Overview, Panel.Role, Panel.Services, Panel.SendPreview, Panel.StreamingPreview,
                 Panel.Display, Panel.Colors, Panel.ChatStyle, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog, Panel.ModelRequests -> Unit
             }
         }
@@ -180,12 +196,19 @@ private fun ChatSheet(
 @Composable
 private fun Transition<Panel>.ChatSheetPages(
     expansion: SheetExpansion, generatingWallpaper: Boolean,
-    preview: (@Composable () -> Unit)?, content: @Composable (Panel) -> Unit
+    fullProgress: Float, content: @Composable (Panel) -> Unit
 ) {
     val sizeSpec = motionTween<IntSize>(TransitionMillis)
     FadeThrough(Modifier.fillMaxWidth(), sizeTransform = SizeTransform { _, _ -> sizeSpec }) { page ->
         if (page == Panel.Preview) {
-            preview?.invoke()
+            // 标题和空白区也能拖动弹窗，键盘弹出时保持顶部对齐。
+            val drag = if (fullProgress == 0f) Modifier.nestedScroll(expansion)
+                .scrollable(rememberScrollableState { 0f }, Orientation.Vertical, reverseDirection = true) else Modifier
+            Box(Modifier.fillMaxWidth().height(expansion.contentHeight(fullProgress)).then(drag)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .padding(vertical = Spacing.Sm.size * fullProgress), contentAlignment = Alignment.TopCenter) {
+                content(page)
+            }
             return@FadeThrough
         }
         val limit = if (page == Panel.Model) {
@@ -208,10 +231,11 @@ internal fun rememberSheetExpansion(sheet: SheetState): SheetExpansion {
 private val HandleHeight = 39.dp
 
 @Composable
-internal fun ChatSheetHandle(expansion: SheetExpansion?) {
+internal fun ChatSheetHandle(expansion: SheetExpansion?, fraction: Float = 1f) {
     val handle = if (expansion != null) Modifier.nestedScroll(expansion).verticalScroll(rememberScrollState())
         else Modifier
-    Box(handle.height(HandleHeight).wrapContentHeight().size(46.dp, 5.dp).background(SheetHandle, CircleShape))
+    Box(handle.height(HandleHeight * fraction).wrapContentHeight().size(46.dp, 5.dp)
+        .alpha(fraction).background(SheetHandle, CircleShape))
 }
 
 internal class SheetExpansion(private val maxGap: Float) : NestedScrollConnection {
@@ -220,9 +244,9 @@ internal class SheetExpansion(private val maxGap: Float) : NestedScrollConnectio
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    fun contentHeight() = with(LocalDensity.current) {
+    fun contentHeight(fullProgress: Float = 0f) = with(LocalDensity.current) {
         val bottom = BottomSheetDefaults.modalWindowInsets.asPaddingValues().calculateBottomPadding()
-        (LocalWindowInfo.current.containerSize.height - gap).toDp() - HandleHeight - bottom
+        LocalWindowInfo.current.containerSize.height.toDp() - (gap.toDp() + HandleHeight) * (1f - fullProgress) - bottom
     }
 
     private fun drag(delta: Float): Offset {
