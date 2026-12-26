@@ -1,7 +1,7 @@
 package io.github.kineks0_0.luminaweave.domain.chat
 
 /** 同一节点在总览里只出现一次。选中并列选项时，沿最近访问的子分支走到末尾。 */
-internal class BranchTree(branches: List<Branch>, active: Branch) {
+internal class BranchTree(private val branches: List<Branch>, private val active: Branch) {
     class Node(val message: ChatMessage, var target: Branch) {
         var references = 0
         val children = mutableListOf<Node>()
@@ -50,24 +50,88 @@ internal class BranchTree(branches: List<Branch>, active: Branch) {
     fun node(id: Int) = nodes.getValue(id)
     fun siblings(message: ChatMessage): List<Node> = childrenOf(message.parentId)
 
-    /** 每行只在实际分叉处增加缩进，长对话中的连续消息共用一条竖线。 */
-    data class Row(val node: Node, val depth: Int, val guides: Set<Int>, val startsFork: Boolean)
+    sealed class Entry(val key: String, val target: Branch?)
+    class Message(val node: Node, val choice: Boolean) : Entry("message:${node.message.id}", node.target)
+    class Ending(val branch: Branch) : Entry("end:${branch.id}", branch)
+    class Fold(val anchor: Int, val count: Int, val branches: Boolean) :
+        Entry(if (branches) "branches:$anchor" else "messages:$anchor", null)
 
-    fun rows(): List<Row> = buildList {
+    class Row(val entry: Entry, val depth: Int, val guides: Set<Int>, val startsFork: Boolean)
+
+    /** 仅总览折叠消息和候选。快捷切换始终使用原来的顺序和目标分支。 */
+    fun rows(current: Int? = null, expanded: Set<String> = emptySet()): List<Row> = buildList {
+        val endings = branches.groupBy { it.messages.lastOrNull()?.id ?: 0 }
         val stack = ArrayDeque<Row>()
-        for (root in roots.asReversed()) stack.addLast(Row(root, 0, emptySet(), false))
+
+        fun choices(parent: Node?, depth: Int, guides: Set<Int>) {
+            val children = parent?.children ?: roots
+            val id = parent?.message?.id ?: 0
+            val options = mutableListOf<Entry>()
+            for (child in children) options.add(Message(child, true))
+            // 一条路线可能恰好停在另一条路线中间，仍要能选中它的末尾。
+            for (branch in endings[id].orEmpty()) options.add(Ending(branch))
+            val preferred = options.indexOfFirst { it.target == (parent?.target ?: active) }
+            if (preferred > 0) options.add(0, options.removeAt(preferred))
+            if (options.size > 2) {
+                val fold = Fold(id, options.size - 2, true)
+                if (fold.key !in expanded) options.subList(2, options.size).clear()
+                options.add(2, fold)
+            }
+            // 连续多轮候选时，子树最多的路线沿原竖线继续，避免每轮都增加缩进。
+            val trunk = options.filterIsInstance<Message>().maxByOrNull { it.node.references }
+                ?.takeIf { it.node.references > 1 }
+            if (trunk != null) {
+                options.remove(trunk)
+                options.add(trunk)
+            }
+            for (entry in options.asReversed()) {
+                val fork = parent != null && entry !== trunk
+                val lines = if (fork && entry !== options.last()) guides + depth else guides
+                stack.addLast(Row(entry, if (fork) depth + 1 else depth, lines, fork))
+            }
+        }
+
+        choices(null, 0, emptySet())
         while (stack.isNotEmpty()) {
             val row = stack.removeLast()
             add(row)
-            val children = row.node.children
-            for (child in children.asReversed()) {
-                if (children.size == 1) {
-                    stack.addLast(Row(child, row.depth, row.guides, false))
-                } else {
-                    val guides = if (child == children.last()) row.guides else row.guides + row.depth
-                    stack.addLast(Row(child, row.depth + 1, guides, true))
+            var node = (row.entry as? Message)?.node ?: continue
+            fun append(entry: Entry) = add(Row(entry, row.depth, row.guides, false))
+            while (true) {
+                val run = mutableListOf<Node>()
+                while (node.children.size == 1 && node.children.first().references == node.references) {
+                    node = node.children.first()
+                    run.add(node)
+                    if (node.message.id == current) break
                 }
+                if (run.isEmpty()) break
+                val last = run.removeAt(run.lastIndex)
+                if (run.size > 1) {
+                    val fold = Fold(run.first().message.id, run.size, false)
+                    append(fold)
+                    if (fold.key !in expanded) run.clear()
+                }
+                for (middle in run) append(Message(middle, false))
+                append(Message(last, false))
+                if (last.message.id != current) break
             }
+            if (node.children.isNotEmpty() || node.references > 1) choices(node, row.depth, row.guides)
         }
+    }
+}
+
+/** 按消息 ID 找到两条路线的共同前缀，当前路线只取已读原文。 */
+internal class BranchComparison(path: List<ChatMessage>, val target: Branch) {
+    val fork: ChatMessage?
+    val current: List<ChatMessage>
+    val other: List<ChatMessage>
+
+    init {
+        val destination = target.messages.toList()
+        var shared = 0
+        while (shared < path.size && shared < destination.size && path[shared].id == destination[shared].id) shared++
+        fork = path.getOrNull(shared - 1)
+        current = path.drop(shared)
+        other = destination.drop(shared)
     }
 }

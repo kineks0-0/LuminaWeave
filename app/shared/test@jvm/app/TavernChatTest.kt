@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.chat.BranchTree
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernRow
 import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
 import java.io.ByteArrayOutputStream
@@ -74,6 +75,18 @@ class TavernChatTest {
             assertEquals(2, chat.branches[1].messages.size)
             assertEquals("C150", chat.branches.last().messages.last().text)
             assertSame(chat.messages[298], chat.branches.last().messages[298])
+            val current = chat.messages.last().id
+            val rows = chat.tree.rows(current)
+            val folds = rows.map { it.entry }.filterIsInstance<BranchTree.Fold>()
+            assertEquals(150, folds.size)
+            assertTrue(folds.all { it.branches && it.count == 1 })
+            assertTrue(rows.any { it.entry is BranchTree.Message && it.entry.node.message.id == current })
+            val all = chat.tree.rows(current, folds.map { it.key }.toSet())
+            val entries = all.map { it.entry }.filterIsInstance<BranchTree.Message>()
+            assertEquals(600, entries.size)
+            assertEquals(600, entries.distinctBy { it.node.message.id }.size)
+            assertEquals(chat.branches.toSet(), entries.map { it.target }.toSet())
+            assertEquals(1, all.maxOf { it.depth })
         }
     }
 
