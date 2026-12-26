@@ -319,7 +319,7 @@ internal fun AppContent(
                 Panel.DesignSystem -> DesignSystemPage { state.panel = Panel.DeveloperOptions }
                 Panel.Preset -> PresetPage(state)
                 Panel.Books -> WorldBookSettings(state)
-                Panel.Overview -> BranchOverview(state.current) { state.panel = null }
+                Panel.Overview -> BranchOverview(state.current, state.plugins.native.log(state.current)) { state.panel = null }
                 Panel.SendPreview -> SendPreviewPage(state) { state.panel = Panel.Display }
                 Panel.StreamingPreview -> StreamingPreviewPage(state) { state.panel = Panel.Display }
                 else -> Unit

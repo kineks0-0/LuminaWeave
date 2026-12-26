@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import io.github.kineks0_0.luminaweave.app.plugins.MemoryLog
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.BranchComparison
 import io.github.kineks0_0.luminaweave.domain.chat.BranchTree
@@ -34,7 +35,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun BranchOverview(chat: Conversation, close: () -> Unit) {
+internal fun BranchOverview(chat: Conversation, log: MemoryLog, close: () -> Unit) {
     val tree = chat.tree
     val current = chat.messages.lastOrNull()?.id
     val path = remember(tree, current) { chat.messages.mapTo(mutableSetOf()) { it.id } }
@@ -100,9 +101,11 @@ internal fun BranchOverview(chat: Conversation, close: () -> Unit) {
         }
     }
     DetailOverlay(comparison) { target ->
-        // 后台回复可能追加消息，也可能因超限把末条退回草稿。
-        val preview = remember(target, target.messages.lastOrNull()) { BranchComparison(chat.messages, target) }
-        BranchComparisonPage(preview, back = { comparison = null }) {
+        // 回看时固定已读前缀，跟随末尾时接收新回复。切换的退场动画仍展示原来的两条路线。
+        val (origin, messages) = remember(target) { chat.active to chat.messages }
+        val preview by remember(target) { derivedStateOf { BranchComparison(messages, target) } }
+        val memory by remember(target, log) { derivedStateOf { BranchMemory(chat, log, origin, messages.size, target) } }
+        BranchComparisonPage(preview, memory, back = { comparison = null }) {
             chat.select(target)
             close()
         }
