@@ -153,9 +153,11 @@ internal class ImageTasks(
         for (plugin in plugins) launch("chat:${chat.id}:plan:${artId()}") {
             try {
                 val ids = if (plugin.allows(GenerateImage)) refs.indices.map { "ref:$it" } else emptyList()
-                val requests = plugin.replyImages(message.id, text, art.floor(chat.id, path), groups, ids)
+                val context = PluginContext(chat, branch, path, model = true)
+                val requests = plugin.replyImages(message.id, text, art.floor(chat.id, path), groups, ids, context)
                 fun active() = branch in chat.branches && plugin in state.plugins.chatPlugins && state.plugins.active(plugin, chat) &&
                     branch.messages.lastOrNull { it.id == message.id }?.contentRevision == message.contentRevision
+                if (requests.summaries > 0 && active()) state.plugins.generateSummaries(plugin, context, requests.summaries)
                 for ((id, task) in requests.decisions) {
                     if (!active() || !plugin.allows(RequestDecision)) return@launch
                     val result = client.decide(chat.library, chat.id, TaskModel.Plugin, task, active = ::active)

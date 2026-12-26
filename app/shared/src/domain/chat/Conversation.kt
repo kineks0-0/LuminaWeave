@@ -104,6 +104,7 @@ internal class Conversation(
     val preset get() = library.preset(id)
     private val chatFeatures by derivedStateOf { features(this) }
     val markdownPlugin get() = chatFeatures.markdown
+    val compactBlocks get() = chatFeatures.compactBlocks
     private val blockInstruction by derivedStateOf {
         val level = chatFeatures.uiLevel
         markdownPlugin?.takeUnless { level == OpenUILevel.Off }?.instruction?.let { rules ->
@@ -726,13 +727,14 @@ internal class Conversation(
         } ?: selected
         val plan = PromptPlan(role, persona, recent, input, books, settings, local,
             library.profiles.toMap(), bookSources = uses.associate { it.id to it.label }, scanDepth = library.scanDepth,
-            summary = summary?.part, scripts = scripts, story = snapshot,
+            summary = summary?.part, scripts = scripts, story = snapshot, compactBlocks = compactBlocks,
             turnData = turnData,
             scan = ScanOptions(visible, id, library.recursionSteps, library.bookBudget,
                 memory.chatModel, chatFeatures.scanAfterRegex, plotOnly = separateMvu, aiHits = aiHits,
                 agentQueries = if (library.allowAgentBooks) assistance?.books.orEmpty() else emptySet(),
                 agentBudget = assistance?.bookLimit, hidden = visible.size != path.size))
-        val output = replyExtensions?.plan(this, branch, path, plan.input.promptTurn, preset.id, assistance = assistance)
+        val output = replyExtensions?.plan(this, branch, path, plan.input.promptTurn, preset.id, assistance = assistance,
+            includeUI = includeUI && blockInstruction != null)
             ?: return plan
         if (output.listeners.isEmpty() && output.recall.isEmpty() && output.fields.isEmpty()) return plan
         val prompt = (local ?: LocalPrompt("插件")).copy(output = output)
@@ -1074,8 +1076,8 @@ internal class Conversation(
                         trackModelTask(coroutineContext.job)
                         val titleModel = library.fastModel(id, library.models[TaskModel.Title.slot]) ?: return@launch
                         val titleService = library.services[titleModel.serviceId]?.takeUnless { it.needsKey } ?: return@launch
-                        val input = source.prompt(first)
-                        val reply = source.prompt(source.path.lastIndex)
+                        val input = source.compact(first)
+                        val reply = source.compact(source.path.lastIndex)
                         if (input.isBlank() && reply.isBlank()) return@launch
                         val result = client.generateTitle(titleService, titleModel, input, reply)
                         ensureActive()

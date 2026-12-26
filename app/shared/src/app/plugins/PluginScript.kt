@@ -10,7 +10,7 @@ import kotlinx.serialization.json.*
 
 /** 每次调用独立执行。宿主只绑定本次操作允许访问的数据。 */
 internal suspend fun PluginPackage.runScript(
-    operation: String, call: String, bind: QuickJs.() -> Unit = {}
+    operation: String, call: String, context: PluginContext? = null, bind: QuickJs.() -> Unit = {}
 ): String = withContext(Dispatchers.Default) {
     val source = "$name · $operation"
     PluginLog.write(source, "开始执行")
@@ -23,6 +23,10 @@ internal suspend fun PluginPackage.runScript(
             PluginLog.write(source, args[1].toString(), args[0].toString())
             null
         }
+        if (allows(ReadMessage)) js.function("readSessionMessages") { args ->
+            val options = Json.parseToJsonElement(args.single() as String).jsonObject
+            context?.read(options)?.toString() ?: "[]"
+        }
         js.bind()
         withTimeoutOrNull(2000) {
             js.evaluate<String>("""
@@ -34,6 +38,10 @@ internal suspend fun PluginPackage.runScript(
                 let edited, session, activate, render, compose, result, pages, replyCompleted, imageResult, decisionResult
                 globalThis.host = {
                     hasPermission: name => hasPluginPermission(name),
+                    readMessages: (options = {}) => {
+                        if (typeof readSessionMessages !== "function") throw new Error("未获准读取消息正文。")
+                        return JSON.parse(readSessionMessages(JSON.stringify(options)))
+                    },
                     onMessageEdited(fn) { edited = fn },
                     onReplyCompleted(fn) { replyCompleted = fn },
                     onDecisionResult(fn) { decisionResult = fn },
@@ -74,7 +82,7 @@ internal suspend fun PluginPackage.activate() {
 
 /** 只返回插件主动选择的待更新节点。脚本没有跨会话、跨插件的任意查询入口。 */
 internal suspend fun PluginPackage.requestUpdates(
-    chatId: Int, isAssistant: Boolean, reason: String, pending: List<MessageEdited>
+    chatId: Int, isAssistant: Boolean, reason: String, pending: List<MessageEdited>, context: PluginContext? = null
 ): Set<Int> {
     if (reason !in sessionEvents || !allows(EditEvents)) return emptySet()
     val output = runScript("会话 $chatId · $reason", """
@@ -86,7 +94,7 @@ internal suspend fun PluginPackage.requestUpdates(
             requestUpdate: id => requested.push(id)
         })
         JSON.stringify(requested)
-    """) {
+    """, context) {
         function("pendingJson") {
             buildJsonArray {
                 for (event in pending) addJsonObject {
@@ -101,7 +109,8 @@ internal suspend fun PluginPackage.requestUpdates(
 }
 
 internal suspend fun PluginPackage.timelineTitle(
-    event: MessageEdited, text: String?, isAssistant: Boolean, refresh: Boolean = false, preview: Boolean = false
+    event: MessageEdited, text: String?, isAssistant: Boolean, refresh: Boolean = false, preview: Boolean = false,
+    context: PluginContext? = null
 ): String? {
     if (!preview && !allows(EditEvents)) return null
     val output = runScript("会话 ${event.chatId} · 消息 ${event.messageId}", """
@@ -121,7 +130,7 @@ internal suspend fun PluginPackage.timelineTitle(
             }
         })
         handled === false ? "skip" : JSON.stringify(extension ?? null)
-    """) {
+    """, context) {
         if (text != null && (preview || allows(ReadMessage))) function("readCurrentText") { text }
     }
     if (output == "skip" || (!preview && output == "null")) return null
@@ -133,7 +142,8 @@ internal suspend fun PluginPackage.timelineTitle(
 
 /** 输入通过绑定传递，正文和角色名称不拼入可执行脚本。 */
 internal suspend fun SelectedView.render(
-    roles: Map<String, String>, text: String? = null, revision: Int = 0, extension: String? = null, source: String = slot.key
+    roles: Map<String, String>, text: String? = null, revision: Int = 0, extension: String? = null, source: String = slot.key,
+    context: PluginContext? = null
 ): PluginLayout? {
     val home = slot == ViewSlot.Home
     if (!plugin.allows(if (home) ReadRoles else ReadMessage)) return null
@@ -151,7 +161,7 @@ internal suspend fun SelectedView.render(
     val result = plugin.runScript(source, """
         if (typeof render !== "function") throw new Error("未注册界面回调。")
         JSON.stringify(await render(JSON.parse(viewInput())) ?? null)
-    """) {
+    """, context) {
         function("viewInput") { input.toString() }
     }
     if (result == "null") return null

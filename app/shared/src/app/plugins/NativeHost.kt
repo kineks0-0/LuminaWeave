@@ -7,6 +7,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.library.TaskModel
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
+import io.github.kineks0_0.luminaweave.domain.summary.recent
 import io.github.kineks0_0.luminaweave.sdk.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
@@ -35,8 +36,16 @@ internal class NativeHost(
         override val branchId = branch.id
         override val storage = this@NativeHost.storage(plugin.id, chat.id)
         override val size = path.size
+        private val source by lazy { chat.messageContext(path, branch) }
         override fun message(index: Int) = path[index].let {
             Message(it.id, it.contentRevision, it.fromUser, it.text, it.pluginFields(plugin.id))
+        }
+        override fun message(index: Int, stage: MessageStage) = path[index].let {
+            Message(it.id, it.contentRevision, it.fromUser, source.text(index, stage), it.pluginFields(plugin.id))
+        }
+        override fun context(recent: Int) = chat.messageContext(branch.messages.take(size), branch).recent(recent)
+        override suspend fun generateSummaries(recent: Int) = chat.memory.messages.generate(branch, path, recent) {
+            plugin.canGenerateSummaries && plugin.id in plugins.enabledNative(chat)
         }
     }
 
@@ -66,6 +75,7 @@ internal class NativeHost(
     fun timing(id: String, preset: String) = Timing.entries.find { it.name == storage(id).get("timing:$preset") } ?: Timing.Decide
 
     private fun active(plugin: OutputPlugin, chat: Conversation) = when (plugin) {
+        CardCaptions -> chat.markdownPlugin?.id == plugin.id && chat.markdownPlugin?.language == "openui-lang"
         is MemoryPlugin -> provider(chat) === plugin
         is ChatPlugin -> plugins.selected(chat)?.plugin?.native === plugin
         else -> plugin.id in plugins.enabledNative(chat)
@@ -78,7 +88,7 @@ internal class NativeHost(
     }
 
     override fun plan(chat: Conversation, branch: Branch, path: List<ChatMessage>, query: String, preset: String,
-                      summary: Boolean, assistance: ChatAssistance?): ReplyOutput {
+                      summary: Boolean, assistance: ChatAssistance?, includeUI: Boolean): ReplyOutput {
         val memory = provider(chat)
         val available = if (memory == null) emptyList() else
             log(chat).available(chat.messageContext(path, branch, query.takeUnless { path.lastOrNull()?.fromUser == true }.orEmpty()))
@@ -89,6 +99,9 @@ internal class NativeHost(
         val enabled = presetSettings?.blocks?.none { it.type == BlockType.Format && !it.enabled } != false
         val listeners = nativePlugins.values.filterIsInstance<OutputPlugin>().filter { active(it, chat) }
         val fields = buildList {
+            if (enabled && includeUI && !summary && active(CardCaptions, chat) && mode(CardCaptions.id, preset) == OutputMode.Main) {
+                add(FieldRequest(CardCaptions, CardCaptions.field, OutputMode.Main))
+            }
             for (plugin in listeners) {
                 if (!enabled) continue
                 val config = storage(plugin.id)
@@ -213,7 +226,7 @@ internal class NativeHost(
                 else {
                     val start = (path.size - request.field.history.coerceAtLeast(1)).coerceAtLeast(0)
                     val range = start until path.size
-                    if (range.any { context.prompt(it).isNotBlank() }) tasks.add(request.task(context.modelPath, range))
+                    if (range.any { context.compact(it).isNotBlank() }) tasks.add(request.task(context.modelPath, range))
                 }
             }
             var tracked = false
@@ -278,12 +291,12 @@ internal class NativeHost(
                     val interval = storage(plugin.id).get("interval:$preset")?.toIntOrNull() ?: 10
                     if (path.subList(start, path.size).count { !it.hiddenFromPrompt } < interval) return@withLock
                     while (start < path.size) {
-                        if (context.prompt(start).isBlank()) {
+                        if (context.compact(start).isBlank()) {
                             start++
                             continue
                         }
                         val before = path.subList(0, start)
-                        val facts = plugin.recall(session(plugin, chat, branch, before), memory.available(chat.messageContext(before, branch)), context.prompt(start))
+                        val facts = plugin.recall(session(plugin, chat, branch, before), memory.available(chat.messageContext(before, branch)), context.compact(start))
                         val batch = withContext(Dispatchers.Default) { request.copy(facts = facts).batch(context.modelPath, start) }
                         if (batch == null) {
                             val hint = "第 ${start + 1} 条消息超出独立模型输入上限，已跳过该条记忆提取"

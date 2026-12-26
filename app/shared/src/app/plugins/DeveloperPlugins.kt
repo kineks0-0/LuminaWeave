@@ -115,6 +115,9 @@ internal class DeveloperPlugins(
             tavern = tavernEnabled, frontend = frontend, mvu = "luminaweave.mvu" in enabled,
             separateMvu = native.storage("luminaweave.mvu").get("separate:${chat.preset.id}") == "true",
             markdown = block, uiLevel = level, agentOverride = agentOverride(chat),
+            compactBlocks = chatPlugins.mapNotNull { plugin ->
+                plugin.compactBlock?.takeIf { active(plugin, chat) }?.let { plugin.id to it }
+            }.toMap(),
             uiModel = if (level.question != null) settings?.get("model:judge")?.takeIf { it.isNotBlank() } else null
         )
     }

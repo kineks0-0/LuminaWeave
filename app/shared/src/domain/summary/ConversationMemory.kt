@@ -27,6 +27,7 @@ internal class ConversationMemory(
     private val client: ChatClient,
     private val store: ConversationStore?
 ) {
+    val messages = MessageSummaries(chat, client)
     private val library = chat.library
     val chatModel get() = library.textModel(library.models[chat.id])
     val model get() = library.fastModel(chat.id, library.summaryModel)
@@ -53,12 +54,12 @@ internal class ConversationMemory(
         val story = context.input.story
         val instructions = settings.instructions { expandNames(story?.expand(it) ?: it, chat.role.title, user) }
         val source = path.subList(start, covered)
-        val positions = source.indices.filter { context.prompt(start + it).isNotBlank() }
+        val positions = source.indices.filter { context.compact(start + it).isNotBlank() }
         if (positions.isEmpty()) return CompletableDeferred(false)
         val messages = positions.map { context.modelPath[start + it] }
         val scopeKey = RequestScope(branch.id, preset.id, service.endpoint, config)
         val snapshot = chat.lastRequest?.takeIf { settings.useSnapshot && it.scope == scopeKey }
-            ?.forCompression(path, base, covered, render = context::prompt) {
+            ?.forCompression(path, base, covered, render = context::compact) {
                 chat.promptPlan(path.take(covered), "", branch).compose().parts
             }.orEmpty()
         val output = chat.replyExtensions?.plan(chat, branch, path.take(covered), "", preset.id, summary = true)

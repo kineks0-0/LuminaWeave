@@ -12,12 +12,12 @@ internal fun imageDescriptions(text: String) = ImageTags.findAll(text).map { it.
     .filter { it.isNotEmpty() }.toList()
 
 internal data class ReplyImages(
-    val plans: JsonArray, val requests: JsonArray, val decisions: Map<String, DecisionTask>
+    val plans: JsonArray, val requests: JsonArray, val decisions: Map<String, DecisionTask>, val summaries: Int = 0
 )
 
 /** 插件只能提交本次事件授予的引用，脚本结束后由宿主异步执行。 */
 internal suspend fun PluginPackage.replyImages(
-    message: Int, text: String, floor: Int, groups: List<ArtGroup>, references: List<String>
+    message: Int, text: String, floor: Int, groups: List<ArtGroup>, references: List<String>, context: PluginContext? = null
 ): ReplyImages {
     require(allows(ReplyEvents))
     val input = buildJsonObject {
@@ -31,7 +31,9 @@ internal suspend fun PluginPackage.replyImages(
         put("referenceIds", JsonArray(references.map(::JsonPrimitive)))
     }
     val decisions = mutableMapOf<String, DecisionTask>()
+    var summaries = 0
     val raw = runScript("回复完成", """
+        host.requestSummaries = ({recent}) => requestMessageSummaries(recent)
         host.decide = task => submitDecision(JSON.stringify(task))
         const requests = []
         host.generateImage = ({prompt, referenceIds = [], sourceImageId}) => {
@@ -43,7 +45,14 @@ internal suspend fun PluginPackage.replyImages(
         }
         const plans = replyCompleted && await replyCompleted(JSON.parse(imageInput()))
         JSON.stringify({plans: Array.isArray(plans) ? plans : [], requests})
-    """) {
+    """, context) {
+        function("requestMessageSummaries") { args ->
+            check(allows(GenerateSummaries)) { "未声明生成摘要权限" }
+            val recent = (args.single() as Number).toInt()
+            require(recent > 0)
+            summaries = maxOf(summaries, recent)
+            null
+        }
         function("submitDecision") { args ->
             check(allows(RequestDecision)) { "未声明模型判断权限" }
             val task = Json.parseToJsonElement(args.single() as String).jsonObject
@@ -56,7 +65,7 @@ internal suspend fun PluginPackage.replyImages(
         function("imageTaskId") { artId() }
     }
     val result = Json.parseToJsonElement(raw).jsonObject
-    return ReplyImages(result.getValue("plans").jsonArray, result.getValue("requests").jsonArray, decisions)
+    return ReplyImages(result.getValue("plans").jsonArray, result.getValue("requests").jsonArray, decisions, summaries)
 }
 
 internal suspend fun PluginPackage.sendDecisionResult(message: Int, id: String, result: DecisionResult?): String? {

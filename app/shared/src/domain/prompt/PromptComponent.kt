@@ -6,6 +6,7 @@ import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.domain.regex.applyScripts
 import io.github.kineks0_0.luminaweave.domain.character.expandNames
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.compactText
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
 import io.github.kineks0_0.luminaweave.domain.worldbook.BookPosition
@@ -29,7 +30,9 @@ internal data class PromptInput(
     val scripts: List<RegexScript> = settings.scripts + role?.scripts.orEmpty(),
     val scan: ScanOptions = ScanOptions(),
     val story: TavernStory? = null,
-    val turnData: String? = null
+    val turnData: String? = null,
+    val compactBlocks: Map<String, String> = emptyMap(),
+    val compactHistory: Boolean = false
 ) {
     val user get() = persona?.takeIf { settings.persona }
 
@@ -37,7 +40,10 @@ internal data class PromptInput(
     val promptTurn by lazy { scripts.applyScripts(story?.expand(turn) ?: turn, Target.User, 0, expand = ::expand) }
     val promptHistory by lazy {
         val offset = if (turn.isBlank()) 0 else 1
-        history.mapIndexed { index, message -> promptText(message, history.lastIndex - index + offset) }
+        history.mapIndexed { index, message ->
+            val text = promptText(message, history.lastIndex - index + offset)
+            if (compactHistory) compactText(message, text, compactBlocks) else text
+        }
     }
 
     fun promptText(message: ChatMessage, depth: Int): String {

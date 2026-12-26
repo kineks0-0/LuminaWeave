@@ -76,7 +76,7 @@ internal class TimelinePlugin(val plugin: PluginPackage) {
         }.map {
             MessageEdited(chat.id, it.id, it.contentRevision, plugin.owner in it.extensions)
         }.toList()
-        val requested = plugin.requestUpdates(chat.id, chat.role.id == Role.Assistant.id, reason, pending)
+        val requested = plugin.requestUpdates(chat.id, chat.role.id == Role.Assistant.id, reason, pending, PluginContext(chat))
         // 脚本只能选择宿主本次列出的节点，不重发正文编辑事件。
         for (event in pending) if (event.messageId in requested) update(chat, event, true)
     }
@@ -86,7 +86,10 @@ internal class TimelinePlugin(val plugin: PluginPackage) {
         if (message.contentRevision != event.contentRevision || message.extension(plugin.owner) != null) return
         errors.remove(chat.id)
         val text = if (plugin.allows(ReadMessage)) message.text else null
-        val title = plugin.timelineTitle(event, text, chat.role.id == Role.Assistant.id, refresh) ?: return
+        val branch = chat.tree.node(message.id).target
+        val at = branch.messages.indexOfFirst { it.id == message.id } + 1
+        val context = PluginContext(chat, branch, branch.messages.take(at))
+        val title = plugin.timelineTitle(event, text, chat.role.id == Role.Assistant.id, refresh, context = context) ?: return
         currentCoroutineContext().ensureActive()
         if (plugin.allows(WriteExtension)) {
             val saved = chat.saveExtension(message.id, plugin.owner, MessageExtension(event.contentRevision, title))

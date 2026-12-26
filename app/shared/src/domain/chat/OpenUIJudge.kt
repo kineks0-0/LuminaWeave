@@ -7,36 +7,6 @@ import io.github.kineks0_0.luminaweave.domain.library.TaskModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
-import org.intellij.markdown.MarkdownElementTypes
-import org.intellij.markdown.MarkdownTokenTypes
-import org.intellij.markdown.ast.ASTNode
-import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
-import org.intellij.markdown.parser.CancellationToken
-import org.intellij.markdown.parser.MarkdownParser
-
-internal fun ASTNode.matchesFence(content: CharSequence, language: String): Boolean {
-    if (type != MarkdownElementTypes.CODE_FENCE) return false
-    val tag = children.getOrNull(1)?.takeIf { it.type == MarkdownTokenTypes.FENCE_LANG } ?: return false
-    return content.substring(tag.startOffset, tag.endOffset).trim() == language
-}
-
-private fun withoutCards(text: String): String {
-    if ("openui-lang" !in text) return text
-    val parser = MarkdownParser(GFMFlavourDescriptor(), cancellationToken = CancellationToken.NonCancellable)
-    val tree = parser.buildMarkdownTreeFromString(text as CharSequence)
-    return buildString {
-        var start = 0
-        fun visit(node: ASTNode) {
-            if (node.matchesFence(text, "openui-lang")) {
-                append(text, start, node.startOffset)
-                append("[OpenUI]")
-                start = node.endOffset
-            } else node.children.forEach { visit(it) }
-        }
-        visit(tree)
-        append(text, start, text.length)
-    }
-}
 
 internal fun PromptInput.recentContext() = buildJsonObject {
     if (role != null && settings.character) {
@@ -45,13 +15,13 @@ internal fun PromptInput.recentContext() = buildJsonObject {
     }
     putJsonArray("近期对话") {
         for (index in (history.size - 4).coerceAtLeast(0) until history.size) {
-            val body = promptHistory[index]
+            val body = compactText(history[index], promptHistory[index], compactBlocks, placeholder = true)
             if (body.isNotBlank()) addJsonObject {
-                put(if (history[index].fromUser) "用户" else "助手", withoutCards(body).takeLast(240))
+                put(if (history[index].fromUser) "用户" else "助手", body.takeLast(240))
             }
         }
     }
-    put("当前输入", withoutCards(promptTurn).takeLast(1200).ifBlank { "继续对话" })
+    put("当前输入", compactText(sent, promptTurn, compactBlocks, placeholder = true).takeLast(1200).ifBlank { "继续对话" })
     put("附带表单", turnData != null || sent?.extension(TurnData) != null)
 }
 

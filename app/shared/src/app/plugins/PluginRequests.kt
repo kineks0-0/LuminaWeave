@@ -64,7 +64,9 @@ internal suspend fun PluginPackage.composeRequest(id: String, query: String): Pl
         }
     }
     require(components.count { it == null } <= 1) { "主组合只能展开一次。" }
-    return PluginPlan(id, query, derived, recent, components, scripts)
+    val stage = spec["stage"]?.jsonPrimitive?.content ?: "prompt"
+    require(stage == "prompt" || stage == "compact") { "模型请求只能使用提示词或精简正文。" }
+    return PluginPlan(id, query, derived, recent, components, scripts, stage == "compact")
 }
 
 private fun JsonObject.required(key: String) = getValue(key).jsonPrimitive
@@ -72,12 +74,13 @@ private fun JsonObject.required(key: String) = getValue(key).jsonPrimitive
 
 internal class PluginPlan(
     val id: String, val query: String, val derived: Boolean,
-    private val recent: Int, private val components: List<PromptStep?>, private val scripts: List<RegexScript> = emptyList()
+    private val recent: Int, private val components: List<PromptStep?>, private val scripts: List<RegexScript> = emptyList(),
+    private val compact: Boolean = false
 ) {
     // 仅在 base 所在位置展开主组合，格式交给插件，本轮查询始终只追加一次。
     fun compose(main: PromptPlan? = null): PromptResult {
         val parent = if (derived) requireNotNull(main).evaluate(debug = true) else null
-        val input = parent?.input?.let { it.copy(history = it.history.takeLast(recent), scripts = it.scripts + scripts) }
+        val input = parent?.input?.let { it.copy(history = it.history.takeLast(recent), scripts = it.scripts + scripts, compactHistory = compact) }
             ?: PromptInput(turn = query, scripts = scripts)
         val order = buildList {
             for (step in components) {

@@ -18,6 +18,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
 import io.github.kineks0_0.luminaweave.app.plugins.render
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.app.plugins.PluginContext
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.ui.components.Portrait
 import io.github.kineks0_0.luminaweave.ui.theme.*
@@ -82,6 +83,7 @@ internal fun PluginContent(
     roles: Map<String, Role>,
     message: ChatMessage? = null,
     chatId: Int? = null,
+    messages: PluginContext? = null,
     click: (ViewAction) -> Unit,
     fallback: @Composable () -> Unit
 ) {
@@ -95,7 +97,7 @@ internal fun PluginContent(
         var loading by remember { mutableStateOf(true) }
         LaunchedEffect(Unit) {
             try {
-                layout = view.render(names, message?.text, message?.contentRevision ?: 0, extension, context)
+                layout = view.render(names, message?.text, message?.contentRevision ?: 0, extension, context, messages)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

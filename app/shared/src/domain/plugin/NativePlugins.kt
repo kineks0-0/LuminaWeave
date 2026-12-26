@@ -49,6 +49,7 @@ internal fun NativePlugin.asPackage(): PluginPackage {
                 put("purpose", PluginPermissions.getValue(key))
             }
             if (this@asPackage is HomePlugin) declare(ReadRoles) else declare(ReadMessage)
+            if (canGenerateSummaries) declare(GenerateSummaries)
             if (this@asPackage is MarkdownBlockPlugin) {
                 declare(RequestModel)
                 declare(FillDraft)

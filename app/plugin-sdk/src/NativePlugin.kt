@@ -9,6 +9,7 @@ interface NativePlugin {
     val name: String
     val required: Set<String> get() = emptySet()
     val optional: Set<String> get() = emptySet()
+    val canGenerateSummaries: Boolean get() = false
 
     @Composable fun Settings(storage: PluginStorage) {}
     @Composable fun Panel(session: PluginSession) {}
@@ -37,12 +38,19 @@ data class Message(
     val extensions: Map<String, String> = emptyMap()
 )
 
+enum class MessageStage { Raw, Expanded, Display, Prompt, Compact }
+
+data class ContextMessage(val id: Int, val revision: Int, val fromUser: Boolean, val text: String, val summarized: Boolean)
+
 interface PluginSession {
     val chatId: Int
     val branchId: Int
     val size: Int
     val storage: PluginStorage
     fun message(index: Int): Message
+    fun message(index: Int, stage: MessageStage): Message = message(index)
+    fun context(recent: Int = size): List<ContextMessage> = emptyList()
+    suspend fun generateSummaries(recent: Int) = context(recent)
 }
 
 interface ChatPlugin : NativePlugin {

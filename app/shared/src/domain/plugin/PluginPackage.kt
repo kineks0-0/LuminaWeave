@@ -10,6 +10,7 @@ internal const val TavernSend = "tavern.send"
 internal const val FillDraft = "draft.fill"
 internal const val EditEvents = "message.edited"
 internal const val ReadMessage = "message.read"
+internal const val GenerateSummaries = "summary.generate"
 internal const val WriteExtension = "extension.write"
 internal const val ComposePrompt = "prompt.compose"
 internal const val RequestDecision = "model.decide"
@@ -26,6 +27,7 @@ internal val PluginPermissions = mapOf(
     GenerateImage to "调用生图服务（可能产生费用）",
     EditEvents to "订阅消息编辑事件",
     ReadMessage to "读取消息正文",
+    GenerateSummaries to "按需生成消息摘要（可能产生费用）",
     WriteExtension to "写入插件自身数据",
     ReadRoles to "读取角色名称与封面",
     TavernSend to "点击酒馆按钮发送消息或请求生成",
@@ -44,7 +46,8 @@ internal object TavernCompatibility {
 internal data class ChatFeatures(
     val scanAfterRegex: Boolean = false, val tavern: Boolean = false, val frontend: PluginPackage? = null, val mvu: Boolean = false,
     val separateMvu: Boolean = false, val markdown: MarkdownBlockPlugin? = null,
-    val uiLevel: OpenUILevel = OpenUILevel.Off, val uiModel: String? = null, val agentOverride: Boolean? = null
+    val uiLevel: OpenUILevel = OpenUILevel.Off, val uiModel: String? = null, val agentOverride: Boolean? = null,
+    val compactBlocks: Map<String, String> = emptyMap()
 )
 
 internal data class PluginPackage(
@@ -79,6 +82,15 @@ internal data class PluginPackage(
         value.jsonPrimitive.also { require(it.isString && it.content.isNotBlank()) }.content
     }
 
+    // 只匹配以本插件 ID 命名的 Markdown 围栏。未声明时保留正文。
+    val compactBlock = info["compact"]?.jsonObject?.let {
+        when (it.field("mode")) {
+            "keep" -> null
+            "omit" -> ""
+            "replace" -> it.field("text")
+            else -> error("未知的正文精简方式。")
+        }
+    }
     private val prompt = info["prompt"]?.jsonObject
     val scanAfterRegex = prompt?.get("scanAfterRegex")?.jsonPrimitive?.boolean == true
 
@@ -95,6 +107,7 @@ internal data class PluginPackage(
     fun allows(permission: String) = permission in PluginPermissions && permission in declarations
 
     init {
+        require(GenerateSummaries !in declarations || (supportsChats && ReadMessage in declarations)) { "生成摘要需声明读取消息正文的能力。" }
         require(tavernPages || TavernSend !in declarations) { "发送酒馆消息仅限酒馆适配包。" }
         if (tavernPages) {
             require(tavernApi <= TavernCompatibility.hostApi) { "请先升级应用再安装此酒馆适配包。" }

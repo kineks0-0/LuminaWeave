@@ -53,6 +53,7 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.StartupState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.plugins.applyViewAction
+import io.github.kineks0_0.luminaweave.app.plugins.PluginContext
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.SelectedView
@@ -402,7 +403,8 @@ private fun PluginReply(
     state: AppState, chat: Conversation, view: SelectedView, message: ChatMessage, fallback: @Composable () -> Unit
 ) {
     val branch = chat.active.id
-    PluginContent(view, mapOf("current" to chat.role), message, chat.id, click = {
+    val messages = PluginContext(chat)
+    PluginContent(view, mapOf("current" to chat.role), message, chat.id, messages, click = {
         state.applyViewAction(chat, branch, message, view, it)
     }, fallback = fallback)
 }

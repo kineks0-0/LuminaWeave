@@ -41,7 +41,7 @@ internal data class ReplyOutput(
 internal interface ReplyExtensions {
     fun lookup(chat: Conversation, branch: Branch, path: List<ChatMessage>, terms: Set<String>): List<Fact>
     fun plan(chat: Conversation, branch: Branch, path: List<ChatMessage>, query: String, preset: String,
-             summary: Boolean = false, assistance: ChatAssistance? = null): ReplyOutput
+             summary: Boolean = false, assistance: ChatAssistance? = null, includeUI: Boolean = false): ReplyOutput
     fun extensions(chat: Conversation, plan: ReplyOutput, blocks: Map<String, JsonObject>, revision: Int): Map<String, MessageExtension>
     fun completed(chat: Conversation, branch: Branch, path: List<ChatMessage>, plan: ReplyOutput,
                   blocks: Map<String, JsonObject>, client: ChatClient)

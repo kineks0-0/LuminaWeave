@@ -143,8 +143,8 @@ internal class PromptPlan(
         summary: PromptPart? = null,
         scripts: List<RegexScript> = settings.scripts + role.scripts,
         scan: ScanOptions = ScanOptions(path = path),
-        story: TavernStory? = null, turnData: String? = null
-    ) : this(chatInput(role, persona, path, input, books, settings, local, profiles, bookSources, scanDepth, summary, scripts, scan, story, turnData), components)
+        story: TavernStory? = null, turnData: String? = null, compactBlocks: Map<String, String> = emptyMap()
+    ) : this(chatInput(role, persona, path, input, books, settings, local, profiles, bookSources, scanDepth, summary, scripts, scan, story, turnData, compactBlocks), components)
 
     fun evaluate(debug: Boolean = false) = PromptComposition(input, components, debug)
 
@@ -181,12 +181,12 @@ private fun chatInput(
     role: Role, persona: Persona?, path: List<ChatMessage>, input: String,
     books: List<WorldBook>, settings: PromptSettings, local: LocalPrompt?, profiles: Map<String, Persona>,
     bookSources: Map<String, String>, scanDepth: Int, summary: PromptPart?, scripts: List<RegexScript>, scan: ScanOptions,
-    story: TavernStory?, turnData: String?
+    story: TavernStory?, turnData: String?, compactBlocks: Map<String, String>
 ): PromptInput {
     // 重试和重新生成时，路径末尾的用户消息属于本轮，不能再算一次历史。
     val sent = path.lastOrNull()?.takeIf { input.isEmpty() && it.fromUser }
     val history = if (sent == null) path else path.dropLast(1)
     val recent = if (settings.history) history.takeLast(settings.historyLimit) else emptyList()
     return PromptInput(sent?.text ?: input, recent, role, persona,
-        books, settings, local, profiles, sent, bookSources, scanDepth, summary, scripts, scan, story, turnData)
+        books, settings, local, profiles, sent, bookSources, scanDepth, summary, scripts, scan, story, turnData, compactBlocks)
 }
