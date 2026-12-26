@@ -910,14 +910,18 @@ class TranscriptTest {
             // 第二轮：默认折叠后手动展开，首段正文自动收起，之后可手动再展开并保持
             state.changeCollapseReasoning(true)
             state.changeHideCompletedReasoning(true)
-            chat.draft = "第二问"
+            chat.draft = "第二问\n".repeat(45)
             chat.send(this)
             withTimeout(3000) { while (!chat.active.awaitingFirstChunk) delay(2) }
+            settle(30)
             turn2Reasoning.complete(Unit)
             withTimeout(3000) { while (chat.pendingReasoning.isEmpty()) delay(2) }
-            settle()
+            settle(3)
             assertFalse(bodyVisible("第二轮思考细节。"))
-            thinkingHeaders().single().config[SemanticsActions.OnClick].action!!()
+            val title = thinkingHeaders().single().boundsInRoot.center
+            scene.sendPointerEvent(PointerEventType.Press, title, type = PointerType.Touch)
+            settle(5)
+            scene.sendPointerEvent(PointerEventType.Release, title, type = PointerType.Touch)
             settle(24)
             assertTrue(bodyVisible("第二轮思考细节。"))
 

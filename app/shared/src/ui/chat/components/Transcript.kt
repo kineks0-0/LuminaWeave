@@ -283,7 +283,10 @@ internal fun Transcript(
                             }
                         )
                     } else {
-                        WaitingIndicator(Modifier.padding(horizontal = 4.dp))
+                        // 为思考标题预留高度，避免切换时贴底滚动打断点击。
+                        Box(Modifier.heightIn(min = TouchTarget), contentAlignment = Alignment.CenterStart) {
+                            WaitingIndicator(Modifier.padding(horizontal = 4.dp))
+                        }
                     }
                 } else Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(chat.active.error ?: "未收到回复", color = Muted, modifier = Modifier.weight(1f, fill = false))
