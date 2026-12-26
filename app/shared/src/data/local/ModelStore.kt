@@ -16,6 +16,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.Effort
 import io.github.kineks0_0.luminaweave.domain.llm.EffortSupport
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
+import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.domain.llm.Thinking
 import io.github.kineks0_0.luminaweave.platform.decodeServiceKey
 import io.github.kineks0_0.luminaweave.platform.encodeServiceKey
@@ -24,8 +25,11 @@ internal suspend fun ModelDao.readModels(data: LibraryData) {
     for (row in models()) data.models[row.chat] = row.model
     for (row in services()) {
         val url = row.url
+        // 旧版 OpenRouter 预设仅提供判别，沿用同一服务和密钥。
+        val protocol = if (url == ServicePreset.OpenRouter.baseUrl && row.protocol == ServiceProtocol.Decisions.name)
+            ServiceProtocol.ChatCompletions else ServiceProtocol.valueOf(row.protocol)
         data.services[row.id] = ChatService(row.id, row.name, url,
-            lazy { decodeServiceKey(url, row.credential) }, row.requiresKey, protocol = ServiceProtocol.valueOf(row.protocol))
+            lazy { decodeServiceKey(url, row.credential) }, row.requiresKey, protocol = protocol)
     }
     for (row in modelSettings()) {
         val service = row.service

@@ -52,6 +52,30 @@ class ModelSelectionSheetTest {
     }
 
     @Test
+    fun openRouterOnlyRequiresOneKey() {
+        val state = AppState(false)
+        state.openServices()
+        ImageComposeScene(360, 780) { LuminaTheme(false) { ModelServicesPage(state) } }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(24) {
+                Snapshot.sendApplyNotifications()
+                scene.render(time++ * 16_666_667L).close()
+            }
+            fun nodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+            settle()
+            val search = nodes().single { SemanticsProperties.EditableText in it.config }.id
+            nodes().single { node ->
+                SemanticsActions.OnClick in node.config &&
+                    node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "OpenRouter" } == true
+            }.config[SemanticsActions.OnClick].action!!()
+            settle()
+            val fields = nodes().filter { it.id != search && SemanticsProperties.EditableText in it.config }
+            assertEquals(1, fields.size)
+            assertTrue(SemanticsProperties.Password in fields.single().config)
+        }
+    }
+
+    @Test
     fun imageProviderOpensDedicatedConnectionWithImagesEndpoint() {
         val state = AppState(false)
         state.openServices()

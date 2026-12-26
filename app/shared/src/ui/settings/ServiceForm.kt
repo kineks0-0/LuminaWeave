@@ -75,23 +75,26 @@ internal fun ServiceForm(
     Column(verticalArrangement = Arrangement.spacedBy(RowPadding)) {
         if (mode == ServiceMode.Picker) PanelTitle(if (model == null) "添加模型服务" else "编辑模型", back)
         if (showConnection) {
-            MenuSetting("接口协议", protocol.label) {
-                for (option in ServiceProtocol.entries) {
-                    if (option == ServiceProtocol.Images && !canUseImages || option.decisionOnly && !canUseDecisions) continue
-                    Option(option.label, option == protocol) { protocol = option }
+            val router = service?.preset == ServicePreset.OpenRouter && service.protocol == ServiceProtocol.ChatCompletions
+            if (!router) {
+                MenuSetting("接口协议", protocol.label) {
+                    for (option in ServiceProtocol.entries) {
+                        if (option == ServiceProtocol.Images && !canUseImages || option.decisionOnly && !canUseDecisions) continue
+                        Option(option.label, option == protocol) { protocol = option }
+                    }
                 }
+                AppTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    leadingIcon = { Glyph(provider, tint = Color.Unspecified) },
+                    label = { Text("服务名称") }, placeholder = { Text("默认使用主机名") })
+                AppTextField(address, {
+                    val trimmed = it.trim().trimEnd('/')
+                    if (canUseImages && trimmed != trimmed.withoutImagePath()) protocol = ServiceProtocol.Images
+                    address = it
+                }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("服务地址") },
+                    placeholder = { Text(if (imagesOnly) "https://api.example.com/v1/images" else "https://api.example.com/v1") }, isError = address.isNotBlank() && url == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                if (address.isNotBlank() && url == null) Text("请输入 HTTPS 地址，本机可用 HTTP", color = MaterialTheme.colorScheme.error)
             }
-            AppTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
-                leadingIcon = { Glyph(provider, tint = Color.Unspecified) },
-                label = { Text("服务名称") }, placeholder = { Text("默认使用主机名") })
-            AppTextField(address, {
-                val trimmed = it.trim().trimEnd('/')
-                if (canUseImages && trimmed != trimmed.withoutImagePath()) protocol = ServiceProtocol.Images
-                address = it
-            }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("服务地址") },
-                placeholder = { Text(if (imagesOnly) "https://api.example.com/v1/images" else "https://api.example.com/v1") }, isError = address.isNotBlank() && url == null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-            if (address.isNotBlank() && url == null) Text("请输入 HTTPS 地址，本机可用 HTTP", color = MaterialTheme.colorScheme.error)
             AppTextField(key, { key = it }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text(if (requiresKey) "API 密钥" else "API 密钥（可选）") },
                 visualTransformation = PasswordVisualTransformation(),
@@ -195,7 +198,14 @@ internal class ModelSource(
             if (models.isNotEmpty() || options.imagesOnly) options = modelOptions(models.associateBy { it.id })
             if (options.imagesOnly && options.available.isEmpty()) error = "未识别到生图模型，可手动填写 ID"
             else if (models.isEmpty()) error = "没有可用模型，可手动填写 ID"
-            else fetched = true
+            else if (target.preset == ServicePreset.OpenRouter && target.protocol in ServiceProtocol.chatProtocols) {
+                error = when {
+                    models.none { it.modalities.supportsImage() } -> "未获取到生图模型，可刷新重试"
+                    models.none { it.modalities.chat || it.modalities.decisions } -> "未获取到聊天和判别模型，可刷新重试"
+                    else -> null
+                }
+                fetched = error == null
+            } else fetched = true
         } catch (e: ChatFailure) {
             error = e.hint + "，可手动填写 ID"
         } finally {

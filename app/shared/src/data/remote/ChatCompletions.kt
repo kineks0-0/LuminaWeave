@@ -176,31 +176,49 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
 
     override suspend fun models(service: ChatService): List<ListedModel> = withContext(Dispatchers.IO) {
         val provider = DecisionProvider.entries.find { it.url == service.url && it.protocol == service.protocol }
-        if (provider != null && provider.ids.isNotEmpty()) return@withContext provider.ids.map {
+        if (provider != null) return@withContext provider.ids.map {
             ListedModel(it, output = setOf(Modality.Decisions))
         }
         try {
-            val (body, imageList) = transport().use { client ->
-                if (provider == DecisionProvider.OpenRouter) {
-                    val response = client.get("${service.url}/models") {
-                        parameter("output_modalities", "decisions")
-                        if (service.key.isNotBlank()) bearerAuth(service.key)
-                    }
-                    if (!response.status.isSuccess()) throw ChatFailure("获取判别模型失败 (${response.status.value})")
-                    return@use response.bodyAsText() to false
-                }
-                client.koogClient(service).use fetch@{ api ->
-                    if (service.protocol == ServiceProtocol.Images) {
-                        try {
-                            return@fetch api.get("images/models", String::class) to true
-                        } catch (e: KoogHttpClientException) {
-                            if (e.statusCode != 404 && e.statusCode != 405) throw e
+            val router = service.preset == ServicePreset.OpenRouter && service.protocol in ServiceProtocol.chatProtocols
+            suspend fun <T> fetch(path: String, parse: (String) -> T): T {
+                val body = transport().use { client ->
+                    if (router) {
+                        val response = client.get("${service.url}/$path") {
+                            if (path == "models") parameter("output_modalities", "text,decisions")
+                            bearerAuth(service.key)
                         }
+                        val raw = response.bodyAsText()
+                        if (!response.status.isSuccess()) throw ChatFailure("获取模型失败 (${response.status.value})")
+                        raw
+                    } else {
+                        client.koogClient(service).use { it.get(path, String::class) }
                     }
-                    api.get("models", String::class) to false
                 }
+                return parse(body)
             }
-            Json.parseToJsonElement(body).jsonObject.getValue("data").jsonArray.mapNotNull {
+            var failure: Exception? = null
+            suspend fun <T> catalog(path: String, empty: T, parse: (String) -> T): T = try {
+                fetch(path, parse)
+            } catch (e: Exception) {
+                if (!router || e is CancellationException) throw e
+                ensureActive()
+                if (failure == null) failure = e
+                empty
+            }
+            suspend fun rows(path: String) = catalog(path, JsonArray(emptyList())) {
+                Json.parseToJsonElement(it).jsonObject.getValue("data").jsonArray
+            }
+            val (data, imageList) = if (service.protocol == ServiceProtocol.Images) {
+                try {
+                    rows("images/models") to true
+                } catch (e: KoogHttpClientException) {
+                    if (e.statusCode != 404 && e.statusCode != 405) throw e
+                    rows("models") to false
+                }
+            } else rows("models") to false
+            val images = if (router) catalog("images/models", emptyMap(), ::openRouterImages) else emptyMap()
+            val listed = data.mapNotNull {
                 val row = it.jsonObject
                 val id = row["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                 fun modalities(direction: String) = row["${direction}_modalities"].modelModalities()
@@ -227,12 +245,20 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
                     val default = Effort.from((info?.get("default_level") as? JsonPrimitive)?.content) ?: preset?.default
                     EffortSupport(options.distinct(), default?.takeIf { it in options })
                 }
+                val image = images[id]
+                val output = if (router) {
+                    val supported = openRouterOutput(row, modalities("output"), service.protocol) + image?.output.orEmpty()
+                    supported.ifEmpty { return@mapNotNull null }
+                } else modalities("output")
                 ListedModel(id, capacity, support, maxInput = limit(row["max_input_tokens"]),
                     outputLimit = limit(row["max_output_tokens"]) ?: limit(provider?.get("max_completion_tokens"))
                         ?: limit(row["max_completion_tokens"]),
                     reasoning = support != null || row["reasoning"] == JsonPrimitive(true),
-                    input = modalities("input"), output = modalities("output"))
-            }.distinctBy { it.id }.sortedBy { it.id }
+                    input = image?.input ?: modalities("input"),
+                    output = output, maxReferences = image?.maxReferences)
+            }
+            if (listed.isEmpty() && images.isEmpty()) failure?.let { throw it }
+            (listed + images.values).distinctBy { it.id }.sortedBy { it.id }
         } catch (e: Exception) {
             ensureActive()
             throw e.toChatFailure(service.preset)
@@ -281,7 +307,7 @@ private class OpenAIChatClient(private val report: ((RequestTrace) -> Unit)? = n
         val native = level?.let { ReasoningEffort.entries.find { value -> value.name == it.value.uppercase() } }
         val extension = level.takeIf { native == null }
         val params = if (responses) {
-            val summary = if (level != null && level != Effort.None && onReasoning != null && service.preset == null)
+            val summary = if (level != null && level != Effort.None && onReasoning != null && service.preset != ServicePreset.DeepSeek)
                 ReasoningSummary.AUTO else null
             OpenAIResponsesParams(maxTokens = model.maxOutput, store = false,
                 reasoning = native?.let { ReasoningConfig(it, summary) },

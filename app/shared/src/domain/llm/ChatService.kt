@@ -24,22 +24,22 @@ internal enum class ServiceProtocol(val label: String, val path: String) {
 }
 
 /** 只按官方地址匹配预设。代理服务即使使用相同的模型 ID，也沿用自定义服务的参数。 */
-internal enum class ServicePreset(val baseUrl: String, val models: List<ListedModel>, val maxOutput: Int) {
+internal enum class ServicePreset(val baseUrl: String, val models: List<ListedModel> = emptyList(), val maxOutput: Int? = null) {
     DeepSeek(
         baseUrl = "https://api.deepseek.com",
         models = listOf("deepseek-flash", "deepseek-v4-pro").map { ListedModel(it, 1_048_576, EffortSupport.DeepSeek) },
         maxOutput = 393_216
-    );
+    ),
+    OpenRouter("https://openrouter.ai/api/v1");
 
     fun newService() = ChatService(Uuid.random().toString(), name, baseUrl, key = "")
 
     companion object {
-        fun forUrl(url: String?) = entries.firstOrNull { url == it.baseUrl || url == "${it.baseUrl}/v1" }
+        fun forUrl(url: String?) = entries.firstOrNull { url == it.baseUrl || it == DeepSeek && url == "${it.baseUrl}/v1" }
     }
 }
 
 internal enum class DecisionProvider(val url: String, val protocol: ServiceProtocol, vararg val ids: String) {
-    OpenRouter("https://openrouter.ai/api/v1", ServiceProtocol.Decisions),
     TypeSafe("https://api.typesafe.ai/v1", ServiceProtocol.SystemOne, "jev-latest"),
     Google("https://generativelanguage.googleapis.com/v1beta", ServiceProtocol.GeminiDecision, "gemini-decision-2", "gemini-decision-1"),
     Jina("https://api.jina.ai/v1", ServiceProtocol.JinaDecision, "jina-decision-v1");

@@ -205,7 +205,10 @@ private fun ProviderPicker(back: () -> Unit, choose: (ChatService?) -> Unit) {
     DetailPage("添加模型服务", back) {
         SearchRow("搜索服务商", query, { query = it })
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            val matches = ServicePreset.entries.filter { it.name.contains(query.trim(), ignoreCase = true) }
+            val matches = ServicePreset.entries.filter {
+                val terms = if (it == ServicePreset.OpenRouter) "OpenRouter 聊天 生图 判别" else it.name
+                terms.contains(query.trim(), ignoreCase = true)
+            }
             for (preset in matches) SettingsLink(preset.name, icon = serviceIcon(preset.name, preset.baseUrl)) {
                 choose(preset.newService())
             }

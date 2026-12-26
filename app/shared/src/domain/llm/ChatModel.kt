@@ -11,7 +11,8 @@ internal enum class Modality(val label: String) {
 
 internal data class Modalities(
     val input: Set<Modality> = setOf(Modality.Text),
-    val output: Set<Modality> = setOf(Modality.Text)
+    val output: Set<Modality> = setOf(Modality.Text),
+    val maxReferences: Int? = null
 ) {
     val chat get() = Modality.Text in input && Modality.Text in output
     val decisions get() = Modality.Text in input && Modality.Decisions in output
@@ -24,13 +25,15 @@ internal data class Modalities(
     }
     val label get() = input.joinToString("、") { it.label } + " → " + output.joinToString("、") { it.label }
 
-    fun encode() = listOf(input, output).joinToString(">") { set -> set.joinToString(",") { it.name.lowercase() } }
+    fun encode() = listOf(input, output).joinToString(">") { set -> set.joinToString(",") { it.name.lowercase() } } +
+        (maxReferences?.let { ">$it" } ?: "")
 
     companion object {
         fun decode(value: String?): Modalities {
             if (value == null) return Modalities()
-            val (input, output) = value.split('>')
-            return Modalities(requireNotNull(Modality.parse(input.split(','))), requireNotNull(Modality.parse(output.split(','))))
+            val parts = value.split('>')
+            return Modalities(requireNotNull(Modality.parse(parts[0].split(','))),
+                requireNotNull(Modality.parse(parts[1].split(','))), parts.getOrNull(2)?.toIntOrNull())
         }
     }
 }
@@ -43,9 +46,10 @@ internal data class ListedModel(
     val outputLimit: Int? = null,
     val reasoning: Boolean = false,
     val input: Set<Modality>? = null,
-    val output: Set<Modality>? = null
+    val output: Set<Modality>? = null,
+    val maxReferences: Int? = null
 ) {
-    val modalities get() = Modalities(input ?: setOf(Modality.Text), output ?: setOf(Modality.Text))
+    val modalities get() = Modalities(input ?: setOf(Modality.Text), output ?: setOf(Modality.Text), maxReferences)
     fun initialThinking() = Thinking(effort, enabled = reasoning || effort != null)
 
     fun withDefaults(other: ListedModel?) = if (other == null) this else copy(
@@ -55,7 +59,8 @@ internal data class ListedModel(
         outputLimit = outputLimit ?: other.outputLimit,
         reasoning = reasoning || other.reasoning,
         input = input ?: other.input,
-        output = output ?: other.output
+        output = output ?: other.output,
+        maxReferences = maxReferences ?: other.maxReferences
     )
 }
 

@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.data.remote
 
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
+import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
 import io.github.kineks0_0.luminaweave.platform.portraitPng
 import io.github.kineks0_0.luminaweave.platform.isReadableImage
@@ -25,7 +26,8 @@ internal object ImageApi : ImageClient {
     override suspend fun generate(endpoint: ImageEndpoint, prompt: String, images: List<ByteArray>) =
         withContext(Dispatchers.IO) {
             val (service, model) = endpoint
-            val path = if (images.isEmpty()) "generations" else "edits"
+            val router = service.preset == ServicePreset.OpenRouter
+            val path = if (images.isEmpty() || router) "generations" else "edits"
             var stage = "生图请求"
             var status: Int? = null
             try {
@@ -38,6 +40,12 @@ internal object ImageApi : ImageClient {
                         if (images.isEmpty()) {
                             contentType(ContentType.Application.Json)
                             setBody(buildJsonObject { put("model", model); put("prompt", prompt) }.toString())
+                        } else if (router) {
+                            contentType(ContentType.Application.Json)
+                            stage = "处理参考图"
+                            val references = images.map { portraitPng(it, "") }
+                            setBody(openRouterImageRequest(model, prompt, references))
+                            stage = "生图请求"
                         } else {
                             setBody(MultiPartFormDataContent(formData {
                                 append("model", model)

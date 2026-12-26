@@ -8,6 +8,7 @@ import io.github.kineks0_0.luminaweave.domain.library.demoModel
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
+import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.resources.*
 import io.github.kineks0_0.luminaweave.ui.components.icon
@@ -98,7 +99,7 @@ class ModelServicesTest {
         assertEquals(Res.drawable.brand_openai, modelIcon("gpt-4.1", gateway.icon))
         assertEquals(gateway.icon, modelIcon("private-model", gateway.icon))
         assertEquals(Res.drawable.brand_deepseek, serviceIcon("个人账户", "https://api.deepseek.com/v1"))
-        assertNull(gateway.preset)
+        assertEquals(ServicePreset.OpenRouter, gateway.preset)
     }
 
     @Test
