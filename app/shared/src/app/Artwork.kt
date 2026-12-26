@@ -20,6 +20,8 @@ internal const val MaxImageBatch = 8
 internal const val MaxReplyImages = 16
 internal const val DefaultArtPrompt = "根据剧情选取最有表现力的画面，保持角色外貌、服装和场景一致。描述人物动作、环境、光线和构图。"
 
+internal fun String.withArtStyle(style: String) = if (style.isBlank()) this else "$this\n画风：${style.trim()}"
+
 internal fun Conversation.illustrationTarget(): ChatMessage? {
     if (generatingBranch === active) return null
     return messages.lastOrNull { !it.fromUser && !it.interrupted && !it.hiddenFromPrompt && StoppedReply !in it.extensions }
@@ -30,7 +32,7 @@ internal data class ArtGroup(
     override val tag: Boolean = false, override val interval: Int = 0,
     override val judge: Boolean = false, override val all: Boolean = false,
     val snapshot: Boolean = true, val preset: String = "", val text: String = "", override val enabled: Boolean = true,
-    val ratio: ImageRatio = ImageRatio.Auto
+    val ratio: ImageRatio = ImageRatio.Auto, val style: String = ""
 ) : IllustrationPlugin.Rule {
     fun entry(library: LibraryData): PromptText? = library.presets.find { it.id == preset }
         ?.let { library.settingsFor(it).texts.find { item -> item.id == text } }
@@ -42,13 +44,14 @@ internal data class ArtGroup(
         put("judge", judge); put("all", all); put("snapshot", snapshot)
         put("preset", preset); put("text", text); put("enabled", enabled)
         put("ratio", ratio.name)
+        if (style.isNotBlank()) put("style", style)
     }
 
     companion object {
         fun read(row: JsonObject) = with(row) {
             ArtGroup(string("name"), string("count").toInt(), flag("tag"), string("interval").toInt(),
                 flag("judge"), flag("all"), !containsKey("snapshot") || flag("snapshot"), string("preset"), string("text"),
-                flag("enabled"), ImageRatio.read(string("ratio")))
+                flag("enabled"), ImageRatio.read(string("ratio")), string("style"))
         }
     }
 }
@@ -71,8 +74,9 @@ internal data class Illustration(
     val id: String = "chat:$chat:art:${artId()}", val image: String = "", val error: String = "",
     val detail: String = "", val plugin: String = "",
     val inputs: List<LibraryImage> = emptyList(), val inputCount: Int = 0, val hasBase: Boolean = false,
-    val ratio: ImageRatio = ImageRatio.Auto
+    val ratio: ImageRatio = ImageRatio.Auto, val style: String = ""
 ) {
+    val drawingPrompt get() = prompt.withArtStyle(style)
     val base get() = if (hasBase) inputs.firstOrNull() else null
     val references get() = if (hasBase) inputs.drop(1) else inputs
     fun missingInputs(base: LibraryImage?, refs: List<LibraryImage>) =
@@ -84,6 +88,7 @@ internal data class Illustration(
         put("inputCount", inputCount); put("hasBase", hasBase)
         put("error", error); put("detail", detail); put("plugin", plugin)
         put("ratio", ratio.name)
+        if (style.isNotBlank()) put("style", style)
     }.toString())
 
     companion object {
@@ -92,7 +97,7 @@ internal data class Illustration(
             Illustration(row.owner.toInt(), string("message").toInt(), string("revision").toInt(), string("prompt"),
                 string("group"), row.id, row.image, error, string("detail"), string("plugin"),
                 inputCount = string("inputCount").toIntOrNull() ?: 0, hasBase = flag("hasBase"),
-                ratio = ImageRatio.read(string("ratio")))
+                ratio = ImageRatio.read(string("ratio")), style = string("style"))
         }
     }
 }

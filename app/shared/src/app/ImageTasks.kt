@@ -10,6 +10,7 @@ import io.github.kineks0_0.luminaweave.domain.library.*
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
+import io.github.kineks0_0.luminaweave.platform.portraitPng
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -35,6 +36,23 @@ internal class ImageTasks(
     fun enabled() = state.plugins.installed.any { it.id == ArtPluginId && it.enabled }
     fun automatic(chat: Conversation) = state.plugins.installed.any {
         it.id == ArtPluginId && state.plugins.active(it, chat)
+    }
+
+    fun canReadStyle(model: ChatModel) = model.modalities.chat && Modality.Image in model.modalities.input &&
+        state.library.services[model.serviceId]?.protocol in ServiceProtocol.chatProtocols
+
+    suspend fun readStyle(model: ChatModel, images: List<LibraryImage>): String {
+        check(canReadStyle(model)) { "请选择支持图片输入的聊天模型" }
+        val service = state.library.services.getValue(model.serviceId)
+        check(!service.needsKey) { "请在模型服务中填写识图模型的密钥" }
+        check(images.isNotEmpty()) { "请选择画风参考图" }
+        val pictures = withContext(Dispatchers.IO) {
+            images.map { portraitPng(checkNotNull(it.read()) { "无法读取参考图，请重新选择" }, "") }
+        }
+        check(images.all { art.available(it, state.library) }) { "角色图片已更改，请重新选择" }
+        val instruction = "提取参考图的共同画风，描述绘画媒介、线条、笔触、配色、光影与材质。" +
+            "只输出一段可直接加入绘图提示词的中文画风描述，不描述具体人物、物体、场景或剧情，忽略图中文字。"
+        return client.forTask("提取画风").describeImages(service, model, instruction, pictures)
     }
 
     private inner class Target {
@@ -113,7 +131,7 @@ internal class ImageTasks(
         val task = art.update(item.copy(error = "", image = "", inputs = refs, inputCount = refs.size))
         launch(task.id) {
             val result = try {
-                val bytes = this@enqueue.generate(task.prompt, refs, task.ratio)
+                val bytes = this@enqueue.generate(task.drawingPrompt, refs, task.ratio)
                 currentCoroutineContext().ensureActive()
                 art.update(task.copy(inputs = emptyList(), inputCount = 0, hasBase = false), bytes)
             } catch (e: CancellationException) {
@@ -170,10 +188,11 @@ internal class ImageTasks(
                 }
                 if (!active() || !plugin.allows(GenerateImage)) return@launch
                 fun create(prompt: String, name: String, selected: List<LibraryImage>, detail: String = "",
-                    task: String = artId(), hasBase: Boolean = false, ratio: ImageRatio = ImageRatio.Auto) {
+                    task: String = artId(), hasBase: Boolean = false, ratio: ImageRatio = ImageRatio.Auto, style: String = "") {
                     check(prompt.isNotBlank()) { "绘画提示词为空" }
                     target.enqueue(Illustration(chat.id, message.id, message.contentRevision, prompt, name,
-                        "chat:${chat.id}:art:$task", detail = detail, plugin = plugin.id, hasBase = hasBase, ratio = ratio), selected, plugin)
+                        "chat:${chat.id}:art:$task", detail = detail, plugin = plugin.id, hasBase = hasBase,
+                        ratio = ratio, style = style), selected, plugin)
                 }
                 if (plugin.id != ArtPluginId) {
                     check(requests.requests.size <= minOf(remaining, MaxImageBatch)) { "超出插图数量限制" }
@@ -191,7 +210,9 @@ internal class ImageTasks(
                     try {
                         check(group.count in 1..MaxImageBatch) { "每组最多生成 $MaxImageBatch 张图" }
                         check(group.count <= remaining) { "每次回复最多生成 $MaxReplyImages 张图" }
-                        target.endpoint(refs.size)
+                        val inputs = if (group.style.isNotBlank() && state.library.imageModel?.modalities?.edit == false)
+                            emptyList() else refs
+                        target.endpoint(inputs.size)
                         val instruction = checkNotNull(instructions[index]) { "请重新选择绘画提示词" }
                         val current = checkNotNull(model) { "请配置聊天模型" }
                         val provider = checkNotNull(service) { "请配置聊天服务" }
@@ -211,10 +232,10 @@ internal class ImageTasks(
                         }
                         val (prompts, detail) = compose(group, judge && !separate, instruction, text, role, current, provider, original)
                         if (!active()) return@launch
-                        target.endpoint(refs.size)
+                        target.endpoint(inputs.size)
                         check(prompts.size <= minOf(group.count, remaining)) { "超出插图数量限制" }
                         remaining -= prompts.size
-                        for (prompt in prompts) create(prompt, group.name, refs, detail, ratio = group.ratio)
+                        for (prompt in prompts) create(prompt, group.name, inputs, detail, ratio = group.ratio, style = group.style)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

@@ -99,24 +99,18 @@ internal fun ImageServiceLink(state: AppState, withImages: Boolean? = null) {
     val current = library.imageModel
     var show by remember { mutableStateOf(false) }
     SettingsLink("生图模型", library.modelLabel(current?.id) ?: "尚未配置") { show = true }
-    if (withImages == true && current != null && !current.modalities.edit) {
-        Text("当前模型不支持图片输入，请更换模型或移除图片", color = MaterialTheme.colorScheme.error)
-    } else if (withImages == false && current != null && !current.modalities.draw) {
+    if (withImages == false && current != null && !current.modalities.draw) {
         Text("当前模型仅支持编辑，请添加图片或更换模型", color = MaterialTheme.colorScheme.error)
     }
     if (!show) return
-    ArtSheet(if (withImages == true) "选择图生图模型" else "选择生图模型", { show = false }) {
-        val eligible: (ChatModel) -> Boolean = { it.modalities.supportsImage(withImages) }
+    ArtSheet("选择生图模型", { show = false }) {
+        val eligible: (ChatModel) -> Boolean = { it.modalities.supportsImage() }
         ConfiguredModels(library, current?.id, accepts = eligible) { _, model ->
             state.selectImageModel(model.id)
             show = false
         }
         if (library.configs.values.none(eligible)) {
-            Text(when (withImages) {
-                true -> "需要支持图片编辑的模型"
-                false -> "需要支持文生图的模型"
-                null -> "需要支持图片输出的模型"
-            }, style = NoteTextStyle)
+            Text("需要支持图片输出的模型", style = NoteTextStyle)
         }
         SettingsLink("模型服务") {
             show = false
@@ -244,6 +238,12 @@ internal fun ArtGroups(state: AppState, plugin: PluginPackage, session: Boolean)
         CountField(group.count, "生成数量") { group = group.copy(count = it) }
         RatioSetting(group.ratio) { group = group.copy(ratio = it) }
         ArtPromptPicker(state, group) { group = it }
+        if (state.library.imageModel?.modalities?.edit == false || group.style.isNotBlank()) {
+            val role = chat?.role
+            StyleSetting(state, group.style, emptyList(), role?.let { art.refs(it.id).available(it) }.orEmpty()) {
+                group = group.copy(style = it)
+            }
+        }
         SwitchRow("复用主组合快照", group.snapshot) { group = group.copy(snapshot = it) }
         val valid = group.name.isNotBlank() && group.count in 1..MaxImageBatch && (!byFloor || group.interval > 0) &&
             (!group.enabled || ((byFloor || group.tag || group.judge) && group.instruction(state.library) != null))

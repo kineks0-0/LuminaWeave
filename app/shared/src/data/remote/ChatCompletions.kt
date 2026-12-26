@@ -49,6 +49,7 @@ import kotlinx.io.IOException
 import kotlinx.serialization.json.*
 import okhttp3.Call
 import okhttp3.EventListener
+import kotlin.io.encoding.Base64
 import kotlin.reflect.KClass
 
 private class StreamingClient(
@@ -308,6 +309,55 @@ internal class OpenAIChatClient(
                 api.post(service.protocol.path, body, JsonObject::class, String::class)
             }
         }
+
+    override suspend fun describeImages(
+        service: ChatService, model: ChatModel, instruction: String, images: List<ByteArray>
+    ): String = withContext(Dispatchers.IO) {
+        val responses = service.protocol == ServiceProtocol.Responses
+        fun body(url: (Int) -> String) = buildJsonObject {
+            modelOptions(service, model, stream = false)
+            putJsonArray(if (responses) "input" else "messages") {
+                addJsonObject {
+                    put("role", "user")
+                    putJsonArray("content") {
+                        addJsonObject {
+                            put("type", if (responses) "input_text" else "text")
+                            put("text", instruction)
+                        }
+                        for (i in images.indices) addJsonObject {
+                            put("type", if (responses) "input_image" else "image_url")
+                            if (responses) put("image_url", url(i))
+                            else putJsonObject("image_url") { put("url", url(i)) }
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            modelRequest(log(), service, model.modelId, purpose, report = report) { diagnostics ->
+                diagnostics?.inputImages?.addAll(images)
+                diagnostics?.imageRequest(service.protocol.path, body { "image$it.png" }.toString())
+                val payload = body { "data:image/png;base64," + Base64.encode(images[it]) }
+                val result = Json.parseToJsonElement(post(service, payload, diagnostics)).jsonObject
+                val text = if (responses) {
+                    if (result["status"] != JsonPrimitive("completed")) throw ChatFailure("识图回复不完整")
+                    result.getValue("output").jsonArray.map { it.jsonObject }
+                        .filter { it["type"] == JsonPrimitive("message") }.flatMap { it.getValue("content").jsonArray }
+                        .map { it.jsonObject }.filter { it["type"] == JsonPrimitive("output_text") }
+                        .joinToString("") { it.getValue("text").jsonPrimitive.content }
+                } else {
+                    val choice = result.getValue("choices").jsonArray.first().jsonObject
+                    if (choice["finish_reason"] != JsonPrimitive("stop")) throw ChatFailure("识图回复不完整")
+                    choice.getValue("message").jsonObject["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                }
+                text.substringAfterLast("</think>").trim().ifBlank { throw ChatFailure("识图模型未返回正文") }
+                    .also { diagnostics?.reply?.append(it) }
+            }
+        } catch (e: Exception) {
+            ensureActive()
+            throw e.toChatFailure(service.preset)
+        }
+    }
 
     override suspend fun agent(service: ChatService, model: ChatModel, request: AgentRequest): List<AgentCall> =
         withContext(Dispatchers.IO) {

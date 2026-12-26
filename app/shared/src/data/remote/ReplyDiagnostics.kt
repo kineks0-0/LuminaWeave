@@ -36,7 +36,8 @@ internal class ReplyDiagnostics(protocol: ServiceProtocol, model: String, effort
         values["endpoint"] = "${call.method} ${call.url.encodedPath}"
         if (call.method == "GET") request.writeUtf8("GET ${call.url.encodedPath}" +
             (call.url.encodedQuery?.let { "?$it" } ?: ""))
-        call.body?.takeUnless { it.isOneShot() }?.writeTo(request)
+        // 带图请求已经写入图片占位符，避免再记录整份 Base64。
+        if (inputImages.isEmpty()) call.body?.takeUnless { it.isOneShot() }?.writeTo(request)
         val result = chain.proceed(call)
         values["status"] = result.code.toString()
         val body = result.body

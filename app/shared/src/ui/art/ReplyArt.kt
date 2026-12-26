@@ -91,7 +91,7 @@ internal fun ReplyArt(chat: Conversation, message: ChatMessage) {
                 modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
             IllustrationFit(state)
             if (item.detail.isNotEmpty()) Text(item.detail, style = NoteTextStyle)
-            Text(item.prompt, style = SectionTextStyle)
+            Text(item.drawingPrompt, style = SectionTextStyle)
             FlowRow {
                 TextButton({ scope.launch {
                     val bytes = image.read()

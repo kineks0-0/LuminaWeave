@@ -14,10 +14,14 @@ import coil3.PlatformContext
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.Illustration
 import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
+import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.display.AppearanceSettings
-import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
+import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
+import io.github.kineks0_0.luminaweave.domain.library.item
+import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.plugin.asPackage
+import io.github.kineks0_0.luminaweave.platform.portraitPng
 import io.github.kineks0_0.luminaweave.plugins.IllustrationPlugin
 import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPluginsPanel
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
@@ -29,6 +33,63 @@ import kotlinx.coroutines.*
 import kotlin.test.*
 
 class IllustrationPanelTest {
+    @Test
+    fun textOnlyEditorExtractsStyleOnDemandAndKeepsTheScene() = runBlocking {
+        var requests = 0
+        val client = object : ChatClient by ChatCompletions {
+            override suspend fun describeImages(
+                service: ChatService, model: ChatModel, instruction: String, images: List<ByteArray>
+            ): String {
+                requests++
+                assertEquals("vision", model.id)
+                assertEquals(1, images.size)
+                return "淡彩水墨"
+            }
+        }
+        val state = AppState(false, client = client)
+        val service = ChatService("local", "本地", "http://localhost", "")
+        val vision = ChatModel("vision", service.id, "vision", 8192, 512,
+            modalities = Modalities(input = setOf(Modality.Text, Modality.Image)))
+        val draw = vision.copy(id = "draw", modelId = "draw", modalities = Modalities(output = setOf(Modality.Image)))
+        state.configureModel(vision.item("识图"), service, vision)
+        state.configureModel(draw.item("绘画"), service, draw)
+        val message = ChatMessage(1, 0, false, "海边的灯塔")
+        val refs = listOf(LibraryImage.Bytes(portraitPng(null, "海")))
+        val loader = libraryImageLoader(PlatformContext.INSTANCE)
+        ImageComposeScene(320, 720) {
+            CompositionLocalProvider(LocalLibraryImages provides loader) {
+                LuminaTheme(true, AppearanceSettings(seed = 0xff236b58.toInt())) {
+                    ArtEditor(state, state.current.role, "生成插图", refs, message, close = {})
+                }
+            }
+        }.use { scene ->
+            var frame = 0L
+            fun settle() = repeat(32) { scene.render(frame++ * 16_666_667L).close() }
+            fun nodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+            fun click(text: String) {
+                val node = nodes().single { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == text } == true }
+                assertFalse(SemanticsProperties.Disabled in node.config)
+                node.config[SemanticsActions.OnClick].action!!.invoke()
+                settle()
+            }
+            settle()
+            click("从图片提取")
+            assertEquals(0, requests)
+            click("提取画风")
+            withTimeout(5000) {
+                while (nodes().none { it.config.getOrNull(SemanticsProperties.EditableText)?.text == "淡彩水墨" }) {
+                    delay(10)
+                    settle()
+                }
+            }
+            click("使用画风")
+            assertEquals(1, requests)
+            assertTrue(nodes().any { it.config.getOrNull(SemanticsProperties.EditableText)?.text == message.text })
+            assertTrue(nodes().any { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == "淡彩水墨" } == true })
+        }
+        loader.shutdown()
+    }
+
     @Test
     fun fitUsesOriginalProportionsUnlessADisplayRatioIsSelected() = runBlocking {
         val state = AppState(false)

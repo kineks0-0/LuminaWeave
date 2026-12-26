@@ -7,6 +7,9 @@ import kotlin.io.encoding.Base64
 import io.github.kineks0_0.luminaweave.platform.portraitPng
 import io.github.kineks0_0.luminaweave.app.plugins.*
 import io.github.kineks0_0.luminaweave.data.local.readBuiltInPlugins
+import io.github.kineks0_0.luminaweave.data.local.CharacterExport
+import io.github.kineks0_0.luminaweave.data.remote.OpenAIChatClient
+import io.github.kineks0_0.luminaweave.data.remote.ImageApi
 import io.github.kineks0_0.luminaweave.data.remote.ImageClient
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.character.ArtReferences
@@ -217,6 +220,61 @@ class ArtIntegrationTest {
     }
 
     @Test
+    fun styleExtractionUsesOnlyPicturesAndSendsOnlyTextToTheDrawingService() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val requests = java.util.concurrent.CopyOnWriteArrayList<Pair<String, JsonObject>>()
+        val png = portraitPng(null, "画")
+        server.createContext("/") { request ->
+            val path = request.requestURI.path
+            requests.add(path to Json.parseToJsonElement(request.requestBody.readBytes().decodeToString()).jsonObject)
+            val body = when (path) {
+                "/v1/chat/completions" -> """{"choices":[{"finish_reason":"stop","message":{"content":"<think>分析</think>水彩"}}]}"""
+                "/v1/responses" -> """{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"水彩"}]}]}"""
+                else -> """{"data":[{"b64_json":"${Base64.encode(png)}"}]}"""
+            }.encodeToByteArray()
+            request.responseHeaders.add("Content-Type", "application/json")
+            request.sendResponseHeaders(200, body.size.toLong())
+            request.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val state = sampleState()
+            val url = "http://127.0.0.1:${server.address.port}/v1"
+            state.addImageService(url)
+            val log = RequestLog()
+            val jobs = ImageTasks(state, this, OpenAIChatClient(log = { log }), {}, ImageApi)
+            val card = LibraryImage.Bytes(CharacterExport(Role("card", "角色资料")).png())
+            val vision = model.copy(modalities = Modalities(input = setOf(Modality.Text, Modality.Image)))
+            assertFailsWith<IllegalStateException> { jobs.readStyle(model, listOf(card)) }
+            for (protocol in ServiceProtocol.chatProtocols) {
+                state.library.services[vision.serviceId] = ChatService(vision.serviceId, "识图", url, "", protocol = protocol)
+                val style = jobs.readStyle(vision, listOf(card, LibraryImage.Bytes(png)))
+                assertEquals("水彩", style)
+                val (path, payload) = requests.last()
+                assertEquals("/v1/${protocol.path}", path)
+                val responses = protocol == ServiceProtocol.Responses
+                val message = payload.getValue(if (responses) "input" else "messages").jsonArray.single().jsonObject
+                val parts = message.getValue("content").jsonArray
+                assertEquals(3, parts.size)
+                assertContains(parts.first().jsonObject.string("text"), "画风")
+                val image = parts[1].jsonObject.getValue("image_url")
+                val data = if (responses) image.jsonPrimitive.content else image.jsonObject.string("url")
+                assertTrue(data.startsWith("data:image/png;base64,"))
+                assertFalse("tEXtchara" in Base64.decode(data.substringAfter(',')).decodeToString())
+                val trace = assertNotNull(log.records.value.first().trace)
+                assertFalse("base64" in trace.request)
+                assertEquals(2, trace.inputs.size)
+                jobs.submit(Illustration(1, 2, 0, "灯塔", style = style), emptyList())
+                withTimeout(5000) { while (jobs.busy) delay(10) }
+                assertEquals("/v1/images/generations", requests.last().first)
+                assertEquals(setOf("model", "prompt"), requests.last().second.keys)
+                assertEquals("灯塔\n画风：水彩", requests.last().second.string("prompt"))
+            }
+            assertEquals(4, requests.size)
+        } finally { server.stop(0) }
+    }
+
+    @Test
     fun manualBatchUsesPreparedPromptsAndRetryReusesOne() = runBlocking {
         val state = sampleState()
         state.addImageService("http://localhost")
@@ -226,13 +284,16 @@ class ArtIntegrationTest {
             if (sent.size == 1) error("请求失败")
             byteArrayOf(1)
         })
-        val item = Illustration(1, 2, 0, "原文")
+        val item = Illustration(1, 2, 0, "原文", style = "水彩")
         jobs.submit(item, emptyList(), count = 2) { listOf("远景", "近景") to "" }
         withTimeout(5000) { while (jobs.busy) yield() }
         val failed = state.art.list(1, 2).single { it.error.isNotEmpty() }
-        jobs.submit(failed, emptyList())
+        val restored = Illustration.read(failed.record())
+        assertEquals("远景\n画风：水彩", restored.drawingPrompt)
+        assertEquals("远景", restored.copy(style = "").drawingPrompt)
+        jobs.submit(restored.copy(style = "油画"), emptyList())
         withTimeout(5000) { while (jobs.busy) yield() }
-        assertEquals(listOf("远景", "近景", "远景"), sent)
+        assertEquals(listOf("远景\n画风：水彩", "近景\n画风：水彩", "远景\n画风：油画"), sent)
         assertEquals(2, state.art.list(1, 2).size)
     }
 
@@ -327,9 +388,12 @@ class ArtIntegrationTest {
                 state.configureModel(model.item("test"), service, model)
                 val art = state.art
                 state.addImageService("http://localhost")
-                art.setRules(listOf(ArtGroup("A", interval = 1), ArtGroup("B", judge = true, ratio = ImageRatio.Tall)))
+                art.setRefs(chat.role.id, ArtReferences(listOf(LibraryImage.Bytes(byteArrayOf(1)))))
+                art.setRules(listOf(ArtGroup("A", interval = 1, style = "油画"),
+                    ArtGroup("B", judge = true, ratio = ImageRatio.Tall, style = "水彩")))
                 val ratios = mutableListOf<ImageRatio>()
-                val jobs = ImageTasks(state, this, client, {}, ImageClient { endpoint, _, _ ->
+                val jobs = ImageTasks(state, this, client, {}, ImageClient { endpoint, _, refs ->
+                    assertTrue(refs.isEmpty())
                     ratios.add(endpoint.ratio)
                     byteArrayOf(1)
                 })
@@ -338,6 +402,7 @@ class ArtIntegrationTest {
                 assertTrue(jobs.errors.isEmpty(), jobs.errors.toString())
                 val saved = art.list(chat.id, msg.id)
                 assertEquals(listOf("A", "B"), saved.map { it.group })
+                assertEquals(listOf("画面\n画风：油画", "画面\n画风：水彩"), saved.map { it.drawingPrompt })
                 assertEquals(listOf(ImageRatio.Auto, ImageRatio.Tall), ratios)
                 assertEquals(msg.text, chat.messages.last().text)
                 assertNull(chat.lastRequest)
@@ -355,6 +420,7 @@ class ArtIntegrationTest {
                 assertContentEquals(byteArrayOf(1), state.art.wallpaper(chat, true)?.picture?.read())
                 assertEquals(2, state.art.groups.size)
                 assertEquals(ImageRatio.Tall, state.art.groups.last().ratio)
+                assertEquals("水彩", state.art.groups.last().style)
                 assertTrue(!state.imageTasks.busy)
             }
         }

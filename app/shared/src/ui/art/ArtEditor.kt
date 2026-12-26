@@ -27,11 +27,13 @@ import io.github.kineks0_0.luminaweave.data.remote.ImageFailure
 import io.github.kineks0_0.luminaweave.domain.character.*
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
+import io.github.kineks0_0.luminaweave.domain.library.TaskModel
 import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
 import io.github.kineks0_0.luminaweave.platform.cropAvatar
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.chat.components.ReasoningLabel
 import io.github.kineks0_0.luminaweave.ui.settings.ChatSample
+import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import org.jetbrains.compose.resources.DrawableResource
 import kotlinx.coroutines.CancellationException
@@ -98,6 +100,68 @@ private fun Pictures(pictures: List<LibraryImage>, available: List<LibraryImage>
     }
 }
 
+// 输入框先滚动，外层只接住到达边界后剩下的手势。
+@Composable
+private fun Modifier.promptScroll() = scrollable(rememberScrollableState { it }, Orientation.Vertical)
+
+@Composable
+internal fun StyleSetting(
+    state: AppState, style: String, initial: List<LibraryImage>, available: List<LibraryImage>, change: (String) -> Unit
+) {
+    var show by remember { mutableStateOf(false) }
+    SettingsLink("画风描述", style.ifBlank { "从图片提取" }) { show = true }
+    if (!show) return
+    val library = state.library
+    val models = library.configs.values.filter(state.imageTasks::canReadStyle)
+    var modelId by remember {
+        val preferred = listOf(state.illustrationSettings.get("styleModel"), library.models[TaskModel.Art.slot],
+            library.models[TaskModel.Fast.slot], library.models[state.currentOrNull?.id ?: 0], library.defaultModel)
+        mutableStateOf(preferred.firstOrNull { id -> models.any { it.id == id } } ?: models.singleOrNull()?.id)
+    }
+    val model = models.find { it.id == modelId }
+    var refs by remember { mutableStateOf(initial) }
+    var text by remember { mutableStateOf(style) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    ArtSheet("画风描述", { show = false }, generation = true) {
+        if (models.isEmpty()) {
+            Text("请在模型服务中配置支持图片输入的聊天模型", style = NoteTextStyle)
+        } else if (!busy) {
+            MenuSetting("识图模型", library.modelLabel(model?.id) ?: "请选择") {
+                for (option in models) Option(library.modelLabel(option.id) ?: option.modelId, option == model) {
+                    modelId = option.id
+                }
+            }
+            Pictures(refs, available.filterNot { it in refs }) { refs = it }
+        }
+        if (models.isNotEmpty()) OutlinedButton({
+            if (model != null) {
+                busy = true
+                error = null
+                scope.launch {
+                    try {
+                        text = state.imageTasks.readStyle(model, refs)
+                        state.illustrationSettings.put("styleModel", model.id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e.artHint()
+                    } finally { busy = false }
+                }
+            }
+        }, enabled = !busy && model != null && refs.isNotEmpty()) {
+            Text(if (busy) "提取中…" else "提取画风")
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        AppTextField(text, { text = it }, Modifier.fillMaxWidth().promptScroll(), label = { Text("画风描述") },
+            readOnly = busy, minLines = 3, maxLines = 6)
+        PrimaryButton({ change(text.trim()); show = false }, Modifier.fillMaxWidth(), enabled = !busy) {
+            Text(if (text.isBlank() && style.isNotBlank()) "清除画风" else "使用画风")
+        }
+    }
+}
+
 @Composable
 internal fun CharacterArt(state: AppState, draft: CharacterDraft) {
     val role = draft.role
@@ -150,6 +214,7 @@ internal fun ArtEditor(
             else ImageRatio.read(state.illustrationSettings.get("ratio")))
     }
     var rule by remember { mutableStateOf(ArtGroup()) }
+    var style by remember { mutableStateOf(original?.style.orEmpty()) }
     var preview by remember { mutableStateOf<LibraryImage.Bytes?>(null) }
     var offset by remember { mutableFloatStateOf(.5f) }
     var progress by remember { mutableStateOf<String?>(null) }
@@ -196,8 +261,11 @@ internal fun ArtEditor(
                 } }, enabled = !busy) { Text(if (avatar) "使用头像" else "使用图片") }
             }
         } else {
-            val withImages = base != null || refs.isNotEmpty()
             val model = state.library.imageModel
+            val textOnly = model?.modalities?.edit == false
+            val inputBase = base.takeUnless { textOnly }
+            val inputRefs = if (textOnly) emptyList() else refs
+            val withImages = inputBase != null || inputRefs.isNotEmpty()
             ImageServiceLink(state, withImages)
             RatioSetting(ratio) { ratio = it }
             ArtPromptPicker(state, rule) { selected -> rule = selected; direct = false }
@@ -214,39 +282,43 @@ internal fun ArtEditor(
                     }
                 }
             }
-            // 输入框先滚动，外层只接住到达边界后剩下的手势。
             AppTextField(prompt, { prompt = it; direct = true },
-                Modifier.fillMaxWidth().scrollable(rememberScrollableState { it }, Orientation.Vertical)
-                    .semantics { contentDescription = promptLabel },
+                Modifier.fillMaxWidth().promptScroll().semantics { contentDescription = promptLabel },
                 readOnly = busy, minLines = 3, maxLines = 6)
-            PictureSources("底图", choose, rolePictures.isNotEmpty()) { chooseBase = true }
-            base?.let {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Picture(it, Modifier.size(64.dp).clip(RoundedCornerShape(PanelRadius)), fill = true)
-                    TextButton({ base = null }) { Text("移除底图") }
-                }
+            if (textOnly || style.isNotBlank()) {
+                StyleSetting(state, style, listOfNotNull(base) + refs, rolePictures) { style = it }
             }
-            HorizontalDivider(color = Soft)
-            Pictures(refs, rolePictures.filter { it !== base && it !in refs }) { refs = it }
-            val missing = retry?.missingInputs(base, refs) == true
+            if (!textOnly) {
+                PictureSources("底图", choose, rolePictures.isNotEmpty()) { chooseBase = true }
+                base?.let {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Picture(it, Modifier.size(64.dp).clip(RoundedCornerShape(PanelRadius)), fill = true)
+                        TextButton({ base = null }) { Text("移除底图") }
+                    }
+                }
+                HorizontalDivider(color = Soft)
+                Pictures(refs, rolePictures.filter { it !== base && it !in refs }) { refs = it }
+            }
+            val missing = !textOnly && retry?.missingInputs(base, refs) == true
             if (missing) Text("请重新选择原任务的底图或参考图", color = MaterialTheme.colorScheme.error)
             if (message != null && original == null) CountField(count, "生成数量") { count = it }
             PrimaryButton({
                 if (chat != null && message != null) run {
                     if (original == null) state.illustrationSettings.put("ratio", ratio.name)
-                    val item = retry?.copy(prompt = prompt, ratio = ratio)
-                        ?: Illustration(chat.id, message.id, message.contentRevision, prompt, ratio = ratio)
+                    val previous = if (textOnly) retry?.copy(hasBase = false, inputCount = 0) else retry
+                    val item = previous?.copy(prompt = prompt, ratio = ratio, style = style)
+                        ?: Illustration(chat.id, message.id, message.contentRevision, prompt, ratio = ratio, style = style)
                     val group = rule.copy(count = count)
-                    if (direct) state.imageTasks.submit(item, refs, base, count)
-                    else state.imageTasks.submit(item, refs, base, count) {
+                    if (direct) state.imageTasks.submit(item, inputRefs, inputBase, count)
+                    else state.imageTasks.submit(item, inputRefs, inputBase, count) {
                         state.imageTasks.composeForChat(chat, message, group, item.prompt)
                     }
                     close()
                 } else run {
-                    val inputs = listOfNotNull(base) + refs
+                    val inputs = listOfNotNull(inputBase) + inputRefs
                     if (!avatar && !direct) preparePrompt()
                     val input = if (avatar) listOfNotNull(instruction, prompt).joinToString("\n") else prompt
-                    preview = LibraryImage.Bytes(state.imageTasks.generate(input, inputs, ratio))
+                    preview = LibraryImage.Bytes(state.imageTasks.generate(input.withArtStyle(style), inputs, ratio))
                 }
             }, Modifier.fillMaxWidth().height(ActionHeight), enabled = !busy && !missing && count in 1..MaxImageBatch && prompt.isNotBlank() &&
                 model != null && model.modalities.supportsImage(withImages) && rule.instruction(state.library) != null) {
