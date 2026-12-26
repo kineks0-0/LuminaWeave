@@ -62,7 +62,7 @@ private fun readOrder(order: JsonArray, texts: Map<String, PromptText>, compress
                 PromptBlock(type, enabled, entry = entry, role = role, depth = row["depth"]?.jsonPrimitive?.int)
             }
             BlockType.Main -> PromptBlock(type, enabled,
-                if (compressing && text == PreviousCompressionInstruction) DefaultCompressionInstruction else text)
+                if (compressing && (text == PreviousCompressionInstruction || text == CumulativeCompressionInstruction)) DefaultCompressionInstruction else text)
             else -> PromptBlock(type, enabled)
         }
     }

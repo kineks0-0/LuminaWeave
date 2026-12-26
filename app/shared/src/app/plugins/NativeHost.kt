@@ -8,6 +8,7 @@ import io.github.kineks0_0.luminaweave.domain.library.TaskModel
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.domain.summary.recent
+import io.github.kineks0_0.luminaweave.domain.summary.SummaryHistory
 import io.github.kineks0_0.luminaweave.sdk.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
@@ -93,10 +94,10 @@ internal class NativeHost(
     }
 
     override fun plan(chat: Conversation, branch: Branch, path: List<ChatMessage>, query: String, preset: String,
-                      summary: Boolean, assistance: ChatAssistance?, includeUI: Boolean): ReplyOutput {
+                      summary: Boolean, assistance: ChatAssistance?, includeUI: Boolean, history: SummaryHistory?): ReplyOutput {
         val memory = provider(chat)
-        val available = if (memory == null) emptyList() else
-            log(chat).available(chat.messageContext(path, branch, query.takeUnless { path.lastOrNull()?.fromUser == true }.orEmpty()))
+        val context = history?.context ?: chat.messageContext(path, branch, query)
+        val available = if (memory == null) emptyList() else log(chat).available(context, path)
         val recalled = memory?.recall(session(memory, chat, branch, path), available, query).orEmpty()
         val facts = if (memory == null || assistance == null || assistance.facts.isEmpty()) recalled
             else (recalled + assistance.facts.filter { it in available }).distinctBy { it.id }
@@ -207,9 +208,8 @@ internal class NativeHost(
                 val block = blocks[request.id]
                 if (request.mode == OutputMode.Main && !request.decision) {
                     if (block != null && request.plugin is MemoryPlugin) {
-                        val start = if (request.timing == Timing.Summary) 0
-                            else if (path.getOrNull(path.lastIndex - 1)?.fromUser == true) path.lastIndex - 1 else path.lastIndex
-                        deliver(request, start until path.size, block)
+                        val start = if (path.getOrNull(path.lastIndex - 1)?.fromUser == true) path.lastIndex - 1 else path.lastIndex
+                        deliver(request, plan.summaryRange ?: (start until path.size), block)
                     }
                     continue
                 }
@@ -234,7 +234,7 @@ internal class NativeHost(
                 if (request.timing == Timing.Periodic) periodic.add(request)
                 else {
                     val start = (path.size - request.field.history.coerceAtLeast(1)).coerceAtLeast(0)
-                    val range = start until path.size
+                    val range = plan.summaryRange ?: (start until path.size)
                     if (range.any { context.compact(it).isNotBlank() }) tasks.add(request.task(context.modelPath, range))
                 }
             }

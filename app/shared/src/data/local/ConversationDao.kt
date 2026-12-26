@@ -58,8 +58,8 @@ internal interface ConversationDao {
     @Query("SELECT * FROM chat_summary WHERE chat=:chat ORDER BY branch,version")
     suspend fun summaries(chat: Int): List<ChatSummaryRow>
 
-    @Query("UPDATE chat_summary SET stale=1 WHERE chat=:chat AND branch=:branch AND covered>:position")
-    suspend fun invalidateSummaries(chat: Int, branch: Int, position: Int)
+    @Query("UPDATE chat_summary SET stale=1 WHERE chat=:chat AND branch=:branch AND version IN (:versions)")
+    suspend fun invalidateSummaries(chat: Int, branch: Int, versions: List<Int>)
 
     @Query("UPDATE message SET sender=:sender WHERE chat=:chat AND id=:id")
     suspend fun updateMessageSender(sender: String?, chat: Int, id: Int)

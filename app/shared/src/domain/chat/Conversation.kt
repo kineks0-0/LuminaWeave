@@ -40,6 +40,7 @@ import io.github.kineks0_0.luminaweave.domain.prompt.LocalPrompt
 import io.github.kineks0_0.luminaweave.domain.prompt.ChatComponents
 import io.github.kineks0_0.luminaweave.domain.summary.ConversationMemory
 import io.github.kineks0_0.luminaweave.domain.summary.checkBudget
+import io.github.kineks0_0.luminaweave.domain.summary.affectedBy
 import io.github.kineks0_0.luminaweave.domain.prompt.ScanOptions
 import io.github.kineks0_0.luminaweave.domain.prompt.BookEvents
 import kotlinx.serialization.json.Json
@@ -251,6 +252,7 @@ internal class Conversation(
     fun cancelTasks() {
         branches.forEach {
             it.compression?.result?.cancel()
+            it.organizing?.cancel()
             it.backgroundCheck?.cancel()
             it.analysis?.cancel()
             it.replyPrediction?.result?.cancel()
@@ -332,7 +334,7 @@ internal class Conversation(
 
     fun affectedMemories(message: ChatMessage) = branches.count { branch ->
         val index = branch.messages.indexOfFirst { it.id == message.id }
-        index >= 0 && branch.summaries.any { !it.stale && it.covered > index }
+        index >= 0 && branch.summaries.affectedBy(index).isNotEmpty()
     }
 
     suspend fun editMessage(message: ChatMessage, text: String, updateMemory: Boolean = false): Boolean {
@@ -346,23 +348,24 @@ internal class Conversation(
         val updated = if (variablesEnabled) edited.withVariableCommands() else edited
         savingMessage = true
         try {
-            val invalidate = mutableMapOf<Int, Int>()
+            val invalidate = mutableMapOf<Int, List<Int>>()
             for (branch in branches) {
                 val index = branch.messages.indexOfFirst { it.id == current.id }
                 if (index < 0) continue
                 branch.backgroundCheck?.cancel()
+                branch.organizing?.cancel()
                 branch.compression?.takeIf { it.covered > index }?.let {
                     it.result.cancel()
                     branch.compression = null
                 }
-                if (updateMemory) invalidate[branch.id] = index
+                if (updateMemory) invalidate[branch.id] = branch.summaries.affectedBy(index)
             }
             if (store?.edit(id, updated, invalidate) == false) return false
             for (branch in branches) {
-                val index = invalidate[branch.id] ?: continue
+                val versions = invalidate[branch.id] ?: continue
                 for (i in branch.summaries.indices) {
                     val record = branch.summaries[i]
-                    if (!record.stale && record.covered > index) branch.summaries[i] = record.copy(stale = true)
+                    if (record.version in versions) branch.summaries[i] = record.copy(stale = true)
                 }
             }
             // 保存正文期间，其他插件仍可写入上一版本的扩展。
@@ -714,10 +717,10 @@ internal class Conversation(
         val settings = library.settingsFor(preset)
         val persona = personaId?.let { library.profiles[it] }
         val uses = library.bookUses(this, persona?.id).filterNot { it.disabled }
-        val summary = memory.active(branch, path.size, input)
+        val history = memory.history(branch, path, input)
         val visible = path.filterNot { it.hiddenFromPrompt }
-        val recent = if (summary == null) visible else path.subList(summary.covered, path.size).filterNot { it.hiddenFromPrompt }
-        val snapshot = storyAt(path, branch)
+        val recent = if (history.covered == 0) visible else path.subList(history.covered, path.size).filterNot { it.hiddenFromPrompt }
+        val snapshot = history.context.input.story
         val books = uses.mapNotNull { library.worldBooks[it.id]?.withTavernEntries(snapshot?.books?.get(it.id)) }
         val selected = experience(this) ?: localPrompt
         val local = (if (includeUI) blockInstruction else null)?.let { instruction ->
@@ -727,14 +730,14 @@ internal class Conversation(
         } ?: selected
         val plan = PromptPlan(role, persona, recent, input, books, settings, local,
             library.profiles.toMap(), bookSources = uses.associate { it.id to it.label }, scanDepth = library.scanDepth,
-            summary = summary?.part, scripts = scripts, story = snapshot, compactBlocks = compactBlocks,
+            summary = history.prefix(), scripts = scripts, story = snapshot, compactBlocks = compactBlocks,
             turnData = turnData,
             scan = ScanOptions(visible, id, library.recursionSteps, library.bookBudget,
                 memory.chatModel, chatFeatures.scanAfterRegex, plotOnly = separateMvu, aiHits = aiHits,
                 agentQueries = if (library.allowAgentBooks) assistance?.books.orEmpty() else emptySet(),
                 agentBudget = assistance?.bookLimit, hidden = visible.size != path.size))
         val output = replyExtensions?.plan(this, branch, path, plan.input.promptTurn, preset.id, assistance = assistance,
-            includeUI = includeUI && blockInstruction != null)
+            includeUI = includeUI && blockInstruction != null, history = history)
             ?: return plan
         if (output.listeners.isEmpty() && output.recall.isEmpty() && output.fields.isEmpty()) return plan
         val prompt = (local ?: LocalPrompt("插件")).copy(output = output)
@@ -756,6 +759,13 @@ internal class Conversation(
         val structured: LocalPrompt?, val activations: List<String>, val output: ReplyOutput?,
         val uiDecision: OpenUIDecision?, val agentDetail: String?
     )
+
+    private fun List<ChatMessage>.stageEnd(positions: List<Int>, count: Int): Int {
+        val end = positions[count - 1]
+        val reply = positions.getOrNull(count)
+        return if (this[end].fromUser && reply != null && !this[reply].fromUser && positions.size - count >= 3)
+            reply + 1 else end + 1
+    }
 
     private fun checkAfterReply(scope: CoroutineScope, branch: Branch) {
         if (branch.compression == null) checkHistory(scope, branch, branch.messages.toList())
@@ -784,7 +794,8 @@ internal class Conversation(
             if (budget.compress == 0 || memory.active(branch, path.size) != base || !summaryModel.matchesExceptThinking(memory.model) ||
                 !model.matchesExceptThinking(memory.chatModel ?: summaryModel)) return@launch
             if (keep == null && (path != branch.messages || branch.compression != null)) return@launch
-            memory.compress(scope, branch, path.size, positions[budget.compress - 1] + 1, base, summaryModel)
+            val end = if (keep == null) path.stageEnd(positions, budget.compress) else positions[budget.compress - 1] + 1
+            memory.compress(scope, branch, path.size, end, base, summaryModel)
         }
     }
 
@@ -924,7 +935,7 @@ internal class Conversation(
                 val request = when {
                     pending != null && (pending.error == null || budget.compress > 0) -> pending.result
                     !updated && budget.compress > 0 ->
-                        memory.compress(scope, branch, path.size, positions[budget.compress - 1] + 1, base, summaryModel)
+                        memory.compress(scope, branch, path.size, path.stageEnd(positions, budget.compress), base, summaryModel, turn = input)
                     else -> null
                 }
                 if (request != null && !request.await()) return@launch

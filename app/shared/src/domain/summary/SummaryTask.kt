@@ -22,7 +22,8 @@ internal data class SummaryInput(
     val messages: List<ChatMessage>,
     val instructions: List<PromptPart> = CompressionPreset().instructions(),
     val snapshot: List<PromptPart> = emptyList(),
-    val extract: Boolean = false
+    val extract: Boolean = false,
+    val reference: String = ""
 )
 
 /** 截取主请求，保留原有顺序。保留区触发的世界书可能位于首条历史消息之前。 */
@@ -71,7 +72,11 @@ internal fun ChatMessage.asCompressionPart(body: String = text): PromptPart {
 internal class SummaryTask(val input: SummaryInput, val model: ChatModel) {
     private var progress = Cursor(0, 0)
     private var summary = input.previous
-    val extracted = mutableListOf<Pair<Int, Map<String, JsonObject>>>()
+    val extracted = mutableListOf<Pair<IntRange, Map<String, JsonObject>>>()
+    var usedSnapshot = false
+        private set
+    var usedReference = false
+        private set
 
     private data class Cursor(val message: Int, val offset: Int)
     private data class Batch(val parts: List<PromptPart>, val next: Cursor)
@@ -79,6 +84,8 @@ internal class SummaryTask(val input: SummaryInput, val model: ChatModel) {
     // 用户主动改用聊天模型时，沿用成功批次的摘要，剩余原文按新预算重新分批。
     fun continueWith(config: ChatModel, next: SummaryInput) = SummaryTask(next, config).also {
         it.extracted.addAll(extracted)
+        it.usedReference = usedReference
+        it.usedSnapshot = usedSnapshot
         it.progress = progress
         it.summary = summary
     }
@@ -93,11 +100,25 @@ internal class SummaryTask(val input: SummaryInput, val model: ChatModel) {
             }, effort = model.thinking.compressionEffort)
             val blocks = decoder?.finish().orEmpty()
             if (output.isBlank()) throw ChatFailure("记忆压缩模型未返回正文")
-            if (blocks.isNotEmpty()) extracted.add((batch.next.message + if (batch.next.offset > 0) 1 else 0) to blocks)
+            if (blocks.isNotEmpty()) {
+                val end = batch.next.message + if (batch.next.offset > 0) 1 else 0
+                extracted.add((progress.message until end) to blocks)
+            }
             summary = output.toString().trim()
             progress = batch.next
         }
         return summary
+    }
+
+    // 先确定这一批能容纳的新原文，参考内容只用剩余空间。
+    private fun batch(parts: List<PromptPart>, next: Cursor): Batch {
+        if (input.reference.isEmpty() || progress != Cursor(0, 0)) return Batch(parts, next)
+        val index = parts.size - input.instructions.size
+        val request = parts.toMutableList()
+        request[index] = parts[index].copy(text = input.reference + "\n\n" + parts[index].text)
+        if (countInput(model, request).total > model.inputLimit) return Batch(parts, next)
+        usedReference = true
+        return Batch(request, next)
     }
 
     private fun nextBatch(): Batch {
@@ -105,7 +126,8 @@ internal class SummaryTask(val input: SummaryInput, val model: ChatModel) {
         if (progress.message == 0 && progress.offset == 0 && input.snapshot.isNotEmpty()) {
             val request = input.snapshot + input.instructions
             if (countInput(model, request).total <= model.inputLimit) {
-                return Batch(request, Cursor(input.messages.size, 0))
+                usedSnapshot = true
+                return batch(request, Cursor(input.messages.size, 0))
             }
         }
         // 快照不可用或整轮放不下时，只按基础摘要和待压缩原文分批。
@@ -133,7 +155,7 @@ internal class SummaryTask(val input: SummaryInput, val model: ChatModel) {
             space -= size
             cursor = Cursor(cursor.message + 1, 0)
         }
-        return Batch(parts + input.instructions, cursor)
+        return batch(parts + input.instructions, cursor)
     }
 }
 

@@ -2,7 +2,6 @@ package io.github.kineks0_0.luminaweave.data.local
 
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
-import io.github.kineks0_0.luminaweave.domain.chat.MemorySource
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
@@ -293,8 +292,7 @@ private suspend fun ConversationDao.withSummaries(chatId: Int, branches: List<Br
     val byId = branches.associateBy { it.id }
     for (row in summaries(chatId)) byId.getValue(row.branch).summaries.add(MemorySummary(
         row.version, row.atCount, row.covered,
-        row.baseVersion, row.body, row.stale,
-        MemorySource.read(row.details?.let { Json.parseToJsonElement(it).jsonObject })))
+        row.baseVersion, row.body, row.stale).withDetails(row.details))
     return branches
 }
 

@@ -63,8 +63,8 @@ internal class MemoryLog(
             state?.schemas ?: memorySchemas)
     }
 
-    fun available(context: MessageContext): List<Fact> {
-        val state = replay(context.path) ?: return emptyList()
+    fun available(context: MessageContext, path: List<ChatMessage> = context.path): List<Fact> {
+        val state = replay(path) ?: return emptyList()
         return state.entries.mapNotNull { entry ->
             val allowed = when {
                 entry.source != null -> context.allows(entry.source)

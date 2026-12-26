@@ -140,7 +140,7 @@ internal class PromptPlan(
         components: List<PromptStep> = settings.components,
         bookSources: Map<String, String> = emptyMap(),
         scanDepth: Int = DefaultScanDepth,
-        summary: PromptPart? = null,
+        summary: List<PromptPart>? = null,
         scripts: List<RegexScript> = settings.scripts + role.scripts,
         scan: ScanOptions = ScanOptions(path = path),
         story: TavernStory? = null, turnData: String? = null, compactBlocks: Map<String, String> = emptyMap()
@@ -180,7 +180,7 @@ internal class PromptPlan(
 private fun chatInput(
     role: Role, persona: Persona?, path: List<ChatMessage>, input: String,
     books: List<WorldBook>, settings: PromptSettings, local: LocalPrompt?, profiles: Map<String, Persona>,
-    bookSources: Map<String, String>, scanDepth: Int, summary: PromptPart?, scripts: List<RegexScript>, scan: ScanOptions,
+    bookSources: Map<String, String>, scanDepth: Int, summary: List<PromptPart>?, scripts: List<RegexScript>, scan: ScanOptions,
     story: TavernStory?, turnData: String?, compactBlocks: Map<String, String>
 ): PromptInput {
     // 重试和重新生成时，路径末尾的用户消息属于本轮，不能再算一次历史。

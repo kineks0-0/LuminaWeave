@@ -26,7 +26,7 @@ internal data class PromptInput(
     val sent: ChatMessage? = null,
     val bookSources: Map<String, String> = emptyMap(),
     val scanDepth: Int = DefaultScanDepth,
-    val summary: PromptPart? = null,
+    val summary: List<PromptPart>? = null,
     val scripts: List<RegexScript> = settings.scripts + role?.scripts.orEmpty(),
     val scan: ScanOptions = ScanOptions(),
     val story: TavernStory? = null,

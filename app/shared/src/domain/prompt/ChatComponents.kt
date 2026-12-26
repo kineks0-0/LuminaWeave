@@ -5,6 +5,13 @@ import kotlinx.serialization.json.jsonPrimitive
 import io.github.kineks0_0.luminaweave.domain.plugin.tavernMetadata
 import io.github.kineks0_0.luminaweave.domain.character.Role
 
+private fun String.withData(data: String?) = if (data == null) this else "$this\n\n$data"
+
+internal fun PromptInput.historyPart(message: io.github.kineks0_0.luminaweave.domain.chat.ChatMessage, body: String): PromptPart {
+    val author = message.tavernMetadata?.get("role")?.jsonPrimitive?.content ?: if (message.fromUser) "user" else "assistant"
+    return PromptPart(author, body.withData(message.extension(TurnData)), "消息 ${message.id}", speaker(message), purpose = PromptPurpose.History)
+}
+
 internal object ChatComponents {
     val character = PromptComponent(Derivation.Reuse) { input ->
         val role = input.role ?: return@PromptComponent
@@ -54,16 +61,13 @@ internal object ChatComponents {
         if (text.isNotBlank()) add(PromptPart("system", text, "长期记忆", purpose = PromptPurpose.Recall))
     }
 
-    private fun String.withData(data: String?) = if (data == null) this else "$this\n\n$data"
-
     val history = PromptComponent { input ->
-        input.summary?.let { add(it, "累计摘要") }
+        input.summary?.forEach { add(it, it.source) }
         for ((index, message) in input.history.withIndex()) {
-            val author = message.tavernMetadata?.get("role")?.jsonPrimitive?.content ?: if (message.fromUser) "user" else "assistant"
             val body = input.promptHistory[index]
             val source = "消息 ${message.id}"
             if (body.isBlank()) skip(source, "正则移除", message.text)
-            else add(PromptPart(author, body.withData(message.extension(TurnData)), source, input.speaker(message), purpose = PromptPurpose.History),
+            else add(input.historyPart(message, body),
                 if (body == message.text) "聊天历史" else "聊天历史 · 正则替换", message.text)
         }
     }

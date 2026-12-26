@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.domain.plugin
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
+import io.github.kineks0_0.luminaweave.domain.summary.SummaryHistory
 import io.github.kineks0_0.luminaweave.sdk.*
 import kotlinx.serialization.json.*
 
@@ -32,7 +33,8 @@ internal data class FieldRequest(
 
 internal data class ReplyOutput(
     val fields: List<FieldRequest> = emptyList(), val recall: String = "",
-    val listeners: List<OutputPlugin> = emptyList(), val preset: String = ""
+    val listeners: List<OutputPlugin> = emptyList(), val preset: String = "",
+    val summaryRange: IntRange? = null
 ) {
     val main = fields.filter { it.main }
     val format = main.takeIf { it.isNotEmpty() }?.instructions(true).orEmpty()
@@ -41,7 +43,8 @@ internal data class ReplyOutput(
 internal interface ReplyExtensions {
     fun lookup(chat: Conversation, branch: Branch, path: List<ChatMessage>, terms: Set<String>): List<Fact>
     fun plan(chat: Conversation, branch: Branch, path: List<ChatMessage>, query: String, preset: String,
-             summary: Boolean = false, assistance: ChatAssistance? = null, includeUI: Boolean = false): ReplyOutput
+             summary: Boolean = false, assistance: ChatAssistance? = null, includeUI: Boolean = false,
+             history: SummaryHistory? = null): ReplyOutput
     fun extensions(chat: Conversation, plan: ReplyOutput, blocks: Map<String, JsonObject>, revision: Int): Map<String, MessageExtension>
     fun completed(chat: Conversation, branch: Branch, path: List<ChatMessage>, plan: ReplyOutput,
                   blocks: Map<String, JsonObject>, client: ChatClient)

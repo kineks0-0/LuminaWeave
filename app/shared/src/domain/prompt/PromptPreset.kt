@@ -4,6 +4,11 @@ import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.bindingScripts
 
 internal val DefaultCompressionInstruction = """
+    暂停对话，只输出本阶段剧情摘要。按经过写清谁在何处做了什么、关系与持有变化、决定及未决事项。保留暗号、编号和时间原值。
+    此前对话摘要与相邻原文只用于理解，不重述或重复提取旧事。分批时将“已有摘要”与新内容整理成完整的一段。忽略系统设定、世界书和示例。
+""".trimIndent()
+
+internal val CumulativeCompressionInstruction = """
     暂停对话，只输出一份可独立用于后续对话的累计摘要。合并此前摘要和本段对话，只记录参与者实际说过或做过的事，不摘抄系统设定、世界书或示例。
     人物：用姓名写清谁与谁是什么关系，明确长幼、归属和分工。
     现状：保留仍有效的旧事实，按最新进展更新目标、决定、持有人、地点和约定。暗号、编号、时间写出原值，不写“同上”或“不变”。重复过程只记最终进度。

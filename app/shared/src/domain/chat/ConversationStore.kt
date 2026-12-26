@@ -9,13 +9,14 @@ import kotlinx.coroutines.Deferred
 internal interface ConversationStore {
     fun select(chat: Int, id: Int, node: Int, visited: Long)
     fun rename(chat: Int, title: String)
-    suspend fun edit(chat: Int, message: ChatMessage, invalidate: Map<Int, Int>): Boolean
+    suspend fun edit(chat: Int, message: ChatMessage, invalidate: Map<Int, List<Int>>): Boolean
     suspend fun saveExtension(chat: Int, message: Int, owner: String, data: MessageExtension, globals: String? = null): Boolean
     fun clearPersona(use: PersonaUse)
     fun draft(chat: Int, id: Int, text: String, data: String? = null)
     fun blockState(chat: Int, message: Int, owner: String, data: MessageExtension)
     fun request(chat: Int, snapshot: RequestSnapshot)
-    suspend fun saveSummary(chat: Int, branch: Int, summary: MemorySummary): Boolean
+    suspend fun saveSummary(chat: Int, branch: Int, summary: MemorySummary) = saveSummaries(chat, branch, listOf(summary))
+    suspend fun saveSummaries(chat: Int, branch: Int, records: List<MemorySummary>): Boolean
     fun updateReply(chat: Int, message: ChatMessage)
     fun reject(chat: Int, branch: Branch, user: Int, restoreDraft: Boolean)
 

@@ -1172,9 +1172,8 @@ internal class AppState(
     fun regenerateSummary() {
         val chat = current
         val currentSummary = chat.summary ?: return
-        val base = chat.active.summaries.firstOrNull { !it.stale && it.version == currentSummary.baseVersion }
-        chat.memory.compress(viewModelScope, chat.active, chat.messages.size, currentSummary.covered, base,
-            chat.memory.model ?: return)
+        val plan = chat.memory.history().plan(setOf(currentSummary.version))
+        viewModelScope.launch { chat.memory.recompress(plan) }
     }
 
     fun selectPersona(item: LibraryItem, asDefault: Boolean = false) {

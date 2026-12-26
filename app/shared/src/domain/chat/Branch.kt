@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import io.github.kineks0_0.luminaweave.domain.plugin.MvuPreview
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernFrames
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
+import io.github.kineks0_0.luminaweave.domain.summary.SummaryKind
 import io.github.kineks0_0.luminaweave.domain.summary.Compression
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
@@ -45,6 +46,7 @@ internal class Branch(
 
     val summaries = mutableStateListOf<MemorySummary>()
     var compression by mutableStateOf<Compression?>(null)
+    var organizing by mutableStateOf<Job?>(null)
     var analysis by mutableStateOf<Job?>(null)
     var analysisPreview by mutableStateOf<MvuPreview?>(null)
     var analysisError by mutableStateOf<String?>(null)
@@ -53,7 +55,8 @@ internal class Branch(
     var replyPrediction: ReplyPrediction? = null
 
     // 回看旧节点时不读取之后才生成的摘要。同一位置优先使用最近保存的版本。
-    fun summaryAt(length: Int) = summaries.asReversed().asSequence().filter { !it.stale && it.at <= length }.maxByOrNull { it.at }
+    fun summaryAt(length: Int) = summaries.asReversed().asSequence()
+        .filter { it.kind != SummaryKind.Overview && !it.stale && it.at <= length }.maxByOrNull { it.covered }
 
     var visited by mutableLongStateOf(visited)
     var draft by mutableStateOf(draft)
