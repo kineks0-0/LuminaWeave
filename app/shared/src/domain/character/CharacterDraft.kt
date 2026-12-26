@@ -9,7 +9,6 @@ internal data class ArtReferences(val pictures: List<LibraryImage> = emptyList()
     fun selected(role: Role) = if (pictures.isEmpty() && fallback) listOfNotNull(role.avatar) else pictures
 }
 
-/** 只有确认保存后才把角色和勾选的世界书一起写入资料库。 */
 internal data class CharacterDraft(
     val role: Role = Role(Uuid.random().toString(), ""),
     val linkedBooks: List<String> = emptyList(),
@@ -26,9 +25,9 @@ internal data class CharacterDraft(
         openingIds = role.openings.indices.map { previous.openingIds.getOrNull(it) ?: -1 }
     ))
 
-    fun withOpening(text: String): CharacterDraft {
+    fun withOpening(text: String, index: Int = role.defaultOpening): CharacterDraft {
         val openings = role.openings.toMutableList()
-        openings[role.defaultOpening] = text
+        openings[index] = text
         return copy(role = role.copy(openings = openings))
     }
 

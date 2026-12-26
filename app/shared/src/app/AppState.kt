@@ -53,9 +53,14 @@ import io.github.kineks0_0.luminaweave.domain.persona.Persona
 import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptSettings
+import io.github.kineks0_0.luminaweave.domain.library.LibraryDrafts
+import io.github.kineks0_0.luminaweave.domain.worldbook.EntryDraft
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
+import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -571,6 +576,7 @@ internal class AppState(
         store?.open(chat.id, chat.time)
         plugins.open(chat)
         tab = Tab.Chat
+        bookId = null
         panel = null
     }
 
@@ -693,12 +699,18 @@ internal class AppState(
         }
     }
 
+    private fun linkedBooks(role: Role) = library.books.filter { it.first.id == role.id }.map { it.second }
+
+    fun characterFor(role: Role) = CharacterDraft(role, linkedBooks(role))
+
     fun editCharacter(role: Role) {
-        val links = library.books.filter { it.first.id == role.id }.map { it.second }
-        characterDraft = CharacterDraft(role, links)
+        val name = library.drafts(role.id).name
+        characterDraft = characterFor(if (name == null) role else role.copy(title = name))
     }
 
-    suspend fun saveCharacter(draft: CharacterDraft, startChat: Boolean): Boolean {
+    suspend fun saveCharacter(
+        draft: CharacterDraft, startChat: Boolean, keepEditing: Boolean = false, draftName: String? = null
+    ): Boolean {
         val previous = library.roles.firstOrNull { it.id == draft.role.id }
         val related = chats.filter { it.role.id == draft.role.id }
         val role = draft.versioned(previous, related.flatMap { it.branches }.map { it.opening }.toSet())
@@ -707,11 +719,21 @@ internal class AppState(
         draft.book?.let { if (it.title.isBlank() || library.suggestName(Kind.Book, it.title) != it.title) return false }
         saving = true
         try {
-            if (store?.saveCharacter(draft.copy(role = role)) == false) return false
+            val drafts = LibraryDrafts(name = draftName)
+            // 保留未变更的关联顺序，世界书用首个关联角色的头像作为默认封面。
+            val changedBooks = draft.bookIds.takeUnless { it == linkedBooks(role) }
+            if (store?.saveCharacter(draft.copy(role = role), drafts, changedBooks) == false) return false
+            library.drafts[role.id] = drafts
             draft.artReferences?.let { art.setRefs(role.id, it) }
-            library.saveRole(role, draft.bookIds, draft.book)
+            library.saveRole(role, changedBooks, draft.book)
             syncRole(role)
-            characterDraft = null
+            if (!keepEditing) characterDraft = null
+            else if (role.openingIds != draft.role.openingIds) {
+                val current = characterDraft
+                if (current?.role?.id == role.id && current.role.openingIds == draft.role.openingIds) {
+                    characterDraft = current.copy(role = current.role.copy(openingIds = role.openingIds))
+                }
+            }
             if (startChat) start(role)
             return true
         } finally {
@@ -898,19 +920,64 @@ internal class AppState(
 
     suspend fun saveBook(
         book: WorldBook, owners: Set<String> = library.owners(book.id),
-        global: Boolean = book.id in library.globalBooks
+        global: Boolean = book.id in library.globalBooks, drafts: LibraryDrafts = library.drafts(book.id)
     ): Boolean {
         val item = LibraryItem(book.id, Kind.Book, book.title)
         val previous = library.owners(book.id)
         val added = owners - previous
         val removed = previous - owners
-        return saveItem(item, { it.saveBook(book, added, removed, global) }) {
+        return saveItem(item, { it.saveBook(book, added, removed, global, drafts) }) {
+            library.drafts[book.id] = drafts
             library.worldBooks[book.id] = book
             if (!global) library.globalBooks.remove(book.id)
             else if (book.id !in library.globalBooks) library.globalBooks.add(book.id)
             library.books.removeAll { it.second == book.id && it.first.id in removed }
             for (id in added) library.books.add(library.role(id) to book.id)
         }
+    }
+
+    private val entryWrites = Mutex()
+
+    suspend fun saveEntry(id: String, index: Int, draft: EntryDraft?): Boolean = entryWrites.withLock {
+        val book = library.book(id)
+        val drafts = library.drafts(id)
+        if (draft == null && index in book.entries.indices) {
+            val entries = book.entries.toMutableList().apply { removeAt(index) }
+            return saveBook(book.copy(entries = entries), drafts = drafts.withoutEntry(index))
+        }
+        if (draft == null || draft.issue != null) {
+            val next = if (draft == null) drafts.withoutEntry(index)
+                else drafts.copy(entries = drafts.entries + (index to draft))
+            if (store?.writer?.commit { library().replaceDrafts(id, next) } == false) return false
+            library.drafts[id] = next
+            return true
+        }
+        val position = minOf(index, book.entries.size)
+        writeEntry(book, position, draft.value, drafts.publish(index, position))
+    }
+
+    private suspend fun writeEntry(book: WorldBook, index: Int, entry: WorldEntry, drafts: LibraryDrafts): Boolean {
+        val entries = book.entries.toMutableList()
+        if (index == entries.size) entries.add(entry) else entries[index] = entry
+        val updated = book.copy(entries = entries)
+        val changed = drafts.takeUnless { it == library.drafts(book.id) }
+        return saveItem(LibraryItem(book.id, Kind.Book, book.title), {
+            it.saveEntry(updated, index, book.entries.getOrNull(index), changed)
+        }) {
+            library.worldBooks[book.id] = updated
+            if (changed != null) library.drafts[book.id] = changed
+        }
+    }
+
+    suspend fun toggleEntry(id: String, index: Int, enabled: Boolean): Boolean = entryWrites.withLock {
+        val book = library.book(id)
+        val entry = book.entries[index].copy(enabled = enabled)
+        if (entry.unsupported != null || enabled && EntryDraft(entry).issue != null) return false
+        val drafts = library.drafts(id)
+        val pending = drafts.entries[index]
+        val next = if (pending == null) drafts else drafts.copy(entries = drafts.entries +
+            (index to pending.copy(entry = pending.entry.copy(enabled = enabled))))
+        writeEntry(book, index, entry, next)
     }
 
     fun updateChatBooks(selection: ChatBooks) {

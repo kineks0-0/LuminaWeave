@@ -38,6 +38,10 @@ internal object Opacity {
 }
 
 internal object Palette {
+    val WarningDark = Color(0xff905416)
+    val WarningLight = Color(0xffdbb18e)
+    val HighlightDark = Color(0xff624372)
+    val HighlightLight = Color(0xffefdef7)
     val White = Color.White
     val Gray50 = Color(0xfff5f5f6)
     val Gray100 = Color(0xffefeff1)

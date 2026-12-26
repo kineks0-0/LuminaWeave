@@ -17,6 +17,7 @@ import io.github.kineks0_0.luminaweave.domain.worldbook.KeyCondition
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
 import kotlinx.serialization.json.*
+import io.github.kineks0_0.luminaweave.domain.library.LibraryDrafts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
@@ -24,6 +25,10 @@ private fun <T> stored(read: suspend () -> T) = lazy { runBlocking(Dispatchers.I
 
 internal suspend fun LibraryDao.readLibrary(seed: Boolean, eagerCards: Boolean, currentRole: String?): LibraryData {
     val data = LibraryData()
+    for ((id, rows) in drafts().groupBy { it.owner }) {
+        data.drafts[id] = LibraryDrafts(rows.find { it.position == -1 }?.value,
+            rows.filter { it.position >= 0 }.associate { it.position to decodeEntryDraft(it.value) })
+    }
     for (row in libraryItems()) data.items.add(LibraryItem(row.id, Kind.valueOf(row.kind), row.title))
     if (seed && data.items.isEmpty()) {
         data.seed()
@@ -143,15 +148,37 @@ private fun decodeEntries(rows: List<BookEntryRow>, rawRules: String?): List<Wor
     ))
 }
 
-private suspend fun LibraryDao.writeEntries(id: String, entries: List<WorldEntry>) {
+private fun WorldEntry.row(id: String, index: Int) = BookEntryRow(id, index, title, text,
+    JsonArray(keys.map(::JsonPrimitive)).toString(), constant, enabled, caseSensitive,
+    unsupported.orEmpty(), originalRule.orEmpty(), JsonArray(secondaryKeys.map(::JsonPrimitive)).toString(),
+    condition.name, scanDepth, position.name, insertionOrder)
+
+private suspend fun LibraryDao.writeRules(id: String, entries: List<WorldEntry>) {
     putBookRules(BookRulesRow(id, JsonArray(entries.map { it.rules.json() }).toString()))
+}
+
+private suspend fun LibraryDao.writeEntries(id: String, entries: List<WorldEntry>) {
+    writeRules(id, entries)
     deleteBookEntryByBook(id)
-    entries.forEachIndexed { index, entry ->
-        insertBookEntry(BookEntryRow(id, index, entry.title, entry.text,
-            JsonArray(entry.keys.map(::JsonPrimitive)).toString(), entry.constant, entry.enabled,
-            entry.caseSensitive, entry.unsupported.orEmpty(), entry.originalRule.orEmpty(),
-            JsonArray(entry.secondaryKeys.map(::JsonPrimitive)).toString(), entry.condition.name, entry.scanDepth,
-            entry.position.name, entry.insertionOrder))
+    entries.forEachIndexed { index, entry -> putBookEntry(entry.row(id, index)) }
+}
+
+internal suspend fun ChatStore.saveEntry(
+    book: WorldBook, index: Int, previous: WorldEntry?, drafts: LibraryDrafts?
+) = writer.commit {
+    val dao = library()
+    val id = book.id
+    if (drafts != null) dao.replaceDrafts(id, drafts)
+    // 仅保存过导入原文的世界书，首次编辑时建立可独立更新的条目。
+    if (!dao.hasBookEdit(id)) {
+        dao.putBookEdit(BookEditRow(id, book.cover.replacement(id) ?: byteArrayOf()))
+        dao.writeEntries(id, book.entries)
+    } else {
+        val entry = book.entries[index]
+        dao.putBookEntry(entry.row(id, index))
+        if (previous?.rules != entry.rules && dao.updateBookRule(id, index, entry.rules.json().toString()) == 0) {
+            dao.writeRules(id, book.entries)
+        }
     }
 }
 
@@ -174,9 +201,12 @@ private suspend fun LibraryImage?.replacement(id: String): ByteArray? = when {
     else -> read()
 }
 
-internal suspend fun ChatStore.saveCharacter(draft: CharacterDraft) = writer.commit {
+internal suspend fun ChatStore.saveCharacter(
+    draft: CharacterDraft, drafts: LibraryDrafts = LibraryDrafts(), bookIds: List<String>? = draft.bookIds
+) = writer.commit {
     val dao = library()
     val role = draft.role
+    dao.replaceDrafts(role.id, drafts)
     dao.upsertLibrary(LibraryRow(role.id, "Character", role.title))
     dao.saveCard(role.id, role.bio, role.personality, role.scenario, role.examples, JsonArray(role.openings.map(::JsonPrimitive)).toString(),
         role.defaultOpening, role.avatar.replacement(role.id), role.originalJson.orEmpty(),
@@ -186,13 +216,18 @@ internal suspend fun ChatStore.saveCharacter(draft: CharacterDraft) = writer.com
         dao.insertLibrary(LibraryRow(book.id, "Book", book.title))
         dao.insertWorldBook(WorldBookRow(book.id, book.originalJson))
     }
-    dao.deleteRoleBookByRole(role.id)
-    for (book in draft.bookIds) dao.insertRoleBook(RoleBookRow(role.id, book))
+    if (bookIds != null) {
+        dao.deleteRoleBookByRole(role.id)
+        for (book in bookIds) dao.insertRoleBook(RoleBookRow(role.id, book))
+    }
 }
 
 // 编辑版与导入原文分别保存。删除最后一个条目后也保留空书。
-internal suspend fun ChatStore.saveBook(book: WorldBook, added: Set<String>, removed: Set<String>, global: Boolean) = writer.commit {
+internal suspend fun ChatStore.saveBook(
+    book: WorldBook, added: Set<String>, removed: Set<String>, global: Boolean, drafts: LibraryDrafts = LibraryDrafts()
+) = writer.commit {
     val dao = library()
+    dao.replaceDrafts(book.id, drafts)
     dao.upsertLibrary(LibraryRow(book.id, "Book", book.title))
     if (book.originalJson.isNotEmpty()) dao.addMissingWorldBook(WorldBookRow(book.id, book.originalJson))
     book.cover.replacement(book.id)?.let { dao.putBookEdit(BookEditRow(book.id, it)) }
@@ -233,6 +268,7 @@ internal suspend fun ChatStore.delete(item: LibraryItem, replacement: LibraryIte
 
 internal suspend fun ChatDatabase.removeItem(item: LibraryItem, replacement: LibraryItem?) {
     val dao = library()
+    dao.deleteDrafts(item.id)
     when (item.kind) {
         Kind.Character -> {
             if (replacement != null) {

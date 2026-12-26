@@ -185,7 +185,7 @@ internal fun tableDisplayText(source: String): String {
 @Composable
 internal fun MarkdownBody(
     text: String, modifier: Modifier, style: TextStyle, cache: RenderCache? = LocalRenderCache.current,
-    height: MessageHeight? = null, onReady: (() -> Unit)? = null
+    height: MessageHeight? = null, firstLineAction: (@Composable () -> Unit)? = null, onReady: (() -> Unit)? = null
 ) {
     var state by remember(cache, text) { mutableStateOf<MarkdownState?>(cache?.markdown?.get(text)) }
     val parsed = state
@@ -212,8 +212,9 @@ internal fun MarkdownBody(
             components = components,
             annotator = annotator,
             success = { document, elements, body ->
-                if (text.length > MessageBlockSize) MarkdownBlocks(document, elements, body, style, cache, height, onReady)
-                else {
+                if (text.length > MessageBlockSize || firstLineAction != null) {
+                    MarkdownBlocks(document, elements, body, style, cache, height, onReady, firstLineAction)
+                } else {
                     MarkdownSuccess(document, elements, body.messageHeight(height, ready = true))
                     if (onReady != null) SideEffect(onReady)
                 }

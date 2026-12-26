@@ -41,7 +41,7 @@ internal class TextFieldDraft(val title: String, val value: String, val apply: (
 internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
     var scripts by remember { mutableStateOf(false) }
     val role = draft.role
-    val editing = state.library.roles.any { it.id == role.id }
+    val editing = remember { state.library.roles.any { it.id == role.id } }
     val importing = !editing && role.originalJson != null
     val action = if (importing) "导入" else "保存"
     val title = when {
@@ -57,6 +57,13 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
     val name = role.title.trim()
     val nameTaken = state.library.roles.any { it.id != role.id && it.title == name }
     val canSave = name.isNotEmpty() && !(editing && nameTaken) && !state.saving && !state.storageFailed
+    val saver = if (editing) rememberAutoSave({ state.characterDraft ?: draft }) { value ->
+        val proposed = value.role.title.trim()
+        val invalid = proposed.isEmpty() || state.library.suggestName(Kind.Character, proposed, role.id) != proposed
+        val title = if (invalid) state.library.role(role.id).title else proposed
+        state.saveCharacter(value.copy(role = value.role.copy(title = title)), false, keepEditing = true,
+            draftName = value.role.title.takeIf { invalid })
+    } else null
     val scroll = rememberScrollState()
     val pickAvatar = rememberAvatarPicker { image ->
         if (image != null) {
@@ -75,26 +82,34 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
             collision = start
         } else commit(draft.copy(role = role.copy(title = name)), start)
     }
-    DetailPage(title, { if (!state.saving) state.characterDraft = null }, {
-        TextButton({ save(false) }, enabled = canSave) { Text(action, fontSize = RowTextStyle.fontSize) }
+    fun back() {
+        if (saver != null) saver.flush { state.characterDraft = null }
+        else if (!state.saving) state.characterDraft = null
+    }
+    fun change(update: (CharacterDraft) -> CharacterDraft) {
+        state.characterDraft = update(state.characterDraft ?: draft)
+    }
+    DetailPage(title, ::back, {
+        if (saver != null) saver.Status(state.library.drafts(role.id).name != null)
+        else TextButton({ save(false) }, enabled = canSave) { Text(action, fontSize = RowTextStyle.fontSize) }
     }) {
         Column(Modifier.weight(1f).verticalScroll(scroll)) {
             val cover = role.avatar != null
             val shape = if (cover) RoundedCornerShape(RoleCoverRadius) else CircleShape
             val size = if (cover) Modifier.fillMaxWidth().aspectRatio(2f) else Modifier.size(108.dp)
-            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = RowPadding)
                 .then(size).clip(shape).clickable(onClick = pickAvatar)) {
                 if (cover) Portrait(role, Modifier.fillMaxSize())
                 else Box(Modifier.fillMaxSize().background(Soft))
                 Box(Modifier.align(if (cover) Alignment.BottomEnd else Alignment.Center)
-                    .padding(10.dp).background(if (cover) PageSurface else Color.Transparent, CircleShape).padding(8.dp)) {
-                    Glyph(AppIcons.Camera, "选择头像", if (cover) 19 else 30)
+                    .padding(10.dp).background(if (cover) PageSurface else Color.Transparent, CircleShape).padding(Spacing.Sm.size)) {
+                    Glyph(AppIcons.Camera, "选择头像", if (cover) IconSizes.Medium else IconSizes.Large)
                 }
             }
             CharacterArt(state, draft)
             BasicTextField(role.title, { state.characterDraft = draft.copy(role = role.copy(title = it)) },
                 Modifier.fillMaxWidth().padding(top = 18.dp).inputBackground(RoundedCornerShape(PanelRadius))
-                    .padding(horizontal = 16.dp, vertical = 12.dp).semantics { contentDescription = "角色名称" },
+                    .padding(horizontal = Spacing.Lg.size, vertical = RowPadding).semantics { contentDescription = "角色名称" },
                 singleLine = true, cursorBrush = SolidColor(Ink),
                 textStyle = RoleNameStyle.copy(color = Ink, textAlign = TextAlign.Center)
             ) { input ->
@@ -103,21 +118,21 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
                     input()
                 }
             }
-            if (editing && nameTaken) Text("已有同名角色，请修改名称", Modifier.align(Alignment.CenterHorizontally),
+            if (editing && (nameTaken || name.isEmpty())) Text(if (nameTaken) "已有同名角色" else "请填写角色名称", Modifier.align(Alignment.CenterHorizontally),
                 color = MaterialTheme.colorScheme.error)
             Text(role.bio.ifBlank { "添加角色描述" },
                 Modifier.fillMaxWidth().clickable {
-                    field = TextFieldDraft("角色描述", role.bio) { state.characterDraft = draft.copy(role = role.copy(bio = it)) }
+                    field = TextFieldDraft("角色描述", role.bio) { change { d -> d.copy(role = d.role.copy(bio = it)) } }
                 }.padding(vertical = RowPadding), textAlign = TextAlign.Center, color = Muted, lineHeight = SectionTextStyle.lineHeight,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
-            val editOpening = { field = TextFieldDraft("开场白", role.opening) { state.characterDraft = draft.withOpening(it) } }
+            val editOpening = { field = TextFieldDraft("开场白", role.opening) { change { d -> d.withOpening(it) } } }
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("开场白", Modifier.weight(1f), style = LocalTextStyle.current.merge(SubheadingStyle))
                 OpeningPicker(role.openings, role.defaultOpening, { index ->
                     state.characterDraft = draft.copy(role = role.copy(defaultOpening = index))
                 }, add = { state.characterDraft = draft.addOpening() },
                     remove = { state.characterDraft = draft.removeOpening(it) })
-                IconButton(editOpening) { Glyph(AppIcons.Expand, "编辑开场白", 20) }
+                IconButton(editOpening) { Glyph(AppIcons.Expand, "编辑开场白", IconSizes.Medium) }
             }
             Text(role.opening.ifBlank { "写下第一句对话" },
                 Modifier.fillMaxWidth().heightIn(min = 85.dp).clickable(onClick = editOpening).padding(vertical = 10.dp),
@@ -127,9 +142,9 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
             SettingHeader(expanded) { expanded = !expanded }
             Expandable(expanded) {
                 val fields = listOf(
-                    TextFieldDraft("性格", role.personality) { state.characterDraft = draft.copy(role = role.copy(personality = it)) },
-                    TextFieldDraft("场景", role.scenario) { state.characterDraft = draft.copy(role = role.copy(scenario = it)) },
-                    TextFieldDraft("示例对话", role.examples) { state.characterDraft = draft.copy(role = role.copy(examples = it)) }
+                    TextFieldDraft("性格", role.personality) { change { d -> d.copy(role = d.role.copy(personality = it)) } },
+                    TextFieldDraft("场景", role.scenario) { change { d -> d.copy(role = d.role.copy(scenario = it)) } },
+                    TextFieldDraft("示例对话", role.examples) { change { d -> d.copy(role = d.role.copy(examples = it)) } }
                 )
                 for (item in fields) {
                     Row(Modifier.fillMaxWidth().clickable { field = item }.padding(vertical = RowPadding),
@@ -137,7 +152,7 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
                         Text(item.title, fontWeight = Title)
                         Text(item.value.ifBlank { "添加" }, Modifier.weight(1f).padding(horizontal = 14.dp),
                             color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Glyph(AppIcons.Expand, size = 17)
+                        Glyph(AppIcons.Expand, size = IconSizes.Compact)
                     }
                 }
             }
@@ -156,7 +171,15 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
             }
         }
     }
-    DetailOverlay(field) { FullTextEditor(it) { field = null } }
+    DetailOverlay(field) { item ->
+        if (saver == null) FullTextEditor(item) { field = null }
+        else {
+            var text by remember { mutableStateOf(item.value) }
+            AutoTextEditor(item.title, text, { text = it; item.apply(it) }, { saver.flush { field = null } }) {
+                saver.Status(state.library.drafts(role.id).name != null)
+            }
+        }
+    }
     collision?.let { start ->
         DuplicateNames(state.library, draft, start, { collision = null }) { resolved ->
             collision = null
@@ -168,13 +191,20 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
 @Composable
 internal fun FullTextEditor(field: TextFieldDraft, close: () -> Unit) {
     var text by remember { mutableStateOf(field.value) }
-    val focus = remember { FocusRequester() }
-    DetailPage("编辑${field.title}", close, {
+    AutoTextEditor(field.title, text, { text = it }, close) {
         TextButton({ field.apply(text); close() }) { Text("完成", fontSize = RowTextStyle.fontSize) }
-    }) {
-        BasicTextField(text, { text = it }, Modifier.fillMaxSize().padding(vertical = 16.dp).inputBackground()
-            .padding(16.dp).focusRequester(focus)
-            .semantics { contentDescription = field.title },
+    }
+}
+
+@Composable
+internal fun AutoTextEditor(
+    title: String, text: String, change: (String) -> Unit, close: () -> Unit, actions: @Composable () -> Unit
+) {
+    val focus = remember { FocusRequester() }
+    DetailPage("编辑$title", close, actions, titleInset = TouchTarget * 2) {
+        BasicTextField(text, change, Modifier.fillMaxSize().padding(vertical = Spacing.Lg.size).inputBackground()
+            .padding(Spacing.Lg.size).focusRequester(focus)
+            .semantics { contentDescription = title },
             cursorBrush = SolidColor(Ink), textStyle = EditorTextStyle)
         LaunchedEffect(Unit) { focus.requestFocus() }
     }

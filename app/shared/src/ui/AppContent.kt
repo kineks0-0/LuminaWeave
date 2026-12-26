@@ -326,8 +326,8 @@ internal fun AppContent(
             if (panel == Panel.Welcome) onWelcomeClosed()
             state.panel = next
         }
+        DetailOverlay(state.bookId) { BookPage(state, it, closeDrawer) { state.bookId = null } }
         DetailOverlay(state.characterDraft) { CharacterEditor(state, it) }
-        DetailOverlay(state.bookId) { BookPage(state, it) }
         DetailOverlay(state.scriptOwner) { ScriptPage(state, it) }
         if (tavernPanel != null) TavernScripts(state, tavernPanel, chatSettled,
             chatSettled && !editing && panel == null && !drawer.isOpen && drawer.targetValue == DrawerValue.Closed &&

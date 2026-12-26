@@ -43,6 +43,7 @@ internal fun DetailPage(
     title: String, back: () -> Unit, actions: @Composable () -> Unit = {},
     contentInset: Dp = PageInset,
     onTitleClick: (() -> Unit)? = null,
+    titleInset: Dp = 64.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = true) { back() }
@@ -53,7 +54,7 @@ internal fun DetailPage(
                     IconButton(back, Modifier.align(Alignment.CenterStart)) {
                         Glyph(AppIcons.ChevronLeft, "返回")
                     }
-                    val center = Modifier.align(Alignment.Center).padding(horizontal = 64.dp)
+                    val center = Modifier.align(Alignment.Center).padding(horizontal = titleInset)
                     if (onTitleClick == null) {
                         Text(title, center, style = DetailTitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     } else Row(center.clickable(role = Role.Button, onClick = onTitleClick).heightIn(min = TouchTarget),

@@ -21,6 +21,17 @@ internal val Quiet @Composable get() = MaterialTheme.colorScheme.surfaceContaine
 internal val PageSurface @Composable get() = MaterialTheme.colorScheme.surface
 internal val PanelSurface @Composable get() = LocalStyles.current.panel
 internal val OnInk @Composable get() = LocalStyles.current.button.foreground()
+internal val WarningInk @Composable get() = when {
+    Palette.WarningDark.contrast(PageSurface) >= 4.5f -> Palette.WarningDark
+    Palette.WarningLight.contrast(PageSurface) >= 4.5f -> Palette.WarningLight
+    else -> Ink
+}
+internal val SearchHighlight @Composable get() = when {
+    LocalStyles.current.selected -> SelectionColor
+    Ink == Color.White -> Palette.HighlightDark
+    else -> Palette.HighlightLight
+}
+internal val OnSearchHighlight @Composable get() = SearchHighlight.foreground()
 internal val SecondaryInk @Composable get() = if (Ink == Color.White) Color(0xffcecece) else Palette.Gray700
 internal val InactiveBranch = Palette.Gray500
 internal val SheetHandle @Composable get() = if (LocalDarkTheme.current) Palette.Gray600 else Palette.Gray300

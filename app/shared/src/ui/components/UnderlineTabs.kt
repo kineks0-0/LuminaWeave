@@ -14,6 +14,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,47 +43,64 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun UnderlineTabs(
-    labels: List<String>, pager: TabPagerState, modifier: Modifier = Modifier, edgePadding: Dp = 0.dp
+    labels: List<String>, pager: TabPagerState, modifier: Modifier = Modifier, edgePadding: Dp = 0.dp,
+    fixed: Boolean = false, actions: (@Composable () -> Unit)? = null
 ) {
+    val grouped = fixed && actions != null
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
     val bounds = remember { mutableStateMapOf<Int, Rect>() }
     val position by pager.position
     val thickness = 3.dp
     val underline = Ink
+    val divider = MaterialTheme.colorScheme.outlineVariant
+    val bar = modifier.fillMaxWidth()
     // 连续按 Tab 可能在一帧内穿过整组，焦点离开时重新对齐选中项。
     var focusExits by remember { mutableIntStateOf(0) }
-    Row(modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = edgePadding)
+    Row((if (fixed) bar else bar.horizontalScroll(scroll)).padding(horizontal = edgePadding)
         .onFocusChanged { if (!it.hasFocus) focusExits++ }.focusGroup()
         .selectableGroup().drawBehind {
+        if (fixed) {
+            val stroke = StrokeWidth.Thin.toPx()
+            val y = size.height - stroke / 2
+            drawLine(divider, Offset(0f, y), Offset(size.width, y), stroke)
+        }
         val index = position.toInt()
         val current = bounds[index] ?: return@drawBehind
         val next = bounds[index + 1] ?: current
         val label = lerp(current, next, position - index)
         val height = thickness.toPx()
-        drawRoundRect(underline, Offset(label.left, label.bottom + Spacing.Sm.size.toPx()),
+        val top = if (fixed) size.height - height else label.bottom + Spacing.Sm.size.toPx()
+        drawRoundRect(underline, Offset(label.left, top),
             Size(label.width, height), CornerRadius(height / 2))
     }, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         labels.forEachIndexed { index, label ->
             val selected = index == pager.currentPage
-            val requester = remember { BringIntoViewRequester() }
-            LaunchedEffect(selected, scroll.viewportSize, scroll.maxValue, focusExits) {
-                if (selected && scroll.viewportSize > 0 && scroll.maxValue > 0) {
-                    withFrameNanos { }
-                    when (index) {
-                        0 -> scroll.animateScrollTo(0)
-                        labels.lastIndex -> scroll.animateScrollTo(scroll.maxValue)
-                        else -> requester.bringIntoView()
+            val tab = if (grouped) Modifier else if (fixed) Modifier.weight(1f) else {
+                val requester = remember { BringIntoViewRequester() }
+                LaunchedEffect(selected, scroll.viewportSize, scroll.maxValue, focusExits) {
+                    if (selected && scroll.viewportSize > 0 && scroll.maxValue > 0) {
+                        withFrameNanos { }
+                        when (index) {
+                            0 -> scroll.animateScrollTo(0)
+                            labels.lastIndex -> scroll.animateScrollTo(scroll.maxValue)
+                            else -> requester.bringIntoView()
+                        }
                     }
                 }
+                Modifier.bringIntoViewRequester(requester)
             }
-            Text(label, Modifier.bringIntoViewRequester(requester)
+            Text(label, tab
                 .selectable(selected, role = Role.Tab) { scope.launch { pager.selectTab(index) } }
-                .sizeIn(minWidth = TouchTarget, minHeight = TouchTarget).wrapContentSize()
-                .padding(horizontal = Spacing.Xs.size).padding(bottom = Spacing.Sm.size + thickness)
+                .sizeIn(minWidth = TouchTarget, minHeight = TouchTarget)
+                .wrapContentSize(if (grouped) Alignment.CenterStart else Alignment.Center)
+                .padding(horizontal = Spacing.Xs.size).padding(bottom = if (fixed) 0.dp else Spacing.Sm.size + thickness)
                 .onPlaced { bounds[index] = it.boundsInParent() },
-                style = RowTextStyle, fontWeight = if (selected) Title else null, maxLines = 1)
+                style = if (fixed) TypeScale.Label.copy(color = if (selected) Ink else Muted) else RowTextStyle,
+                fontWeight = if (selected) Title else null, maxLines = 1)
         }
+        if (grouped) Spacer(Modifier.weight(1f))
+        actions?.invoke()
     }
 }
 

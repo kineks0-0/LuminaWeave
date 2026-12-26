@@ -22,9 +22,9 @@ internal enum class BackupGroup(val label: String, vararg val tables: String) {
     Preferences("应用设置", "preference", "update_settings"),
     Chats("聊天记录与分支", "chat", "branch", "message", "message_extension", "chat_summary",
         "request_scope", "request_part", "chat_book", "persona_use", "model_use", "preset_use", "chat_plugin", "plugin_view", "memory_operation", "native_data"),
-    Characters("角色卡与头像", "library", "character_card", "regex_script", "pinned_role"),
+    Characters("角色卡与头像", "library", "character_card", "regex_script", "pinned_role", "editor_draft"),
     Personas("用户身份", "library", "persona", "persona_use"),
-    Books("世界书与关联", "library", "world_book", "book_edit", "book_entry", "book_rules", "global_book", "role_book", "persona_book"),
+    Books("世界书与关联", "library", "world_book", "book_edit", "book_entry", "book_rules", "global_book", "role_book", "persona_book", "editor_draft"),
     Presets("提示词预设", "prompt_setting", "preset_use"),
     Models("模型服务与模型", "library", "model_config", "service", "model_limits", "model_thinking", "model_use"),
     Scripts("全局正则与酒馆变量", "regex_script", "tavern_scope"),
@@ -41,6 +41,7 @@ internal enum class BackupGroup(val label: String, vararg val tables: String) {
 
 private const val Header = "LuminaWeave-v1"
 private val bindings = setOf("persona_use", "model_use", "preset_use", "plugin_view", "native_data")
+private val optionalTables = setOf("memory_operation", "native_data", "editor_draft")
 private val blobs = setOf("avatar", "cover")
 
 internal class DataBackup(private val open: () -> InputStream) {
@@ -60,7 +61,12 @@ internal class DataBackup(private val open: () -> InputStream) {
                         var entry = zip.nextEntry
                         for ((group, table) in groups.sections()) {
                             val section = "${group.name}/$table"
-                            if (entry?.name != section && (table == "memory_operation" || table == "native_data")) continue
+                            if (entry?.name != section && table in optionalTables) {
+                                if (table == "editor_draft" && group == BackupGroup.Books && group in selected) {
+                                    library().detachBookDrafts(merge.books)
+                                }
+                                continue
+                            }
                             require(entry?.name == section)
                             if (group in selected || group == BackupGroup.Characters && BackupGroup.Chats in selected) {
                                 merge.read(group, table, zip.bufferedReader())
@@ -293,11 +299,18 @@ private class BackupMerge(
         if (table == "update_settings" && "updates" in selected.getValue(group)) {
             db.usePrepared("DELETE FROM update_settings") { it.step() }
         }
-        if (table == "book_entry") db.usePrepared("DELETE FROM book_entry WHERE book=?") {
-            for (id in books) {
-                it.bindText(1, id)
-                it.step()
-                it.reset()
+        val cleanup = when (table) {
+            "book_edit" -> "DELETE FROM book_edit WHERE id=?"
+            "book_entry" -> "DELETE FROM book_entry WHERE book=?"
+            "editor_draft" -> "DELETE FROM editor_draft WHERE owner=?"
+            else -> null
+        }
+        if (cleanup != null) db.usePrepared(cleanup) { stmt ->
+            val owners = if (group == BackupGroup.Books) books else selected[group].orEmpty().keys
+            for (id in owners) {
+                stmt.bindText(1, id)
+                stmt.step()
+                stmt.reset()
             }
         }
         val columns = db.usePrepared("SELECT * FROM $table LIMIT 0") { it.columns() }

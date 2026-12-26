@@ -141,10 +141,11 @@ internal fun MenuArrow(expanded: Boolean, label: String? = null, size: Int = Ico
 
 @Composable
 internal fun RowScope.MenuTitle(title: String, label: String, style: TextStyle, enabled: Boolean = true,
+                                contentPadding: PaddingValues = PaddingValues(0.dp),
                                 content: @Composable PopupMenuScope.() -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box(Modifier.weight(1f)) {
-        Row(Modifier.clickable(enabled = enabled) { expanded = true }.heightIn(min = TouchTarget),
+        Row(Modifier.clickable(enabled = enabled) { expanded = true }.heightIn(min = TouchTarget).padding(contentPadding),
             verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f, fill = false), style = LocalTextStyle.current.merge(style),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)

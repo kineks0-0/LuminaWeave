@@ -2,7 +2,10 @@ package io.github.kineks0_0.luminaweave.ui.components
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -12,9 +15,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.*
 import com.mikepenz.markdown.annotator.AnnotatorSettings
 import com.mikepenz.markdown.annotator.annotatorSettings
@@ -24,9 +29,11 @@ import com.mikepenz.markdown.compose.LocalMarkdownTypography
 import com.mikepenz.markdown.model.MarkdownTypography
 import com.mikepenz.markdown.compose.MarkdownElement
 import com.mikepenz.markdown.compose.components.MarkdownComponents
+import com.mikepenz.markdown.compose.elements.MarkdownText
 import com.mikepenz.markdown.model.State
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageBlockSize
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalParagraphGap
+import io.github.kineks0_0.luminaweave.ui.theme.TouchTarget
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.MarkdownElementTypes as Elements
 import org.intellij.markdown.MarkdownTokenTypes
@@ -54,6 +61,10 @@ private fun MarkdownTypography.styleFor(node: ASTNode): TextStyle? = when (node.
     Elements.ATX_6 -> h6
     else -> null
 }
+
+private fun ASTNode.textNode() = if (type == Elements.PARAGRAPH) this else children.firstOrNull {
+    it.type == MarkdownTokenTypes.ATX_CONTENT || it.type == MarkdownTokenTypes.SETEXT_CONTENT
+} ?: this
 
 private class Block(val nodes: List<ASTNode>, val complex: Boolean = false)
 
@@ -100,10 +111,7 @@ private suspend fun LayoutInput.measureParagraphs(
         for (node in nodes) {
             if (node.type == MarkdownTokenTypes.EOL) continue
             val nodeStyle = typography.styleFor(node) ?: continue
-            val body = if (node.type == Elements.PARAGRAPH) node else node.children.firstOrNull {
-                it.type == MarkdownTokenTypes.ATX_CONTENT || it.type == MarkdownTokenTypes.SETEXT_CONTENT
-            } ?: node
-            val annotated = text.buildMarkdownAnnotatedString(body, nodeStyle, settings)
+            val annotated = text.buildMarkdownAnnotatedString(node.textNode(), nodeStyle, settings)
             val size = measurer.measure(annotated, nodeStyle, constraints = bounds).size
             height += size.height
             if (node.extraParagraph()) height += with(density) { paragraph.dp.roundToPx() }
@@ -115,10 +123,55 @@ private suspend fun LayoutInput.measureParagraphs(
 }
 
 @Composable
+private fun FirstLineWithAction(
+    node: ASTNode, components: MarkdownComponents, content: String, action: @Composable () -> Unit
+) {
+    val style = LocalMarkdownTypography.current.styleFor(node)
+    if (style == null || content.indexOf("![", node.startOffset) in node.startOffset until node.endOffset) {
+        // 图片、表格和代码块保留完整宽度。
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { action() }
+        MarkdownElement(node, components, content)
+        return
+    }
+    val settings = annotatorSettings()
+    val text = remember(content, node, style, settings) {
+        content.buildMarkdownAnnotatedString(node.textNode(), style, settings)
+    }
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = (constraints.maxWidth - with(density) { TouchTarget.roundToPx() }).coerceAtLeast(1)
+        val layout = measurer.measure(text, style, maxLines = 2, constraints = Constraints(maxWidth = width))
+        val end = layout.getLineEnd(0)
+        // 软换行只影响首行排版，保留原文字、链接和行内样式的下标。
+        val wrapped = remember(text, end) {
+            if (end in 1 until text.length && text[end - 1] != '\n') {
+                AnnotatedString.Builder(text).apply { addStyle(ParagraphStyle(), 0, end) }.toAnnotatedString()
+            } else text
+        }
+        val top = ((TouchTarget - with(density) { layout.getLineBottom(0).toDp() }) / 2).coerceAtLeast(0.dp)
+        val label = if (node.type == Elements.PARAGRAPH) Modifier else Modifier.semantics { heading() }
+        MarkdownText(wrapped, node, label.padding(top = top), style, sourceContent = content)
+        Box(Modifier.align(Alignment.TopEnd)) { action() }
+    }
+}
+
+@Composable
 internal fun MarkdownBlocks(
     state: State.Success, components: MarkdownComponents, modifier: Modifier, style: TextStyle, cache: RenderCache?,
-    height: MessageHeight?, onReady: (() -> Unit)?
+    height: MessageHeight?, onReady: (() -> Unit)?, firstLineAction: (@Composable () -> Unit)?
 ) {
+    val first = if (firstLineAction == null) null else state.node.children.firstOrNull { it.type != MarkdownTokenTypes.EOL }
+    @Composable
+    fun render(node: ASTNode) {
+        if (node === first && firstLineAction != null) FirstLineWithAction(node, components, state.content, firstLineAction)
+        else MarkdownElement(node, components, state.content)
+    }
+    if (state.content.length <= MessageBlockSize) {
+        Column(modifier) { state.node.children.forEach { render(it) } }
+        if (onReady != null) SideEffect(onReady)
+        return
+    }
     val typography = LocalMarkdownTypography.current
     val blocks = remember(state) { state.blocks(typography) }
     BoxWithConstraints(modifier) {
@@ -174,7 +227,7 @@ internal fun MarkdownBlocks(
                 }
                 if (nearby || size == null) {
                     Column(position.onSizeChanged { measured?.set(index, it) }) {
-                        block.nodes.forEach { MarkdownElement(it, components, state.content) }
+                        block.nodes.forEach { render(it) }
                     }
                 } else {
                     Spacer(position.size(with(input.density) { size.width.toDp() }, with(input.density) { size.height.toDp() }))

@@ -49,6 +49,7 @@ internal class BackupFilter(private val selection: BackupSelection) {
     // 会话先于角色、模型配置先于服务读写，附带所选条目依赖的资料。
     fun includes(group: BackupGroup, table: String, missing: Set<String>? = null, field: (String) -> String): Boolean {
         val ids = selection[group].orEmpty()
+        if (table == "editor_draft") return field("owner") in ids
         return when (group) {
             BackupGroup.Preferences -> (if (table == "preference") preferenceModule(field("name")) else "updates") in ids
             BackupGroup.Chats -> if (table == "chat") {

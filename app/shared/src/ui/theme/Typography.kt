@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.ui.theme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.sp
 
 internal object TypeScale {
@@ -43,3 +44,5 @@ internal val ExcerptTextStyle = TypeScale.Compact.copy(lineHeight = 23.sp)
 internal val SearchTextStyle = TypeScale.Compact.copy(lineHeight = 20.sp)
 internal val ValueTextSize = TypeScale.Compact.fontSize
 internal val HintTextSize = 13.sp
+internal val EntryRuleStyle = TypeScale.Caption.copy(fontSize = HintTextSize, lineHeight = 23.sp,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))

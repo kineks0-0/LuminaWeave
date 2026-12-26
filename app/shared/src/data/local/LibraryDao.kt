@@ -4,6 +4,15 @@ import androidx.room.*
 
 @Dao
 internal interface LibraryDao {
+    @Query("SELECT * FROM editor_draft")
+    suspend fun drafts(): List<EditorDraftRow>
+
+    @Insert
+    suspend fun insertDraft(row: EditorDraftRow)
+
+    @Query("DELETE FROM editor_draft WHERE owner=:owner")
+    suspend fun deleteDrafts(owner: String)
+
     @Query("UPDATE character_card SET avatar=X'' WHERE id=:id")
     suspend fun removeAvatar(id: String)
 
@@ -145,8 +154,15 @@ internal interface LibraryDao {
     @Query("DELETE FROM book_entry WHERE book=:book")
     suspend fun deleteBookEntryByBook(book: String)
 
-    @Insert
-    suspend fun insertBookEntry(row: BookEntryRow)
+    @Query("SELECT EXISTS(SELECT 1 FROM book_edit WHERE id=:id)")
+    suspend fun hasBookEdit(id: String): Boolean
+
+    @Upsert
+    suspend fun putBookEntry(row: BookEntryRow)
+
+    @Query("""UPDATE book_rules SET rules=json_set(rules, '$[' || :position || ']', json(:rule))
+        WHERE book=:id AND json_array_length(rules) >= :position""")
+    suspend fun updateBookRule(id: String, position: Int, rule: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putPersona(row: PersonaRow)

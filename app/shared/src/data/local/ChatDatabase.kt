@@ -26,6 +26,7 @@ import androidx.room.*
         WorldBookRow::class,
         BookEditRow::class,
         BookEntryRow::class,
+        EditorDraftRow::class,
         PersonaRow::class,
         PresetUseRow::class,
         PromptSettingRow::class,
@@ -47,7 +48,7 @@ import androidx.room.*
         ChatSummaryRow::class,
         RequestScopeRow::class,
     ],
-    version = 23
+    version = 24
 )
 @ConstructedBy(ChatDatabaseConstructor::class)
 internal abstract class ChatDatabase : RoomDatabase() {

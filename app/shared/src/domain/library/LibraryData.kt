@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.domain.library
 
 import androidx.compose.runtime.*
+import io.github.kineks0_0.luminaweave.domain.worldbook.EntryDraft
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.worldbook.DefaultScanDepth
@@ -27,7 +28,18 @@ internal enum class PredictionTiming(val label: String) {
     Reply("仅回复后"), Session("回复后、切换会话时"), Active("回复后、切换会话、聚焦或清空时")
 }
 
+internal data class LibraryDrafts(val name: String? = null, val entries: Map<Int, EntryDraft> = emptyMap()) {
+    // 正式条目排在新建草稿之前。后面的草稿先完成时，将中间的草稿顺移一位。
+    fun publish(index: Int, position: Int) = copy(entries = (entries - index).mapKeys { (i, _) ->
+        if (i in position until index) i + 1 else i
+    })
+
+    fun withoutEntry(index: Int) = copy(entries = (entries - index).mapKeys { (i, _) -> if (i > index) i - 1 else i })
+}
+
 internal class LibraryData {
+    val drafts = mutableStateMapOf<String, LibraryDrafts>()
+    fun drafts(id: String) = drafts[id] ?: LibraryDrafts()
     val items = mutableStateListOf<LibraryItem>()
     val roles = mutableStateListOf<Role>()
     fun role(id: String) = roles.first { it.id == id }
@@ -93,6 +105,7 @@ internal class LibraryData {
 
     fun name(id: String?) = items.firstOrNull { it.id == id }?.title
 
+    fun book(id: String) = worldBooks[id] ?: WorldBook(id, name(id).orEmpty())
     fun book(item: LibraryItem) = worldBooks[item.id] ?: WorldBook(item.id, item.title)
     fun owners(id: String): Set<String> = books.filter { it.second == id }.mapTo(mutableSetOf()) { it.first.id }
 
@@ -202,6 +215,7 @@ internal class LibraryData {
                 configs.remove(item.id)
             }
         }
+        drafts.remove(item.id)
         items.remove(item)
     }
 }

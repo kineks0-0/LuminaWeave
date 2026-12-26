@@ -92,6 +92,12 @@ internal fun legacyMigrations() = (1..14).map { version ->
         val exists = connection.prepare("SELECT 1 FROM pragma_table_info('model_config') WHERE name='modalities'").use { it.step() }
         if (!exists) connection.execSQL("ALTER TABLE model_config ADD COLUMN modalities TEXT")
     }
+} + object : Migration(23, 24) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("""CREATE TABLE IF NOT EXISTS editor_draft (
+            owner TEXT NOT NULL, position INTEGER NOT NULL, value TEXT NOT NULL,
+            PRIMARY KEY(owner, position))""")
+    }
 }
 
 // 旧表主键和普通列允许 NULL。按 Room 的约束重建，保留按 rowid 排序的资料与缓存顺序。

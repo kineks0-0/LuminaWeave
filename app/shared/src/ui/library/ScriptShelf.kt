@@ -3,6 +3,8 @@ package io.github.kineks0_0.luminaweave.ui.library
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
@@ -88,7 +90,10 @@ internal fun ScriptPage(state: AppState, owner: ScriptOwner) {
 }
 
 @Composable
-internal fun ScriptShelf(title: String, rules: List<RegexScript>, update: (List<RegexScript>) -> Unit) {
+internal fun ScriptShelf(
+    title: String, rules: List<RegexScript>, scroll: LazyListState = rememberLazyListState(),
+    update: (List<RegexScript>) -> Unit
+) {
     var editing by remember { mutableStateOf<Int?>(null) }
     var deleting by remember { mutableStateOf<Int?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -116,18 +121,18 @@ internal fun ScriptShelf(title: String, rules: List<RegexScript>, update: (List<
     }
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     if (rules.isEmpty()) Text("暂无正则", Modifier.padding(vertical = RowPadding), color = Muted)
-    LazyColumn {
+    LazyColumn(state = scroll) {
         itemsIndexed(rules) { index, script ->
             var menu by remember(script.id) { mutableStateOf(false) }
             HorizontalDivider()
-            Row(Modifier.fillMaxWidth().clickable { editing = index }.padding(vertical = 8.dp),
+            Row(Modifier.fillMaxWidth().clickable { editing = index }.padding(vertical = Spacing.Sm.size),
                 verticalAlignment = Alignment.CenterVertically) {
                 val reason = script.error
                 if (reason != null) Box(Modifier.weight(1f)) {
                     UnsupportedRow(script.name, reason, script.enabled)
                 } else {
                     Text(script.name, Modifier.weight(1f), style = RowTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Switch(script.enabled, { change(index, script.copy(enabled = it)) })
+                    SwitchControl("启用${script.name}", script.enabled) { change(index, script.copy(enabled = it)) }
                 }
                 Box {
                     MoreButton("管理正则") { menu = true }
@@ -155,7 +160,7 @@ internal fun ScriptShelf(title: String, rules: List<RegexScript>, update: (List<
         }
     }
     deleting?.let { i ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除「${rules[i].name}」？") },
+        PanelDialog(onDismissRequest = { deleting = null }, title = { Text("删除「${rules[i].name}」？") },
             confirmButton = { TextButton({
                 deleting = null
                 update(rules.toMutableList().apply { removeAt(i) })
@@ -174,7 +179,7 @@ private fun ScriptEditor(original: RegexScript?, close: () -> Unit, save: (Regex
             Text("保存")
         }
     }) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)) {
             AppTextField(rule.name, { rule = rule.copy(name = it) }, Modifier.fillMaxWidth(),
                 singleLine = true, label = { Text("名称") })
             AppTextField(rule.find, { rule = rule.copy(find = it) }, Modifier.fillMaxWidth(),
@@ -202,7 +207,7 @@ private fun ScriptEditor(original: RegexScript?, close: () -> Unit, save: (Regex
                 DisclosureArrow(advanced)
             }
             Expandable(advanced) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.Sm.size)) {
                     DepthField("最小深度", rule.minDepth) { rule = rule.copy(minDepth = it) }
                     DepthField("最大深度", rule.maxDepth) { rule = rule.copy(maxDepth = it) }
                 }

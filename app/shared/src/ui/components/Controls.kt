@@ -21,12 +21,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
@@ -37,9 +40,9 @@ import org.jetbrains.compose.resources.painterResource
 @Composable
 internal fun LockedSwitch(checked: Boolean) {
     Glyph(AppIcons.Warning, if (checked) "原已开启，当前不支持" else "原已关闭，当前不支持",
-        19, if (LocalDarkTheme.current) Color(0xFFFFBF55) else Color(0xFFAB6100))
+        IconSizes.Compact, WarningInk)
     Spacer(Modifier.width(IconGap))
-    Switch(checked, onCheckedChange = null, enabled = false)
+    SwitchIndicator(checked, enabled = false)
 }
 
 @Composable
@@ -155,8 +158,20 @@ internal fun SwitchRow(label: String, checked: Boolean, change: (Boolean) -> Uni
 }
 
 @Composable
-internal fun SwitchIndicator(checked: Boolean) {
-    Switch(checked, onCheckedChange = null, colors = SwitchDefaults.colors(
+internal fun SwitchControl(
+    label: String, checked: Boolean, enabled: Boolean = true, compact: Boolean = false, change: (Boolean) -> Unit
+) {
+    Box(Modifier.sizeIn(minWidth = TouchTarget, minHeight = TouchTarget)
+        .semantics { contentDescription = label }
+        .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change),
+        contentAlignment = Alignment.Center) {
+        SwitchIndicator(checked, enabled, if (compact) Modifier.scale(CompactSwitchScale) else Modifier)
+    }
+}
+
+@Composable
+internal fun SwitchIndicator(checked: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier) {
+    Switch(checked, onCheckedChange = null, modifier = modifier, enabled = enabled, colors = SwitchDefaults.colors(
         uncheckedTrackColor = Soft, uncheckedBorderColor = Soft, uncheckedThumbColor = Muted
     ))
 }
