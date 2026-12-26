@@ -5,6 +5,8 @@ import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
+import io.github.kineks0_0.luminaweave.domain.plugin.hiddenExtension
+import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
 import kotlin.test.*
 import kotlinx.coroutines.runBlocking
 
@@ -106,6 +108,42 @@ class ChatArchiveTest {
             assertTrue(chat.messages.last().interrupted)
             assertEquals("A", chat.branches.first().messages.last().text)
             assertEquals(chat.messages.first().id, chat.branches.first().messages.first().id)
+        }
+    }
+
+    @Test
+    fun hiddenSharedMessageStaysHiddenThroughEditRestartAndJson() = withDatabase { path ->
+        reopen(path) { state ->
+            val first = ChatMessage(1, 0, true, "原文", extensions = hiddenExtension(0) +
+                (DiagnosticsOwner to MessageExtension(0, "旧分析")))
+            val a = Branch(1, listOf(first, ChatMessage(2, 1, false, "东岸")))
+            val b = Branch(2, listOf(first, ChatMessage(3, 1, false, "西岸")))
+            state.importChat(Role.Lan, ChatArchive(ChatFormat.LuminaWeave, 3, listOf(a, b)))
+            val chat = state.current
+            assertTrue(chat.editMessage(first, "隐藏的灯塔"))
+            assertNull(chat.messages.first().extension(DiagnosticsOwner))
+            assertTrue(chat.branches.all { it.messages.first().hiddenFromPrompt })
+            assertTrue(chat.preview.parts.none { "隐藏的灯塔" in it.text })
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            assertTrue(chat.messages.first().hiddenFromPrompt)
+            assertEquals("[阿岚]\n东岸", chat.chatText())
+            assertEquals("[用户]\n隐藏的灯塔\n\n[阿岚]\n东岸", chat.chatText(includeHidden = true))
+            val json = chat.chatJson(false)
+            assertFalse("旧分析" in json)
+            val archive = assertNotNull(readChatArchive(ChatFormat.LuminaWeave, json.encodeToByteArray()))
+            state.importChat(Role.Lan, archive)
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            assertEquals(2, chat.branches.size)
+            for (branch in chat.branches) {
+                chat.select(branch)
+                assertEquals("隐藏的灯塔", chat.messages.first().text)
+                assertTrue(chat.messages.first().hiddenFromPrompt)
+                assertTrue(chat.preview.parts.none { "隐藏的灯塔" in it.text })
+            }
         }
     }
 

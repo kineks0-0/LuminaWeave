@@ -109,6 +109,20 @@ class ArtIntegrationTest {
     }
 
     @Test
+    fun backgroundOmitsHiddenRepliesAndManualIllustrationUsesTheSpecifiedText() = runBlocking {
+        val state = sampleState()
+        state.configureModel(model.item(""), service, model)
+        val chat = state.current
+        val hidden = ChatMessage(1, 0, false, "幕后记录", extensions = hiddenExtension(0))
+        chat.active.messages.add(hidden)
+        val tasks = ImageTasks(state, this, client, {})
+        tasks.composeForChat(chat, null, ArtGroup(), "夜景")
+        assertTrue(calls.single().none { "幕后记录" in it.text })
+        tasks.composeForChat(chat, hidden, ArtGroup(), "手动指定画面")
+        assertTrue(calls.last().any { it.text == "手动指定画面" })
+    }
+
+    @Test
     fun completeReplyTriggersOnceAndOnlyEnabledGroupSeesMainRequest() = withDatabase { path ->
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val requests = AtomicInteger()

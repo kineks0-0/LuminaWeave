@@ -1,6 +1,11 @@
 package io.github.kineks0_0.luminaweave.app
 
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernMessageOwner
+import io.github.kineks0_0.luminaweave.domain.plugin.hiddenExtension
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.library.Kind
@@ -54,6 +59,134 @@ class SummaryIntegrationTest {
         chat.send(this)
         withTimeout(3000) { while (chat.busy) delay(1) }
         chat.active.backgroundCheck?.join()
+    }
+
+    @Test
+    fun updatingSharedHistoryOnlyRetiresSummariesThatCoverTheEdit() = withDatabase { path ->
+        reopen(path, client) { state ->
+            val chat = state.setup()
+            exchange(chat, "旧约定")
+            exchange(chat, "中段")
+            val original = chat.active
+            assertTrue(chat.memory.compress(this, original, 4, 2, null, chatModel).await())
+            exchange(chat, "尾声")
+            assertTrue(chat.memory.compress(this, original, 6, 4, chat.summary, chatModel).await())
+            chat.select(original, original.messages[3].id)
+            exchange(chat, "岔路")
+            assertEquals(2, chat.affectedMemories(chat.messages[0]))
+            assertEquals(1, chat.affectedMemories(chat.messages[2]))
+            assertEquals(0, chat.affectedMemories(chat.messages[4]))
+            assertTrue(chat.editMessage(chat.messages[0], "只改正文"))
+            assertEquals("摘要2", original.summaryAt(6)?.text)
+            assertEquals("摘要1", chat.summary?.text)
+            assertTrue(chat.editMessage(chat.messages[2], "新中段", updateMemory = true))
+            assertEquals("摘要1", original.summaryAt(6)?.text)
+            assertEquals(listOf(false, true), original.summaries.map { it.stale })
+            assertEquals(0, chat.affectedMemories(chat.messages[2]))
+            assertTrue(chat.memory.edit(chat.active, 6, assertNotNull(chat.summary), "分支手动摘要"))
+            assertTrue(chat.editMessage(chat.messages[0], "新约定", updateMemory = true))
+            assertTrue(chat.branches.all { branch -> branch.summaries.all { it.stale } })
+            assertEquals(2, batches.size)
+            assertNull(chat.summary)
+        }
+        reopen(path, client) { state ->
+            val chat = state.current
+            assertEquals("分支手动摘要", chat.active.summaries.last().text)
+            for (branch in chat.branches) {
+                chat.select(branch)
+                assertNull(chat.summary)
+                assertTrue(chat.preview.parts.none { it.purpose == PromptPurpose.Summary })
+                assertTrue(chat.preview.parts.any { it.text == "新约定" })
+            }
+            chat.compress(this, 2)
+            chat.active.backgroundCheck?.join()
+            chat.active.compression?.result?.await()
+            assertEquals("摘要3", chat.summary?.text)
+            assertTrue(batches.last().any { "新约定" in it.text })
+            assertTrue(batches.last().none { "旧约定" in it.text || it.purpose == PromptPurpose.Summary })
+            assertNull(chat.branches.first().summaryAt(6))
+        }
+    }
+
+    @Test
+    fun editingDuringCompressionCancelsWorkBasedOnOldSummary() = runBlocking {
+        val chat = AppState(false, client = client).setup()
+        exchange(chat, "旧约定")
+        assertTrue(chat.memory.compress(this, chat.active, 2, 2, null, chatModel).await())
+        exchange(chat, "后续")
+        gate = CompletableDeferred()
+        val pending = chat.memory.compress(this, chat.active, 4, 4, chat.summary, chatModel)
+        withTimeout(3000) { while (batches.size < 2) yield() }
+        assertTrue(chat.editMessage(chat.messages.first(), "新约定", updateMemory = true))
+        gate!!.complete(Unit)
+        pending.join()
+        assertTrue(pending.isCancelled)
+        assertNull(chat.active.compression)
+        assertNull(chat.summary)
+        assertTrue(chat.active.summaries.single().stale)
+    }
+
+    @Test
+    fun migrationKeepsOldSummaryAndFailedSaveRollsBackBothChanges() = withDatabase { path ->
+        reopen(path, client) { state ->
+            val chat = state.setup()
+            exchange(chat, "原约定")
+            assertTrue(chat.memory.compress(this, chat.active, 2, 2, null, chatModel).await())
+        }
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("ALTER TABLE chat_summary DROP COLUMN stale")
+            db.execSQL("PRAGMA user_version = 24")
+            db.execSQL("""CREATE TRIGGER reject_edit BEFORE UPDATE OF body ON message
+                BEGIN SELECT RAISE(ABORT, 'reject edit'); END""")
+        }
+        reopen(path, client) { state ->
+            val chat = state.current
+            assertFalse(chat.editMessage(chat.messages.first(), "未保存", updateMemory = true))
+            assertEquals("摘要1", chat.summary?.text)
+            assertEquals("原约定", chat.messages.first().text)
+        }
+        reopen(path, client) { state ->
+            assertEquals("摘要1", state.current.summary?.text)
+            assertEquals("原约定", state.current.messages.first().text)
+        }
+    }
+
+    @Test
+    fun hiddenRowsAreSkippedInTitlesPredictionAndCompressionWithoutMovingCoverage() = runBlocking {
+        val state = AppState(false, client = client)
+        val hidden = ChatMessage(1, 0, true, "隐秘灯塔", extensions = hiddenExtension(0))
+        val visible = ChatMessage(2, 1, false, "公开开场")
+        val chat = state.createChat(Role.Assistant, "", "", listOf(Branch(1, listOf(hidden, visible))))
+        state.configureModel(LibraryItem(chatModel.id, Kind.Model, "本地"), service, chatModel)
+        state.library.models[chat.id] = chatModel.id
+        exchange(chat, "公开约定")
+        chat.predict("", this, true)
+        chat.predict("几点", this, true)
+        assertTrue(requests.any { parts -> parts.any { "用户：公开约定" in it.text } })
+        assertTrue(requests.flatten().none { "隐秘灯塔" in it.text })
+        assertTrue(chat.saveExtension(visible.id, TavernMessageOwner, hiddenExtension(0).getValue(TavernMessageOwner)))
+        chat.compress(this, 1)
+        chat.active.backgroundCheck?.join()
+        chat.active.compression?.result?.await()
+        assertEquals(3, chat.summary?.covered)
+        assertTrue(batches.single().any { "公开约定" in it.text })
+        assertTrue(batches.single().none { "隐秘灯塔" in it.text || "公开开场" in it.text || "回复1" in it.text })
+        assertEquals(1, chat.draftPlan.input.history.size)
+    }
+
+    @Test
+    fun hiddenReplyCannotBeAppendedToASnapshotAndHiddenOnlyHistoryDoesNotSend() = runBlocking {
+        val chat = AppState(false, client = client).setup()
+        exchange(chat, "公开问题")
+        val hidden = hiddenExtension(0).getValue(TavernMessageOwner)
+        assertTrue(chat.saveExtension(chat.messages.last().id, TavernMessageOwner, hidden))
+        assertTrue(chat.memory.compress(this, chat.active, 2, 2, null, chatModel).await())
+        assertTrue(batches.single().any { "公开问题" in it.text })
+        assertTrue(batches.single().none { "回复1" in it.text })
+        assertTrue(chat.saveExtension(chat.messages.first().id, TavernMessageOwner, hidden))
+        assertFalse(chat.memory.compress(this, chat.active, 2, 2, null, chatModel).await())
+        assertEquals(1, batches.size)
+        assertEquals(1, chat.active.summaries.size)
     }
 
     @Test

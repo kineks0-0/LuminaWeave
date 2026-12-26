@@ -436,16 +436,17 @@ internal class AppState(
         markdownImages = display.markdownImages
     }
 
-    var pendingBackup by mutableStateOf<DataBackup?>(null)
+    var pendingBackup by mutableStateOf<BackupTransfer?>(null)
 
-    suspend fun exportData(groups: BackupSelection, output: java.io.OutputStream, includeKeys: Boolean = false) =
-        store?.exportBackup(groups, output, includeKeys) == true
+    suspend fun exportData(
+        groups: BackupSelection, output: java.io.OutputStream, includeKeys: Boolean = false, singleChat: Boolean = false
+    ) = store?.exportBackup(groups, output, includeKeys, singleChat) == true
 
-    suspend fun importData(backup: DataBackup, groups: BackupSelection): Boolean {
+    suspend fun importData(backup: DataBackup, groups: BackupSelection, singleChat: Boolean = false): Boolean {
         if (store == null || saving || imageTasks.busy || chats.any { it.busy }) return false
         saving = true
         try {
-            val (display, saved) = backup.restore(store, groups) ?: return false
+            val (display, saved) = backup.restore(store, groups, singleChat) ?: return false
             opening?.cancel()
             chats.forEach { it.cancelTasks() }
             chats.clear()
@@ -1141,7 +1142,7 @@ internal class AppState(
     fun regenerateSummary() {
         val chat = current
         val currentSummary = chat.summary ?: return
-        val base = chat.active.summaries.firstOrNull { it.version == currentSummary.baseVersion }
+        val base = chat.active.summaries.firstOrNull { !it.stale && it.version == currentSummary.baseVersion }
         chat.memory.compress(viewModelScope, chat.active, chat.messages.size, currentSummary.covered, base,
             chat.memory.model ?: return)
     }

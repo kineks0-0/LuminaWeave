@@ -6,15 +6,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.openTransfer
 import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.library.Kind
+import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.platform.FileKind
 import io.github.kineks0_0.luminaweave.platform.rememberFilePicker
 import io.github.kineks0_0.luminaweave.platform.rememberFileSaver
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.library.CardSheet
+import io.github.kineks0_0.luminaweave.ui.settings.rememberImportBackup
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -37,6 +40,7 @@ internal fun ImportChatButton(state: AppState, role: Role? = null, done: () -> U
     }
     val pickJson = rememberFilePicker(FileKind.ChatJson) { read(ChatFormat.LuminaWeave, it) }
     val pickText = rememberFilePicker(FileKind.ChatText) { read(ChatFormat.FurryBar, it) }
+    val pickArchive = if (role == null) rememberImportBackup(state, singleChat = true) else null
     IconButton({ choosing = true }) { Glyph(AppIcons.Upload, "导入聊天记录") }
     if (choosing) CardSheet("选择导入格式", { choosing = false }) {
         Row(Modifier.padding(vertical = RowPadding).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(IconGap)) {
@@ -49,6 +53,8 @@ internal fun ImportChatButton(state: AppState, role: Role? = null, done: () -> U
                 Text(ChatFormat.FurryBar.label, textAlign = TextAlign.Center)
             }
         }
+        if (pickArchive != null) PrimaryButton({ choosing = false; pickArchive() },
+            Modifier.fillMaxWidth().heightIn(min = TouchTarget)) { Text("单会话存档 ZIP") }
     }
     error?.let { TransferError(it) { error = null } }
     pending?.let { archive ->
@@ -92,6 +98,10 @@ internal fun ImportChatButton(state: AppState, role: Role? = null, done: () -> U
     }
 }
 
+private enum class ExportFormat(val label: String) {
+    Json("LuminaWeave JSON · 全部分支"), Text("TXT · 当前分支"), Zip("单会话存档 ZIP")
+}
+
 @Composable
 internal fun ExportChatDialog(state: AppState) {
     val scope = rememberCoroutineScope()
@@ -100,33 +110,49 @@ internal fun ExportChatDialog(state: AppState) {
     val saveText = rememberFileSaver("txt") { failed = true }
     if (failed) TransferError("无法导出聊天记录") { failed = false }
     val chat = state.exportingChat ?: return
-    var json by remember(chat) { mutableStateOf(true) }
+    var format by remember(chat) { mutableStateOf(ExportFormat.Json) }
+    var includeHidden by remember(chat.active) { mutableStateOf(false) }
+    LaunchedEffect(chat, format) {
+        if (format == ExportFormat.Text && !chat.historyLoaded && !state.loadHistory(chat)) failed = true
+    }
+    DisposableEffect(chat) {
+        onDispose { if (chat !== state.currentOrNull) chat.releasePages() }
+    }
     var includeCard by remember(chat) { mutableStateOf(false) }
     var exporting by remember(chat) { mutableStateOf(false) }
     CardSheet("导出聊天记录", { if (!exporting) state.exportingChat = null }) {
-        val native = "LuminaWeave JSON · 全部分支"
-        val plain = "TXT · 当前分支"
-        MenuSetting("格式", if (json) native else plain) {
-            Option(native, json) { json = true }
-            Option(plain, !json) { json = false }
+        MenuSetting("格式", format.label) {
+            for (item in ExportFormat.entries) Option(item.label, format == item) { format = item }
         }
-        if (json) CheckRow("附带角色卡", includeCard) { includeCard = it }
+        if (format == ExportFormat.Zip) {
+            PrimaryButton({
+                state.exportingChat = null
+                state.openTransfer(chat = chat)
+            }, Modifier.fillMaxWidth().height(ActionHeight), enabled = !exporting) { Text("下一步") }
+            return@CardSheet
+        }
+        if (format == ExportFormat.Json) CheckRow("附带角色卡", includeCard) { includeCard = it }
+        else if (chat.active.messages.any { it.hiddenFromPrompt }) {
+            CheckRow("包含隐藏消息", includeHidden) { includeHidden = it }
+        }
         PrimaryButton({
             exporting = true
-            val asJson = json
+            val asJson = format == ExportFormat.Json
             val card = includeCard
+            val hidden = includeHidden
             scope.launch {
                 if (state.loadHistory(chat)) {
                     val content = withContext(Dispatchers.Default) {
-                        if (asJson) chat.chatJson(card) else chat.chatText()
+                        if (asJson) chat.chatJson(card) else chat.chatText(hidden)
                     }
-                    if (chat !== state.currentOrNull) chat.releasePages()
                     val name = chat.title.replace('/', '_').replace('\\', '_')
                     if (asJson) saveJson(name, content) else saveText(name, content)
                 } else failed = true
                 state.exportingChat = null
             }
-        }, Modifier.fillMaxWidth().height(ActionHeight), enabled = !exporting) { Text("导出") }
+        }, Modifier.fillMaxWidth().height(ActionHeight), enabled = !exporting && (format != ExportFormat.Text || chat.historyLoaded)) {
+            Text("导出")
+        }
     }
 }
 

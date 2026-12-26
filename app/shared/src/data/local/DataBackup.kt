@@ -6,6 +6,7 @@ import androidx.room.useWriterConnection
 import androidx.sqlite.SQLiteStatement
 import io.github.kineks0_0.luminaweave.StartupTimer
 import io.github.kineks0_0.luminaweave.domain.library.Kind
+import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.WallpaperStyle
 import io.github.kineks0_0.luminaweave.domain.plugin.ArtPluginId
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
@@ -43,41 +44,73 @@ private const val Header = "LuminaWeave-v1"
 private val bindings = setOf("persona_use", "model_use", "preset_use", "plugin_view", "native_data")
 private val optionalTables = setOf("memory_operation", "native_data", "editor_draft")
 private val blobs = setOf("avatar", "cover")
+private val libraryOnly = setOf("pinned_role", "editor_draft", "global_book", "role_book", "persona_book")
+
+private fun BackupGroup.localOnly(table: String) = table in libraryOnly || this != BackupGroup.Chats && table in bindings
 
 internal class DataBackup(private val open: () -> InputStream) {
     val options = ZipInputStream(open()).use { it.header() }
     val groups get() = options.keys
+    var missingLinks: Set<Kind> = emptySet()
+        private set
+    var missingPreset = false
+        private set
 
-    suspend fun restore(store: ChatStore, selected: BackupSelection): Pair<ChatStore.Display, ChatStore.Saved>? {
+    suspend fun restore(
+        store: ChatStore, selected: BackupSelection, singleChat: Boolean = false
+    ): Pair<ChatStore.Display, ChatStore.Saved>? {
+        if (singleChat) selected.checkSingleChat()
         require(selected.isNotEmpty() && selected.all { (group, items) ->
             items.isNotEmpty() && options.getValue(group).keys.containsAll(items.keys)
         })
+        val removed = mutableSetOf<Kind>()
+        var unavailablePreset = false
         return store.writer.awaitResult {
             useWriterConnection { db ->
                 db.immediateTransaction {
-                    val merge = BackupMerge(db, selected, library().libraryItems(), models().services())
+                    val merge = BackupMerge(db, selected, library().libraryItems(), models().services(), singleChat)
+                    val localPresets = if (singleChat && BackupGroup.Presets in selected) {
+                        LibraryData().also { presets().readPresets(it) }
+                    } else null
                     ZipInputStream(open().buffered()).use { zip ->
                         require(zip.header() == options)
                         var entry = zip.nextEntry
                         for ((group, table) in groups.sections()) {
                             val section = "${group.name}/$table"
-                            if (entry?.name != section && table in optionalTables) {
-                                if (table == "editor_draft" && group == BackupGroup.Books && group in selected) {
-                                    library().detachBookDrafts(merge.books)
-                                }
-                                continue
+                            if (table == "editor_draft" && group == BackupGroup.Books && group in selected &&
+                                (singleChat || entry?.name != section)) {
+                                library().detachBookDrafts(merge.books)
                             }
+                            if (entry?.name != section && table in optionalTables) continue
                             require(entry?.name == section)
-                            if (group in selected || group == BackupGroup.Characters && BackupGroup.Chats in selected) {
+                            val included = group in selected || group == BackupGroup.Characters && BackupGroup.Chats in selected
+                            if (included && !(singleChat && group.localOnly(table))) {
                                 merge.read(group, table, zip.bufferedReader())
                             }
                             entry = zip.nextEntry
                         }
                         if (entry?.name == "art/records") merge.readArt(art(), zip)
                     }
-                    merge.finish()
+                    merge.finish(removed)
                     val prefs = settings().preferences().associate { it.name to it.enabled }
                     val saved = restore(readBuiltInPlugins(), prefs, StartupTimer(), importing = true)
+                    if (singleChat) {
+                        val id = merge.chats.values.single()
+                        val preset = saved.library.presetIds[id]
+                        unavailablePreset = preset != null && saved.library.presets.none { it.id == preset }
+                    }
+                    if (localPresets != null) {
+                        for (preset in saved.library.presets) {
+                            if (preset.id !in selected.getValue(BackupGroup.Presets)) continue
+                            val settings = saved.library.settingsFor(preset)
+                            val drafts = localPresets.settings[preset.id]?.value?.drafts.orEmpty()
+                            if (settings.drafts == drafts) continue
+                            val merged = settings.copy(drafts = drafts)
+                            presets().savePrompt(preset.id, merged.character, merged.persona, merged.examples, merged.worldBooks,
+                                merged.historyLimit, preset.title, merged.chatJson(), merged.keepRecent, merged.compression.json())
+                            saved.library.settings[preset.id] = lazyOf(merged)
+                        }
+                    }
                     // 导入时在事务内解析，损坏的预设或角色卡随整次导入回滚。
                     saved.library.settings.values.forEach { it.value }
                     saved.library.roles.forEach { role ->
@@ -88,6 +121,9 @@ internal class DataBackup(private val open: () -> InputStream) {
                     ChatStore.Display(prefs) to saved
                 }
             }
+        }?.also {
+            missingLinks = removed
+            missingPreset = unavailablePreset
         }
     }
 }
@@ -108,7 +144,10 @@ private fun Set<BackupGroup>.sections() = sequence {
     }
 }
 
-internal suspend fun ChatStore.exportBackup(selection: BackupSelection, output: OutputStream, includeKeys: Boolean): Boolean {
+internal suspend fun ChatStore.exportBackup(
+    selection: BackupSelection, output: OutputStream, includeKeys: Boolean, singleChat: Boolean = false
+): Boolean {
+    if (singleChat) selection.checkSingleChat()
     val groups = selection.keys
     val filterRows = BackupFilter(selection)
     require(groups.isNotEmpty())
@@ -124,7 +163,10 @@ internal suspend fun ChatStore.exportBackup(selection: BackupSelection, output: 
                 zip.write(header.toString().encodeToByteArray())
                 val writer = zip.bufferedWriter()
                 for ((group, table) in groups.sections()) {
+                    // 空草稿分区表示清空，本会话包不包含资料草稿。
+                    if (singleChat && table == "editor_draft") continue
                     zip.putNextEntry(ZipEntry("${group.name}/$table"))
+                    if (singleChat && group.localOnly(table)) continue
                     val filter = when {
                         table == "library" -> "kind='${group.kind!!.name}'"
                         table == "regex_script" -> if (group == BackupGroup.Scripts) "owner=''" else "owner<>''"
@@ -148,6 +190,10 @@ internal suspend fun ChatStore.exportBackup(selection: BackupSelection, output: 
                                     }
                                     put(key, when {
                                         rows.isNull(i) -> JsonNull
+                                        singleChat && table == "prompt_setting" && key == "blocks" -> {
+                                            val blocks = Json.parseToJsonElement(rows.getText(i))
+                                            JsonPrimitive(if (blocks is JsonObject) JsonObject(blocks - "drafts").toString() else rows.getText(i))
+                                        }
                                         key in blobs -> JsonPrimitive(Base64.encode(rows.getBlob(i)))
                                         else -> JsonPrimitive(rows.getText(i))
                                     })
@@ -213,7 +259,8 @@ private fun ArtRecord.validateArt() {
 }
 
 private class BackupMerge(
-    val db: Transactor, val selected: BackupSelection, items: List<LibraryRow>, services: List<ServiceRow>
+    val db: Transactor, val selected: BackupSelection, items: List<LibraryRow>, services: List<ServiceRow>,
+    private val singleChat: Boolean
 ) {
     val filter = BackupFilter(selected)
     val kinds = items.associate { it.id to it.kind }.toMutableMap()
@@ -303,6 +350,11 @@ private class BackupMerge(
             "book_edit" -> "DELETE FROM book_edit WHERE id=?"
             "book_entry" -> "DELETE FROM book_entry WHERE book=?"
             "editor_draft" -> "DELETE FROM editor_draft WHERE owner=?"
+            // 内置角色和预设默认没有配置行，覆盖时不能沿用本地改动。
+            "character_card", "world_book", "persona" -> if (singleChat) "DELETE FROM $table WHERE id=?" else null
+            "regex_script" -> if (singleChat) "DELETE FROM regex_script WHERE owner=?" else null
+            "prompt_setting" -> if (singleChat) "DELETE FROM prompt_setting WHERE preset=?" else null
+            "book_rules" -> if (singleChat) "DELETE FROM book_rules WHERE book=?" else null
             else -> null
         }
         if (cleanup != null) db.usePrepared(cleanup) { stmt ->
@@ -347,7 +399,8 @@ private class BackupMerge(
                 for ((i, key) in columns.withIndex()) {
                     val index = i + 1
                     when {
-                        table == "chat" && key == "status" && key !in row -> stmt.bindText(index, "Saved")
+                        table == "chat" && key == "status" && (singleChat || key !in row) -> stmt.bindText(index, "Saved")
+                        table == "chat_summary" && key == "stale" && key !in row -> stmt.bindInt(index, 0)
                         key == "credential" -> {
                             val service = keys[row.text("id")]?.takeIf { it.url == row.text("url") }
                             val local = service?.credential
@@ -375,11 +428,11 @@ private class BackupMerge(
         }
     }
 
-    suspend fun finish() {
+    suspend fun finish(removed: MutableSet<Kind>) {
         require(missing.all { kinds[it] == Kind.Character.name })
         if (chats.isEmpty()) return
         // 同角色优先保留有内容的本地草稿，冲突的文本仍可从会话列表找回。
-        db.usePrepared("""WITH drafts AS (
+        if (!singleChat) db.usePrepared("""WITH drafts AS (
             SELECT c.id, EXISTS(SELECT 1 FROM branch b WHERE b.chat=c.id AND b.draft<>'') AS written,
                 c.role FROM chat c WHERE c.status='Draft'
         ), ranked AS (
@@ -398,6 +451,9 @@ private class BackupMerge(
                 it.bindInt(1, previousMax)
                 it.bindText(2, kind.name)
                 it.step()
+            }
+            if (singleChat) db.usePrepared("SELECT changes()") {
+                if (it.step() && it.getInt(0) > 0) removed.add(kind)
             }
         }
     }

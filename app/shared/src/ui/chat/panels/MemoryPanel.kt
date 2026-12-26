@@ -32,7 +32,8 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit) {
     val count = chat.messages.size
     val settings = state.library.settingsFor(chat.preset)
     val model = chat.memory.model
-    val available = count - (summary?.covered ?: 0) - if (chat.messages.lastOrNull()?.fromUser == true) 1 else 0
+    val positions = chat.uncoveredIndices
+    val available = positions.size - if (positions.lastOrNull()?.let { chat.messages[it].fromUser } == true) 1 else 0
     val working = branch.compression?.result?.isActive == true
     val scope = rememberCoroutineScope()
     var editing by remember(summary) { mutableStateOf(false) }

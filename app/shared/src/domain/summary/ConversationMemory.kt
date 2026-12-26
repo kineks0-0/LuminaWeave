@@ -9,6 +9,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.RequestScope
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.plugin.context
+import io.github.kineks0_0.luminaweave.domain.plugin.visibleIndices
 import io.github.kineks0_0.luminaweave.domain.plugin.OutputMode
 import kotlinx.coroutines.*
 
@@ -42,7 +43,12 @@ internal class ConversationMemory(
         val story = if (chat.variablesEnabled) chat.promptPlan(path.take(covered), "", branch).input.story else null
         val instructions = settings.instructions { expandNames(story?.expand(it) ?: it, chat.role.title, user) }
         val source = path.subList(start, covered)
-        val messages = if (story == null) source else source.map { it.copy(text = story.prompt(it)) }
+        val positions = source.visibleIndices()
+        if (positions.isEmpty()) return CompletableDeferred(false)
+        val messages = positions.map { index ->
+            val message = source[index]
+            if (story == null) message else message.copy(text = story.prompt(message))
+        }
         val scopeKey = RequestScope(branch.id, preset.id, service.endpoint, config.modelId)
         val snapshot = chat.lastRequest?.takeIf { settings.useSnapshot && it.scope == scopeKey }
             ?.forCompression(path, base, covered, render = { story?.prompt(it) ?: it.text }) {
@@ -78,7 +84,7 @@ internal class ConversationMemory(
                         chat.replyExtensions.completed(chat, branch, path.take(covered), separate, emptyMap(), client)
                     }
                     for ((end, blocks) in task.extracted) {
-                        chat.replyExtensions.completed(chat, branch, path.take(start + end),
+                        chat.replyExtensions.completed(chat, branch, path.take(start + positions[end - 1] + 1),
                             output.copy(fields = output.main), blocks, client)
                     }
                 }

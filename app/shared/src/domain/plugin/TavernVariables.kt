@@ -102,7 +102,7 @@ private fun JsonElement.variableText() = if (this is JsonPrimitive) content else
 
 /** 只沿给定路径读取已完成的回复。历史正文按当时的值展开，当前值供状态栏和下一轮提示词使用。 */
 internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val frames: TavernFrames = TavernFrames()) {
-    private val latest = path.lastOrNull { !it.interrupted && it.tavernMetadata?.get("is_hidden") != JsonPrimitive(true) }
+    private val latest = path.lastOrNull { !it.interrupted && !it.hiddenFromPrompt }
     val globals = frames.scopes["global"]?.jsonObject.orEmpty().mapValues { it.value.variableText() }.toMutableMap()
     private val globalTypes = frames.scopes["global"]?.jsonObject.orEmpty().toMutableMap()
     val pendingGlobals = mutableListOf<Triple<ChatMessage, MessageExtension, JsonObject>>()

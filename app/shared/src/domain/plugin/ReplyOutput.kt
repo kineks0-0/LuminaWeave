@@ -92,11 +92,11 @@ internal data class ModelTask(val request: FieldRequest, val context: List<Promp
 
 internal fun List<ModelTask>.parts() = first().context + PromptPart("system", map { it.request }.instructions(false))
 
-private fun ChatMessage.part() = PromptPart(if (fromUser) "user" else "assistant", text)
+private fun ChatMessage.part() = if (hiddenFromPrompt) null else PromptPart(if (fromUser) "user" else "assistant", text)
 
 internal fun FieldRequest.task(path: List<ChatMessage>, range: IntRange) = ModelTask(this, buildList {
     if (facts.isNotEmpty()) add(PromptPart("system", facts.context()))
-    for (index in range) add(path[index].part())
+    range.mapNotNullTo(this) { path[it].part() }
 }, range)
 
 // 按完整消息切批，每个请求只计算一次固定开销。
@@ -106,10 +106,11 @@ internal fun FieldRequest.batch(path: List<ChatMessage>, start: Int): ModelTask?
     var remaining = config.inputLimit - countInput(config, fixed).total
     val overhead = countInput(config, emptyList()).total
     var end = start
-    while (end < path.size) {
-        remaining -= countInput(config, listOf(path[end].part())).total - overhead
+    for (index in start until path.size) {
+        val part = path[index].part() ?: continue
+        remaining -= countInput(config, listOf(part)).total - overhead
         if (remaining < 0) break
-        end++
+        end = index + 1
     }
     if (end > start) return task(path, start until end)
     return if (facts.isEmpty()) null else copy(facts = emptyList()).batch(path, start)

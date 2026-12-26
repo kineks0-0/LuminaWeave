@@ -1,17 +1,32 @@
 package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.data.local.*
+import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
+import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
+import io.github.kineks0_0.luminaweave.domain.library.ChatBooks
+import io.github.kineks0_0.luminaweave.domain.library.Kind
+import io.github.kineks0_0.luminaweave.domain.library.LibraryDrafts
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
+import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernMessageOwner
+import io.github.kineks0_0.luminaweave.domain.prompt.PresetModule
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptDraft
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
+import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
+import io.github.kineks0_0.luminaweave.domain.worldbook.EntryDraft
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
 import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import kotlin.test.*
 
 class DataBackupTest {
@@ -69,6 +84,174 @@ class DataBackupTest {
             assertEquals("阿岚", chat.role.title)
             assertEquals(2, chat.branches.size)
             assertEquals("寄信的人，是你自己。", chat.messages.last().text)
+        }
+    }
+
+    @Test
+    fun singleChatKeepsBranchDataAndOnlyOverwritesSelectedItems() = withDatabase { path ->
+        val out = ByteArrayOutputStream()
+        val source = ChatStore(path)
+        val book = WorldBook("book", "灯塔", listOf(WorldEntry(text = "白礁")))
+        val preset = PromptPreset("custom", "剧情")
+        val summary = MemorySummary(1, 2, 1, null, "信使来访", stale = true)
+        val hidden = """{"is_hidden":true}"""
+        try {
+            val chat = assertNotNull(source.loaded.await()).chats.single { it.title == "东岸来信" }
+            source.draft(chat.id, 2, "待发送")
+            assertTrue(source.saveExtension(chat.id, 1, TavernMessageOwner, MessageExtension(0, hidden)))
+            assertTrue(source.writer.commit { nativeData().put(NativeRow(chat.id, "test", "字段", "记录")) })
+            assertTrue(source.saveSummary(chat.id, 1, summary))
+            assertTrue(source.saveBook(book, setOf("Lan", "Nan"), emptySet(), true))
+            source.assignChatBooks(chat.id, ChatBooks(linked = listOf(book.id), disabled = setOf(book.id)))
+            assertTrue(source.savePersona(Persona("visitor", "来客"), true, listOf(book.id)))
+            source.assignPersona(PersonaUse(chat.id), "visitor")
+            val edit = PromptDraft(PresetModule.Chat, "draft", "未完成的预设", "", null)
+            assertTrue(source.savePreset(preset, preset.defaults.copy(drafts = listOf(edit))).await())
+            source.assignPreset(0, preset)
+            source.assignPreset(chat.id, preset)
+            source.saveArt(ArtRecord("role:Lan:reference", "role", "Lan", "image"), byteArrayOf(1))
+            val selection = mapOf(
+                BackupGroup.Chats to mapOf(chat.id.toString() to chat.title),
+                BackupGroup.Characters to mapOf("Lan" to chat.role.title),
+                BackupGroup.Personas to mapOf("visitor" to "来客"),
+                BackupGroup.Books to mapOf(book.id to book.title),
+                BackupGroup.Presets to mapOf(preset.id to preset.title)
+            )
+            assertTrue(source.exportBackup(selection, out, includeKeys = false, singleChat = true))
+        } finally { source.close().join() }
+        ZipInputStream(out.toByteArray().inputStream()).use { input ->
+            while (input.nextEntry != null) assertFalse("未完成的预设" in input.readBytes().decodeToString())
+        }
+        val backup = DataBackup { out.toByteArray().inputStream() }
+        val target = ChatStore("$path.copy")
+        try {
+            val chatOnly = backup.options.filterKeys { it == BackupGroup.Chats }
+            assertNotNull(backup.restore(target, chatOnly, singleChat = true))
+            assertEquals(setOf(Kind.Persona, Kind.Book), backup.missingLinks)
+            assertTrue(backup.missingPreset)
+            assertTrue(target.saveCharacter(CharacterDraft(Role.Lan.copy(title = "本地")), LibraryDrafts("未保存")))
+            target.saveArt(ArtRecord("role:Lan:reference", "role", "Lan", "local"), byteArrayOf(2))
+            val draft = EntryDraft(keyword = "草稿")
+            assertTrue(target.saveBook(WorldBook(book.id, "旧书"), emptySet(), emptySet(), false,
+                LibraryDrafts(entries = mapOf(0 to draft))))
+            val keep = backup.options - BackupGroup.Characters - BackupGroup.Books
+            val saved = assertNotNull(backup.restore(target, keep, singleChat = true)).second
+            assertTrue(backup.missingLinks.isEmpty())
+            assertFalse(backup.missingPreset)
+            val chat = saved.chats.maxBy { it.id }
+            assertEquals("本地", chat.role.title)
+            assertEquals("local", target.loadArt().single().image)
+            assertEquals("旧书", saved.library.worldBooks.getValue(book.id).title)
+            assertEquals(ChatBooks(listOf(book.id), setOf(book.id)), saved.library.chatBooks[chat.id])
+            assertEquals("visitor", saved.library.personas[PersonaUse(chat.id)])
+            assertNull(saved.library.defaultPersona)
+            assertEquals(preset.id, saved.library.preset(chat.id).id)
+            assertEquals(PromptPreset.Standard.id, saved.library.preset(0).id)
+            val branches = assertNotNull(target.history(chat.id, chat.role)).paths
+            assertEquals(summary, branches.first().summaries.single())
+            assertEquals(hidden, branches.first().messages.first().extension(TavernMessageOwner))
+            assertEquals("待发送", branches.last().draft)
+            assertTrue(NativeRow(chat.id, "test", "字段", "记录") in saved.nativeSettings)
+            val library = assertNotNull(backup.restore(target, backup.options, singleChat = true)).second.library
+            assertEquals("阿岚", library.role("Lan").title)
+            assertContentEquals(byteArrayOf(1), target.readArtImage(target.loadArt().single().image))
+            assertEquals("未保存", library.drafts("Lan").name)
+            assertTrue(library.pinned.isEmpty())
+            assertEquals("白礁", library.worldBooks.getValue(book.id).entries.single().text)
+            assertEquals(draft, library.drafts(book.id).entries[1])
+            assertTrue(library.globalBooks.isEmpty())
+            assertTrue(library.owners(book.id).isEmpty())
+            assertTrue(library.personaBooks.isEmpty())
+        } finally { target.close().join() }
+    }
+
+    @Test
+    fun singleChatAddsUnlinkedBooksWithoutChangingLocalAssociations() = withDatabase { path ->
+        val out = ByteArrayOutputStream()
+        reopen(path) { state ->
+            val chat = state.chats.single { it.title == "东岸来信" }
+            assertTrue(state.saveBook(WorldBook("shared", "雾港"), global = true))
+            assertTrue(state.saveBook(WorldBook("extra", "岸边")))
+            state.openTransfer(chat = chat)
+            val request = assertNotNull(state.pendingBackup)
+            val books = request.options.getValue(BackupGroup.Books).filterKeys { it in setOf("shared", "extra") }
+            assertTrue(state.exportData(request.fixed + (BackupGroup.Books to books), out, singleChat = true))
+        }
+        val bytes = out.toByteArray()
+        reopen("$path.new") { state ->
+            assertTrue(state.saveBook(WorldBook("shared", "旧港")))
+            assertTrue(state.saveBook(WorldBook("other", "岸边")))
+            val backup = DataBackup { bytes.inputStream() }
+            state.openTransfer(backup, singleChat = true)
+            val request = assertNotNull(state.pendingBackup)
+            assertEquals(setOf("extra"), request.initial.getValue(BackupGroup.Books).keys)
+            val selected = request.fixed + (BackupGroup.Books to request.options.getValue(BackupGroup.Books))
+            val before = state.chats.size
+            val damaged = DataBackup { bytes.inputStream(0, bytes.size / 2) }
+            assertFalse(state.importData(damaged, selected, singleChat = true))
+            assertEquals(before, state.chats.size)
+            assertEquals("旧港", state.library.worldBooks.getValue("shared").title)
+            assertTrue(state.importData(backup, selected, singleChat = true))
+            val chat = state.chats.single { it.title == "东岸来信" }
+            assertEquals("雾港", state.library.worldBooks.getValue("shared").title)
+            assertEquals(2, state.library.worldBooks.values.count { it.title == "岸边" })
+            assertTrue(state.library.globalBooks.isEmpty())
+            assertTrue(state.library.chatBooks[chat.id]?.linked.isNullOrEmpty())
+        }
+    }
+
+    @Test
+    fun singleChatCanRestoreUnmodifiedBuiltInsOverLocalEdits() = withDatabase { path ->
+        val store = ChatStore(path)
+        try {
+            val chat = assertNotNull(store.loaded.await()).chats.single { it.title == "周末计划" }
+            val preset = PromptPreset.Standard
+            val selection = mapOf(
+                BackupGroup.Chats to mapOf(chat.id.toString() to chat.title),
+                BackupGroup.Characters to mapOf(chat.role.id to chat.role.title),
+                BackupGroup.Presets to mapOf(preset.id to preset.title)
+            )
+            val out = ByteArrayOutputStream()
+            assertTrue(store.writer.commit { conversations().setStatus(chat.id, "Draft") })
+            assertTrue(store.exportBackup(selection, out, includeKeys = false, singleChat = true))
+            assertTrue(store.saveCharacter(CharacterDraft(Role.Assistant.copy(bio = "改过的描述"))))
+            val draft = PromptDraft(PresetModule.Chat, "pending", "本地草稿", "", null)
+            assertTrue(store.savePreset(preset, preset.defaults.copy(historyLimit = 7, drafts = listOf(draft))).await())
+            val backup = DataBackup { out.toByteArray().inputStream() }
+            val saved = assertNotNull(backup.restore(store, selection, singleChat = true)).second
+            assertEquals(ChatStatus.Saved, saved.chats.maxBy { it.id }.status)
+            assertEquals(ChatStatus.Draft, saved.chats.single { it.id == chat.id }.status)
+            val library = saved.library
+            assertEquals(Role.Assistant.bio, library.role(chat.role.id).bio)
+            assertEquals(preset.defaults.historyLimit, library.settingsFor(preset).historyLimit)
+            assertEquals(listOf(draft), library.settingsFor(preset).drafts)
+        } finally { store.close().join() }
+    }
+
+    @Test
+    fun olderArchiveKeepsSummariesWithoutStaleFlag() = withDatabase { path ->
+        val legacy = ByteArrayOutputStream()
+        reopen(path) { state ->
+            val id = state.chats.single { it.title == "东岸来信" }.id
+            ZipInputStream(state.archive(BackupGroup.Chats).inputStream()).use { input ->
+                ZipOutputStream(legacy).use { output ->
+                    while (true) {
+                        val entry = input.nextEntry ?: break
+                        output.putNextEntry(ZipEntry(entry.name))
+                        if (entry.name == "Chats/chat_summary") {
+                            val row = """{"chat":"$id","branch":"1","version":"1","atCount":"2","covered":"1","baseVersion":null,"body":"旧摘要"}"""
+                            output.write(row.encodeToByteArray())
+                        } else input.copyTo(output)
+                    }
+                }
+            }
+        }
+        reopen("$path.legacy") { state ->
+            val backup = DataBackup { legacy.toByteArray().inputStream() }
+            assertTrue(state.importData(backup, backup.options))
+            val chat = state.chats.single { it.title == "东岸来信" }
+            assertTrue(state.loadHistory(chat))
+            assertEquals("旧摘要", chat.summary?.text)
         }
     }
 

@@ -412,7 +412,7 @@ private fun rememberDraftBudget(chat: Conversation): ContextBudget? {
     val model = chat.memory.chatModel
     val summaryModel = chat.memory.model
     val draft = if (model != null && chat.draft.isNotBlank() && !chat.busy) chat.draftPlan else null
-    val remaining = chat.messages.size - (chat.summary?.covered ?: 0)
+    val remaining = if (draft == null) 0 else chat.uncoveredIndices.size
     val budget by produceState<ContextBudget?>(null, draft, model, summaryModel, remaining, Tokenizers.revision) {
         value = null
         if (draft != null && model != null && summaryModel != null) {

@@ -300,6 +300,35 @@ class MvuAnalysisTest {
     }
 
     @Test
+    fun analysisSkipsHiddenHistoryAndDoesNotTargetHiddenReplies() = withDatabase { path ->
+        val client = Model()
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                state.setup()
+                state.connect()
+                val chat = state.current
+                val hidden = TavernRow(null, buildJsonObject {
+                    put("role", "assistant")
+                    put("text", "幕后记录")
+                    put("is_hidden", true)
+                })
+                assertTrue(chat.saveCardRows(chat.messages.size, listOf(hidden)) { _, _ -> null })
+                state.mvu.start(chat)
+                chat.active.analysis?.join()
+                assertTrue(client.requests.isEmpty())
+                state.mvu.storage.put("auto:${chat.preset.id}", "true")
+                chat.draft = "登船"
+                chat.send(this)
+                state.gold(120)
+                val parts = client.requests.single()
+                assertTrue(parts.none { "幕后记录" in it.text })
+                assertTrue(parts.any { "到达码头" in it.text })
+                assertEquals("幕后记录", chat.messages[1].text)
+            }
+        }
+    }
+
+    @Test
     fun automaticAnalysisChecksConditionsAndDoesNotRunOnReopen() = withDatabase { path ->
         val client = Model()
         withContext(Dispatchers.Main.immediate) {

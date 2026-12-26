@@ -8,6 +8,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.countInput
+import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.domain.prompt.CompressionPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
@@ -32,6 +33,8 @@ internal fun RequestSnapshot.forCompression(
     val turn = path.indexOfFirst { it.id == node }
     var index = base?.covered ?: 0
     if (turn < index || (base != null && base.part !in parts)) return emptyList()
+    if (base == null && parts.any { it.purpose == PromptPurpose.Summary }) return emptyList()
+    if ((index until maxOf(turn + 1, covered)).any { path[it].hiddenFromPrompt }) return emptyList()
     // 本轮输入可以排在历史之前。按用途核对原文，截取时排除保留区内的本轮输入。
     val current = parts.singleOrNull { it.purpose == PromptPurpose.Turn } ?: return emptyList()
     if (current.text != path[turn].text || !path[turn].fromUser) return emptyList()

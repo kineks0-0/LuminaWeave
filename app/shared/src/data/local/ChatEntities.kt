@@ -321,6 +321,7 @@ internal class ChatSummaryRow(
     val covered: Int,
     val baseVersion: Int?,
     val body: String,
+    @ColumnInfo(defaultValue = "0") val stale: Boolean = false,
 )
 
 @Entity(tableName = "request_scope", primaryKeys = ["chat"])

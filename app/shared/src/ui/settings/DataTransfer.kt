@@ -20,7 +20,8 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.backupOptions
-import io.github.kineks0_0.luminaweave.app.navigation.Panel
+import io.github.kineks0_0.luminaweave.app.BackupTransfer
+import io.github.kineks0_0.luminaweave.app.openTransfer
 import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.platform.rememberBackupPicker
 import io.github.kineks0_0.luminaweave.platform.rememberBackupSaver
@@ -29,34 +30,45 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.*
 
 @Composable
-internal fun DataTransfer(state: AppState) {
+internal fun rememberImportBackup(state: AppState, singleChat: Boolean): () -> Unit {
     val scope = rememberCoroutineScope()
     var failed by remember { mutableStateOf(false) }
     val pick = rememberBackupPicker { open ->
         scope.launch {
-            val source = withContext(Dispatchers.IO) { runCatching { DataBackup(open) }.getOrNull() }
-            if (source == null) failed = true else {
-                state.pendingBackup = source
-                state.panel = Panel.DataTransfer
+            val source = withContext(Dispatchers.IO) {
+                runCatching {
+                    DataBackup(open).also { if (singleChat) it.options.checkSingleChat() }
+                }.getOrNull()
             }
+            if (source == null) failed = true else state.openTransfer(source, singleChat = singleChat)
         }
     }
-    SettingsLink("导出数据") {
-        state.pendingBackup = null
-        state.panel = Panel.DataTransfer
-    }
-    SettingsLink("导入数据", click = pick)
     if (failed) AlertDialog(onDismissRequest = { failed = false },
-        text = { Text("请选择 LuminaWeave 导出的 ZIP 备份") },
+        text = { Text(if (singleChat) "请选择单会话 ZIP 存档。整库备份请从设置中导入。" else "请选择 LuminaWeave 导出的 ZIP 备份") },
         confirmButton = { TextButton({ failed = false }) { Text("确定") } })
+    return pick
+}
+
+@Composable
+internal fun DataTransfer(state: AppState) {
+    SettingsLink("导出数据") { state.openTransfer() }
+    SettingsLink("导入数据", click = rememberImportBackup(state, singleChat = false))
 }
 
 @Composable
 internal fun DataTransferPage(state: AppState) {
     val scope = rememberCoroutineScope()
-    val source = remember { state.pendingBackup }
-    val options = remember { source?.options ?: state.backupOptions() }
-    var selected by remember { mutableStateOf(options) }
+    val request = remember { state.pendingBackup ?: BackupTransfer(null, state.backupOptions()) }
+    val source = request.source
+    val options = request.options
+    val single = request.singleChat
+    val importingChat = single && source != null
+    var selected by remember { mutableStateOf(request.initial) }
+    val selection = request.fixed + selected
+    val overwrite = if (!importingChat) emptyList() else selected.flatMap { (group, choices) ->
+        choices.keys.mapNotNull { id -> request.local[group]?.get(id)?.let { "${group.label}「$it」" } }
+    }
+    var warnOverwrite by remember { mutableStateOf(false) }
     val models = selected[BackupGroup.Models]
     var includeKeys by remember(models) { mutableStateOf(false) }
     var warnKeys by remember { mutableStateOf(false) }
@@ -83,32 +95,57 @@ internal fun DataTransferPage(state: AppState) {
             } finally {
                 progress = false
             }
-            message = if (completed) "${action}完成" else "${action}失败，请检查文件和存储权限"
+            val missing = if (completed && single && source != null) {
+                source.missingLinks.map { it.label } + if (source.missingPreset) listOf("预设") else emptyList()
+            } else emptyList()
+            message = when {
+                !completed -> "${action}失败，请检查文件和存储权限"
+                missing.isNotEmpty() -> "会话已导入。缺少关联的${missing.joinToString("、")}，请在会话中重新选择。"
+                else -> "${action}完成"
+            }
         }
     }
+    fun restore() = transfer { state.importData(requireNotNull(source), selection, single) }
     val save = rememberBackupSaver { open ->
-        transfer { withContext(Dispatchers.IO) { open().use { state.exportData(selected, it, includeKeys) } } }
+        transfer { withContext(Dispatchers.IO) { open().use { state.exportData(selection, it, includeKeys, single) } } }
     }
-    DetailPage("${action}数据", ::close, actions = {
-        val all = selected == options
-        TextButton({ selected = if (all) emptyMap() else options }) { Text(if (all) "取消全选" else "全选") }
+    DetailPage(if (single) "${action}会话存档" else "${action}数据", ::close, actions = {
+        if (!single) {
+            val all = selected == options
+            TextButton({ selected = if (all) emptyMap() else options }) { Text(if (all) "取消全选" else "全选") }
+        }
     }) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = RowPadding)) {
+            if (single) item {
+                val title = request.fixed.getValue(BackupGroup.Chats).values.single()
+                Text(title, style = RowTextStyle)
+                val role = request.fixed[BackupGroup.Characters]?.values?.singleOrNull()
+                if (role != null) Text("附带角色「$role」", style = NoteTextStyle)
+                if (importingChat) Text("将新增会话。未勾选覆盖的资料沿用本机版本。", style = NoteTextStyle)
+                else if (BackupGroup.Books in options) Text("世界书只保留会话原有的关联，其他书可在导入后手动关联。", style = NoteTextStyle)
+            }
             for ((group, choices) in options) {
                 val checked = selected[group].orEmpty()
-                val open = group in expanded
+                val open = importingChat || group in expanded
                 item(group.name) {
-                    BackupGroupRow(group, checked.size, choices.size, open,
+                    if (importingChat) Text(group.label, Modifier.padding(top = RowPadding), style = SectionTextStyle)
+                    else BackupGroupRow(group, checked.size, choices.size, open,
                         toggle = { selected = selected.toggle(group, choices) },
                         expand = { expanded = if (open) expanded - group else expanded + group })
                 }
                 if (open) items(choices.entries.toList(), key = { "${group.name}:${it.key}" }) { (id, title) ->
-                    Box(Modifier.padding(start = 32.dp, end = IconGap).animateItem()) {
-                        CheckRow(title, id in checked) { selected = selected.toggle(group, choices, id) }
+                    val local = request.local[group]?.get(id)
+                    val label = when (local) {
+                        null -> title
+                        title -> "覆盖本地「$title」"
+                        else -> "用「$title」覆盖本地「$local」"
+                    }
+                    Box(Modifier.padding(start = if (importingChat) 0.dp else Spacing.Xxxl.size, end = IconGap).animateItem()) {
+                        CheckRow(label, id in checked) { selected = selected.toggle(group, choices, id) }
                     }
                 }
             }
-            item {
+            if (!single) item {
                 if (BackupGroup.Chats in selected) {
                     Text(if (source == null) "会话会附带关联角色。" else "聊天记录将新增为会话，缺失的关联角色会一并导入。", style = NoteTextStyle)
                 }
@@ -125,12 +162,27 @@ internal fun DataTransferPage(state: AppState) {
             if (source == null && includeKeys) warnKeys = true
             else if (source == null) save()
             else if (state.chats.any { it.busy }) message = "请等待对话生成结束后再导入"
-            else transfer { state.importData(source, selected) }
+            else if (overwrite.isNotEmpty()) warnOverwrite = true
+            else restore()
         }, Modifier.padding(vertical = RowPadding).fillMaxWidth().height(ActionHeight),
-            enabled = selected.isNotEmpty() && !progress && !state.saving && !state.storageFailed) {
+            enabled = selection.isNotEmpty() && !progress && !state.saving && !state.storageFailed) {
             Text(if (source == null) "导出" else "确认导入")
         }
     }
+    if (warnOverwrite) PanelDialog(
+        onDismissRequest = { warnOverwrite = false },
+        title = { Text("覆盖本地资料？") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)) {
+                Text("其他使用这些资料的会话也会受到影响。")
+                for (name in overwrite) Text(name)
+            }
+        },
+        dismissButton = { TextButton({ warnOverwrite = false }) { Text("返回选择") } },
+        confirmButton = { TextButton({ warnOverwrite = false; restore() }) {
+            Text("覆盖并导入", color = MaterialTheme.colorScheme.error)
+        } }
+    )
     if (warnKeys) AlertDialog(
         onDismissRequest = { warnKeys = false },
         title = { Text("确认导出 API 密钥？") },

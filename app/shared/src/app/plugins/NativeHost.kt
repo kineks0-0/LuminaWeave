@@ -178,7 +178,8 @@ internal class NativeHost(
                 if (request.timing == Timing.Periodic) periodic.add(request)
                 else {
                     val start = (path.size - request.field.history.coerceAtLeast(1)).coerceAtLeast(0)
-                    tasks.add(request.task(path, start until path.size))
+                    val range = start until path.size
+                    if (range.any { !path[it].hiddenFromPrompt }) tasks.add(request.task(path, range))
                 }
             }
             var tracked = false
@@ -240,8 +241,13 @@ internal class NativeHost(
                             progress.put("begin:$preset", path.getOrNull(start - 1)?.id?.toString().orEmpty())
                         } else start = path.indexOfFirst { it.id == base.toIntOrNull() } + 1
                     }
-                    if (path.size - start < (storage(plugin.id).get("interval:$preset")?.toIntOrNull() ?: 10)) return@withLock
+                    val interval = storage(plugin.id).get("interval:$preset")?.toIntOrNull() ?: 10
+                    if (path.subList(start, path.size).count { !it.hiddenFromPrompt } < interval) return@withLock
                     while (start < path.size) {
+                        if (path[start].hiddenFromPrompt) {
+                            start++
+                            continue
+                        }
                         val before = path.subList(0, start)
                         val facts = plugin.recall(session(plugin, chat, branch, before), memory.at(before), path[start].text)
                         val batch = withContext(Dispatchers.Default) { request.copy(facts = facts).batch(path, start) }

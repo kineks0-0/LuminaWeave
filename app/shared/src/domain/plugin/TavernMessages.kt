@@ -5,6 +5,15 @@ import kotlinx.serialization.json.*
 
 internal const val TavernMessageOwner = "luminaweave.tavern:message"
 internal val ChatMessage.tavernMetadata get() = extension(TavernMessageOwner)?.let { Json.parseToJsonElement(it).jsonObject }
+internal val ChatMessage.hiddenFromPrompt get() = pagedHidden ?: (tavernMetadata?.get("is_hidden") == JsonPrimitive(true))
+
+// 预算按可见消息计数，摘要进度和提取到的记忆仍用分支原始位置。
+internal fun List<ChatMessage>.visibleIndices(from: Int = 0) =
+    (from until size).filterNot { this[it].hiddenFromPrompt }
+
+internal fun hiddenExtension(revision: Int) =
+    mapOf(TavernMessageOwner to MessageExtension(revision, """{"is_hidden":true}"""))
+
 private val metadataKeys = setOf("role", "name", "is_hidden", "extra", "swipe_id", "swipes", "swipes_info", "swipes_data")
 
 internal data class TavernRow(val original: ChatMessage?, val patch: JsonObject) {

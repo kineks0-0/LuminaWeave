@@ -22,7 +22,9 @@ import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernRow
 import io.github.kineks0_0.luminaweave.domain.plugin.cardEvents
-import io.github.kineks0_0.luminaweave.domain.plugin.tavernMetadata
+import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
+import io.github.kineks0_0.luminaweave.domain.plugin.hiddenExtension
+import io.github.kineks0_0.luminaweave.domain.plugin.visibleIndices
 import io.github.kineks0_0.luminaweave.domain.plugin.supportsMvuAnalysis
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernStopped
 import io.github.kineks0_0.luminaweave.domain.plugin.tavernPageOwner
@@ -106,6 +108,7 @@ internal class Conversation(
     val storyVariables get() = story?.values.orEmpty()
     val memory = ConversationMemory(this, client, store)
     val summary get() = active.summaryAt(messages.size)
+    val uncoveredIndices by derivedStateOf { messages.visibleIndices(summary?.covered ?: 0) }
     /** 选择器按新版卡片排序，已开始的旧版本仍可沿原分支继续。 */
     val openings: List<Int> get() = buildSet {
         role.openings.forEachIndexed { index, text -> add(if (text.isBlank()) -1 else role.openingIds[index]) }
@@ -278,16 +281,41 @@ internal class Conversation(
         }
     }
 
-    suspend fun editMessage(message: ChatMessage, text: String): Boolean {
+    fun affectedMemories(message: ChatMessage) = branches.count { branch ->
+        val index = branch.messages.indexOfFirst { it.id == message.id }
+        index >= 0 && branch.summaries.any { !it.stale && it.covered > index }
+    }
+
+    suspend fun editMessage(message: ChatMessage, text: String, updateMemory: Boolean = false): Boolean {
         if (busy || text.isBlank()) return false
         val current = messages.firstOrNull { it.id == message.id } ?: return false
         if (current.contentRevision != message.contentRevision) return false
         if (current.text == text) return true
-        val edited = current.copy(text = text, contentRevision = current.contentRevision + 1, extensions = emptyMap())
+        val revision = current.contentRevision + 1
+        val edited = current.copy(text = text, contentRevision = revision,
+            extensions = if (current.hiddenFromPrompt) hiddenExtension(revision) else emptyMap())
         val updated = if (variablesEnabled) edited.withVariableCommands() else edited
         savingMessage = true
         try {
-            if (store?.edit(id, updated) == false) return false
+            val invalidate = mutableMapOf<Int, Int>()
+            for (branch in branches) {
+                val index = branch.messages.indexOfFirst { it.id == current.id }
+                if (index < 0) continue
+                branch.backgroundCheck?.cancel()
+                branch.compression?.takeIf { it.covered > index }?.let {
+                    it.result.cancel()
+                    branch.compression = null
+                }
+                if (updateMemory) invalidate[branch.id] = index
+            }
+            if (store?.edit(id, updated, invalidate) == false) return false
+            for (branch in branches) {
+                val index = invalidate[branch.id] ?: continue
+                for (i in branch.summaries.indices) {
+                    val record = branch.summaries[i]
+                    if (!record.stale && record.covered > index) branch.summaries[i] = record.copy(stale = true)
+                }
+            }
             // 保存正文期间，其他插件仍可写入上一版本的扩展。
             val before = tree.node(current.id).message
             val saved = updated.copy(extensions = before.extensions + updated.extensions)
@@ -382,7 +410,7 @@ internal class Conversation(
         val settings = library.settingsFor(preset)
         val instructions = (if (prefix.isEmpty()) settings.replyBlocks else settings.suffixBlocks).predictionInstructions()
         if (instructions.isEmpty()) return ""
-        val history = messages.takeLast(6)
+        val history = messages.asReversed().asSequence().filterNot { it.hiddenFromPrompt }.take(6).toList().asReversed()
         val parts = predictionParts(instructions, history, role.title, prefix)
         if (prefix.isNotEmpty()) return client.predictInput(service, model, parts, prefix)
 
@@ -612,9 +640,8 @@ internal class Conversation(
         val persona = personaId?.let { library.profiles[it] }
         val uses = library.bookUses(this, persona?.id).filterNot { it.disabled }
         val summary = branch.summaryAt(path.size)
-        fun hidden(m: ChatMessage) = m.pagedHidden ?: (m.tavernMetadata?.get("is_hidden") == JsonPrimitive(true))
-        val visible = path.filterNot(::hidden)
-        val recent = if (summary == null) visible else path.drop(summary.covered).filterNot(::hidden)
+        val visible = path.filterNot { it.hiddenFromPrompt }
+        val recent = if (summary == null) visible else path.subList(summary.covered, path.size).filterNot { it.hiddenFromPrompt }
         val snapshot = when {
             !variablesEnabled -> null
             branch == active && path == messages -> story
@@ -622,7 +649,7 @@ internal class Conversation(
         }
         val books = uses.mapNotNull { library.worldBooks[it.id]?.withTavernEntries(snapshot?.books?.get(it.id)) }
         val local = experience(this) ?: localPrompt
-        val query = input.ifEmpty { path.lastOrNull()?.takeIf { it.fromUser }?.text.orEmpty() }
+        val query = input.ifEmpty { visible.lastOrNull()?.takeIf { it.fromUser }?.text.orEmpty() }
         val output = replyExtensions?.plan(this, branch, path, query, preset.id)
         val prompt = if (output == null || output.listeners.isEmpty() && output.recall.isEmpty()) local
             else (local ?: LocalPrompt("插件")).copy(output = output)
@@ -668,13 +695,14 @@ internal class Conversation(
             trackModelTask(coroutineContext.job)
             if (variablesEnabled) syncTavern(this@Conversation, branch)
             val plan = promptPlan(path, "", branch)
+            val positions = path.visibleIndices(covered)
             val budget = withContext(Dispatchers.Default) {
-                plan.input.checkBudget(plan.compose().parts, model, summaryModel, path.size - covered, keep)
+                plan.input.checkBudget(plan.compose().parts, model, summaryModel, positions.size, keep)
             }
             if (budget.compress == 0 || branch.summaryAt(path.size) != base || !summaryModel.matchesExceptThinking(memory.model) ||
                 !model.matchesExceptThinking(memory.chatModel ?: summaryModel)) return@launch
             if (keep == null && (path != branch.messages || branch.compression != null)) return@launch
-            memory.compress(scope, branch, path.size, covered + budget.compress, base, summaryModel)
+            memory.compress(scope, branch, path.size, positions[budget.compress - 1] + 1, base, summaryModel)
         }
     }
 
@@ -709,8 +737,9 @@ internal class Conversation(
                 val plan = if (usePreview) draftPlan else promptPlan(path, input, branch, sender)
                 val composed = if (usePreview) preview else plan.compose()
                 val parts = composed.parts
+                val positions = path.visibleIndices(covered)
                 val budget = withContext(Dispatchers.Default) {
-                    plan.input.checkBudget(parts, model, summaryModel, path.size - covered)
+                    plan.input.checkBudget(parts, model, summaryModel, positions.size)
                 }
                 fun changed() = experience(this@Conversation) !== selected ||
                     chatFeatures.scanAfterRegex != plan.input.scan.afterRegex || separateMvu != plan.input.scan.plotOnly ||
@@ -736,7 +765,7 @@ internal class Conversation(
                 val request = when {
                     pending != null && (pending.error == null || budget.compress > 0) -> pending.result
                     !updated && budget.compress > 0 ->
-                        memory.compress(scope, branch, path.size, covered + budget.compress, base, summaryModel)
+                        memory.compress(scope, branch, path.size, positions[budget.compress - 1] + 1, base, summaryModel)
                     else -> null
                 }
                 if (request != null && !request.await()) return@launch
@@ -878,8 +907,8 @@ internal class Conversation(
                     pendingPrediction = branch.messages.last()
                 }
                 if (variables) branch.tavernEvent("generation_ended", JsonPrimitive(branch.messages.size))
-                if (storedTitle.isEmpty() && userMessage?.fromUser == true) {
-                    val input = branch.messages.first { it.fromUser }.text
+                if (storedTitle.isEmpty() && userMessage?.fromUser == true && !userMessage.hiddenFromPrompt) {
+                    val input = branch.messages.first { it.fromUser && !it.hiddenFromPrompt }.text
                     val reply = branch.messages.last().text
                     // 先保存首行，生成标题时切换会话、退出或请求失败也能识别这段会话。
                     rename(firstLineTitle(input))

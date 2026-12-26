@@ -21,7 +21,11 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable
 internal fun MemoryEntry(record: MemorySummary, height: State<Int>, showVersion: Boolean) {
-    val label = if (showVersion) "${record.label} · 版本 ${record.version}" else record.label
+    val label = buildString {
+        append(record.label)
+        if (showVersion) append(" · 版本 ${record.version}")
+        if (record.stale) append(" · 已停用")
+    }
     var open by remember(record.version) { mutableStateOf(false) }
     val measure = rememberTextMeasurer()
     val style = LocalTextStyle.current.merge(SummaryTextStyle)

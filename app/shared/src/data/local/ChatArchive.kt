@@ -5,6 +5,8 @@ import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
+import io.github.kineks0_0.luminaweave.domain.plugin.hiddenExtension
+import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.domain.regex.scripts
 import io.github.kineks0_0.luminaweave.domain.regex.scriptsJson
 import kotlin.io.encoding.Base64
@@ -33,10 +35,11 @@ internal class ChatArchive(
     }
 }
 
-internal fun Conversation.chatText() = active.messages.joinToString("\n\n") {
-    val time = it.sentAt?.let { value -> "$value\n" }.orEmpty()
-    "$time[${if (it.fromUser) "用户" else role.title}]\n${it.text}"
-}
+internal fun Conversation.chatText(includeHidden: Boolean = false) = active.messages.asSequence()
+    .filter { includeHidden || !it.hiddenFromPrompt }.joinToString("\n\n") {
+        val time = it.sentAt?.let { value -> "$value\n" }.orEmpty()
+        "$time[${if (it.fromUser) "用户" else role.title}]\n${it.text}"
+    }
 
 internal suspend fun Conversation.chatJson(includeCard: Boolean): String {
     val avatar = if (includeCard) role.avatar?.read() else null
@@ -65,6 +68,7 @@ internal suspend fun Conversation.chatJson(includeCard: Boolean): String {
                 put("text", message.text)
                 message.sentAt?.let { put("sentAt", it) }
                 if (message.interrupted) put("interrupted", true)
+                if (message.hiddenFromPrompt) put("is_hidden", true)
             }
         }
         put("branches", JsonArray(branches.map { JsonPrimitive(it.messages.lastOrNull()?.id ?: 0) }))
@@ -102,6 +106,7 @@ internal fun readChatArchive(format: ChatFormat, bytes: ByteArray): ChatArchive?
             require(id > parent && id !in messages && (parent == 0 || parent in messages))
             messages[id] = ChatMessage(id, parent, row.getValue("user").jsonPrimitive.boolean,
                 row.string("text"), row["interrupted"]?.jsonPrimitive?.boolean ?: false,
+                extensions = if (row["is_hidden"] == JsonPrimitive(true)) hiddenExtension(0) else emptyMap(),
                 sentAt = row["sentAt"]?.jsonPrimitive?.contentOrNull)
         }
         val paths = root.getValue("branches").jsonArray.mapIndexed { index, tip ->

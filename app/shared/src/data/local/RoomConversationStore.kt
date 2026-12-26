@@ -38,7 +38,8 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         library().deletePersonaUseByChatAndBranchAndNode(use.chat, use.branch, use.node)
     }
 
-    override suspend fun edit(chat: Int, message: ChatMessage) = writer.commit {
+    override suspend fun edit(chat: Int, message: ChatMessage, invalidate: Map<Int, Int>) = writer.commit {
+        for ((branch, index) in invalidate) conversations().invalidateSummaries(chat, branch, index)
         // 旧扩展仍保存原版本号，正文和版本一起提交后自动失效。
         renders().forget(chat, message.id)
         frames().deleteWebFrameByChatAndMessage(chat, message.id)
@@ -87,7 +88,7 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
 
     private suspend fun ChatDatabase.insertSummary(chat: Int, branch: Int, summary: MemorySummary) {
         conversations().insertChatSummary(ChatSummaryRow(chat, branch, summary.version, summary.at,
-            summary.covered, summary.baseVersion, summary.text))
+            summary.covered, summary.baseVersion, summary.text, summary.stale))
     }
 
     override suspend fun saveSummary(chat: Int, branch: Int, summary: MemorySummary) = writer.commit {

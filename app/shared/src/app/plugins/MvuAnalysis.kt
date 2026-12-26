@@ -61,7 +61,7 @@ internal class MvuAnalysis(
 
     fun start(chat: Conversation, branch: Branch = chat.active, correction: String? = null) {
         val target = branch.messages.lastOrNull() ?: return
-        if (!chat.separateMvu || target.fromUser || target.parentId == 0 || target.interrupted ||
+        if (!chat.separateMvu || target.fromUser || target.parentId == 0 || target.interrupted || target.hiddenFromPrompt ||
             target.extension(StoppedReply) != null || chat.generatingBranch === branch || branch.analysis != null) return
         val preset = chat.preset.id
         val options = storage.mvuOptions(preset)
@@ -111,7 +111,7 @@ internal class MvuAnalysis(
         val previous = path.dropLast(1)
         val prior = branch.tavernFrames.stat(previous.lastOrNull())
         val story = TavernStory(previous, branch.id, branch.tavernFrames)
-        val filtered = input.copy(books = options.books(input.books), history = path.takeLast(options.history + 1),
+        val filtered = input.copy(books = options.books(input.books), history = input.scan.path.takeLast(options.history + 1),
             story = story, summary = null, local = null, scan = input.scan.copy(plotOnly = false, model = model))
         val context = PromptPlan(filtered, listOf(ChatComponents.worldBooks, ChatComponents.history)).compose()
         return buildList {

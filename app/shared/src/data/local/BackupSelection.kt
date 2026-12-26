@@ -6,6 +6,12 @@ import io.github.kineks0_0.luminaweave.domain.plugin.ArtPluginId
 // 分类 → 条目 ID → 显示名。同名条目仍能独立选择。
 internal typealias BackupSelection = Map<BackupGroup, Map<String, String>>
 
+internal fun BackupSelection.checkSingleChat() {
+    require(get(BackupGroup.Chats)?.size == 1 && get(BackupGroup.Characters).orEmpty().size <= 1)
+    require(keys.all { it == BackupGroup.Chats || it == BackupGroup.Characters || it == BackupGroup.Personas ||
+        it == BackupGroup.Books || it == BackupGroup.Presets })
+}
+
 internal fun serviceOption(id: String) = "service:$id"
 
 internal val preferenceModules = mapOf(

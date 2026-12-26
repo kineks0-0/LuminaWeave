@@ -98,6 +98,11 @@ internal fun legacyMigrations() = (1..14).map { version ->
             owner TEXT NOT NULL, position INTEGER NOT NULL, value TEXT NOT NULL,
             PRIMARY KEY(owner, position))""")
     }
+} + object : Migration(24, 25) {
+    override fun migrate(connection: SQLiteConnection) {
+        val exists = connection.prepare("SELECT 1 FROM pragma_table_info('chat_summary') WHERE name='stale'").use { it.step() }
+        if (!exists) connection.execSQL("ALTER TABLE chat_summary ADD COLUMN stale INTEGER NOT NULL DEFAULT 0")
+    }
 }
 
 // 旧表主键和普通列允许 NULL。按 Room 的约束重建，保留按 rowid 排序的资料与缓存顺序。

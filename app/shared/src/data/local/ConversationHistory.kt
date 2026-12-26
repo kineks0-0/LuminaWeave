@@ -272,7 +272,7 @@ private suspend fun ConversationDao.withSummaries(chatId: Int, branches: List<Br
     val byId = branches.associateBy { it.id }
     for (row in summaries(chatId)) byId.getValue(row.branch).summaries.add(MemorySummary(
         row.version, row.atCount, row.covered,
-        row.baseVersion, row.body))
+        row.baseVersion, row.body, row.stale))
     return branches
 }
 

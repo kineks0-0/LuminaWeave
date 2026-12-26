@@ -9,7 +9,7 @@ import kotlinx.coroutines.Deferred
 internal interface ConversationStore {
     fun select(chat: Int, id: Int, node: Int, visited: Long)
     fun rename(chat: Int, title: String)
-    suspend fun edit(chat: Int, message: ChatMessage): Boolean
+    suspend fun edit(chat: Int, message: ChatMessage, invalidate: Map<Int, Int>): Boolean
     suspend fun saveExtension(chat: Int, message: Int, owner: String, data: MessageExtension, globals: String? = null): Boolean
     fun clearPersona(use: PersonaUse)
     fun draft(chat: Int, id: Int, text: String)

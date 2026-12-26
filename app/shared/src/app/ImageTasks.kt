@@ -128,6 +128,7 @@ internal class ImageTasks(
     }
 
     fun completed(chat: Conversation, branch: Branch, message: ChatMessage, snapshot: RequestSnapshot?) {
+        if (message.hiddenFromPrompt) return
         val plugins = state.plugins.chatPlugins.filter {
             it.allows(ReplyEvents) && state.plugins.active(it, chat)
         }
@@ -207,7 +208,7 @@ internal class ImageTasks(
         val service = checkNotNull(chat.library.services[model.serviceId]) { "请配置聊天服务" }
         val instruction = checkNotNull(group.instruction(chat.library)) { "请重新选择绘画提示词" }
         val scope = RequestScope(chat.active.id, chat.library.preset(chat.id).id, service.endpoint, model.modelId)
-        val turn = message ?: chat.messages.lastOrNull()?.takeUnless { it.fromUser }
+        val turn = message ?: chat.messages.lastOrNull()?.takeUnless { it.fromUser || it.hiddenFromPrompt }
         val snapshot = chat.lastRequest?.takeIf { turn != null && !turn.fromUser && it.node == turn.parentId && it.scope == scope }
         val task = if (message == null) "$instruction\n背景画面要求：$text" else instruction
         val reply = if (message == null) turn?.text else text

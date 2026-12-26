@@ -369,6 +369,16 @@ class NativeOutputTest {
         return chat
     }
 
+    @Test fun hiddenRowsDoNotUseTheMemoryBudgetOrShiftBatchProgress() {
+        val request = FieldRequest(LongTermMemory, LongTermMemory.fields().single(), OutputMode.Independent, model, service)
+        val hidden = ChatMessage(2, 1, false, "隐藏".repeat(9000), extensions = hiddenExtension(0))
+        val path = listOf(ChatMessage(1, 0, true, "出发"), hidden, ChatMessage(3, 2, false, "到达"))
+        val batch = assertNotNull(request.batch(path, 0))
+        assertEquals(path.indices, batch.range)
+        assertEquals(listOf("出发", "到达"), batch.context.map { it.text })
+        assertNull(request.batch(listOf(hidden), 0))
+    }
+
     @Test fun editingTheUserTurnInvalidatesPendingExtraction() = withDatabase { path ->
         withContext(Dispatchers.Main.immediate) {
             reopen(path, client) { state ->

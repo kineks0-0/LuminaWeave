@@ -162,7 +162,18 @@ internal fun Transcript(
         }
     }
 
-    if (autoFollow) FollowBottomEffect(scroll, bottomIndex, receiving)
+    // 键盘改变可用高度时，优先保留正在编辑的消息和操作按钮。
+    val editor = editing?.takeIf { inline }
+    if (editor != null) {
+        LaunchedEffect(editor.id, availableHeight.value) {
+            val layout = scroll.layoutInfo
+            val row = layout.visibleItemsInfo.firstOrNull { it.key == editor.id }
+            if (row == null || row.offset < 0 || row.offset + row.size > layout.viewportEndOffset - layout.afterContentPadding) {
+                val index = messages.indexOfFirst { it.id == editor.id }
+                if (index >= 0) scroll.requestScrollToItem(index)
+            }
+        }
+    } else if (autoFollow) FollowBottomEffect(scroll, bottomIndex, receiving)
 
     val edit: (ChatMessage, Int?) -> Unit = { message, shortHeight ->
         expanded = null

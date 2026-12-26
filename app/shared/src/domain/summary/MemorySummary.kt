@@ -9,7 +9,8 @@ internal data class MemorySummary(
     val at: Int,
     val covered: Int,
     val baseVersion: Int?,
-    val text: String
+    val text: String,
+    val stale: Boolean = false
 ) {
     val label get() = "记忆摘要 · 第 1–$covered 条"
     val part get() = PromptPart("system", "此前对话摘要\n$text", label, purpose = PromptPurpose.Summary)

@@ -30,10 +30,28 @@ internal fun MessageEditor(chat: Conversation, message: ChatMessage, inline: Boo
     val count = chat.tree.node(message.id).references
     var value by remember { mutableStateOf(TextFieldValue(message.text, TextRange(message.text.length))) }
     var failed by remember { mutableStateOf(false) }
-    val submit: () -> Unit = {
+    var affected by remember(message) { mutableIntStateOf(0) }
+    fun save(updateMemory: Boolean) {
+        affected = 0
         scope.launch {
-            if (chat.editMessage(message, value.text)) close() else failed = true
+            if (chat.editMessage(message, value.text, updateMemory)) close() else failed = true
         }
+    }
+    val submit: () -> Unit = {
+        if (value.text != message.text) affected = chat.affectedMemories(message)
+        if (affected == 0) save(false)
+    }
+    if (affected > 0) {
+        PanelDialog(
+            onDismissRequest = { affected = 0 },
+            title = { Text("更新记忆？") },
+            text = {
+                Text(if (affected == 1) "这条消息已经总结过了，是否同步更新记忆？"
+                    else "这条消息已被总结到 $affected 个分支的记忆中，是否一起更新？")
+            },
+            dismissButton = { TextButton({ save(false) }) { Text("仅保存消息") } },
+            confirmButton = { TextButton({ save(true) }) { Text("保存并更新记忆") } }
+        )
     }
     val warning = @Composable {
         if (count > 1) ChatHint(enabled = inline) {

@@ -1,15 +1,21 @@
 package io.github.kineks0_0.luminaweave.ui.chat
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.Lan
@@ -17,6 +23,7 @@ import io.github.kineks0_0.luminaweave.app.sampleState
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryStart
+import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageEditor
 import io.github.kineks0_0.luminaweave.ui.chat.components.PredictionLayout
@@ -160,6 +167,70 @@ class LongMessageEditorTest {
                 assertEquals(lines == 4, nodes().any { node ->
                     node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "编辑消息" } == true
                 })
+            }
+        }
+    }
+
+    @Test
+    fun keyboardKeepsHistoricalEditorBetweenTheChatBars() {
+        val chat = AppState(false).current
+        for (id in 1..5) chat.active.messages.add(ChatMessage(id, id - 1, id % 2 == 1, "第 ${id} 条"))
+        val height = mutableStateOf(720.dp)
+        ImageComposeScene(360, 720) {
+            Box(Modifier.height(height.value)) {
+                Transcript(chat, {}, {}, {}, {}, bars = PaddingValues(top = 72.dp, bottom = 80.dp))
+            }
+        }.useEditor {
+            settle()
+            val second = nodes().filter { SemanticsActions.OnLongClick in it.config }.sortedBy { it.boundsInRoot.top }[1]
+            second.config[SemanticsActions.OnLongClick].action!!()
+            settle()
+            click("编辑")
+            height.value = 360.dp
+            settle()
+            val input = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("消息正文") }
+            assertEquals("第 2 条", input.config[SemanticsProperties.EditableText].text)
+            assertTrue(input.boundsInRoot.top >= 72f)
+            val save = nodes().single { it.config.getOrNull(SemanticsProperties.Text)?.any { value -> value.text == "完成" } == true }
+            assertTrue(save.boundsInRoot.bottom <= 280f)
+            click("取消")
+            assertNull(control("消息正文"))
+        }
+    }
+
+    @Test
+    fun summarizedMessageOffersOneChoiceForAllAffectedBranches() {
+        for (update in listOf(false, true)) {
+            val chat = sampleState().chats.single { it.title == "东岸来信" }
+            val message = chat.messages.first()
+            for (branch in chat.branches) branch.summaries.add(MemorySummary(1, 1, 1, null, "旧事"))
+            var closed = false
+            ImageComposeScene(360, 720) {
+                MessageEditor(chat, message, inline = update) { closed = true }
+            }.useEditor {
+                settle()
+                val body = assertNotNull(control("消息正文"))
+                body[SemanticsActions.SetText].action!!(AnnotatedString("新约定"))
+                settle()
+                click("完成")
+                assertFalse(closed)
+                assertTrue(nodes().any { node -> node.config.getOrNull(SemanticsProperties.Text)
+                    ?.any { "2 个分支的记忆" in it.text } == true })
+                if (update) {
+                    val outside = Offset(8f, 24f)
+                    scene.sendPointerEvent(PointerEventType.Press, outside, type = PointerType.Touch)
+                    scene.sendPointerEvent(PointerEventType.Release, outside, type = PointerType.Touch)
+                    settle()
+                    assertFalse(closed)
+                    assertEquals(message, chat.messages.first())
+                    assertEquals("新约定", assertNotNull(control("消息正文"))[SemanticsProperties.EditableText].text)
+                    assertNotNull(chat.summary)
+                    click("完成")
+                }
+                click(if (update) "保存并更新记忆" else "仅保存消息")
+                assertTrue(closed)
+                assertTrue(chat.branches.all { it.messages.first().text == "新约定" })
+                assertTrue(chat.branches.all { it.summaries.single().stale == update })
             }
         }
     }
