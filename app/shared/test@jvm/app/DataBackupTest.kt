@@ -265,8 +265,9 @@ class DataBackupTest {
     @Test
     fun emptyServiceCanBeBackedUpWithoutCredentials() = withDatabase { path ->
         lateinit var bytes: ByteArray
+        val rule = BalanceRule(true, unit = "点", multiplier = "0.01")
         reopen(path) { state ->
-            state.updateService(ChatService("empty", "Example", "https://example.com/v1", "private-key"))
+            state.updateService(ChatService("empty", "Example", "https://example.com/v1", "private-key", balanceRule = rule))
             bytes = state.archive(BackupGroup.Models)
         }
         val backup = DataBackup { bytes.inputStream() }
@@ -274,8 +275,35 @@ class DataBackupTest {
             assertTrue(state.importData(backup, backup.options))
             val saved = state.library.services.getValue("empty")
             assertEquals("Example", saved.name)
+            assertEquals(rule, saved.balanceRule)
             assertTrue(saved.needsKey)
+            assertNull(saved.balance)
             assertTrue(state.library.configs.isEmpty())
+        }
+    }
+
+    @Test
+    fun olderServiceArchiveHasNoBalanceRule() = withDatabase { path ->
+        val legacy = ByteArrayOutputStream()
+        reopen(path) { state ->
+            state.updateService(ChatService("old", "Old", "https://example.com/v1", "fixture"))
+            ZipInputStream(state.archive(BackupGroup.Models).inputStream()).use { input ->
+                ZipOutputStream(legacy).use { output ->
+                    while (true) {
+                        val entry = input.nextEntry ?: break
+                        output.putNextEntry(ZipEntry(entry.name))
+                        if (entry.name == "Models/service") {
+                            val row = """{"id":"old","name":"Old","url":"https://example.com/v1","requiresKey":"1","protocol":"ChatCompletions"}"""
+                            output.write(row.encodeToByteArray())
+                        } else input.copyTo(output)
+                    }
+                }
+            }
+        }
+        reopen("$path.old") { state ->
+            val backup = DataBackup { legacy.toByteArray().inputStream() }
+            assertTrue(state.importData(backup, backup.options))
+            assertNull(state.library.services.getValue("old").balanceRule)
         }
     }
 

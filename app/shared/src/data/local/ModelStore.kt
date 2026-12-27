@@ -12,6 +12,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
 import kotlin.uuid.Uuid
 import kotlinx.serialization.json.*
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
+import io.github.kineks0_0.luminaweave.domain.llm.BalanceRule
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.Effort
 import io.github.kineks0_0.luminaweave.domain.llm.EffortSupport
@@ -29,7 +30,8 @@ internal suspend fun ModelDao.readModels(data: LibraryData) {
         val protocol = if (url == ServicePreset.OpenRouter.baseUrl && row.protocol == ServiceProtocol.Decisions.name)
             ServiceProtocol.ChatCompletions else ServiceProtocol.valueOf(row.protocol)
         data.services[row.id] = ChatService(row.id, row.name, url,
-            lazy { decodeServiceKey(url, row.credential) }, row.requiresKey, protocol = protocol)
+            lazy { decodeServiceKey(url, row.credential) }, row.requiresKey, protocol = protocol,
+            balanceRule = BalanceRule.decode(row.balanceRule))
     }
     for (row in modelSettings()) {
         val service = row.service
@@ -89,7 +91,7 @@ internal suspend fun ChatDatabase.migrateImageModel(data: LibraryData) {
 
 private suspend fun ModelDao.saveService(service: ChatService) {
     putService(ServiceRow(service.id, service.name, service.url,
-        encodeServiceKey(service.url, service.key), service.requiresKey, service.protocol.name))
+        encodeServiceKey(service.url, service.key), service.requiresKey, service.protocol.name, service.balanceRule?.encode()))
 }
 
 private suspend fun ModelDao.saveThinking(id: String, settings: Thinking) {

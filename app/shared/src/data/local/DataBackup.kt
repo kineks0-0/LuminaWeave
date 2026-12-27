@@ -10,6 +10,7 @@ import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.TaskModel
 import io.github.kineks0_0.luminaweave.domain.library.WallpaperStyle
 import io.github.kineks0_0.luminaweave.domain.plugin.ArtPluginId
+import io.github.kineks0_0.luminaweave.domain.llm.BalanceRule
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
 import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
 import io.github.kineks0_0.luminaweave.platform.decodeServiceKey
@@ -393,7 +394,10 @@ private class BackupMerge(
                     }
                     "role_book" -> if (kinds[row.text("role")] != Kind.Character.name) continue
                     "persona_book" -> if (kinds[row.text("persona")] != Kind.Persona.name) continue
-                    "service" -> require(serviceUrl(row.text("url")) != null)
+                    "service" -> {
+                        require(serviceUrl(row.text("url")) != null)
+                        BalanceRule.decode(row["balanceRule"]?.jsonPrimitive?.contentOrNull)
+                    }
                     "regex_script" -> require((row.text("owner") == "") == (group == BackupGroup.Scripts))
                     "message" -> require(row.text("parent").toInt() in 0 until row.text("id").toInt())
                 }
@@ -407,6 +411,7 @@ private class BackupMerge(
                         table == "chat_summary" && key == "stale" && key !in row -> stmt.bindInt(index, 0)
                         (table == "chat_summary" || table == "memory_operation") && key == "details" && key !in row ->
                             stmt.bindNull(index)
+                        table == "service" && key == "balanceRule" && key !in row -> stmt.bindNull(index)
                         key == "credential" -> {
                             val service = keys[row.text("id")]?.takeIf { it.url == row.text("url") }
                             val local = service?.credential

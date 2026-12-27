@@ -67,6 +67,9 @@ internal fun ModelServicesPage(state: AppState) {
         DetailPage("模型服务", { state.panel = null }, {
             IconButton({ choosing = true }) { Glyph(AppIcons.Plus, "添加模型服务") }
         }) {
+            for (service in state.library.services.values) key(service) {
+                LaunchedEffect(service) { state.refreshBalance(service) }
+            }
             SearchRow("搜索服务或模型", query, { query = it })
             val groups = state.library.modelGroups(query).sortedByDescending { it.id == state.initialServiceId }
             Column(Modifier.verticalScroll(scroll)) {
@@ -173,10 +176,30 @@ private fun DeleteService(state: AppState, service: ChatService, done: () -> Uni
 @Composable
 private fun ServiceGroup(state: AppState, group: ModelGroup, add: (ChatService) -> Unit, edit: (Editor) -> Unit) {
     val service = group.service
+    val balance = service?.balance
     Row(Modifier.fillMaxWidth().heightIn(min = ItemHeight), verticalAlignment = Alignment.CenterVertically) {
         Glyph(group.icon, tint = Color.Unspecified)
         Spacer(Modifier.width(IconGap))
-        Text(group.name, Modifier.weight(1f), style = DetailTitleStyle)
+        Column(Modifier.weight(1f)) {
+            Text(group.name, style = DetailTitleStyle)
+            if (balance != null) {
+                val result = balance.result
+                val label = when {
+                    balance.loading || result == null -> "查询中…"
+                    else -> listOfNotNull(
+                        result.key?.let { if (it == "不限额") "Key 不限额" else "Key 剩余 $it" },
+                        result.account?.let { "账户余额 $it" }, result.error
+                    ).joinToString(" · ")
+                }
+                Text(label, style = NoteTextStyle)
+            }
+        }
+        if (balance != null) {
+            IconButton({ state.refreshBalance(service, force = true) },
+                Modifier.size(TouchTarget), enabled = !balance.loading) {
+                Glyph(AppIcons.Retry, "刷新${service.name}余额", size = IconSizes.Medium, tint = Muted)
+            }
+        }
         if (service != null) MoreButton("编辑${service.name}连接") { edit(Editor(ServiceMode.Connection, service)) }
     }
     Column(Modifier.padding(start = NestedInset)) {

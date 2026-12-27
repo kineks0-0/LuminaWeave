@@ -6,6 +6,7 @@ import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.domain.library.demoModel
 import io.github.kineks0_0.luminaweave.domain.library.item
+import io.github.kineks0_0.luminaweave.domain.llm.BalanceRule
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
@@ -180,6 +181,33 @@ class ModelServicesTest {
             assertNull(state.library.organizationModel)
             assertNull(state.library.summaryModel)
             assertEquals(chat.id, state.library.defaultModel)
+        }
+    }
+
+    @Test
+    fun migratingServicePreservesKeyAndSavesNewBalanceRule() = withDatabase { path ->
+        val rule = BalanceRule(false, "/balance", "data.left", "data.total", "USD", "0.01")
+        reopen(path) { state ->
+            state.add(chat)
+            state.updateService(ChatService(service.id, service.name, service.url, "fixture"))
+        }
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("ALTER TABLE service DROP COLUMN balanceRule")
+            db.execSQL("PRAGMA user_version = 27")
+        }
+        reopen(path) { state ->
+            val saved = state.library.services.getValue(service.id)
+            assertNull(saved.balanceRule)
+            assertEquals("fixture", saved.key)
+            val updated = ChatService(saved.id, saved.name, saved.url, saved.key, balanceRule = rule)
+            state.configureModels(updated, listOf(chat.item("") to chat, summary.item("") to summary), chat.id)
+        }
+        reopen(path) { state ->
+            val saved = state.library.services.getValue(service.id)
+            assertEquals(rule, saved.balanceRule)
+            assertEquals("fixture", saved.key)
+            assertEquals(chat.id, state.library.defaultModel)
+            assertEquals(summary, state.library.configs[summary.id])
         }
     }
 

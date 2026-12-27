@@ -23,6 +23,7 @@ import io.github.kineks0_0.luminaweave.data.remote.OpenAIChatClient
 import io.github.kineks0_0.luminaweave.data.remote.ModelCatalog
 import io.github.kineks0_0.luminaweave.data.remote.bundledCatalog
 import io.github.kineks0_0.luminaweave.data.remote.downloadCatalog
+import io.github.kineks0_0.luminaweave.data.remote.queryBalance
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.CardDialogue
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
@@ -800,6 +801,11 @@ internal class AppState(
     }
 
     suspend fun listModels(service: ChatService) = client.models(service)
+
+    fun refreshBalance(service: ChatService, force: Boolean = false) {
+        val balance = service.balance ?: return
+        viewModelScope.launch { balance.refresh(force) { service.queryBalance() } }
+    }
 
     fun changeTokenUnit(unit: TokenUnit) {
         library.tokenUnit = unit

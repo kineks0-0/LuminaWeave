@@ -54,17 +54,20 @@ internal class ChatService(
     credential: Lazy<String>,
     val requiresKey: Boolean,
     val preset: ServicePreset? = ServicePreset.forUrl(url),
-    val protocol: ServiceProtocol = ServiceProtocol.ChatCompletions
+    val protocol: ServiceProtocol = ServiceProtocol.ChatCompletions,
+    val balanceRule: BalanceRule? = null
 ) {
     constructor(
         id: String, name: String, url: String, key: String,
         requiresKey: Boolean = key.isNotEmpty(),
         preset: ServicePreset? = ServicePreset.forUrl(url),
-        protocol: ServiceProtocol = ServiceProtocol.ChatCompletions
-    ) : this(id, name, url, lazyOf(key), requiresKey, preset, protocol)
+        protocol: ServiceProtocol = ServiceProtocol.ChatCompletions,
+        balanceRule: BalanceRule? = null
+    ) : this(id, name, url, lazyOf(key), requiresKey, preset, protocol, balanceRule)
 
     val key by credential
     // 更换服务配置时会创建新的 ChatService。
+    val balance by lazy { if ((preset != null || balanceRule != null) && key.isNotBlank()) ServiceBalance() else null }
     val jsonOnlyModels = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     val imageSizes = java.util.Collections.synchronizedMap(mutableMapOf<Pair<String, Boolean>, Set<String>>())
     val needsKey get() = (requiresKey || preset != null) && key.isBlank()

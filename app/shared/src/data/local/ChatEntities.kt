@@ -218,6 +218,7 @@ internal class ServiceRow(
     val credential: ByteArray,
     val requiresKey: Boolean,
     @ColumnInfo(defaultValue = "'ChatCompletions'") val protocol: String,
+    val balanceRule: String? = null,
 )
 
 @Entity(tableName = "model_config", primaryKeys = ["id"], indices = [Index(value = ["service", "model"], unique = true)])

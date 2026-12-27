@@ -65,11 +65,13 @@ internal fun ServiceForm(
     val serviceId = remember { service?.id ?: Uuid.random().toString() }
     val url = serviceUrl(address)
     val provider = serviceIcon(name, url)
-    val requiresKey = ServicePreset.forUrl(url) != null || (service?.needsKey == true && service.url == url)
-    val canConnect = url != null && (!requiresKey || key.isNotBlank())
-    val target = if (!showConnection) service else url?.let {
+    val preset = ServicePreset.forUrl(url)
+    var balanceRule by remember(service) { mutableStateOf(service?.balanceRule) }
+    val rule = balanceRule.takeIf { preset == null }
+    val requiresKey = preset != null || rule != null || (service?.needsKey == true && service.url == url)
+    val target = if (!showConnection) service else url?.takeIf { rule?.valid != false }?.let {
         ChatService(serviceId, name.trim().ifEmpty { Url(it).host }, it, key.trim(),
-            requiresKey = requiresKey || key.isNotBlank(), protocol = protocol)
+            requiresKey = requiresKey || key.isNotBlank(), protocol = protocol, balanceRule = rule)
     }
     if (mode != ServiceMode.Connection) LaunchedEffect(state) { state.loadCatalog() }
 
@@ -108,11 +110,12 @@ internal fun ServiceForm(
             if (service != null && state.library.configs.values.count { it.serviceId == service.id } > 1) {
                 Text("同一服务的模型共用地址和密钥", style = NoteTextStyle)
             }
+            if (preset == null) BalanceFields(rule) { balanceRule = it }
             if (mode == ServiceMode.Connection) {
                 PrimaryButton({
                     state.updateService(target ?: return@PrimaryButton)
                     done()
-                }, Modifier.fillMaxWidth().heightIn(min = ItemHeight), enabled = canConnect) {
+                }, Modifier.fillMaxWidth().heightIn(min = ItemHeight), enabled = target != null && !target.needsKey) {
                     Text("保存", style = RowTextStyle, fontWeight = Title)
                 }
                 return@Column
@@ -125,7 +128,7 @@ internal fun ServiceForm(
         }
         val existing = state.library.configs.values.filter { it.serviceId == serviceId && it.id != model?.id }
             .mapTo(mutableSetOf()) { it.modelId }
-        val source = remember(url, key, protocol, catalog) { sources.get(target, catalog) }
+        val source = remember(url, key, protocol, requiresKey, target != null, catalog) { sources.get(target, catalog) }
         if (model == null) {
             val batch = remember(url, protocol) { ModelBatch(serviceId) }
             if (!showConnection && target != null) Text(target.name, style = SectionTextStyle)
@@ -147,6 +150,42 @@ internal fun ServiceForm(
             }
         }
     }
+}
+
+@Composable
+private fun BalanceFields(rule: BalanceRule?, change: (BalanceRule?) -> Unit) {
+    val method = when (rule?.newApi) {
+        true -> "New API"
+        false -> "自定义"
+        null -> "不查询"
+    }
+    MenuSetting("余额查询", method) {
+        Option("不查询", rule == null) { change(null) }
+        Option("New API", rule?.newApi == true) { if (rule?.newApi != true) change(BalanceRule(newApi = true)) }
+        Option("自定义", rule?.newApi == false) { if (rule?.newApi != false) change(BalanceRule(newApi = false)) }
+    }
+    if (rule == null) return
+    if (!rule.newApi) {
+        AppTextField(rule.path, { change(rule.copy(path = it.trim())) }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("查询路径") }, placeholder = { Text("/api/balance") },
+            isError = rule.path.isNotEmpty() && !rule.validPath, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+        if (rule.path.isNotEmpty() && !rule.validPath) {
+            Text("请输入以 / 开头的站内路径", color = MaterialTheme.colorScheme.error, style = NoteTextStyle)
+        }
+        AppTextField(rule.keyField, { change(rule.copy(keyField = it.trim())) }, Modifier.fillMaxWidth(),
+            singleLine = true, label = { Text("Key 剩余额度字段") }, placeholder = { Text("data.remaining") })
+        AppTextField(rule.accountField, { change(rule.copy(accountField = it.trim())) }, Modifier.fillMaxWidth(),
+            singleLine = true, label = { Text("账户余额字段") }, placeholder = { Text("data.balance") })
+        if (rule.keyField.isBlank() && rule.accountField.isBlank()) Text("至少填写一个额度字段", style = NoteTextStyle)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(IconGap)) {
+        AppTextField(rule.unit, { change(rule.copy(unit = it.trim())) }, Modifier.weight(1f), singleLine = true,
+            label = { Text("单位") }, placeholder = { Text("USD、CNY、点") })
+        AppTextField(rule.multiplier, { change(rule.copy(multiplier = it.trim())) }, Modifier.weight(1f),
+            singleLine = true, label = { Text("换算倍率") }, isError = !rule.validMultiplier,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+    }
+    if (!rule.validMultiplier) Text("换算倍率需大于 0", color = MaterialTheme.colorScheme.error, style = NoteTextStyle)
 }
 
 @Composable

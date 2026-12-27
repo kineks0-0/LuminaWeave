@@ -11,6 +11,7 @@ import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.NavigationEventInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import coil3.PlatformContext
+import com.sun.net.httpserver.HttpServer
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
@@ -20,6 +21,8 @@ import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.platform.portraitPng
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
+import java.net.InetSocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 import kotlinx.coroutines.delay
@@ -45,6 +48,63 @@ class ModelEditingTest {
         nodes().last { it.config.getOrNull(SemanticsProperties.EditableText)?.text == previous }
             .config[SemanticsActions.SetText].action!!(AnnotatedString(text))
         settle()
+    }
+
+    @Test
+    fun balancesRefreshOncePerServiceAcrossSearchAndReentry() = runBlocking {
+        val requests = CopyOnWriteArrayList<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { call ->
+            val path = call.requestURI.path
+            requests += path
+            val body = if (path == "/balance") """{"left":5,"total":100}""" else """{"data":{"total_available":42}}"""
+            call.sendResponseHeaders(200, body.length.toLong())
+            call.responseBody.use { it.write(body.encodeToByteArray()) }
+        }
+        server.start()
+        try {
+            val state = AppState(false)
+            val url = "http://127.0.0.1:${server.address.port}/v1"
+            val rule = BalanceRule(false, "/balance", "left", "total", "USD")
+            val first = ChatService("a", "自定义中转站", url, "first", balanceRule = rule)
+            val second = ChatService("b", "New API", url, "second", balanceRule = BalanceRule(true))
+            for (id in listOf("one", "two")) {
+                val model = ChatModel(id, first.id, id, 8192, 512)
+                state.configureModel(model.item(""), first, model)
+            }
+            state.updateService(second)
+            state.updateService(ChatService("c", "未配置", url, "third"))
+            state.openServices(first.id)
+            for (dark in listOf(false, true)) {
+                ImageComposeScene(320, 780) {
+                    LuminaTheme(dark, AppearanceSettings(seed = 0xff456abc.toInt())) { ModelServicesPage(state) }
+                }.use { scene ->
+                    suspend fun awaitBalance(count: Int) = withTimeout(5000) {
+                        do {
+                            delay(10)
+                            scene.settle()
+                        } while (requests.size < count || scene.find("Key 剩余 $5.00 · 账户余额 $100.00") == null ||
+                            scene.find("Key 剩余 42") == null)
+                    }
+                    awaitBalance(2)
+                    assertNull(scene.find("刷新未配置余额"))
+                    scene.replace("", "New API")
+                    scene.replace("New API", "")
+                    assertEquals(listOf("/api/usage/token", "/balance"), requests.sorted())
+                    if (dark) {
+                        scene.click("刷新自定义中转站余额")
+                        awaitBalance(3)
+                        assertEquals(3, requests.size)
+                        assertEquals("/balance", requests.last())
+                        scene.click("编辑自定义中转站连接")
+                        scene.replace("left", "remaining")
+                        scene.click("保存")
+                        assertEquals("remaining", state.library.services.getValue(first.id).balanceRule?.keyField)
+                        assertNull(scene.find("Key 剩余 $5.00 · 账户余额 $100.00"))
+                    }
+                }
+            }
+        } finally { server.stop(0) }
     }
 
     @Test
