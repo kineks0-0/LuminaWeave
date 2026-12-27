@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.app.plugins.MemoryLog
+import io.github.kineks0_0.luminaweave.app.plugins.inventory
 import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.library.item
@@ -32,7 +33,7 @@ class NativeOutputTest {
     private val model = ChatModel("test", "s", "chat", 8192, 512)
     private val service = ChatService("s", "测试", "http://localhost", "")
     private val choices = """{"choices":["等候","出发"]}"""
-    private val memory = """<lw-plugin id="luminaweave.memory">{"operations":[{"op":"add","content":"周六看烟花"}]}</lw-plugin>"""
+    private var memory = """<lw-plugin id="luminaweave.memory">{"operations":[{"op":"add","content":"周六看烟花"}]}</lw-plugin>"""
     private val novel = """<lw-plugin id="luminaweave.visual-novel">$choices</lw-plugin>"""
     private val body = "<lw-reply>晚安<UpdateVariable>_.add('x',1)</UpdateVariable></lw-reply>"
     private val calls = mutableListOf<List<PromptPart>>()
@@ -424,6 +425,39 @@ class NativeOutputTest {
         }
         answer = "好的"
         return chat
+    }
+
+    @Test fun acceptedItemChangesReachTheInventoryAndSurviveRestart() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                val chat = state.prepareExtraction(Timing.Decide)
+                val host = state.plugins.native
+                suspend fun turn(input: String, body: String, operation: String) {
+                    answer = """<lw-reply>$body</lw-reply><lw-plugin id="luminaweave.memory">{"extract":true}</lw-plugin>"""
+                    memory = """<lw-plugin id="luminaweave.memory">{"operations":[$operation]}</lw-plugin>"""
+                    val previous = host.log(chat).at(chat.messages)
+                    chat.draft = input
+                    chat.send(this)
+                    until { !chat.busy && host.log(chat).at(chat.messages) != previous }
+                }
+                turn("接过银钥匙", "银钥匙落进你手里。",
+                    """{"op":"add","table":"item","fields":{"name":"银钥匙","owner":"我","quantity":1}}""")
+                val key = host.inventory(chat)!!.items.single()
+                val at = chat.messages.size
+                turn("把银钥匙还给阿遥", "阿遥收下了银钥匙。",
+                    """{"op":"update","id":"${key.id}","fields":{"owner":"阿遥"}}""")
+                assertTrue(host.inventory(chat)!!.items.isEmpty())
+                assertEquals(key, host.inventory(chat, at = at)!!.items.single())
+                assertEquals(4, calls.size)
+            }
+            reopen(path, client) { state ->
+                val chat = state.current
+                val host = state.plugins.native
+                assertTrue(host.inventory(chat)!!.items.isEmpty())
+                assertEquals("阿遥", host.log(chat).position(chat).table("item")!!.rows.single().fact.fields["owner"])
+                assertEquals(4, calls.size)
+            }
+        }
     }
 
     @Test fun extractionAndPredictionOnlyReadThePromptSideOfRegex() = withDatabase { path ->

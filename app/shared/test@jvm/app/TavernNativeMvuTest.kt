@@ -1,6 +1,9 @@
 package io.github.kineks0_0.luminaweave.app
 
+import io.github.kineks0_0.luminaweave.app.plugins.inventory
+import io.github.kineks0_0.luminaweave.data.local.CharacterExport
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.domain.character.withInventoryPath
 import io.github.kineks0_0.luminaweave.plugins.MvuPlugin
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
@@ -45,6 +48,46 @@ class TavernNativeMvuTest {
                     assertEquals("""["c"]""", stat["bag"].toString())
                     assertNull(stat["other"])
                 }
+            }
+        }
+    }
+
+    @Test
+    fun inventoryFollowsTheSelectedOpeningAndVariableChangesAfterCardImport() = withDatabase { path ->
+        val source = readCharacterCard("""{"name":"旅人","first_mes":"出发","extensions":{"luminaweave_location":["所在区域"]},
+            "alternate_greetings":["轻装<initvar>主角: {行囊: {绷带: 2}}</initvar>","空手<initvar>主角: {行囊: {}}</initvar>"],
+            "character_book":{"name":"行装","entries":[{"comment":"[initvar]","enabled":false,
+            "content":"主角: {行囊: {怀表: 1, 绷带: 2, 钥匙: 0}}\n商店: {货架: {金冠: 4}}"}]}}""".encodeToByteArray())
+        val card = readCharacterCard(CharacterExport(source.role.withInventoryPath(listOf("主角", "行囊"))).json())
+        suspend fun AppState.items(): Map<String, String?> {
+            tavern.refresh()
+            assertNull(tavern.error)
+            assertFalse(current.tavernEnabled)
+            return assertNotNull(plugins.native.inventory(current)).items.associate { it.name to it.quantity }
+        }
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path) { state ->
+                assertTrue(state.saveCharacter(card, true))
+                state.enableMvu()
+                val chat = state.current
+                chat.rename("行程")
+                val origin = chat.active
+                val start = mapOf("怀表" to "1", "绷带" to "2")
+                assertEquals(start, state.items())
+                chat.selectOpening(chat.openings[1])
+                assertEquals(mapOf("绷带" to "2"), state.items())
+                chat.selectOpening(chat.openings[2])
+                assertTrue(state.items().isEmpty())
+                chat.select(origin)
+                assertEquals(start, state.items())
+                assertTrue(chat.editMessage(chat.messages.first(),
+                    "换得钥匙<UpdateVariable>_.add('主角.行囊.怀表', -1);_.add('主角.行囊.钥匙', 1);</UpdateVariable>"))
+                assertEquals(mapOf("绷带" to "2", "钥匙" to "1"), state.items())
+            }
+            reopen(path) { state ->
+                assertEquals(listOf("主角", "行囊"), state.current.role.inventoryPath)
+                assertEquals(listOf("所在区域"), state.current.role.locationPath)
+                assertEquals(mapOf("绷带" to "2", "钥匙" to "1"), state.items())
             }
         }
     }

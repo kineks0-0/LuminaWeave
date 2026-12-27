@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
+import io.github.kineks0_0.luminaweave.app.plugins.inventory
 import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.NavSwitch
@@ -37,12 +38,14 @@ internal fun ChatOptionsPanel(state: AppState, go: (Panel?) -> Unit) {
             Glyph(AppIcons.ChevronRight, size = IconSizes.Compact)
         }
     }
+    val showInventory by remember(chat) { derivedStateOf { state.plugins.native.inventory(chat) != null } }
     val options = buildList {
         add(ChatOption(AppIcons.Book, "世界书", Panel.Books))
         add(ChatOption(AppIcons.Document, "正则", Panel.Regex))
         add(ChatOption(AppIcons.Sliders, "预设", Panel.Preset))
         add(ChatOption(AppIcons.ListChecks, "会话记忆", Panel.Memory))
         add(ChatOption(AppIcons.Grid, "会话插件", Panel.Plugins))
+        if (showInventory) add(ChatOption(AppIcons.Backpack, "背包", Panel.Inventory))
         if (chat.openings.size > 1) add(ChatOption(AppIcons.Chat, "开场白", Panel.Opening))
         if (chat.branches.size > 1) add(ChatOption(AppIcons.Branch, "分支总览", Panel.Overview))
     }

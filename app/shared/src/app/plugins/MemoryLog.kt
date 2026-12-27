@@ -18,7 +18,7 @@ private val MemorySource.firstIncluded get() = range.firstOrNull { filtered[it]?
 
 internal data class MemoryEntry(
     val fact: Fact, val recordedAt: Int, val source: MemorySource?, val manual: Boolean,
-    val dependencies: List<MemorySource> = emptyList()
+    val dependencies: List<MemorySource> = emptyList(), val itemOwners: Set<String> = emptySet()
 ) {
     val directory = fact.path.trim('/')
     val recordedLabel get() = "记录于第 $recordedAt 条"
@@ -168,8 +168,12 @@ internal class MemoryLog(
                 val fact = change.applyTo(previous?.fact, row.fact, row.message, row.time, schemas)
                 val dependencies = if (previous != null && (fact.table != null || change.content == null))
                     previous.dependencies + listOfNotNull(previous.source) else emptyList()
+                // 只累计此路径上确认过的持有人，最后一件物品转交后仍可查看空背包。
+                val owners = previous?.itemOwners.orEmpty()
+                val owner = fact.itemOwner
                 facts[row.fact] = MemoryEntry(fact, positions.getValue(row.message) + 1, MemorySource.read(data),
-                    data?.get("manual") == JsonPrimitive(true), dependencies)
+                    data?.get("manual") == JsonPrimitive(true), dependencies,
+                    if (owner == null || owner in owners) owners else owners + owner)
             }
         }
         return Snapshot(rows, facts.values.toList(), schemas).also { snapshot = it }

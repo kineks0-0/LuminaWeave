@@ -22,6 +22,7 @@ internal object AppIcons {
     val Settings = icon("设置", Res.drawable.ic_settings)
     val Menu = icon("侧边栏", Res.drawable.ic_equal)
     val Grid = icon("网格", Res.drawable.ic_grid)
+    val Backpack = icon("背包", Res.drawable.ic_backpack)
     val Search = icon("搜索", Res.drawable.ic_search)
     val Close = icon("清空", Res.drawable.ic_close)
     val ChevronLeft = icon("向左", Res.drawable.ic_chevron_left)

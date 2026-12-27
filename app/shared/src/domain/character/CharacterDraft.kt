@@ -16,7 +16,9 @@ internal data class CharacterDraft(
     val includeBook: Boolean = true,
     val importWarning: String? = null,
     val artReferences: ArtReferences? = null,
-    val allowCardScripts: Boolean? = null
+    val allowCardScripts: Boolean? = null,
+    // 新建角色配置 MVU 路径也会写入扩展字段，来源以创建草稿时为准。
+    val fromCard: Boolean = role.originalJson != null
 ) {
     val book get() = bundledBook?.takeIf { includeBook }
     val bookIds get() = listOfNotNull(book?.id) + linkedBooks

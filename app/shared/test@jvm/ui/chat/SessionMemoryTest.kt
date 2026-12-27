@@ -26,11 +26,14 @@ import io.github.kineks0_0.luminaweave.domain.summary.*
 import io.github.kineks0_0.luminaweave.plugins.LongTermMemory
 import io.github.kineks0_0.luminaweave.sdk.Change
 import io.github.kineks0_0.luminaweave.sdk.MemoryColumn
+import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPanel
 import io.github.kineks0_0.luminaweave.ui.chat.panels.MemoryPanel
 import io.github.kineks0_0.luminaweave.ui.components.SheetPages
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import kotlin.test.*
 import kotlinx.coroutines.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 class SessionMemoryTest {
     private val requests = mutableListOf<List<PromptPart>>()
@@ -111,6 +114,93 @@ class SessionMemoryTest {
         }
         field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(value))
         settle(5)
+    }
+
+    @Test fun inventoryOpensFromOptionsAndOverviewAtTheReadingPosition() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val (a, b) = chat.branches
+        val host = state.plugins.native
+        val log = host.log(chat)
+        val before = log.position(chat)
+        chat.draft = "等等，我还有话要说"
+        b.draft = "明早再来"
+        state.panel = Panel.Options
+        chat.select(a, 19)
+        ImageComposeScene(320, 700) {
+            LuminaTheme(false) { ChatPanel(state, state.panel) { state.panel = it } }
+        }.use { scene ->
+            scene.settle()
+            assertNotNull(scene.find("会话选项"))
+            assertNull(scene.find("背包"))
+            chat.select(a, 109)
+            scene.settle()
+            val entry = assertNotNull(scene.find("背包")).boundsInRoot
+            assertTrue(entry.height >= 48 && entry.left >= 0 && entry.right <= 320)
+            scene.click("背包")
+            assertEquals(Panel.Inventory, state.panel)
+            assertFalse(SemanticsActions.OnClick in assertNotNull(scene.find("银钥匙")).config)
+            assertNull(scene.find("×"))
+            assertEquals(109, chat.historyPosition)
+            scene.click("返回")
+            assertEquals(Panel.Options, state.panel)
+            chat.select(a)
+            scene.settle()
+            scene.click("背包")
+            assertNotNull(scene.find("背包是空的"))
+            assertNull(scene.find("银钥匙"))
+            chat.select(b)
+            scene.settle()
+            assertNotNull(scene.find("银钥匙"))
+            host.storage(LongTermMemory.id).put("mode:${chat.preset.id}", OutputMode.Off.name)
+            scene.settle()
+            assertNotNull(scene.find("长期记忆提取已暂停"))
+            scene.click("返回")
+            scene.click("会话记忆")
+            scene.click("背包")
+            assertNotNull(scene.find("银钥匙"))
+            assertNotNull(scene.find("长期记忆提取已暂停"))
+        }
+        assertSame(b, chat.active)
+        assertEquals("等等，我还有话要说", a.draft)
+        assertEquals("明早再来", b.draft)
+        assertEquals(before, log.position(chat, a))
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun mappedInventoryIsIndependentOfMemoryAndTheTavernPanel() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        state.plugins.native.select(chat.id, "off")
+        val data = Json.parseToJsonElement("""{"主角":{"行囊":{"怀表":{"数量":1,"说明":"表盖刻着一只飞鸟"},"绷带":2}}}""").jsonObject
+        val key = chat.messages.last().variableKey
+        chat.active.tavernFrames = TavernFrames(stats = mapOf(key to data))
+        ImageComposeScene(360, 700) {
+            LuminaTheme(true) {
+                Surface { ChatScreen(state, {}, {}) }
+                ChatPanel(state, state.panel) { state.panel = it }
+            }
+        }.use { scene ->
+            scene.settle()
+            // 进入会话时可能已有回复预测请求，查看背包不应再触发请求。
+            val before = requests.toList()
+            scene.click("会话选项")
+            assertNull(scene.find("背包"))
+            chat.role = chat.role.withInventoryPath(listOf("主角", "行囊"))
+            scene.settle()
+            scene.click("背包")
+            for (label in listOf("怀表", "表盖刻着一只飞鸟", "× 1", "绷带", "× 2")) assertNotNull(scene.find(label), label)
+            assertNull(scene.find("长期记忆提取已暂停"))
+            val empty = Json.parseToJsonElement("""{"主角":{"行囊":[]}}""").jsonObject
+            chat.active.tavernFrames = TavernFrames(stats = mapOf(key to empty))
+            scene.settle()
+            assertNotNull(scene.find("背包是空的"))
+            assertNull(scene.find("怀表"))
+            scene.click("返回")
+            assertNotNull(scene.find("背包"))
+            assertEquals(before, requests)
+        }
+        assertEquals(TavernPanelLayout.Hidden, state.tavernPanelLayout)
     }
 
     @Test fun overviewAndTabsStayReadOnlyAcrossThemesAndDuringPaging() = runBlocking {

@@ -140,7 +140,7 @@ internal fun DuplicateNames(
     close: () -> Unit, save: (CharacterDraft) -> Unit
 ) {
     val role = draft.role
-    val previous = if (role.originalJson == null) null else library.roles.firstOrNull {
+    val previous = if (!draft.fromCard) null else library.roles.firstOrNull {
         it.id != role.id && it.title == role.title.trim()
     }
     var overwrite by remember { mutableStateOf<Boolean?>(null) }

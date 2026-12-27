@@ -38,6 +38,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
+import io.github.kineks0_0.luminaweave.app.plugins.inventory
 import io.github.kineks0_0.luminaweave.ui.art.WallpaperEdit
 import io.github.kineks0_0.luminaweave.ui.art.WallpaperPanel
 import io.github.kineks0_0.luminaweave.ui.components.FadeThrough
@@ -161,6 +162,10 @@ private fun ChatSheet(
                     go(Panel.Prediction)
                 }
                 Panel.Memory -> MemoryPanel(state, go, pageBack)
+                Panel.Inventory -> {
+                    PanelTitle("背包", pageBack)
+                    InventoryContent(state.plugins.native.inventory(state.current))
+                }
                 Panel.Usage -> UsagePanel(state, go)
                 Panel.Service -> ServiceForm(state, back = pageBack) { go(null) }
                 Panel.Persona -> PersonaPicker(state, go)

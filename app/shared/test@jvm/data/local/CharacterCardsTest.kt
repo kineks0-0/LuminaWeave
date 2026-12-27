@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.data.local
 
+import io.github.kineks0_0.luminaweave.domain.character.withInventoryPath
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPlan
@@ -14,8 +15,28 @@ import javax.imageio.ImageTypeSpecifier
 import javax.imageio.metadata.IIOMetadataNode
 import kotlin.io.encoding.Base64
 import kotlin.test.*
+import kotlinx.coroutines.runBlocking
 
 class CharacterCardsTest {
+    @Test
+    fun inventoryPathRoundTripsWithTheOtherCardExtensionsAndCanBeCleared() = runBlocking {
+        val source = readCharacterCard("""{"spec":"chara_card_v3","data":{"name":"旅人","description":"走南闯北",
+            "extensions":{"custom":42,"luminaweave_location":["主角","位置"],
+            "tavern_helper":{"scripts":[{"enabled":true,"id":"note","content":"void 0"}]}}}}""".encodeToByteArray())
+        val path = listOf("主角", "行囊")
+        val card = CharacterExport(source.role.withInventoryPath(path))
+        for (bytes in listOf(card.json(), card.png())) {
+            val restored = readCharacterCard(bytes).role
+            assertEquals(path, restored.inventoryPath)
+            assertEquals(listOf("主角", "位置"), restored.locationPath)
+            assertEquals("note", restored.tavernScripts.single().id)
+            val cleared = readCharacterCard(CharacterExport(restored.withInventoryPath(emptyList())).json()).role
+            assertTrue(cleared.inventoryPath.isEmpty())
+            assertContains(cleared.originalJson!!, """"custom":42""")
+            assertEquals(restored.locationPath, cleared.locationPath)
+        }
+    }
+
     @Test
     fun unsupportedSwitchesSurviveEditingAndExport() {
         val book = importBook("""{"entries":[

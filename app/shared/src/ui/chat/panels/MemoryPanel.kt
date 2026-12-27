@@ -159,19 +159,8 @@ private fun MemoryOverview(state: AppState, history: SummaryHistory, idle: Boole
         }
     }
     if (inventory != null) {
-        PanelRow(AppIcons.Grid, "背包", "${inventory.items.size} 种") { showItems = true }
-        if (showItems) SheetDetail("背包", { showItems = false }) {
-            if (inventory.items.isEmpty()) Text("背包是空的", style = SectionTextStyle)
-            for (item in inventory.items) {
-                Row(Modifier.fillMaxWidth().heightIn(min = TouchTarget), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(item.name, style = RowTextStyle)
-                        if (item.description.isNotBlank()) Text(item.description, style = NoteTextStyle)
-                    }
-                    item.quantity?.let { Text("× $it", style = RowTextStyle) }
-                }
-            }
-        }
+        PanelRow(AppIcons.Backpack, "背包", "${inventory.items.size} 种") { showItems = true }
+        if (showItems) SheetDetail("背包", { showItems = false }) { InventoryContent(inventory) }
     }
 }
 

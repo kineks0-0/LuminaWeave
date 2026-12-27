@@ -6,6 +6,8 @@ import io.github.kineks0_0.luminaweave.domain.character.withInventoryPath
 import io.github.kineks0_0.luminaweave.domain.character.withLocationPath
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.prompt.BlockType
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptBlock
 import io.github.kineks0_0.luminaweave.plugins.LongTermMemory
 import io.github.kineks0_0.luminaweave.sdk.*
 import java.io.ByteArrayOutputStream
@@ -255,6 +257,81 @@ class MemoryTableTest {
         log.append(chat.messages.take(40), actions, expected = visible)
         assertEquals("东码头", log.position(chat).table("place")!!.rows.single().fact.fields["name"])
         assertTrue(log.position(chat).table("event")!!.rows.isEmpty())
+    }
+
+    @Test fun restoredTextQuantityLeavesOtherMemoriesReadable() = runBlocking {
+        val state = AppState(false)
+        val chat = state.memoryChat()
+        val host = state.plugins.native
+        val data = """{"table":"item","fields":{"name":"药草","owner":"我","quantity":"若干"}}"""
+        host.addSavedData(emptyList(), listOf(
+            MemoryRow(chat.id, 1, 20, 0, "M1", "", 0, data),
+            MemoryRow(chat.id, 2, 40, 0, "M2", "明天到东码头", 0)
+        ))
+        val log = host.log(chat)
+        assertEquals("明天到东码头", log.at(chat.messages).last().content)
+        val item = assertNotNull(host.inventory(chat)).items.single()
+        assertEquals("药草", item.name)
+        assertNull(item.quantity)
+        assertEquals("若干", log.position(chat).table("item")!!.rows.single().fact.fields["quantity"])
+    }
+
+    @Test fun inventoryOnlyOpensAfterPossessionOnThePathInView() = runBlocking {
+        val state = AppState(false)
+        val chat = state.memoryChat()
+        val host = state.plugins.native
+        val log = host.log(chat)
+        val (a, b) = chat.branches
+        log.append(a.messages.take(20), listOf(
+            Change(null, "想买银钥匙", "我/背包/钥匙"),
+            Change(null, null, table = "item", fields = mapOf("name" to "银钥匙", "owner" to "商人")),
+            Change(null, null, table = "item", fields = mapOf("name" to "怀表", "owner" to "我", "quantity" to "0")),
+            Change(null, null, table = "item", fields = mapOf("name" to "绷带", "owner" to "玩家", "status" to "已消耗"))
+        ))
+        assertNull(host.inventory(chat))
+        log.append(a.messages.take(105), listOf(Change("M2", null, fields = mapOf("owner" to "玩家", "quantity" to "1"))))
+        log.append(a.messages.take(110), listOf(Change("M2", null, fields = mapOf("owner" to "阿遥"))))
+        assertTrue(host.inventory(chat)!!.items.isEmpty())
+        assertEquals("阿遥", log.position(chat).table("item")!!.rows.first().fact.fields["owner"])
+        assertNull(host.inventory(chat, b))
+        assertNull(host.inventory(chat, a, 104))
+        val key = host.inventory(chat, a, 109)!!.items.single()
+        assertEquals("银钥匙", key.name)
+        assertEquals("1", key.quantity)
+        assertTrue(host.inventory(chat)!!.items.isEmpty())
+        log.append(a.messages, listOf(Change("M3", null, fields = mapOf("quantity" to "2"))))
+        assertEquals("怀表", host.inventory(chat)!!.items.single().name)
+        val settings = chat.library.settingsFor(chat.preset)
+        state.updatePreset(chat.preset, settings.copy(blocks = settings.blocks + PromptBlock(BlockType.Format, false)))
+        assertTrue(host.inventory(chat)!!.paused)
+        state.updatePreset(chat.preset, settings)
+        assertFalse(host.inventory(chat)!!.paused)
+        host.storage(LongTermMemory.id).put("mode:${chat.preset.id}", OutputMode.Off.name)
+        assertTrue(host.inventory(chat)!!.paused)
+        assertEquals("2", host.inventory(chat)!!.items.single().quantity)
+        host.select(chat.id, "off")
+        assertNull(host.inventory(chat))
+    }
+
+    @Test fun mappedListUsesOnlyUnambiguousDescriptionsAndNeverRestoresMemoryCounts() = runBlocking {
+        val state = AppState(false)
+        val chat = state.memoryChat()
+        val host = state.plugins.native
+        host.log(chat).append(chat.messages.take(20), first + potion("回复药", 20))
+        chat.role = chat.role.withInventoryPath(listOf("行囊"))
+        val data = Json.parseToJsonElement("""{"行囊":["钥匙",{"名称":"回复药","数量":1},
+            {"name":"怀表","quantity":3,"description":"黄铜表盖"},{"名称":"过期药","数量":0}]}""").jsonObject
+        chat.active.tavernFrames = TavernFrames(stats = mapOf(chat.messages.last().variableKey to data))
+        val items = host.inventory(chat)!!.items
+        assertEquals(listOf("钥匙", "回复药", "怀表"), items.map { it.name })
+        assertEquals(listOf(null, "1", "3"), items.map { it.quantity })
+        assertEquals(listOf("", "使用后恢复 20HP", "黄铜表盖"), items.map { it.description })
+        assertTrue(host.inventory(chat, at = 20)!!.items.isEmpty())
+        host.select(chat.id, "off")
+        val bag = host.inventory(chat)!!
+        assertFalse(bag.paused)
+        assertEquals(items.map { it.name }, bag.items.map { it.name })
+        assertEquals("", bag.items[1].description)
     }
 
     @Test fun explicitInventoryMappingSurvivesCardRoundTripAndAnEmptyListWins() = runBlocking {

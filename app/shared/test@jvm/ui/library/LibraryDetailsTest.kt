@@ -59,6 +59,59 @@ class LibraryDetailsTest {
         settle()
     }
 
+    private fun ImageComposeScene.inputInventoryPath(path: String) {
+        click("MVU 物品路径")
+        val title = assertNotNull(find("编辑MVU 物品路径"))
+        val layouts = mutableListOf<TextLayoutResult>()
+        title.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        assertFalse(layouts.single().isLineEllipsized(0))
+        val input = nodes().single {
+            it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("MVU 物品路径") == true
+        }
+        assertTrue(input.config[SemanticsActions.SetText].action!!(AnnotatedString(path)))
+        settle()
+    }
+
+    @Test
+    fun newRoleKeepsItsSaveFlowWhenLinkingAndClearingAnInventory() {
+        val state = sampleState()
+        state.characterDraft = CharacterDraft(CharacterRole("traveler", "旅人"))
+        scene(320) { CharacterEditor(state, state.characterDraft!!) }.use { scene ->
+            scene.settle()
+            scene.click("角色设定")
+            fun changePath(path: String) {
+                scene.inputInventoryPath(path)
+                scene.click("完成")
+                assertNotNull(scene.find("新建角色"))
+                assertNotNull(scene.find("保存并开始会话"))
+                assertNull(scene.find("导入角色卡"))
+            }
+            changePath(" 主角 / 行囊 /")
+            assertEquals(listOf("主角", "行囊"), state.characterDraft!!.role.inventoryPath)
+            assertNotNull(scene.find("主角/行囊"))
+            changePath("")
+            assertTrue(state.characterDraft!!.role.inventoryPath.isEmpty())
+        }
+    }
+
+    @Test
+    fun editingTheCardUpdatesTheInventoryPathOfExistingChats() {
+        val state = sampleState()
+        val chat = state.chats.single { it.title == "东岸来信" }
+        state.editCharacter(chat.role)
+        scene(320) { CharacterEditor(state, state.characterDraft!!) }.use { scene ->
+            scene.settle()
+            scene.click("角色设定")
+            for (path in listOf(listOf("主角", "行囊"), emptyList())) {
+                scene.inputInventoryPath(path.joinToString("/"))
+                back.press()
+                scene.settle()
+                assertEquals(path, state.library.role(chat.role.id).inventoryPath)
+                assertEquals(path, chat.role.inventoryPath)
+            }
+        }
+    }
+
     @Test
     fun characterToolbarOpensCardConversationWithoutChangingTheDraft() {
         val state = sampleState()

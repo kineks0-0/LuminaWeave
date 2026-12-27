@@ -38,7 +38,7 @@ import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
 
-internal class TextFieldDraft(val title: String, val value: String, val apply: (String) -> Unit)
+internal class TextFieldDraft(val title: String, val value: String, val hint: String = "", val apply: (String) -> Unit)
 
 @Composable
 internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
@@ -46,7 +46,7 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
     var makingCard by remember { mutableStateOf(false) }
     val role = draft.role
     val editing = remember { state.library.roles.any { it.id == role.id } }
-    val importing = !editing && role.originalJson != null
+    val importing = !editing && draft.fromCard
     val hasScripts = role.tavernScripts.isNotEmpty()
     val action = if (importing) "导入" else "保存"
     val title = when {
@@ -170,7 +170,7 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
                         val path = value.split('/').map { it.trim() }.filter { it.isNotEmpty() }
                         change { it.copy(role = it.role.withLocationPath(path)) }
                     },
-                    TextFieldDraft("MVU 物品路径", role.inventoryPath.joinToString("/")) { value ->
+                    TextFieldDraft("MVU 物品路径", role.inventoryPath.joinToString("/"), "例如 主角/行囊，留空使用物品记忆") { value ->
                         val path = value.split('/').map { it.trim() }.filter { it.isNotEmpty() }
                         change { it.copy(role = it.role.withInventoryPath(path)) }
                     }
@@ -210,7 +210,7 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
         if (saver == null) FullTextEditor(item) { field = null }
         else {
             var text by remember { mutableStateOf(item.value) }
-            AutoTextEditor(item.title, text, { text = it; item.apply(it) }, { saver.flush { field = null } }) {
+            AutoTextEditor(item.title, text, { text = it; item.apply(it) }, { saver.flush { field = null } }, item.hint) {
                 saver.Status(state.library.drafts(role.id).name != null)
             }
         }
@@ -226,21 +226,26 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
 @Composable
 internal fun FullTextEditor(field: TextFieldDraft, close: () -> Unit) {
     var text by remember { mutableStateOf(field.value) }
-    AutoTextEditor(field.title, text, { text = it }, close) {
+    AutoTextEditor(field.title, text, { text = it }, close, field.hint) {
         TextButton({ field.apply(text); close() }) { Text("完成", fontSize = RowTextStyle.fontSize) }
     }
 }
 
 @Composable
 internal fun AutoTextEditor(
-    title: String, text: String, change: (String) -> Unit, close: () -> Unit, actions: @Composable () -> Unit
+    title: String, text: String, change: (String) -> Unit, close: () -> Unit, hint: String = "", actions: @Composable () -> Unit
 ) {
     val focus = remember { FocusRequester() }
-    DetailPage("编辑$title", close, actions, titleInset = TouchTarget * 2) {
+    DetailPage("编辑$title", close, actions, titleInset = TouchTarget) {
         BasicTextField(text, change, Modifier.fillMaxSize().padding(vertical = Spacing.Lg.size).inputBackground()
             .padding(Spacing.Lg.size).focusRequester(focus)
             .semantics { contentDescription = title },
-            cursorBrush = SolidColor(Ink), textStyle = EditorTextStyle)
+            cursorBrush = SolidColor(Ink), textStyle = EditorTextStyle, decorationBox = { input ->
+                Box {
+                    if (text.isEmpty() && hint.isNotEmpty()) Text(hint, style = EditorTextStyle, color = Muted)
+                    input()
+                }
+            })
         LaunchedEffect(Unit) { focus.requestFocus() }
     }
 }
