@@ -70,13 +70,15 @@ internal fun ChatPanel(state: AppState, target: Panel?, go: (Panel?) -> Unit) {
     }
     val previous = pages.getOrNull(pages.lastIndex - 1)
     val back: (() -> Unit)? = previous?.let { { go(it) } }
-    PanelContent { ChatSheet(state, panel, sheet, back, go) }
+    val expandedPlugins = remember(state.currentOrNull?.id, Panel.Plugins in pages) { mutableStateSetOf<String>() }
+    PanelContent { ChatSheet(state, panel, sheet, back, go, expandedPlugins) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatSheet(
-    state: AppState, panel: Panel, sheet: SheetState, back: (() -> Unit)?, go: (Panel?) -> Unit
+    state: AppState, panel: Panel, sheet: SheetState, back: (() -> Unit)?, go: (Panel?) -> Unit,
+    expandedPlugins: MutableSet<String>
 ) {
     val transition = updateTransition(panel)
     val expansion = rememberSheetExpansion(sheet)
@@ -184,7 +186,7 @@ private fun ChatSheet(
                 }
                 Panel.Options -> ChatOptionsPanel(state, go)
                 Panel.Wallpaper -> WallpaperPanel(state, generatingWallpaper, { generatingWallpaper = it }) { go(Panel.Options) }
-                Panel.Plugins -> ChatPluginsPanel(state) { go(Panel.Options) }
+                Panel.Plugins -> ChatPluginsPanel(state, expandedPlugins) { go(Panel.Options) }
                 Panel.Overview, Panel.Role, Panel.Services, Panel.SendPreview, Panel.StreamingPreview,
                 Panel.Display, Panel.Colors, Panel.ChatStyle, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog, Panel.ModelRequests -> Unit
             }

@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -566,9 +567,12 @@ internal fun GroupDivider() {
 @Composable
 internal fun SettingsLink(
     name: String, value: String = "", icon: DrawableResource? = null,
-    trailing: @Composable (() -> Unit)? = null, click: () -> Unit
+    trailing: @Composable (() -> Unit)? = null, expanded: Boolean? = null, click: () -> Unit
 ) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = ItemHeight).padding(vertical = 8.dp),
+    val disclosure = if (expanded == null) Modifier else Modifier.semantics {
+        stateDescription = if (expanded) "已展开" else "已收起"
+    }
+    Row(Modifier.fillMaxWidth().then(disclosure).clickable(onClick = click).heightIn(min = ItemHeight).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
             Glyph(icon, tint = Color.Unspecified)
@@ -581,7 +585,10 @@ internal fun SettingsLink(
                 .padding(end = 4.dp), color = Muted, fontSize = ValueTextSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         trailing?.invoke()
-        Box(Modifier.size(IconSize), contentAlignment = Alignment.Center) { Glyph(AppIcons.ChevronRight, size = IconSizes.Medium) }
+        Box(Modifier.size(IconSize), contentAlignment = Alignment.Center) {
+            if (expanded == null) Glyph(AppIcons.ChevronRight, size = IconSizes.Medium)
+            else DisclosureArrow(expanded, IconSizes.Medium, vertical = true)
+        }
     }
 }
 

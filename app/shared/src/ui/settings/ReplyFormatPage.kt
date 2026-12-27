@@ -103,14 +103,15 @@ internal fun MemoryPanel(state: AppState) {
     val selection = host.selection(chat.id)
     val options = listOf("" to "跟随全局", "off" to "关闭") + host.providers.map { it.id to it.name }
     var choosing by remember { mutableStateOf(false) }
-    PanelRow(AppIcons.Document, "长期记忆", options.find { it.first == selection }?.second ?: "不可用") { choosing = true }
+    val provider = host.provider(chat)
+    val label = options.find { it.first == selection }?.second ?: "不可用"
+    SettingsLink("长期记忆", if (label == "长期记忆") "已开启" else label, AppIcons.Document) { choosing = true }
     if (choosing) CardSheet("长期记忆", { choosing = false }) {
         for ((id, name) in options) PanelRow(AppIcons.Document, name, selected = selection == id) {
             host.select(chat.id, id)
             choosing = false
         }
+        if (provider != null) provider.Panel(host.session(provider, chat, chat.active, chat.messages.toList()))
     }
-    val provider = host.provider(chat) ?: return
-    provider.Panel(host.session(provider, chat, chat.active, chat.messages.toList()))
-    PanelRow(AppIcons.ListChecks, "会话记忆") { state.showMemory() }
+    if (provider != null) SettingsLink("会话记忆", icon = AppIcons.ListChecks) { state.showMemory() }
 }

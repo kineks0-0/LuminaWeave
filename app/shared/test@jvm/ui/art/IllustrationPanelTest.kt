@@ -206,9 +206,12 @@ class IllustrationPanelTest {
                 var time = 0L
                 fun settle() = repeat(24) { scene.render(time++ * 16_666_667L).close() }
                 fun nodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
-                fun shortcut() = nodes().single {
-                    it.config.getOrNull(SemanticsProperties.Text)?.any { label -> label.text == "生成插图" } == true
+                fun button(name: String) = nodes().single {
+                    it.config.getOrNull(SemanticsProperties.Text)?.any { label -> label.text == name } == true
                 }
+                fun shortcut() = button("生成插图")
+                settle()
+                button("对话插图").config[SemanticsActions.OnClick].action!!.invoke()
                 settle()
                 assertTrue(SemanticsProperties.Disabled in shortcut().config)
                 messages.add(ChatMessage(1, 0, false, "海边的灯塔"))
