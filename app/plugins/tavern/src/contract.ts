@@ -26,7 +26,7 @@ export type ScriptNode = {
     button?: {enabled: boolean, buttons: Button[]}
 }
 type Profile = {
-    scriptTrees?: ScriptNode[]
+    scriptTrees?: ScriptNode[], presetScriptTrees?: ScriptNode[]
     description?: string, personality?: string, scenario?: string, mes_example?: string,
     first_mes?: string, alternate_greetings?: string[], creator?: string, creator_notes?: string,
     character_version?: string, tags?: string[], system_prompt?: string, post_history_instructions?: string,
@@ -56,7 +56,7 @@ export interface Tavern extends Runtime {
     readonly messageRevision: number
     clone<T>(value: T): T
     action(): ReturnType<Runtime['action']> & {
-        renderNode?: string, displayStyle?: string, displayClick?: number, chatBook?: {name:string|null, create:boolean}, display?: Record<string, string|string[]|null>, characterRegexes?: Rule[], scriptTrees?: ScriptNode[], draft?: string, buttons?: Record<string, Button[]>, metadata?: Fields, messages?: Record<number, Fields>, send?: Edit[] | string, trigger?: boolean,
+        renderNode?: string, displayStyle?: string, displayClick?: number, chatBook?: {name:string|null, create:boolean}, display?: Record<string, string|string[]|null>, characterRegexes?: Rule[], scriptTrees?: ScriptNode[], presetScriptTrees?: ScriptNode[], draft?: string, buttons?: Record<string, Button[]>, metadata?: Fields, messages?: Record<number, Fields>, send?: Edit[] | string, trigger?: boolean,
         opening?: number, chat?: Fields, scopes?: Record<string, Fields>, books?: Record<string, Entry[]>
     }
     messageId: number | null

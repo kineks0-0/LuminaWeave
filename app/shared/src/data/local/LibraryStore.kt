@@ -202,6 +202,8 @@ private suspend fun LibraryImage?.replacement(id: String): ByteArray? = when {
 }
 
 internal const val CardPermission = "tavernCard:"
+internal const val PresetPermission = "tavernPreset:"
+internal fun String.isScriptPermission() = startsWith(CardPermission) || startsWith(PresetPermission)
 
 internal suspend fun ChatStore.saveCharacter(
     draft: CharacterDraft, drafts: LibraryDrafts = LibraryDrafts(), bookIds: List<String>? = draft.bookIds

@@ -11,7 +11,7 @@
 | 填入空草稿、追加单条用户消息 | 完整支持 | `/setinput` 保留已有草稿，`/send` 只追加消息。两者都无需模型 |
 | 追加消息并请求一次主聊天回复 | 完整支持 | 点击执行 `/send 内容 \| /trigger`，或先 `createChatMessages` 再 `/trigger`。未配置模型时保留用户消息并提示选择模型 |
 | HTML 前端卡与离线模块 | 部分支持 | Android WebView 可用已启用的 Vue 3、jQuery、Lodash、Zod 等。仅识别受支持的模块名和 CDN 地址，版本号不会让应用下载对应版本 |
-| 角色脚本 | 部分支持 | QuickJS 运行无需浏览器的脚本，网页脚本使用 WebView。两者可用的模块和导出见 [TavernModules](../app/shared/src/domain/plugin/TavernModules.kt) |
+| 角色和预设脚本 | 部分支持 | QuickJS 运行无需浏览器的脚本，网页脚本使用 WebView。两者可用的模块和导出见 [TavernModules](../app/shared/src/domain/plugin/TavernModules.kt) |
 | 安装第三方扩展、访问酒馆服务器文件或完整页面 DOM | 暂不支持 | 能导入内置模块不代表能安装原扩展。依赖扩展管理器、原生弹窗或完整消息 DOM 的操作无法直接运行 |
 | Slash、STscript 与宏 | 部分支持 | 支持管道、局部变量、闭包、条件、循环和嵌套宏。未知命令抛错，`/abort` 主动中止。单次最多 10,000 步、64 层闭包 |
 | 当前环境发布和等待对象 | 完整支持 | `initializeGlobal` 与 `waitGlobalInitialized` 可先发布或先等待，作用域限当前运行环境 |
@@ -40,6 +40,10 @@ Android 上，使用 `initializeGlobal` 和 `waitGlobalInitialized` 共享对象
 
 并发调用时，为每个请求指定不同的 `generation_id`，用 `iframe_events.STREAM_TOKEN_RECEIVED_INCREMENTALLY` 的第二个参数归集片段。`stopGenerationById` 和 `stopAllGeneration` 只停止当前环境的独立生成。关闭对应网页或切换会话会取消未完成的独立请求，调用方应处理 Promise 拒绝。
 
+## 预设脚本
+
+从预设的 `extensions.tavern_helper` 读取 `scripts` 和 `variables`。同一运行环境先加载预设脚本，再加载角色卡脚本。遇到重复 ID 时，预设脚本使用带 `preset:` 前缀的运行时 ID，存储和导出仍使用原 ID。预设脚本变量和按钮按预设保存。切换预设会重建脚本环境和面板缓存键。
+
 ## 消息显示替换
 
 内置适配包注册 `afterParse` 节点 `script-panel`，优先级为 100。Android 角色脚本修改静态面板时，适配包按页发布 HTML 和样式。正文或分段变化会触发整条消息重新解析。脚本替换不写回对话原文。
@@ -63,7 +67,7 @@ Android 上，使用 `initializeGlobal` 和 `waitGlobalInitialized` 共享对象
 | 旧版 Lorebook | `getLorebookSettings`、`getLorebooks`、`getCharLorebooks`、`getCurrentCharPrimaryLorebook`、`getChatLorebook`、`setChatLorebook`、`getOrCreateChatLorebook` | 读取关联信息和设置，管理当前会话关联 |
 | 旧版条目 | `getLorebookEntries`、`replaceLorebookEntries`、`updateLorebookEntriesWith`、`setLorebookEntries`、`createLorebookEntries`、`deleteLorebookEntries` | 与世界书共用分支数据，可按字段筛选 |
 | 正则 | `getTavernRegexes`、`isCharacterTavernRegexesEnabled`、`formatAsTavernRegexedString`、`replaceTavernRegexes`、`updateTavernRegexesWith` | 读取和应用正则，角色脚本仅可修改当前角色的规则 |
-| 脚本与扩展 | `getScriptTrees`、`replaceScriptTrees`、`updateScriptTreesWith`、`getScriptInfo`、`replaceScriptInfo`、`getAllEnabledScriptButtons` | 目录含停用项。角色脚本可修改本卡目录和说明。数据、按钮按 `export_with` 导出，手动启停只影响当前会话 |
+| 脚本与扩展 | `getScriptTrees`、`replaceScriptTrees`、`updateScriptTreesWith`、`getScriptInfo`、`replaceScriptInfo`、`getAllEnabledScriptButtons` | 按 `character` 和 `preset` 分别读写已启用来源的目录和说明。目录含停用项。数据、按钮按 `export_with` 导出，手动启停只影响当前会话 |
 | 命令与宏 | `triggerSlash`、`registerMacroLike`、`unregisterMacroLike`、`substitudeMacros` | 正则宏限当前环境。`substitudeMacros` 沿用上游拼写 |
 | 提示词 | `injectPrompts`、`uninjectPrompts` | 支持深度、角色、异步过滤和单次注入，注入文本不参与世界书扫描 |
 | 独立生成 | `generate`、`generateRaw`、`stopGenerationById`、`stopAllGeneration`、`placeholder_prompt_default_order`、`builtin_prompt_default_order` | 见[消息与生成](#消息与生成)，不提供代理预设或模型列表 |

@@ -33,7 +33,8 @@ internal fun ChatPluginsPanel(
     PanelTitle("会话插件", back)
     val chat = state.current
     val plugins = state.plugins
-    if (chat.tavernEnabled && chat.role.tavernScripts.isNotEmpty()) ScriptSettings(state)
+    if (chat.tavernEnabled && chat.role.tavernScripts.isNotEmpty()) ScriptSettings(state, preset = false)
+    if (chat.tavernEnabled && chat.presetHelper.scripts.isNotEmpty()) ScriptSettings(state, preset = true)
     var diagnosing by remember(chat) { mutableStateOf(false) }
     SettingsLink("角色卡诊断", icon = AppIcons.Search) { diagnosing = true }
     if (diagnosing) CardDiagnostics(state) { diagnosing = false }
@@ -81,17 +82,21 @@ internal fun ChatPluginsPanel(
 }
 
 @Composable
-private fun ScriptSettings(state: AppState) {
+private fun ScriptSettings(state: AppState, preset: Boolean) {
     val chat = state.current
     val plugins = state.plugins
     val scope = rememberCoroutineScope()
-    var show by remember(chat) { mutableStateOf(false) }
-    val allowed = plugins.cardPermission(chat.role.id) == true
-    SettingsLink("角色卡脚本", if (allowed) "已开启" else "已关闭", AppIcons.List) { show = true }
-    if (show) CardSheet("角色卡脚本", { show = false }) {
-        SwitchRow("启用酒馆助手脚本", allowed) { plugins.allowCardScripts(chat.role.id, it) }
+    val title = if (preset) "预设脚本" else "角色卡脚本"
+    val helper = if (preset) chat.presetHelper else chat.role.tavernHelper
+    var show by remember(chat, chat.preset.id) { mutableStateOf(false) }
+    val allowed = if (preset) plugins.presetPermission(chat.preset.id) else plugins.cardPermission(chat.role.id) == true
+    SettingsLink(title, if (allowed) "已开启" else "已关闭", AppIcons.List) { show = true }
+    if (show) CardSheet(title, { show = false }) {
+        SwitchRow("启用酒馆助手脚本", allowed) {
+            if (preset) plugins.allowPresetScripts(chat.preset.id, it) else plugins.allowCardScripts(chat.role.id, it)
+        }
         if (!allowed) Text("脚本可自动修改和发送消息、调用模型，可能产生费用。", style = NoteTextStyle)
-        if (allowed) for (item in chat.role.tavernHelper.items) {
+        if (allowed) for (item in helper.items) {
             if (item.parents.any { !plugins.itemEnabled(chat, it) }) continue
             Column(Modifier.padding(start = Spacing.Lg.size * item.parents.size)) {
                 val label = if (item is TavernFolder) "目录 · ${item.name}" else item.name
@@ -102,13 +107,14 @@ private fun ScriptSettings(state: AppState) {
             }
         }
         val session = state.tavern.session
+        val scripts = session?.scripts.orEmpty().filter { it.preset == preset }
         if (session != null && session.active()) {
-            for ((script, names) in session.buttons) for (name in names) {
+            for ((script, names) in session.buttons) if (scripts.any { it.id == script }) for (name in names) {
                 OutlinedButton({ session.click(script, name) }, enabled = !chat.busy) { Text(name) }
             }
         }
         if (supportsWebPanels && WebDependency.Helper in state.webPreferences.dependencies &&
-            session != null && session.active() && session.scripts.any { it.browser }) {
+            session != null && session.active() && scripts.any { it.browser }) {
             OutlinedButton({
                 state.panel = null
                 session.showVariables = false

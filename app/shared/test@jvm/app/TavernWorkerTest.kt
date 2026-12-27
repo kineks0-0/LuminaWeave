@@ -7,6 +7,8 @@ import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.data.local.CharacterExport
+import io.github.kineks0_0.luminaweave.data.local.importPreset
+import io.github.kineks0_0.luminaweave.data.local.exportPreset
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import kotlinx.coroutines.*
@@ -86,6 +88,87 @@ class TavernWorkerTest {
         assertEquals(listOf(true, true, false, false), helper.items.map { it.enabled })
         assertEquals("run()", helper.scripts.first().code)
         assertEquals("旧按钮", helper.scripts.first().buttons!!.single().jsonObject["name"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun presetScriptsFollowSelectionPermissionAndExport() = withDatabase { path ->
+        val settings = importPreset("""{"main_prompt":"出海","extensions":{"tavern_helper":{
+          "variables":{"port":"A"},"scripts":[{"type":"folder","enabled":true,"scripts":[
+            {"id":"map","enabled":true,"content":"if (!getScriptInfo()) replaceScriptInfo(getVariables({type:'preset'}).port)",
+            "data":{"hidden":1},"button":{"enabled":true,"buttons":[{"name":"地图"}]},"export_with":{"data":false,"button":false}}
+          ]}]}}}""").defaults
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path) { state ->
+                val previous = state.current.preset
+                val preset = state.addPreset("海图", settings)
+                state.selectPreset(preset)
+                assertTrue(state.tavern.session!!.scripts.isEmpty())
+                state.plugins.allowPresetScripts(preset.id, true)
+                assertTrue(state.tavern.session!!.scriptsAuthorized)
+                state.tavern.refresh()
+                val current = state.tavern.session!!
+                assertEquals("A", current.scripts.single().info)
+                assertEquals(listOf("地图"), current.buttons["map"])
+                current.apply(null, """{"scopes":{"preset":{"port":"B"}}}""")
+                val folder = state.current.presetHelper.items.first()
+                state.plugins.setScriptEnabled(state.current, folder, false)
+                assertFalse(current.scriptsAuthorized)
+                assertTrue(state.tavern.session!!.scripts.isEmpty())
+                state.plugins.setScriptEnabled(state.current, folder, true)
+                val old = state.tavern.session!!
+                state.selectPreset(previous)
+                assertFalse(old.scriptsAuthorized)
+                assertTrue(state.tavern.session!!.scripts.isEmpty())
+                state.selectPreset(preset)
+                assertTrue(state.tavern.session!!.scriptsAuthorized)
+            }
+            reopen(path) { state ->
+                val preset = state.library.presets.single { it.title == "海图" }
+                assertTrue(state.plugins.presetPermission(preset.id))
+                val saved = state.library.settingsFor(preset)
+                assertEquals("A", saved.tavernHelper.scripts.single().info)
+                val exported = importPreset(saved.exportPreset("副本", preset.id, state.tavern.scopes)).defaults
+                assertEquals(JsonPrimitive("B"), exported.tavernHelper.variables?.get("port"))
+                assertTrue(exported.tavernHelper.scripts.single().data!!.isEmpty())
+                assertTrue(exported.tavernHelper.scripts.single().buttons!!.isEmpty())
+                assertFalse(state.plugins.presetPermission(state.copyPreset(preset, "副本").id))
+            }
+        }
+    }
+
+    @Test
+    fun presetAndCharacterSeparateDuplicateIdsAndButtons() = withDatabase { path ->
+        val ext = """{"tavern_helper":{"scripts":[{"id":"map","enabled":true,"content":"void 0"}]}}"""
+        val card = readCharacterCard("""{"name":"领航员","first_mes":"起点","extensions":$ext}""".encodeToByteArray())
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path) { state ->
+                assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
+                val preset = state.addPreset("航线", importPreset("""{"main_prompt":"出海","extensions":$ext}""").defaults)
+                state.selectPreset(preset)
+                assertEquals("map", state.tavern.session!!.scripts.single().id)
+                state.plugins.allowPresetScripts(preset.id, true)
+                val session = state.tavern.session!!
+                assertEquals(listOf("preset:map", "map"), session.scripts.map { it.id })
+                session.apply(null, """{"buttons":{"map":[{"name":"角色"}],"preset:map":[{"name":"预设"}]},
+                    "scopes":{"script:map":{"n":1},"script:preset:map":{"n":2}}}""")
+                assertEquals(listOf("预设"), session.buttons["preset:map"])
+                assertEquals(listOf("角色"), session.buttons["map"])
+                assertEquals(JsonPrimitive(2), state.tavern.scopes["script:preset:${preset.id}:map"]?.get("n"))
+                assertEquals(JsonPrimitive(1), state.tavern.scopes["script:${card.role.id}:map"]?.get("n"))
+                session.apply(null, """{
+                    "presetScriptTrees":[{"id":"preset:map","enabled":true,"content":"void 0","info":"航线"}],
+                    "scriptTrees":[{"id":"map","enabled":true,"content":"void 0","info":"领航员"}]
+                }""")
+                val saved = state.current.presetHelper.scripts.single()
+                assertEquals("map", saved.id)
+                assertEquals("航线", saved.info)
+                assertEquals("领航员", state.current.role.tavernScripts.single().info)
+                state.plugins.allowCardScripts(card.role.id, false)
+                assertTrue(state.tavern.session!!.scripts.single().preset)
+                state.plugins.allowPresetScripts(preset.id, false)
+                assertTrue(state.tavern.session!!.scripts.isEmpty())
+            }
+        }
     }
 
     @Test

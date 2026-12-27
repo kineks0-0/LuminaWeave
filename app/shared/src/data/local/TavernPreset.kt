@@ -1,6 +1,8 @@
 package io.github.kineks0_0.luminaweave.data.local
 
 import io.github.kineks0_0.luminaweave.domain.prompt.*
+import io.github.kineks0_0.luminaweave.domain.plugin.forScriptExport
+import io.github.kineks0_0.luminaweave.domain.plugin.withTavernTrees
 import io.github.kineks0_0.luminaweave.domain.regex.presetScripts
 import io.github.kineks0_0.luminaweave.domain.regex.scriptsJson
 import kotlin.uuid.Uuid
@@ -140,7 +142,9 @@ private fun JsonObject.withBinding(scripts: JsonArray): JsonObject {
 private val PromptText.identifier get() = id.substringAfter(':')
 
 /** 酒馆字段保存可互换的内容，应用独有的组件位置和压缩编排放在扩展中。 */
-internal fun PromptSettings.exportPreset(title: String): String {
+internal fun PromptSettings.exportPreset(
+    title: String, presetId: String? = null, scopes: Map<String, JsonObject> = emptyMap()
+): String {
     val source = tavernSource?.let { Json.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap())
     val original = source.rows("prompts").associateBy { it.string("identifier") }
     val orders = source.rows("prompt_order")
@@ -257,5 +261,11 @@ internal fun PromptSettings.exportPreset(title: String): String {
             }
         }
     }
-    return JsonObject(root).toString()
+    val owner = "preset:$presetId"
+    val trees = tavernHelper.trees
+    val exported = trees.forScriptExport(owner, scopes)
+    val variables = scopes[owner]
+    val result = JsonObject(root)
+    return if (trees == exported && variables == null) result.toString()
+        else result.withTavernTrees(exported, variables).toString()
 }

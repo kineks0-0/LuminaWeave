@@ -1,7 +1,7 @@
 package io.github.kineks0_0.luminaweave.data.local
 
 import io.github.kineks0_0.luminaweave.domain.character.Role
-import io.github.kineks0_0.luminaweave.domain.plugin.forCardExport
+import io.github.kineks0_0.luminaweave.domain.plugin.forScriptExport
 import io.github.kineks0_0.luminaweave.domain.plugin.withTavernTrees
 import io.github.kineks0_0.luminaweave.domain.regex.scriptsJson
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
@@ -44,7 +44,7 @@ internal class CharacterExport(private val role: Role, private val scopes: Map<S
             put("spec_version", if (v3) "3.0" else "2.0")
             val trees = role.tavernHelper.trees
             val card = JsonObject(fields)
-            val exported = trees.forCardExport(role.id, scopes)
+            val exported = trees.forScriptExport(role.id, scopes)
             put("data", if (trees == exported) card else card.withTavernTrees(exported))
         }.toString().encodeToByteArray()
     }

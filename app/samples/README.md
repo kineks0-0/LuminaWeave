@@ -208,7 +208,7 @@ eventOnButton('出航', async () => {
 
 - 导入时默认关闭脚本。允许后，脚本可在当前会话响应事件，自动改写或发送消息、请求生成。普通消息网页仍需点击。生成可能产生费用。
 - Android 角色脚本可用 `initializeGlobal` 和 `waitGlobalInitialized` 共享带方法的对象。消息网页使用独立窗口，跨窗口通信请用事件和可序列化数据。
-- `getScriptTrees({type:'character'})` 返回完整角色目录。脚本可用 `updateScriptTreesWith`、`replaceScriptTrees` 或 `replaceScriptInfo` 修改配置。导出时遵循脚本的 `export_with` 设置。
+- `getScriptTrees({type:'character'})` 和 `getScriptTrees({type:'preset'})` 分别读取已启用的角色和预设脚本目录。脚本可用 `updateScriptTreesWith`、`replaceScriptTrees` 或 `replaceScriptInfo` 修改配置。导出时遵循脚本的 `export_with` 设置。
 - `retrieveDisplayedMessage(0).text('启程')` 替换开场白的显示文本，`refreshOneMessage(0)` 恢复显示。其他接口和限制见[兼容性矩阵](../../docs/tavern-compatibility.md)。
 
 内置适配包 1.19.0 需要宿主接口 4。

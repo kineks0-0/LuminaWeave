@@ -18,7 +18,7 @@ private val unsupportedExtension = Regex("""\b(?:(?:uninstall|reinstall|install|
 internal fun AppState.cardLimitations(webSupported: Boolean): List<String> = buildList {
     val chat = current
     if (!chat.tavernEnabled) {
-        add("酒馆兼容已关闭，网页和角色卡脚本不会加载。")
+        add("酒馆兼容已关闭，网页和酒馆助手脚本不会加载。")
         return@buildList
     }
     val session = tavern.session
@@ -27,7 +27,7 @@ internal fun AppState.cardLimitations(webSupported: Boolean): List<String> = bui
         add("酒馆适配包尚未加载。")
         return@buildList
     }
-    if (!session.bridge) add("当前适配包仅支持网页显示，无法访问对话或运行角色卡脚本。")
+    if (!session.bridge) add("当前适配包仅支持网页显示，无法访问对话或运行酒馆助手脚本。")
     if (!webSupported) {
         add("当前平台不支持显示酒馆网页。")
     } else if (session.bridge) {
@@ -40,11 +40,14 @@ internal fun AppState.cardLimitations(webSupported: Boolean): List<String> = bui
     if (chat.role.tavernScripts.isNotEmpty() && plugins.cardPermission(chat.role.id) != true) {
         add("该角色卡尚未启用酒馆助手脚本。")
     }
-    val disabled = chat.role.tavernScripts.filterNot { plugins.scriptEnabled(chat, it) }
+    if (chat.presetHelper.scripts.isNotEmpty() && !plugins.presetPermission(chat.preset.id)) {
+        add("当前预设尚未启用酒馆助手脚本。")
+    }
+    val disabled = (chat.presetHelper.scripts + chat.role.tavernScripts).filterNot { plugins.scriptEnabled(chat, it) }
     if (disabled.isNotEmpty()) add("已停用脚本「${disabled.joinToString("」、「") { it.name }}」。")
     if (session.scripts.any { it.browser } &&
         (!webSupported || !plugins.tavernHelper || WebDependency.Helper !in webPreferences.dependencies)) {
-        add("需要网页环境的角色卡脚本无法运行。")
+        add("需要网页环境的酒馆助手脚本无法运行。")
     }
     if (session.scripts.any { script -> unsupportedExtension.containsMatchIn(script.code) }) {
         add("脚本依赖酒馆服务器文件或扩展管理，应用内无法执行这些操作。")

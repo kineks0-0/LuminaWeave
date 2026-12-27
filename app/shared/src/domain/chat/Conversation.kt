@@ -102,7 +102,8 @@ internal class Conversation(
     var active by mutableStateOf(branches.first { it.id == selectedBranchId })
         private set
     val tree by derivedStateOf { BranchTree(branches, active) }
-    val preset get() = library.preset(id)
+    val preset by derivedStateOf(structuralEqualityPolicy()) { library.preset(id) }
+    val presetHelper by derivedStateOf(structuralEqualityPolicy()) { library.settingsFor(preset).tavernHelper }
     private val chatFeatures by derivedStateOf { features(this) }
     val renderers get() = chatFeatures.renderers
     val markdownPlugin get() = chatFeatures.markdown

@@ -74,14 +74,20 @@ export function createProfiles(rt: Tavern, helper: Helper) {
             else fn(node)
         }
     }
+    // 目录修改在下一轮加载时生效。当前按钮和变量仍属于启动时的脚本。
+    const presetIds = new Set<string>()
+    visit(profile().presetScriptTrees ?? [], script => presetIds.add(script.id))
+    const scriptType = (id?: string) => id && presetIds.has(id) ? 'preset' : 'character'
+
     function getScriptTrees({type}: Target): ScriptNode[] {
-        if (type !== 'character') return []
-        const trees = rt.clone<ScriptNode[]>(profile().scriptTrees ?? (profile().scripts ?? []).map(script => ({
+        if (type !== 'character' && type !== 'preset') return []
+        const trees = rt.clone<ScriptNode[]>(type === 'preset' ? profile().presetScriptTrees ?? [] : profile().scriptTrees ?? (profile().scripts ?? []).map(script => ({
             ...script, type: 'script', enabled: true
         })))
         visit(trees, script => {
             script.button ??= {enabled:true, buttons:[]}
             script.data ??= {}
+            if (rt.messageId == null && scriptType(script.id) !== type) return
             if (script.button.enabled && script.id in helper.buttons) script.button.buttons = api.getScriptButtons(script.id)
             const data = rt.state.scopes?.['script:' + script.id]
             if (data) script.data = rt.clone(data)
@@ -89,10 +95,13 @@ export function createProfiles(rt: Tavern, helper: Helper) {
         return trees
     }
     function replaceScriptTrees(trees: ScriptNode[], {type}: Target) {
-        if (type !== 'character' || rt.messageId != null || !rt.state.profile?.scriptTrees) throw Error('仅当前角色脚本可修改脚本目录')
+        const key = type === 'preset' ? 'presetScriptTrees' : 'scriptTrees'
+        if (!['character','preset'].includes(type) || rt.messageId != null || !rt.state.profile?.[key])
+            throw Error('仅已授权的角色脚本和预设脚本可修改对应目录')
         const next = rt.clone(trees)
         visit(next, script => {
             if (typeof script.content !== 'string') throw TypeError('缺少脚本内容')
+            if (scriptType(script.id) !== type) return
             if (script.button?.enabled && script.id in helper.buttons &&
                 JSON.stringify(script.button.buttons) !== JSON.stringify(helper.buttons[script.id])) {
                 api.replaceScriptButtons(script.button.buttons, script.id)
@@ -101,8 +110,8 @@ export function createProfiles(rt: Tavern, helper: Helper) {
                 api.replaceVariables(script.data, {type:'script', script_id:script.id})
             }
         })
-        rt.state.profile.scriptTrees = next
-        rt.action().scriptTrees = next
+        rt.state.profile[key] = next
+        rt.action()[key] = next
     }
     function updateScriptTreesWith(fn: (trees: ScriptNode[]) => ScriptNode[] | Promise<ScriptNode[]>, target: Target) {
         const chat = rt.state.chatId
@@ -116,13 +125,14 @@ export function createProfiles(rt: Tavern, helper: Helper) {
     }
     function scriptInfo(id?: string) {
         let info = ''
-        visit(getScriptTrees({type:'character'}), script => { if (script.id === id) info = script.info ?? '' })
+        visit(getScriptTrees({type:scriptType(id)}), script => { if (script.id === id) info = script.info ?? '' })
         return info
     }
     function replaceScriptInfo(info: string, id = window.getScriptId?.()) {
-        const trees = getScriptTrees({type:'character'})
+        const target = {type:scriptType(id)}
+        const trees = getScriptTrees(target)
         visit(trees, script => { if (script.id === id) script.info = info })
-        replaceScriptTrees(trees, {type:'character'})
+        replaceScriptTrees(trees, target)
     }
     function getAllEnabledScriptButtons() {
         return Object.fromEntries(Object.entries(helper.buttons).flatMap(([id, list]) => {
@@ -173,7 +183,7 @@ export function createProfiles(rt: Tavern, helper: Helper) {
         return {
             ...rt.clone(rt.state.presetData ?? {prompts: [], prompts_unused: []}),
             settings: {max_context: rt.state.capacity, max_completion_tokens: rt.state.maxOutput, should_stream: true, reply_count: 1},
-            extensions: {regex_scripts: getTavernRegexes({type:'preset'}), tavern_helper: {scripts: [], variables: api.getVariables({type:'preset'})}}
+            extensions: {regex_scripts: getTavernRegexes({type:'preset'}), tavern_helper: {scripts: getScriptTrees({type:'preset'}), variables: api.getVariables({type:'preset'})}}
         }
     }
     const system = ({id}: {id: string}) => ['main', 'nsfw', 'jailbreak', 'enhanceDefinitions'].includes(id)

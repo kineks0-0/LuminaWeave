@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.prompt
 
+import io.github.kineks0_0.luminaweave.domain.plugin.readTavernHelper
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.bindingScripts
 
@@ -74,6 +75,8 @@ internal data class PromptSettings(
     val drafts: List<PromptDraft> = emptyList(),
     val chatAgent: Boolean = false
 ) {
+    val tavernHelper by lazy { readTavernHelper(tavernSource, preset = true) }
+
     // 首次使用和旧版升级都按原预设开关建立组件列表。
     constructor(
         character: Boolean = true, persona: Boolean = true, examples: Boolean = true,

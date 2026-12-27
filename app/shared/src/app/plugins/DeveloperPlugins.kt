@@ -74,8 +74,15 @@ internal class DeveloperPlugins(
         if (value == null) overrides.remove(key) else overrides[key] = value
     }
 
-    private val cardPermissions = mutableStateMapOf<String, Boolean>()
-    fun cardPermission(roleId: String) = cardPermissions[roleId]
+    private val scriptPermissions = mutableStateMapOf<String, Boolean>()
+    fun cardPermission(roleId: String) = scriptPermissions[CardPermission + roleId]
+
+    fun presetPermission(id: String) = scriptPermissions[PresetPermission + id] == true
+
+    fun allowPresetScripts(id: String, enabled: Boolean) {
+        store?.preference(PresetPermission + id, enabled)
+        scriptPermissions[PresetPermission + id] = enabled
+    }
 
     fun allowCardScripts(roleId: String, enabled: Boolean) {
         store?.preference(CardPermission + roleId, enabled)
@@ -83,18 +90,19 @@ internal class DeveloperPlugins(
     }
 
     fun applyCardPermission(roleId: String, enabled: Boolean) {
-        cardPermissions[roleId] = enabled
+        scriptPermissions[CardPermission + roleId] = enabled
     }
 
-    fun itemEnabled(chat: Conversation, item: TavernItem) = overrides[item.key to chat.id] ?: item.enabled
+    fun itemEnabled(chat: Conversation, item: TavernItem) = overrides[item.key(chat.preset.id) to chat.id] ?: item.enabled
 
     fun scriptEnabled(chat: Conversation, script: TavernScript) =
-        cardPermission(chat.role.id) == true && itemEnabled(chat, script) && script.parents.all { itemEnabled(chat, it) }
+        (if (script.preset) presetPermission(chat.preset.id) else cardPermission(chat.role.id) == true) &&
+            itemEnabled(chat, script) && script.parents.all { itemEnabled(chat, it) }
 
     suspend fun setScriptEnabled(chat: Conversation, script: TavernItem, enabled: Boolean) {
         val override = enabled.takeIf { it != script.enabled }
-        if (store?.setChatPlugin(chat.id, script.key, override) == false) return
-        val key = script.key to chat.id
+        val key = script.key(chat.preset.id) to chat.id
+        if (store?.setChatPlugin(chat.id, key.first, override) == false) return
         if (override == null) overrides.remove(key) else overrides[key] = override
     }
 
@@ -164,8 +172,8 @@ internal class DeveloperPlugins(
         installed.clear()
         installed.addAll(saved.plugins.filterNot { it.tavernPages })
         overrides.putAll(saved.pluginOverrides)
-        cardPermissions.clear()
-        cardPermissions.putAll(saved.cardPermissions)
+        scriptPermissions.clear()
+        scriptPermissions.putAll(saved.scriptPermissions)
         choices.putAll(saved.views)
         for (plugin in installed) restart(plugin)
         chats.firstOrNull()?.let(::open)

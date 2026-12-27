@@ -252,3 +252,33 @@ test('角色脚本读取正则生成的折叠区和按钮时保留 HTML 结构',
         source:{ai_output:true},destination:{display:true},enabled:true}], {type:'character'})
     assert.equal(api.formatAsDisplayedMessage('出发 & 返航\n面板'), '出发 &amp; 返航<br>' + panel)
 })
+
+test('预设脚本的目录、说明和配置独立于角色卡', async () => {
+    const row = {type:'script', enabled:true, content:'void 0'}
+    const profile = {scriptTrees:[{...row,id:'card',info:'角色'}],
+        presetScriptTrees:[{type:'folder',scripts:[{...row,id:'preset',info:'预设'}]}]}
+    const {api,update,actions} = page(4, {profile}, null)
+    const script = update.scriptApi('preset','航线')
+    assert.equal(script.getScriptInfo(), '预设')
+    script.replaceScriptInfo('航程')
+    await Promise.resolve()
+    assert.equal(api.getPreset().extensions.tavern_helper.scripts[0].scripts[0].info, '航程')
+    assert.equal(api.getScriptTrees({type:'character'})[0].info, '角色')
+    assert.equal(actions.at(-1).presetScriptTrees[0].scripts[0].info, '航程')
+    assert.equal(actions.at(-1).scriptTrees, undefined)
+    assert.throws(() => page(4,{profile}).api.replaceScriptTrees([],{type:'preset'}), /预设脚本/)
+})
+
+test('预设新增同 ID 脚本时保留角色脚本的按钮和变量', async () => {
+    const row = {type:'script', enabled:true, content:'void 0', id:'map'}
+    const profile = {scriptTrees:[row], presetScriptTrees:[{...row,id:'route'}]}
+    const {api,actions} = page(4, {profile, buttons:{map:[{name:'角色'}]}, scopes:{'script:map':{n:1}}}, null)
+    const next = {...row, data:{n:2}, button:{enabled:true,buttons:[{name:'预设'}]}}
+    api.replaceScriptTrees([next], {type:'preset'})
+    await Promise.resolve()
+    const card = api.getScriptTrees({type:'character'})[0]
+    assert.equal(card.data.n, 1)
+    assert.equal(card.button.buttons[0].name, '角色')
+    assert.deepEqual(plain(api.getScriptTrees({type:'preset'})), [next])
+    assert.deepEqual(plain(actions.at(-1)), {presetScriptTrees:[next]})
+})

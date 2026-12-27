@@ -92,7 +92,7 @@ internal fun PresetSelectionSheet(
                         error = null
                         val settings = state.library.settingsFor(preset)
                         scope.launch {
-                            val json = withContext(Dispatchers.Default) { settings.exportPreset(preset.title) }
+                            val json = withContext(Dispatchers.Default) { settings.exportPreset(preset.title, preset.id, state.tavern.scopes) }
                             save(preset.title, json)
                         }
                     }

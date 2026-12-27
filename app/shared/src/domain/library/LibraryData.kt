@@ -73,7 +73,10 @@ internal class LibraryData {
     val presets = PromptPreset.builtIns.toMutableStateList()
     val presetIds = mutableStateMapOf<Int, String>()
     val settings = mutableStateMapOf<String, Lazy<PromptSettings>>()
-    fun preset(chat: Int) = presets.firstOrNull { it.id == presetIds[chat] } ?: PromptPreset.Standard
+    fun preset(chat: Int): PromptPreset {
+        val id = presetIds[chat] ?: return PromptPreset.Standard
+        return presets.toList().firstOrNull { it.id == id } ?: PromptPreset.Standard
+    }
     fun settingsFor(preset: PromptPreset) = settings[preset.id]?.value ?: preset.defaults
     val models = mutableStateMapOf<Int, String>()
     val services = mutableStateMapOf<String, ChatService>()

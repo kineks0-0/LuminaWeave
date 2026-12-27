@@ -59,8 +59,23 @@ internal class TavernSession(
     private val position = chat.historyPosition
     private val changes = branch.cardChanges.takeIf { background == null }
     val bridge = frontend != null && frontend.allows(FillDraft) && frontend.allows(WriteExtension)
-    val scripts = if (!bridge) emptyList() else chat.role.tavernScripts
+    private val preset = chat.preset
+    private val presetOwner = "preset:${preset.id}"
+    // 两个来源共用酒馆的脚本 ID 空间。只为冲突的预设脚本分配会话内别名。
+    private val presetAliases = buildMap {
+        val used = chat.role.tavernScripts.mapTo(mutableSetOf()) { it.id }
+        for (script in chat.presetHelper.scripts) {
+            var id = script.id
+            while (!used.add(id)) id = "preset:$id"
+            if (id != script.id) put(script.id, id)
+        }
+    }
+    private val originalIds = presetAliases.entries.associate { it.value to it.key }
+    private fun TavernScript.owner() = if (preset) presetOwner else chat.role.id
+    private fun TavernScript.sourceId() = originalIds[id] ?: id
+    val scripts = if (!bridge) emptyList() else (chat.presetHelper.scripts + chat.role.tavernScripts)
         .filter { state.plugins.scriptEnabled(chat, it) }
+        .map { script -> if (script.preset) presetAliases[script.id]?.let { script.copy(id = it) } ?: script else script }
         .let { enabled ->
             // 需要共享可调用对象的脚本必须使用同一 window，不能经 JSON 转发函数。
             if (!supportsWebPanels || enabled.none { it.browser || "initializeGlobal" in it.code }) enabled else enabled.map {
@@ -68,7 +83,7 @@ internal class TavernSession(
                     it.copy(sharedBrowser = true) else it
             }
         }
-    val scriptsAuthorized get() = scripts.isNotEmpty() && state.plugins.cardPermission(chat.role.id) == true &&
+    val scriptsAuthorized get() = scripts.isNotEmpty() &&
         active() && state.tavern.session === this
     var loadErrors by mutableStateOf(emptyList<String>())
     var runtimeError by mutableStateOf<String?>(null)
@@ -103,11 +118,12 @@ internal class TavernSession(
         if (!bridge) return@buildMap
         put("global", "global")
         put("character", "character:${chat.role.id}")
-        put("preset", "preset:${chat.preset.id}")
-        for (script in scripts) put("script:${script.id}", "script:${chat.role.id}:${script.id}")
+        put("preset", presetOwner)
+        for (script in scripts) put("script:${script.id}", "script:${script.owner()}:${script.sourceId()}")
     }
     private val defaults = buildMap {
         if (!bridge) return@buildMap
+        chat.presetHelper.variables?.takeIf { it.isNotEmpty() }?.let { put("preset", it) }
         chat.role.tavernHelper.variables?.takeIf { it.isNotEmpty() }?.let { put("character", it) }
         for (script in scripts) script.data?.takeIf { it.isNotEmpty() }?.let { put("script:${script.id}", it) }
     }
@@ -122,9 +138,11 @@ internal class TavernSession(
     val mirrorMessages get() = panelNode != null
     private val scriptProfile by lazy {
         if (panelNode == null) null else signature(chat.role.id, buildJsonArray {
+            add(preset.id)
             add(panelNode.id)
             add(panelNode.version)
             for (script in scripts) {
+                add(script.owner())
                 add(script.id)
                 add(script.code)
                 add(script.data ?: JsonNull)
@@ -143,18 +161,17 @@ internal class TavernSession(
     }
 
     private fun currentPath() = state.chats.firstOrNull() === chat && chat.active === branch &&
-        position == chat.historyPosition && chat.tavernFrontend === frontend
+        position == chat.historyPosition && chat.preset.id == preset.id && chat.tavernFrontend === frontend
 
     private fun attached() = bridge && currentPath()
 
     fun active() = state.plugins.tavernHelper && attached()
 
     private val profilePersona by derivedStateOf { chat.library.persona(chat, background ?: chat.storyPath, branch) }
-    private val profile by derivedStateOf { chat.tavernProfile(profilePersona, scripts) }
+    private val profile by derivedStateOf { chat.tavernProfile(profilePersona, scripts, presetAliases) }
 
-    private val buttonKey = "buttons:${chat.role.id}"
     private fun scriptButtons(script: TavernScript) = if (script.buttonsHidden) null
-        else state.tavern.scopes[buttonKey]?.get(script.id) as? JsonArray ?: script.buttons
+        else state.tavern.scopes["buttons:${script.owner()}"]?.get(script.sourceId()) as? JsonArray ?: script.buttons
 
     val input by derivedStateOf {
         if (background == null && (!currentPath() || engine == null && !bridge)) return@derivedStateOf null
@@ -479,11 +496,12 @@ internal class TavernSession(
         }
         if (action.keys.all { it == "display" || it == "displayStyle" || it == "renderNode" }) return false
         val trees = action["scriptTrees"] as? JsonArray
+        val presetTrees = action["presetScriptTrees"] as? JsonArray
+        if (trees != null && scripts.none { !it.preset }) return false
+        if (presetTrees != null && scripts.none { it.preset }) return false
         val regexes = action["characterRegexes"] as? JsonArray
-        if ((trees != null || regexes != null) && (source != null || !scriptsAuthorized)) return false
-        val buttonChanges = action["buttons"]?.jsonObject?.filterKeys { id ->
-            source == null && scripts.any { it.id == id && !it.buttonsHidden }
-        }.orEmpty()
+        if ((trees != null || presetTrees != null || regexes != null) && (source != null || !scriptsAuthorized)) return false
+        val buttonChanges = action["buttons"]?.jsonObject?.takeIf { source == null }.orEmpty()
         val edits = action["send"] as? JsonArray
         val text = (action["send"] as? JsonPrimitive)?.content?.trim()
         val trigger = action["trigger"] == JsonPrimitive(true)
@@ -580,10 +598,11 @@ internal class TavernSession(
             keys.getValue(name) to value.jsonObject
         }
         val updates = scopes.toMutableMap()
-        if (buttonChanges.isNotEmpty()) {
-            val previous = state.tavern.scopes[buttonKey].orEmpty()
-            val next = JsonObject(previous + buttonChanges)
-            if (next != previous) updates[buttonKey] = next
+        for ((id, buttons) in buttonChanges) {
+            val script = scripts.find { it.id == id && !it.buttonsHidden } ?: continue
+            val key = "buttons:${script.owner()}"
+            val previous = updates[key] ?: state.tavern.scopes[key] ?: JsonObject(emptyMap())
+            if (previous[script.sourceId()] != buttons) updates[key] = JsonObject(previous + (script.sourceId() to buttons))
         }
         if (updates.isNotEmpty() && !state.tavern.save(updates)) return false
         if (!current() || chat.storyPath != path) return false
@@ -595,7 +614,21 @@ internal class TavernSession(
             if (!chat.saveExtension(path.last().id, owner, requireNotNull(patch(path, owner)))) return false
             if (!current() || chat.storyPath.lastOrNull()?.id != path.last().id) return false
         }
-        if (trees != null && current() && !state.saveScriptTrees(chat.role, trees)) return false
+        if (presetTrees != null || trees != null) {
+            if (!current()) return false
+            val role = chat.role
+            val settings = chat.library.settingsFor(preset)
+            val next = presetTrees?.renameScripts(originalIds)
+            if (next != null && next != settings.tavernHelper.trees) {
+                val root = Json.parseToJsonElement(requireNotNull(settings.tavernSource)).jsonObject
+                if (!state.savePresetEdit(preset, settings.copy(tavernSource = root.withTavernTrees(next).toString()))) return false
+            }
+            // 保存预设会重建脚本环境，同批角色目录仍由原角色和当前授权决定。
+            if (trees != null) {
+                if (!active() || chat.role !== role || state.plugins.cardPermission(role.id) != true) return false
+                if (!state.saveScriptTrees(role, trees)) return false
+            }
+        }
         if (regexes != null && active()) {
             val rules = regexes.scripts()
             if (rules != chat.role.scripts) state.updateScripts(rules, ScriptOwner(ScriptSource.Character, chat.role.id))

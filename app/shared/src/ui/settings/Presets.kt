@@ -170,6 +170,12 @@ internal fun PresetPage(state: AppState) {
         PresetRules(settings, selected == PresetModule.Compression, ::update)
         if (selected == PresetModule.Chat) {
             HorizontalDivider()
+            if (settings.tavernHelper.scripts.isNotEmpty()) {
+                val allowed = state.plugins.presetPermission(preset.id)
+                SwitchRow("启用预设脚本", allowed) { state.plugins.allowPresetScripts(preset.id, it) }
+                if (!allowed) Text("脚本可自动修改和发送消息、调用模型，可能产生费用。", style = NoteTextStyle)
+                HorizontalDivider()
+            }
             PanelRow(AppIcons.Document, "预设正则", "${settings.scripts.size} 条") { panel = PresetPanel.Scripts }
             HorizontalDivider()
             PanelRow(AppIcons.Document, "回复格式要求") { panel = PresetPanel.Format }

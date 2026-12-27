@@ -2,12 +2,13 @@ package io.github.kineks0_0.luminaweave.app.plugins
 
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
+import io.github.kineks0_0.luminaweave.domain.plugin.renameScripts
 import io.github.kineks0_0.luminaweave.domain.regex.scriptsJson
 import io.github.kineks0_0.luminaweave.domain.prompt.BlockType
 import kotlinx.serialization.json.*
 
-// 当前角色的脚本目录包含停用项，运行列表仅包含实际启动的脚本。
-internal fun Conversation.tavernProfile(persona: String?, scripts: List<TavernScript>) = buildJsonObject {
+// 各来源的脚本目录包含停用项，运行列表仅包含实际启动的脚本。
+internal fun Conversation.tavernProfile(persona: String?, scripts: List<TavernScript>, presetAliases: Map<String, String>) = buildJsonObject {
     put("description", role.bio)
     put("personality", role.personality)
     put("scenario", role.scenario)
@@ -30,7 +31,8 @@ internal fun Conversation.tavernProfile(persona: String?, scripts: List<TavernSc
             it.copy(enabled = (scriptOverrides[group.key(it)] ?: it.enabled) && it.error == null)
         }.scriptsJson())
     }
-    if (scripts.isNotEmpty()) put("scriptTrees", role.tavernHelper.trees)
+    if (scripts.any { !it.preset }) put("scriptTrees", role.tavernHelper.trees)
+    if (scripts.any { it.preset }) put("presetScriptTrees", presetHelper.trees.renameScripts(presetAliases))
 }
 
 internal fun Conversation.tavernPresetData() = buildJsonObject {

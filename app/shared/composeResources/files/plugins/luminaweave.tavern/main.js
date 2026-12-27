@@ -2636,9 +2636,12 @@
         else fn(node);
       }
     }
+    const presetIds = /* @__PURE__ */ new Set();
+    visit(profile().presetScriptTrees ?? [], (script) => presetIds.add(script.id));
+    const scriptType = (id) => id && presetIds.has(id) ? "preset" : "character";
     function getScriptTrees({ type }) {
-      if (type !== "character") return [];
-      const trees = rt.clone(profile().scriptTrees ?? (profile().scripts ?? []).map((script) => ({
+      if (type !== "character" && type !== "preset") return [];
+      const trees = rt.clone(type === "preset" ? profile().presetScriptTrees ?? [] : profile().scriptTrees ?? (profile().scripts ?? []).map((script) => ({
         ...script,
         type: "script",
         enabled: true
@@ -2646,6 +2649,7 @@
       visit(trees, (script) => {
         script.button ?? (script.button = { enabled: true, buttons: [] });
         script.data ?? (script.data = {});
+        if (rt.messageId == null && scriptType(script.id) !== type) return;
         if (script.button.enabled && script.id in helper.buttons) script.button.buttons = api.getScriptButtons(script.id);
         const data = rt.state.scopes?.["script:" + script.id];
         if (data) script.data = rt.clone(data);
@@ -2653,10 +2657,13 @@
       return trees;
     }
     function replaceScriptTrees(trees, { type }) {
-      if (type !== "character" || rt.messageId != null || !rt.state.profile?.scriptTrees) throw Error("\u4EC5\u5F53\u524D\u89D2\u8272\u811A\u672C\u53EF\u4FEE\u6539\u811A\u672C\u76EE\u5F55");
+      const key = type === "preset" ? "presetScriptTrees" : "scriptTrees";
+      if (!["character", "preset"].includes(type) || rt.messageId != null || !rt.state.profile?.[key])
+        throw Error("\u4EC5\u5DF2\u6388\u6743\u7684\u89D2\u8272\u811A\u672C\u548C\u9884\u8BBE\u811A\u672C\u53EF\u4FEE\u6539\u5BF9\u5E94\u76EE\u5F55");
       const next = rt.clone(trees);
       visit(next, (script) => {
         if (typeof script.content !== "string") throw TypeError("\u7F3A\u5C11\u811A\u672C\u5185\u5BB9");
+        if (scriptType(script.id) !== type) return;
         if (script.button?.enabled && script.id in helper.buttons && JSON.stringify(script.button.buttons) !== JSON.stringify(helper.buttons[script.id])) {
           api.replaceScriptButtons(script.button.buttons, script.id);
         }
@@ -2664,8 +2671,8 @@
           api.replaceVariables(script.data, { type: "script", script_id: script.id });
         }
       });
-      rt.state.profile.scriptTrees = next;
-      rt.action().scriptTrees = next;
+      rt.state.profile[key] = next;
+      rt.action()[key] = next;
     }
     function updateScriptTreesWith(fn, target) {
       const chat = rt.state.chatId;
@@ -2679,17 +2686,18 @@
     }
     function scriptInfo(id) {
       let info = "";
-      visit(getScriptTrees({ type: "character" }), (script) => {
+      visit(getScriptTrees({ type: scriptType(id) }), (script) => {
         if (script.id === id) info = script.info ?? "";
       });
       return info;
     }
     function replaceScriptInfo(info, id = window.getScriptId?.()) {
-      const trees = getScriptTrees({ type: "character" });
+      const target = { type: scriptType(id) };
+      const trees = getScriptTrees(target);
       visit(trees, (script) => {
         if (script.id === id) script.info = info;
       });
-      replaceScriptTrees(trees, { type: "character" });
+      replaceScriptTrees(trees, target);
     }
     function getAllEnabledScriptButtons() {
       return Object.fromEntries(Object.entries(helper.buttons).flatMap(([id, list]) => {
@@ -2761,7 +2769,7 @@
       return {
         ...rt.clone(rt.state.presetData ?? { prompts: [], prompts_unused: [] }),
         settings: { max_context: rt.state.capacity, max_completion_tokens: rt.state.maxOutput, should_stream: true, reply_count: 1 },
-        extensions: { regex_scripts: getTavernRegexes({ type: "preset" }), tavern_helper: { scripts: [], variables: api.getVariables({ type: "preset" }) } }
+        extensions: { regex_scripts: getTavernRegexes({ type: "preset" }), tavern_helper: { scripts: getScriptTrees({ type: "preset" }), variables: api.getVariables({ type: "preset" }) } }
       };
     }
     const system = ({ id }) => ["main", "nsfw", "jailbreak", "enhanceDefinitions"].includes(id);
