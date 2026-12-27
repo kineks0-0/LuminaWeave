@@ -1,11 +1,16 @@
 package io.github.kineks0_0.luminaweave.ui.chat
 
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.use
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.NavigationEventInput
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import io.github.kineks0_0.luminaweave.app.*
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.plugins.inventory
@@ -22,6 +27,7 @@ import io.github.kineks0_0.luminaweave.plugins.LongTermMemory
 import io.github.kineks0_0.luminaweave.sdk.Change
 import io.github.kineks0_0.luminaweave.sdk.MemoryColumn
 import io.github.kineks0_0.luminaweave.ui.chat.panels.MemoryPanel
+import io.github.kineks0_0.luminaweave.ui.components.SheetPages
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import kotlin.test.*
 import kotlinx.coroutines.*
@@ -766,6 +772,59 @@ class SessionMemoryTest {
             for (label in listOf("持有者", "阿遥", "持有状态", "数量")) assertNull(scene.find(label))
         }
         assertTrue(requests.isEmpty())
+    }
+
+    @Test fun backLeavesOnlyTheVisibleMemoryLevelBeforeReturningToOptions() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        state.plugins.native.log(chat).append(chat.messages, listOf(Change(null, "看星星", "我/梦境/白塔")))
+        val back = object : NavigationEventInput() {
+            fun press() = dispatchOnBackCompleted()
+        }
+        val owner = object : NavigationEventDispatcherOwner {
+            override val navigationEventDispatcher = NavigationEventDispatcher().apply { addInput(back) }
+        }
+        var exits = 0
+        val exit = { exits += 1 }
+        ImageComposeScene(320, 700) {
+            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+                LuminaTheme(false) { Surface { SheetPages(exit) { MemoryPanel(state, {}, exit) } } }
+            }
+        }.use { scene ->
+            scene.settle()
+            scene.click("长期记忆")
+            scene.click("连续阅读")
+            scene.click("目录浏览")
+            scene.click("我")
+            scene.click("梦境")
+            assertNotNull(scene.find("看星星"))
+            scene.click("返回")
+            assertNull(scene.find("看星星"))
+            assertNotNull(scene.find("梦境"))
+            back.press()
+            scene.settle()
+            assertNotNull(scene.find("未分类"))
+            scene.click("未分类")
+            scene.click("返回")
+            assertNotNull(scene.find("海港"))
+            scene.click("我")
+            scene.click("目录浏览")
+            scene.click("分类档案")
+            scene.click("物品")
+            back.press()
+            scene.settle()
+            assertNotNull(scene.find("最近更新"))
+            assertEquals(0, exits)
+            scene.click("返回")
+            assertEquals(1, exits)
+            scene.click("分类档案")
+            scene.click("目录浏览")
+            assertNotNull(scene.find("梦境"))
+            scene.click("概览")
+            back.press()
+            scene.settle()
+            assertEquals(2, exits)
+        }
     }
 
     @Test fun browsingAndEditingContentPreservesTheOriginalPath() = runBlocking {

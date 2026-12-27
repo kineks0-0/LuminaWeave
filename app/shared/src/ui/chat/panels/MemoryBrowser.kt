@@ -37,6 +37,21 @@ internal class MemoryBrowser {
     }
     val scrolls = MemoryView.entries.associateWith { LazyListState() }
     val expanded = MemoryView.entries.associateWith { mutableStateSetOf<String>() }
+
+    val levelTitle get() = when (view) {
+        MemoryView.Reading -> null
+        MemoryView.Archive -> category?.let { types.getValue(it) }
+        MemoryView.Directory -> directory?.ifEmpty { "未分类" }
+    }
+
+    fun goUp() {
+        when (view) {
+            MemoryView.Reading -> return
+            MemoryView.Archive -> category = null
+            MemoryView.Directory -> directory = directory?.substringBeforeLast('/', "")?.ifEmpty { null }
+        }
+        scrolls.getValue(view).requestScrollToItem(0)
+    }
 }
 
 private val types = linkedMapOf("event" to "事件", "place" to "场所", "item" to "物品", "" to "其他")
@@ -67,10 +82,6 @@ internal fun MemoryList(
                 edit = { edit(entry) }, visit = { visit(entry.source?.range?.first ?: entry.recordedAt - 1) })
         }
     }
-    fun category(id: String?) {
-        browser.category = id
-        scroll.requestScrollToItem(0)
-    }
     if (view == MemoryView.Reading) {
         val filters = listOf(null) + types.keys
         Row(Modifier.fillMaxWidth().heightIn(min = TouchTarget).selectableGroup()
@@ -82,14 +93,9 @@ internal fun MemoryList(
                 scroll.requestScrollToItem(0)
             }
         }
-    } else if (view == MemoryView.Archive && type != null) {
-        PanelRow(AppIcons.ChevronLeft, types.getValue(type), showChevron = false) { category(null) }
-    } else if (view == MemoryView.Directory && browser.directory != null) {
-        val path = browser.directory.orEmpty()
-        PanelRow(AppIcons.ChevronLeft, path.ifEmpty { "未分类" }, showChevron = false) {
-            browser.directory = path.substringBeforeLast('/', "").ifEmpty { null }
-            scroll.requestScrollToItem(0)
-        }
+    }
+    browser.levelTitle?.let { title ->
+        PanelRow(AppIcons.ChevronLeft, title, showChevron = false, click = browser::goUp)
     }
     LazyColumn(Modifier.fillMaxWidth(), state = scroll, contentPadding = PaddingValues(bottom = PageInset)) {
         when {
@@ -116,7 +122,10 @@ internal fun MemoryList(
             view == MemoryView.Archive && type == null -> {
                 val counts = entries.groupingBy { it.fact.table.orEmpty() }.eachCount()
                 for ((id, label) in types) item {
-                    PanelRow(null, label, (counts[id] ?: 0).toString()) { category(id) }
+                    PanelRow(null, label, (counts[id] ?: 0).toString()) {
+                        browser.category = id
+                        scroll.requestScrollToItem(0)
+                    }
                     HorizontalDivider()
                 }
                 item { Text("最近更新", Modifier.padding(top = Spacing.Lg.size), style = NoteTextStyle) }

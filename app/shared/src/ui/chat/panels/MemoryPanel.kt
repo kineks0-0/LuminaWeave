@@ -11,6 +11,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.plugins.currentPlace
@@ -41,6 +45,10 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
     val pager = rememberTabPagerState(3, initialPage = if (target == null && initial == null) 0 else 1)
     val history by remember(chat, branch) { derivedStateOf { chat.memory.history() } }
     val browser = remember(chat, branch, branch.memoryVersion) { MemoryBrowser() }
+    val up = if (pager.currentPage == 2 && browser.levelTitle != null) browser::goUp else null
+    if (up != null && LocalNavigationEventDispatcherOwner.current != null) {
+        NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = true) { up() }
+    }
     var preview by remember(branch, chat.historyPosition) { mutableStateOf<RecompressionTarget?>(null) }
     val working = branch.compression?.result?.isActive == true || branch.organizing != null
     val status = branch.recompression.takeUnless { chat.inHistory }
@@ -53,7 +61,7 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
         go(null)
     }
     Column(Modifier.fillMaxSize()) {
-        PanelHeading("会话记忆", back, Modifier.padding(horizontal = PageInset))
+        PanelHeading("会话记忆", up ?: back, Modifier.padding(horizontal = PageInset))
         UnderlineTabs(listOf("概览", "阶段摘要", "长期记忆"), pager, edgePadding = PageInset, fixed = true)
         if (working || branch.compression?.error != null) Row(
             Modifier.fillMaxWidth().padding(horizontal = PageInset), verticalAlignment = Alignment.CenterVertically
