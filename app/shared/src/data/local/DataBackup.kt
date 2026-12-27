@@ -46,9 +46,11 @@ private const val Header = "LuminaWeave-v1"
 private val bindings = setOf("persona_use", "model_use", "preset_use", "plugin_view", "native_data")
 private val optionalTables = setOf("memory_operation", "native_data", "editor_draft")
 private val blobs = setOf("avatar", "cover")
-private val libraryOnly = setOf("pinned_role", "editor_draft", "global_book", "role_book", "persona_book")
+// 上次请求可能包含未选中的世界书、身份和预设正文。
+private val backupOnly = setOf("pinned_role", "editor_draft", "global_book", "role_book", "persona_book",
+    "request_scope", "request_part")
 
-private fun BackupGroup.localOnly(table: String) = table in libraryOnly || this != BackupGroup.Chats && table in bindings
+private fun BackupGroup.localOnly(table: String) = table in backupOnly || this != BackupGroup.Chats && table in bindings
 
 internal class DataBackup(val open: () -> InputStream) {
     val options = ZipInputStream(open()).use { it.header() }

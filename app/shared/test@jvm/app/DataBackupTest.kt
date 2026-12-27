@@ -17,7 +17,10 @@ import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernMessageOwner
 import io.github.kineks0_0.luminaweave.domain.prompt.PresetModule
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptDraft
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
+import io.github.kineks0_0.luminaweave.domain.prompt.RequestScope
+import io.github.kineks0_0.luminaweave.domain.prompt.RequestSnapshot
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.domain.worldbook.EntryDraft
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
@@ -87,6 +90,49 @@ class DataBackupTest {
             assertEquals(2, chat.branches.size)
             assertEquals("寄信的人，是你自己。", chat.messages.last().text)
         }
+    }
+
+    @Test
+    fun singleChatOmitsRequestSnapshotsAndIgnoresThemInOlderArchives() = withDatabase { path ->
+        val snapshot = RequestSnapshot(1, 1, listOf(
+            PromptPart("system", "未勾选的世界书正文", "世界书"),
+            PromptPart("system", "本机身份与预设", "预设")
+        ), RequestScope(1, "custom", "https://local.example.test/v1/chat/completions", "model"))
+        val single = ByteArrayOutputStream()
+        val backup = ByteArrayOutputStream()
+        val source = ChatStore(path)
+        try {
+            val chat = assertNotNull(source.loaded.await()).chats.single { it.title == "东岸来信" }
+            source.request(chat.id, snapshot)
+            val selection = mapOf(
+                BackupGroup.Chats to mapOf(chat.id.toString() to chat.title),
+                BackupGroup.Characters to mapOf(chat.role.id to chat.role.title)
+            )
+            assertTrue(source.exportBackup(selection, single, includeKeys = false, singleChat = true))
+            assertTrue(source.exportBackup(selection, backup, includeKeys = false))
+        } finally { source.close().join() }
+
+        val sections = mutableSetOf("Chats/request_scope", "Chats/request_part")
+        ZipInputStream(single.toByteArray().inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (sections.remove(entry.name)) assertEquals(0, zip.readBytes().size)
+            }
+        }
+        assertTrue(sections.isEmpty())
+
+        // 旧版单会话包和普通备份一样，带有完整的上次请求。
+        val archive = DataBackup { backup.toByteArray().inputStream() }
+        val target = ChatStore("$path.copy")
+        try {
+            for (singleChat in listOf(true, false)) {
+                val saved = assertNotNull(archive.restore(target, archive.options, singleChat)).second
+                val chat = saved.chats.maxBy { it.id }
+                val history = assertNotNull(target.history(chat.id, chat.role))
+                assertEquals(if (singleChat) null else snapshot, history.lastRequest)
+                if (singleChat) assertNull(target.writer.awaitResult { conversations().requestScope(chat.id) })
+            }
+        } finally { target.close().join() }
     }
 
     @Test
