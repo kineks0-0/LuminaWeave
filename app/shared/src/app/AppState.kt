@@ -103,6 +103,10 @@ internal enum class TavernPanelLayout(val label: String) {
     Floating("悬浮"), Fixed("固定在输入框上方"), Message("跟随消息"), Hidden("关闭显示")
 }
 
+internal enum class MemoryView(val label: String) {
+    Reading("连续阅读"), Archive("分类档案"), Directory("目录浏览")
+}
+
 internal enum class StreamingFollow(val label: String) {
     Linear("A · 逐帧跟随"), Height("B · 消息高度动画"), Spring("C · 无回弹弹簧")
 }
@@ -335,6 +339,12 @@ internal class AppState(
         showComposerOptions = enabled
         store?.preference("showComposerOptions", enabled)
     }
+    var memoryView by mutableStateOf(MemoryView.Reading)
+        private set
+    fun changeMemoryView(view: MemoryView) {
+        memoryView = view
+        store?.preference("memoryView", view.ordinal)
+    }
     var showNav: Boolean
         get() = navigation
         set(value) {
@@ -346,6 +356,11 @@ internal class AppState(
     var scriptOwner by mutableStateOf<ScriptOwner?>(null)
     var roleSearch by mutableStateOf("")
     var roleGrid by mutableStateOf(false)
+        private set
+    fun changeRoleGrid(enabled: Boolean) {
+        roleGrid = enabled
+        store?.preference("roleGrid", enabled)
+    }
     val matchingRoles by derivedStateOf {
         val query = roleSearch.trim()
         if (query.isEmpty()) library.roles.toList()
@@ -439,6 +454,8 @@ internal class AppState(
 
     private fun applyDisplay(display: ChatStore.Display) {
         navigation = display.showNav
+        roleGrid = display.roleGrid
+        memoryView = MemoryView.entries.getOrNull(display.memoryView) ?: MemoryView.Reading
         showChatRole = display.showChatRole
         showChatModel = display.showChatModel
         compactComposer = display.compactComposer

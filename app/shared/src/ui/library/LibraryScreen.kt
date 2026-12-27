@@ -130,7 +130,7 @@ internal fun Library(state: AppState) {
                             state.library.roles.asSequence().filter { it.id in rows }.take(rows.size).toList()
                         } ?: state.matchingRoles,
                         page.orEmpty(), state.roleSearch, state.roleGrid,
-                        { state.roleSearch = it }, { state.roleGrid = it }, state::show, menu)
+                        { state.roleSearch = it }, state::changeRoleGrid, state::show, menu)
                     LibrarySection.Persona -> PersonaShelf(state.defaultProfile,
                         state.otherProfiles.filter { page == null || it.id in page }, page.orEmpty(), { persona = it }, menu)
                     LibrarySection.Book -> BookShelf(

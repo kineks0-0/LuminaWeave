@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.MemoryView
 import io.github.kineks0_0.luminaweave.app.plugins.*
 import io.github.kineks0_0.luminaweave.sdk.Change
 import io.github.kineks0_0.luminaweave.sdk.MemoryColumn
@@ -107,7 +108,7 @@ internal fun MemoryEntries(state: AppState, browser: MemoryBrowser, journal: Mem
     } else Column(page) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             MenuTitle(browser.view.label, "切换查看方式", RowTextStyle.copy(fontWeight = Title)) {
-                for (view in MemoryView.entries) Option(view.label, view == browser.view) { browser.view = view }
+                for (view in MemoryView.entries) Option(view.label, view == browser.view) { state.changeMemoryView(view) }
             }
             IconButton({ if (browser.selectedType == null) adding = true else edit(null) }, enabled = enabled) {
                 Glyph(AppIcons.Plus, "新增记忆", size = IconSizes.Medium, tint = LocalContentColor.current)

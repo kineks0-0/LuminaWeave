@@ -7,6 +7,28 @@ import kotlin.test.*
 
 class DisplayPreferencesTest {
     @Test
+    fun memoryViewDefaultsToReadingAndRestoresLastChoice() = withDatabase { path ->
+        reopen(path) { state -> assertEquals(MemoryView.Reading, state.memoryView) }
+        for (view in listOf(MemoryView.Archive, MemoryView.Directory, MemoryView.Reading)) {
+            reopen(path) { state -> state.changeMemoryView(view) }
+            reopen(path) { state -> assertEquals(view, state.memoryView) }
+        }
+    }
+
+    @Test
+    fun roleViewDefaultsToListAndRestoresLastChoice() = withDatabase { path ->
+        reopen(path) { state ->
+            assertFalse(state.roleGrid)
+            state.changeRoleGrid(true)
+        }
+        reopen(path) { state ->
+            assertTrue(state.roleGrid)
+            state.changeRoleGrid(false)
+        }
+        reopen(path) { state -> assertFalse(state.roleGrid) }
+    }
+
+    @Test
     fun chatHeaderAndComposerPreferencesAreIndependent() = withDatabase { path ->
         reopen(path) { state ->
             assertTrue(state.showChatRole)

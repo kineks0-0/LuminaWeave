@@ -36,6 +36,8 @@ internal class ChatStore private constructor(internal val writer: StorageWriter)
 
     class Display(prefs: Map<String, Int>) {
         val showNav = prefs["navigation"] != 0
+        val roleGrid = prefs["roleGrid"] == 1
+        val memoryView = prefs["memoryView"] ?: 0
         val showChatRole = prefs["showChatRole"] != 0
         val showChatModel = prefs["showChatModel"] != 0
         val compactComposer = prefs["compactComposer"] == 1

@@ -281,9 +281,9 @@ class SessionMemoryTest {
     }
 
     @Test fun overviewAndTabsStayReadOnlyAcrossThemesAndDuringPaging() = runBlocking {
-        val state = sample()
         for ((width, dark, theme) in listOf(Triple(320, false, AppearanceSettings()), Triple(360, true, AppearanceSettings()),
             Triple(720, false, AppearanceSettings(seed = 0xff236b58.toInt())))) {
+            val state = sample()
             ImageComposeScene(width, 700) {
                 LuminaTheme(dark, theme) { Surface { MemoryPanel(state, {}) } }
             }.use { scene ->
@@ -782,7 +782,7 @@ class SessionMemoryTest {
         assertTrue(requests.isEmpty())
     }
 
-    @Test fun readingKeepsIndependentRowsAndViewStateUntilDismissed() = runBlocking {
+    @Test fun reopeningKeepsOnlyTheSelectedMemoryView() = runBlocking {
         val state = sample()
         var closed = false
         fun panel() = ImageComposeScene(360, 780) {
@@ -815,11 +815,16 @@ class SessionMemoryTest {
             scene.click("其他")
             assertNotNull(scene.find("周日"))
             assertNull(scene.find("银钥匙"))
+            scene.click("连续阅读")
+            scene.click("目录浏览")
         }
         panel().use { scene ->
             scene.settle()
             scene.click("长期记忆")
-            assertNotNull(scene.find("连续阅读"))
+            assertNotNull(scene.find("目录浏览"))
+            assertNotNull(scene.find("未分类"))
+            scene.click("目录浏览")
+            scene.click("连续阅读")
             assertNotNull(scene.find("银钥匙"))
             assertNull(scene.find("持有者"))
             scene.click("归还银钥匙")

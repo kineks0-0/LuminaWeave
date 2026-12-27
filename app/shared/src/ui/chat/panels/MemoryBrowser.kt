@@ -16,17 +16,15 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.MemoryView
 import io.github.kineks0_0.luminaweave.app.plugins.*
 import io.github.kineks0_0.luminaweave.sdk.MemoryColumn
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
-internal enum class MemoryView(val label: String) {
-    Reading("连续阅读"), Archive("分类档案"), Directory("目录浏览")
-}
-
-internal class MemoryBrowser {
-    var view by mutableStateOf(MemoryView.Reading)
+internal class MemoryBrowser(private val state: AppState) {
+    val view get() = state.memoryView
     var filter by mutableStateOf<String?>(null)
     var category by mutableStateOf<String?>(null)
     var directory by mutableStateOf<String?>(null)

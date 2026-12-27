@@ -44,7 +44,7 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
     val initial = remember(chat) { state.memorySummary }
     val pager = rememberTabPagerState(3, initialPage = if (target == null && initial == null) 0 else 1)
     val history by remember(chat, branch) { derivedStateOf { chat.memory.history() } }
-    val browser = remember(chat, branch, branch.memoryVersion) { MemoryBrowser() }
+    val browser = remember(chat, branch, branch.memoryVersion) { MemoryBrowser(state) }
     val journal = remember(chat, branch, branch.memoryVersion, chat.historyPosition) { MemoryJournal() }
     val detail = journal.title.takeIf { pager.currentPage == 2 }
     val up = when {
