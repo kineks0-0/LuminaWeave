@@ -173,7 +173,7 @@ internal suspend fun ChatStore.exportBackup(
                         table == "library" -> "kind='${group.kind!!.name}'"
                         table == "regex_script" -> if (group == BackupGroup.Scripts) "owner=''" else "owner<>''"
                         table in bindings -> if (group == BackupGroup.Chats) "chat>0" else "chat<=0"
-                        table == "preference" -> "name NOT IN ('legacyVersion','initialized','choosingRole')"
+                        table == "preference" -> "name NOT IN ('legacyVersion','initialized','choosingRole') AND name NOT LIKE '$CardPermission%'"
                         else -> "1"
                     }
                     db.usePrepared("SELECT * FROM $table WHERE $filter ORDER BY rowid") { rows ->
@@ -338,7 +338,7 @@ private class BackupMerge(
                 buildList { while (rows.step()) add(rows.getText(0)) }
             }
             db.usePrepared("DELETE FROM preference WHERE name=?") { stmt ->
-                for (name in names) if (name != "initialized" && name != "choosingRole" && preferenceModule(name) in selected.getValue(group)) {
+                for (name in names) if (!name.startsWith(CardPermission) && name != "initialized" && name != "choosingRole" && preferenceModule(name) in selected.getValue(group)) {
                     stmt.bindText(1, name)
                     stmt.step()
                     stmt.reset()
@@ -368,6 +368,7 @@ private class BackupMerge(
             }
         }
         val columns = db.usePrepared("SELECT * FROM $table LIMIT 0") { it.columns() }
+        val replacedCards = mutableListOf<String>()
         val mode = if (group == BackupGroup.Chats) "INSERT" else "INSERT OR REPLACE"
         db.usePrepared("$mode INTO $table VALUES (${columns.joinToString { "?" }})") { stmt ->
             for (line in input.lineSequence()) {
@@ -387,7 +388,9 @@ private class BackupMerge(
                         val id = row.text("id").toInt()
                         require(id > 0 && chats.put(id, ++lastId) == null)
                     }
+                    "character_card" -> replacedCards.add(row.text("id"))
                     "preference" -> {
+                        if (row.text("name").startsWith(CardPermission)) continue
                         require(row.text("name") != "legacyVersion")
                         val value = row.text("enabled").toInt()
                         if (row.text("name") == "tokenUnit") require(value in TokenUnit.entries.indices)
@@ -435,6 +438,13 @@ private class BackupMerge(
                 }
                 stmt.step()
                 stmt.reset()
+            }
+        }
+        if (replacedCards.isNotEmpty()) db.usePrepared("DELETE FROM preference WHERE name=?") { clear ->
+            for (id in replacedCards) {
+                clear.bindText(1, CardPermission + id)
+                clear.step()
+                clear.reset()
             }
         }
     }

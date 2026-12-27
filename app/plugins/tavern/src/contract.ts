@@ -20,7 +20,13 @@ export type Rule = {
     placement: number[], markdownOnly: boolean, promptOnly: boolean, trimStrings: string[],
     minDepth?: number, maxDepth?: number, runOnEdit: boolean, substituteRegex: number
 }
+export type ScriptNode = {
+    type: 'folder' | 'script', id: string, name: string, enabled: boolean,
+    scripts?: ScriptNode[], content?: string, info?: string, data?: Fields,
+    button?: {enabled: boolean, buttons: Button[]}
+}
 type Profile = {
+    scriptTrees?: ScriptNode[]
     description?: string, personality?: string, scenario?: string, mes_example?: string,
     first_mes?: string, alternate_greetings?: string[], creator?: string, creator_notes?: string,
     character_version?: string, tags?: string[], system_prompt?: string, post_history_instructions?: string,
@@ -29,12 +35,12 @@ type Profile = {
 }
 export type Swipes = {swipe_id: number, swipes: string[], swipes_data: Fields[], swipes_info: Fields[]}
 export type Message = Partial<Swipes> & {
-    id?: number, key?: string, extra?: Fields, announced?: boolean, name: string, text: string, role?: Role,
+    id?: number, key?: string, display?: string, extra?: Fields, announced?: boolean, name: string, text: string, role?: Role,
     user?: boolean, is_hidden?: boolean, sentAt?: string, data: Fields, stopped?: boolean, origin?: string,
     update?: string, strict?: boolean, trialBase?: Fields
 }
 export type Snapshot = {
-    buttons?: Record<string, Button[]>, initial?: Fields, analyzing?: boolean, initvarBooks?: string[], relay?: boolean, prepared?: boolean, changes?: [string, ...unknown[]][], initvars?: string[], initvarIds?: number[],
+    hiddenButtons?: string[], buttons?: Record<string, Button[]>, initial?: Fields, analyzing?: boolean, initvarBooks?: string[], relay?: boolean, prepared?: boolean, changes?: [string, ...unknown[]][], initvars?: string[], initvarIds?: number[],
     hostApi?: number, character: string, avatar?: string, user: string, personaId?: string,
     presetData?: {prompts: Fields[], prompts_unused: Fields[]},
     model?: string, capacity?: number, maxOutput?: number, preset?: string, profile?: Profile,
@@ -50,7 +56,7 @@ export interface Tavern extends Runtime {
     readonly messageRevision: number
     clone<T>(value: T): T
     action(): ReturnType<Runtime['action']> & {
-        draft?: string, buttons?: Record<string, Button[]>, metadata?: Fields, messages?: Record<number, Fields>, send?: Edit[] | string, trigger?: boolean,
+        renderNode?: string, displayStyle?: string, displayClick?: number, chatBook?: {name:string|null, create:boolean}, display?: Record<string, string|string[]|null>, characterRegexes?: Rule[], scriptTrees?: ScriptNode[], draft?: string, buttons?: Record<string, Button[]>, metadata?: Fields, messages?: Record<number, Fields>, send?: Edit[] | string, trigger?: boolean,
         opening?: number, chat?: Fields, scopes?: Record<string, Fields>, books?: Record<string, Entry[]>
     }
     messageId: number | null
@@ -64,6 +70,7 @@ export interface Tavern extends Runtime {
     splice(at: number, remove: number, rows: Message[]): void
     duringGenerating(): boolean
     events: Record<string, string>
+    onInternal(name: '__lwDisplayClick', fn: (key: string, index: number) => void): void
     onInternal(name: string, fn: (request: {messages: {role: Role, content: string}[]}) => Promise<void>): void
 }
 export type Helper = ReturnType<typeof createTavernHelper>

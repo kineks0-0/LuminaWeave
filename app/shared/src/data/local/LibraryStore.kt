@@ -201,11 +201,14 @@ private suspend fun LibraryImage?.replacement(id: String): ByteArray? = when {
     else -> read()
 }
 
+internal const val CardPermission = "tavernCard:"
+
 internal suspend fun ChatStore.saveCharacter(
     draft: CharacterDraft, drafts: LibraryDrafts = LibraryDrafts(), bookIds: List<String>? = draft.bookIds
 ) = writer.commit {
     val dao = library()
     val role = draft.role
+    draft.allowCardScripts?.let { settings().putPreference(PreferenceRow(CardPermission + role.id, if (it) 1 else 0)) }
     dao.replaceDrafts(role.id, drafts)
     dao.upsertLibrary(LibraryRow(role.id, "Character", role.title))
     dao.saveCard(role.id, role.bio, role.personality, role.scenario, role.examples, JsonArray(role.openings.map(::JsonPrimitive)).toString(),

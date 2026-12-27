@@ -1,3 +1,4 @@
+import type { createDisplay } from './display'
 import type { Change } from './messages'
 import type { createSlash } from './slash'
 import type { Fields, Helper, Tavern } from './contract'
@@ -6,7 +7,8 @@ import type { createProfiles } from './profiles'
 import type { createPrompts } from './prompts'
 
 export function createContext(rt: Tavern, helper: Helper, generation: ReturnType<typeof createGeneration>,
-    profiles: ReturnType<typeof createProfiles>, prompts: ReturnType<typeof createPrompts>, slash: ReturnType<typeof createSlash>) {
+    profiles: ReturnType<typeof createProfiles>, prompts: ReturnType<typeof createPrompts>, slash: ReturnType<typeof createSlash>,
+    display: ReturnType<typeof createDisplay>['api']) {
     const {api, variable, variants} = helper
     const {clone} = rt
     const builtin = {
@@ -152,7 +154,16 @@ export function createContext(rt: Tavern, helper: Helper, generation: ReturnType
             get chat() { return chat() }, get chatMetadata() { return chatMetadata() },
             get characters() { return [profiles.getCharData()] }, characterId: '0', groups: [], groupId: null,
             getCharacterCardFields, getTokenCountAsync,
+            getCharacters: async () => [profiles.getCharData()],
+            get tags() { return profiles.getCharData()?.tags ?? [] },
+            messageFormatting: (text:string, _name:string, _system:boolean, _user:boolean, index:number) =>
+                display.formatAsDisplayedMessage(text, {message_id:index}),
+            updateMessageBlock: (index:number) => display.refreshOneMessage(index),
+            addOneMessage: (row: {is_user?:boolean, is_system?:boolean, name:string, mes:string, extra?:Fields}) =>
+                api.createChatMessages([{role:row.is_user ? 'user' : row.is_system ? 'system' : 'assistant',
+                    name:row.name, message:row.mes, extra:row.extra}]),
             getTextTokens: (_tokenizer: number, text: string) => getTokenCountAsync(text),
+            saveWorldInfo: helper.saveWorldInfo,
             loadWorldInfo: async (name: string) => profiles.worldInfo(name),
             get maxContext() { return rt.state.capacity ?? 0 },
             get onlineStatus() { return rt.state.model ?? 'no_connection' },
@@ -195,6 +206,7 @@ export function createContext(rt: Tavern, helper: Helper, generation: ReturnType
         return Object.defineProperties({getContext: () => context}, Object.getOwnPropertyDescriptors(context))
     }
     const version = () => '4.13.1'
+    const extensionType = (id: string) => ['JS-Slash-Runner', 'regex'].includes(id.replace(/^third-party\//,'')) ? 'system' : null
     helper.extend({
         getMessageId(name: string) {
             const match = /^TH-message--(\d+)--\d+(?:_\d+)?$/.exec(name)
@@ -202,7 +214,8 @@ export function createContext(rt: Tavern, helper: Helper, generation: ReturnType
             return Number(match[1])
         },
         builtin, getTavernHelperVersion: version, getFrontendVersion: version,
-        getTavernVersion: () => '1.19.0', getTavernHelperExtensionId: () => 'third-party/JS-Slash-Runner',
+        getTavernVersion: () => '1.21.0', getTavernHelperExtensionId: () => 'JS-Slash-Runner',
+        isAdmin: () => false, getExtensionType: extensionType, isInstalledExtension: (id: string) => extensionType(id) !== null,
         injectPrompts: prompts.injectPrompts, uninjectPrompts: prompts.uninjectPrompts
     })
     Object.assign(window, {SillyTavern: bind(api)})

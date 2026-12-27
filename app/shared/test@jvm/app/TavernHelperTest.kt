@@ -328,11 +328,11 @@ class TavernHelperTest {
     fun messageEditsAndLinkedWorldbookStayOnTheirBranch() = withDatabase { path ->
         val card = readCharacterCard("""{"name":"向导","description":"行程","first_mes":"出发",
             "character_book":{"name":"航线","entries":[{"comment":"码头","content":"旧码头","constant":true}]},
-            "extensions":{"tavern_helper":{"scripts":[{"id":"book","content":"getWorldbookNames()"}]}}}
+            "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"book","content":"getWorldbookNames()"}]}}}
         """.encodeToByteArray())
         reopen(path) { state ->
             state.plugins.enableTavern(true)
-            assertTrue(state.saveCharacter(card, true))
+            assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
             state.panel = null
             val chat = state.current
             val session = assertNotNull(state.tavern.session)

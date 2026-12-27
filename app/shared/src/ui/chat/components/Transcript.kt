@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.ui.chat.components
 import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.art.ReplyArt
 import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
+import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernWeb
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FloatSpringSpec
@@ -74,7 +75,9 @@ internal fun Transcript(
     var inline by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf<Int?>(null) }
     val cache = LocalRenderCache.current ?: remember { RenderCache() }
-    val display = remember(chat, chat.active, cache) { MessageDisplay(chat, cache) }
+    val session = LocalTavernWeb.current.session
+    val display = session?.takeIf { it.chat === chat }?.display
+        ?: remember(chat, chat.active, cache) { MessageDisplay(chat, cache) }
     val measurer = rememberTextMeasurer(cacheSize = 48)
     val requestLog = chat.requestLog()
     val tree = if (chat.branches.size > 1) chat.tree else null

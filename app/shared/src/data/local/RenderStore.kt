@@ -62,6 +62,23 @@ internal class RenderStore(private val writer: StorageWriter) {
     suspend fun pages(chat: Int, message: Int, signature: String) =
         writer.awaitResult { renders().pages(chat, message, signature) }
 
+    suspend fun cached(chat: Int, message: Int, stage: String, input: String) =
+        writer.awaitResult { renders().cached(chat, message, stage, input) }
+
+    suspend fun panel(chat: Int, message: Int, stage: String, input: String) = writer.awaitResult {
+        renders().cached(chat, message, stage, input)?.takeIf { it.isNotEmpty() }?.let {
+            runCatching { Json.decodeFromString<Pair<String, String>>(it) }.getOrNull()
+        }
+    }
+
+    fun savePanel(chat: Int, message: ChatMessage, stage: String, input: String, panel: Pair<String, String>?) {
+        writer.writeTransaction {
+            val output = panel?.let { Json.encodeToString(it) }.orEmpty()
+            renders().save(chat, message.id, message.contentRevision, stage, input, output.takeIf { it.length <= 256_000 }.orEmpty(), null)
+            renders().trim()
+        }
+    }
+
     fun save(chat: Int, message: ChatMessage, stage: String, signature: String, output: String) =
         save(chat, message, stage, output, null) { signature }
 

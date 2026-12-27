@@ -363,7 +363,7 @@ class TavernRealCardTest {
         withContext(Dispatchers.Main.immediate) {
             reopen(path) { state ->
                 state.plugins.enableTavern(true)
-                assertTrue(state.saveCharacter(loadCard("青空 理.png"), true))
+                assertTrue(state.saveCharacter(loadCard("青空 理.png").copy(allowCardScripts = true), true))
                 state.panel = null
                 val chat = state.current
                 chat.rename("跨日")

@@ -15,7 +15,8 @@ internal data class CharacterDraft(
     val bundledBook: WorldBook? = null,
     val includeBook: Boolean = true,
     val importWarning: String? = null,
-    val artReferences: ArtReferences? = null
+    val artReferences: ArtReferences? = null,
+    val allowCardScripts: Boolean? = null
 ) {
     val book get() = bundledBook?.takeIf { includeBook }
     val bookIds get() = listOfNotNull(book?.id) + linkedBooks

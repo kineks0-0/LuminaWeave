@@ -1,13 +1,23 @@
 {
   "id": "luminaweave.tavern",
   "name": "酒馆兼容",
-  "version": "1.19.0",
+  "version": "1.21.0",
   "sdk": 1,
   "hostApi": 4,
   "scope": "session",
   "modules": ["mvu.js"],
   "entry": "main.js",
   "tavernPages": true,
+  "renderNodes": [
+    {
+      "id": "script-panel",
+      "stage": "afterParse",
+      "priority": 100,
+      "cache": "persistent",
+      "update": "incremental",
+      "watch": ["retrieveDisplayedMessage", "refreshOneMessage", "#chat", ".mes", "updateMessageBlock"]
+    }
+  ],
   "declarations": [
     {
       "name": "message.read",

@@ -74,9 +74,24 @@ internal class DeveloperPlugins(
         if (value == null) overrides.remove(key) else overrides[key] = value
     }
 
-    fun scriptEnabled(chat: Conversation, script: TavernScript) = overrides[script.key to chat.id] ?: script.enabled
+    private val cardPermissions = mutableStateMapOf<String, Boolean>()
+    fun cardPermission(roleId: String) = cardPermissions[roleId]
 
-    suspend fun setScriptEnabled(chat: Conversation, script: TavernScript, enabled: Boolean) {
+    fun allowCardScripts(roleId: String, enabled: Boolean) {
+        store?.preference(CardPermission + roleId, enabled)
+        applyCardPermission(roleId, enabled)
+    }
+
+    fun applyCardPermission(roleId: String, enabled: Boolean) {
+        cardPermissions[roleId] = enabled
+    }
+
+    fun itemEnabled(chat: Conversation, item: TavernItem) = overrides[item.key to chat.id] ?: item.enabled
+
+    fun scriptEnabled(chat: Conversation, script: TavernScript) =
+        cardPermission(chat.role.id) == true && itemEnabled(chat, script) && script.parents.all { itemEnabled(chat, it) }
+
+    suspend fun setScriptEnabled(chat: Conversation, script: TavernItem, enabled: Boolean) {
         val override = enabled.takeIf { it != script.enabled }
         if (store?.setChatPlugin(chat.id, script.key, override) == false) return
         val key = script.key to chat.id
@@ -114,6 +129,7 @@ internal class DeveloperPlugins(
             },
             tavern = tavernEnabled, frontend = frontend, mvu = "luminaweave.mvu" in enabled,
             separateMvu = native.storage("luminaweave.mvu").get("separate:${chat.preset.id}") == "true",
+            renderers = chatPlugins.filter { it.renderNodes.isNotEmpty() && active(it, chat) },
             markdown = block, uiLevel = level, agentOverride = agentOverride(chat),
             compactBlocks = chatPlugins.mapNotNull { plugin ->
                 plugin.compactBlock?.takeIf { active(plugin, chat) }?.let { plugin.id to it }
@@ -148,6 +164,8 @@ internal class DeveloperPlugins(
         installed.clear()
         installed.addAll(saved.plugins.filterNot { it.tavernPages })
         overrides.putAll(saved.pluginOverrides)
+        cardPermissions.clear()
+        cardPermissions.putAll(saved.cardPermissions)
         choices.putAll(saved.views)
         for (plugin in installed) restart(plugin)
         chats.firstOrNull()?.let(::open)
@@ -210,6 +228,7 @@ internal class DeveloperPlugins(
 
     /** 安装时仅用示例数据试运行，更新沿用已保存的开关。 */
     suspend fun install(candidate: PluginPackage) {
+        if (candidate.renderNodes.isNotEmpty()) candidate.validateRenderNodes()
         if (candidate.tavernPages) {
             val sample = "出发。<div>船票</div>抵达。"
             val pages = candidate.tavernPages(sample, "试运行")
@@ -223,7 +242,7 @@ internal class DeveloperPlugins(
         if (candidate.supportsChats) {
             val sample = MessageEdited(1, 1, 1, false)
             if (candidate.allows(ReplyEvents)) candidate.replyImages(1, "角色抵达东岸码头。", 1, emptyList(), emptyList())
-            if ((!candidate.scanAfterRegex && !candidate.allows(ReplyEvents) && candidate.views.isEmpty() && candidate.requests.isEmpty()) ||
+            if ((!candidate.scanAfterRegex && !candidate.allows(ReplyEvents) && candidate.views.isEmpty() && candidate.requests.isEmpty() && candidate.renderNodes.isEmpty()) ||
                 EditEvents in candidate.declarations) {
                 candidate.timelineTitle(sample, "角色抵达东岸码头。", false, preview = true)
             }

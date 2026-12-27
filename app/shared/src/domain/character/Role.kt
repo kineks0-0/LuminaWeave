@@ -2,7 +2,9 @@ package io.github.kineks0_0.luminaweave.domain.character
 
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.plugin.readTavernHelper
+import io.github.kineks0_0.luminaweave.domain.plugin.withTavernTrees
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
+import kotlinx.serialization.json.*
 import kotlinx.coroutines.delay
 
 private val nameToken = Regex("""\{\{(char|user)\}\}""", RegexOption.IGNORE_CASE)
@@ -61,6 +63,14 @@ internal class Role(
     val locationPath by lazy { locationPath(originalJson) }
     val tavernHelper by lazy { readTavernHelper(this.originalJson) }
     val tavernScripts get() = tavernHelper.scripts
+
+    fun withScriptTrees(trees: JsonArray): Role {
+        val root = Json.parseToJsonElement(requireNotNull(originalJson).removePrefix("\uFEFF")).jsonObject
+        val data = root["data"] as? JsonObject
+        val next = if (data == null) root.withTavernTrees(trees)
+            else JsonObject(root + ("data" to data.withTavernTrees(trees)))
+        return copy(originalJson = next.toString())
+    }
 
     fun greeting(index: Int, persona: String?): String =
         expandNames(openings[index], title, persona)

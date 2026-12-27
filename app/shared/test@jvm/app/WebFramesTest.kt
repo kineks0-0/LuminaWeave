@@ -183,12 +183,47 @@ class WebFramesTest {
             assertNull(sizes.reply(chat.id, branch + 1, message, text, layout).height(0, 320))
             assertNull(sizes.reply(chat.id, branch, message, text + "!", layout).height(0, 320))
             assertNull(sizes.reply(chat.id, branch, message, text, layout.copy(fontScale = 2f)).height(0, 320))
+            val scripted = layout.copy(scriptPanel = "active")
+            assertNotEquals(layout.profile, scripted.profile)
+            assertNull(sizes.reply(chat.id, branch, message, text, scripted).height(0, 320))
             assertTrue(state.renderStore!!.clear())
         }
         reopen(path) { state ->
             val chat = state.chats.single { it.id == frame.chat }
             state.open(chat)
             assertNull(chat.messages.last().cachedHeight)
+        }
+    }
+
+    @Test
+    fun scriptPanelRestoresOnlyTheMatchingPageAndScript() = withDatabase { path ->
+        val layout = TavernPageSizes.Layout(readTavernFrontend(), 64..460, 1f, 1f, scriptPanel = "script-a")
+        val updated = "<details open>新内容</details>" to "details { color: green }"
+        reopen(path) { state ->
+            val chat = state.chats.single { it.id == frame.chat }
+            state.open(chat)
+            val reply = state.tavern.pageSizes.reply(chat.id, chat.active.id, chat.messages.last(), html, layout)
+            reply.savePanel(0, updated)
+            reply.savePanel(1, "另一页" to "")
+        }
+        reopen(path) { state ->
+            val chat = state.chats.single { it.id == frame.chat }
+            state.open(chat)
+            val message = chat.messages.last()
+            fun reply(branch: Int = chat.active.id, text: String = html, script: String? = layout.scriptPanel) =
+                state.tavern.pageSizes.reply(chat.id, branch, message, text, layout.copy(scriptPanel = script))
+            assertEquals(updated, reply().panel(0))
+            assertEquals("另一页" to "", reply().panel(1))
+            assertNull(reply().panel(2))
+            assertNull(reply(branch = chat.active.id + 1).panel(0))
+            assertNull(reply(text = html + "变化").panel(0))
+            assertNull(reply(script = "script-b").panel(0))
+            assertNull(reply(script = null).panel(0))
+            reply().savePanel(0, null)
+            assertNull(reply().panel(0))
+            assertEquals("另一页" to "", reply().panel(1))
+            assertTrue(state.renderStore!!.clear())
+            assertNull(reply().panel(1))
         }
     }
 

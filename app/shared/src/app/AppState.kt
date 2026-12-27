@@ -18,6 +18,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.executeRequest
 import io.github.kineks0_0.luminaweave.app.plugins.extractMemory
 import io.github.kineks0_0.luminaweave.app.plugins.restoreMemory
 import io.github.kineks0_0.luminaweave.data.local.*
+import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
 import io.github.kineks0_0.luminaweave.data.remote.OpenAIChatClient
 import io.github.kineks0_0.luminaweave.data.remote.ModelCatalog
@@ -130,6 +131,7 @@ internal class AppState(
     // 打开会话会将它移到首位，与数据库按最近访问时间恢复的顺序一致。
     val chats = mutableStateListOf<Conversation>()
     val renderStore = store?.let { RenderStore(it.writer) }
+    val renderCache = RenderCache(renderStore)
     val events = MessageEvents()
     val plugins = DeveloperPlugins(store, events, chats, viewModelScope)
     val art = Artwork(store)
@@ -789,6 +791,7 @@ internal class AppState(
             // 保留未变更的关联顺序，世界书用首个关联角色的头像作为默认封面。
             val changedBooks = draft.bookIds.takeUnless { it == linkedBooks(role) }
             if (store?.saveCharacter(draft.copy(role = role), drafts, changedBooks) == false) return false
+            draft.allowCardScripts?.let { plugins.applyCardPermission(role.id, it) }
             library.drafts[role.id] = drafts
             draft.artReferences?.let { art.setRefs(role.id, it) }
             library.saveRole(role, changedBooks, draft.book)
@@ -805,6 +808,16 @@ internal class AppState(
         } finally {
             saving = false
         }
+    }
+
+    suspend fun saveScriptTrees(role: Role, trees: kotlinx.serialization.json.JsonArray): Boolean {
+        if (role.tavernHelper.trees == trees) return true
+        val updated = role.withScriptTrees(trees)
+        if (updated == role) return true
+        if (store?.saveCharacter(CharacterDraft(updated), library.drafts(role.id), null) == false) return false
+        library.saveRole(updated)
+        syncRole(updated)
+        return true
     }
 
     private fun syncRole(role: Role) {

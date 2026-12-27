@@ -57,6 +57,7 @@ internal class ChatStore private constructor(internal val writer: StorageWriter)
         val pageHeight: IntRange, val webPreferences: WebPreferences, val webFrames: Map<WebFrameKey, WebFrameSize>,
         val plugins: List<PluginPackage>,
         val pluginOverrides: Map<Pair<String, Int>, Boolean>,
+        val cardPermissions: Map<String, Boolean> = emptyMap(),
         val views: Map<Int, ViewChoice>, val tavernScopes: Map<String, JsonObject>,
         val nativeSettings: List<NativeRow>, val operations: List<MemoryRow>,
         val updates: UpdatePreferences
@@ -110,6 +111,8 @@ internal suspend fun ChatDatabase.restore(
         webFrames = frames,
         plugins = plugins.installed,
         pluginOverrides = plugins.overrides,
+        cardPermissions = prefs.filterKeys { it.startsWith(CardPermission) }
+            .mapKeys { it.key.removePrefix(CardPermission) }.mapValues { it.value == 1 },
         views = plugins.views,
         tavernScopes = plugins.scopes,
         nativeSettings = nativeData().settings(), operations = nativeData().operations(),

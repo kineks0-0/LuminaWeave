@@ -38,12 +38,12 @@ class TavernGenerationTest {
             })
         """
         val card = readCharacterCard("""{"name":"Guide","description":"Answer briefly.","first_mes":"Hello",
-            "extensions":{"tavern_helper":{"scripts":[{"id":"guide","content":${JsonPrimitive(script)}}]}}}
+            "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"guide","content":${JsonPrimitive(script)}}]}}}
         """.encodeToByteArray())
         withContext(Dispatchers.Main.immediate) {
             reopen(path) { state ->
                 state.plugins.enableTavern(true)
-                assertTrue(state.saveCharacter(card, true))
+                assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
                 state.panel = null
                 val port = System.getenv("TAVERN_LOCAL_PORT")?.toInt() ?: 8080
                 val model = ChatModel("local", "local", System.getenv("TAVERN_LOCAL_MODEL"), 4096, 64)
@@ -136,15 +136,19 @@ class TavernGenerationTest {
                 } catch (e) { insertOrAssignVariables({failure:e.message}) }
             })
             eventOnButton('停止', () => stopGenerationById('船'))
+            eventOn('auto_route', async () => {
+                const answer = await generateRaw({user_input:'自动选项'})
+                insertOrAssignVariables({auto:answer})
+            })
         """
         val card = readCharacterCard("""{"name":"向导","description":"领航员","first_mes":"码头",
-            "extensions":{"tavern_helper":{"scripts":[{"id":"port","content":${JsonPrimitive(script)}}]}}}
+            "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"port","content":${JsonPrimitive(script)}}]}}}
         """.encodeToByteArray())
         val client = Model()
         withContext(Dispatchers.Main.immediate) {
             reopen(path, client) { state ->
                 state.plugins.enableTavern(true)
-                assertTrue(state.saveCharacter(card, true))
+                assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
                 state.panel = null
                 val model = ChatModel("test", "service", "test-model", 4096, 512)
                 state.configureModel(model.item(""), ChatService(model.serviceId, "测试", "http://localhost", ""), model)
@@ -240,6 +244,15 @@ class TavernGenerationTest {
     }
 
     @Test
+    fun authorizedEventCanGenerateWithoutClicking() = scenario { model ->
+        current.active.tavernEvent("auto_route")
+        assertEquals("自动选项", model.started.await().last().text)
+        model.release.complete(Unit)
+        while (current.storyVariables["auto"] == null) delay(10)
+        assertEquals("白礁灯塔", current.storyVariables["auto"])
+    }
+
+    @Test
     fun secondClickCanCancelSuspendedButton() = scenario { model ->
         tavern.click(tavern.session!!, "port", "出航")
         model.started.await()
@@ -247,6 +260,17 @@ class TavernGenerationTest {
         model.ended.await()
         assertEquals("生成已停止", current.storyVariables["failure"])
         assertNull(current.storyVariables["route"])
+    }
+
+    @Test
+    fun revokingCardPermissionCancelsAutomaticRequest() = scenario { model ->
+        current.active.tavernEvent("auto_route")
+        model.started.await()
+        plugins.allowCardScripts(current.role.id, false)
+        tavern.refresh()
+        model.ended.await()
+        assertTrue(tavern.session!!.scripts.isEmpty())
+        assertNull(current.storyVariables["auto"])
     }
 
     @Test

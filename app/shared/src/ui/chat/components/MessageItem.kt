@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.round
 import androidx.compose.foundation.text.selection.SelectionContainer
 import io.github.kineks0_0.luminaweave.app.plugins.ImageTags
 import io.github.kineks0_0.luminaweave.ui.art.ArtSheet
-import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
@@ -44,7 +43,6 @@ import io.github.kineks0_0.luminaweave.ui.plugins.PageKey
 import io.github.kineks0_0.luminaweave.ui.plugins.pageSize
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
 import io.github.kineks0_0.luminaweave.ui.theme.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlin.time.TimeMark
 
@@ -156,32 +154,34 @@ internal fun ColumnScope.MessageItem(
         } else Modifier.replyBubble()
         if (replyContent != null) replyContent() else {
             val entry = display.entry(message, depth, streaming)
-            val raw = entry.text.value
-            val text = if (hideTags && '<' in raw) {
+            val raw = entry.visibleText
+            val input = if (hideTags && '<' in raw) {
                 remember(raw) { ImageTags.replace(raw, "").trimEnd() }
             } else raw
-            val frontend = if (supportsWebPanels && !message.fromUser && !streaming && !message.interrupted &&
-                '<' in text) chat.tavernFrontend else null
+            val frontend = if (supportsWebPanels && !message.fromUser && !streaming && !message.interrupted)
+                chat.tavernFrontend else null
             val source = "酒馆 · 会话 ${chat.id} · 消息 ${message.id}"
-            val pages = if (frontend == null) emptyList() else {
-                var result by remember(entry, frontend, text) { mutableStateOf(entry.cached(frontend, text)) }
-                if (result == null) DisposableEffect(display, message.id) {
+            val custom = !streaming && !message.interrupted && chat.renderers.isNotEmpty()
+            val pipeline = if (custom) display.pipeline.value else null
+            var prepared by remember(entry, input, frontend, pipeline) {
+                val initial = when {
+                    custom -> null
+                    frontend == null || '<' !in input -> MessageDisplay.Prepared(input, emptyList())
+                    else -> entry.cached(frontend, input)?.let { MessageDisplay.Prepared(input, it) }
+                }
+                mutableStateOf(initial)
+            }
+            if (prepared == null) {
+                DisposableEffect(display, message.id) {
                     display.pending.add(message.id)
                     onDispose { display.pending.remove(message.id) }
                 }
-                LaunchedEffect(entry, frontend, text) {
-                    if (result != null) return@LaunchedEffect
-                    result = try {
-                        entry.pages(frontend, text, source)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        PluginLog.write(source, "网页识别失败：${e.message}", "ERROR")
-                        emptyList()
-                    }
-                }
-                result
             }
+            if (custom || prepared == null) LaunchedEffect(entry, input, frontend, pipeline) {
+                prepared = entry.prepare(input, frontend, source)
+            }
+            val text = prepared?.text ?: input
+            val pages = prepared?.pages
             val markdown = !streaming && pages != null && pages.isEmpty() &&
                 remember(display.cache, text) { display.cache.isMarkdown(text) }
             // 最终正文就绪前保留同一条流式回复，避免长消息瞬间收缩到占位高度。
@@ -199,14 +199,14 @@ internal fun ColumnScope.MessageItem(
             if (streaming) return@Box
             if (finishing && !retain) SideEffect { finishing = false }
             val style = LocalTextStyle.current.merge(messageStyle)
-            val height = if (markdown || frontend != null && pages.isNullOrEmpty()) {
+            val height = if (markdown || frontend != null && '<' in text && pages.isNullOrEmpty()) {
                 rememberMessageHeight(display.cache, chat.id, message, text, style)
             } else null
             if (pages == null || pages.isNotEmpty()) {
                 val web = LocalTavernWeb.current
                 val id = if (web.height != null && web.session != null && frontend != null) {
                     val density = LocalDensity.current
-                    val layout = TavernPageSizes.Layout(frontend, web.height, density.density, density.fontScale, web.dependencies, web.restrictNetwork, web.session.active(), ChatStyles.webLayout())
+                    val layout = TavernPageSizes.Layout(frontend, web.height, density.density, density.fontScale, web.dependencies, web.restrictNetwork, web.session.active(), ChatStyles.webLayout(), web.session.panelProfile)
                     PageKey(web.session.pageSizes.reply(chat.id, web.session.branch.id, message, text, layout,
                         recognized = pages != null), preview = web.preview.enabled)
                 } else null

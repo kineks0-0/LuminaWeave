@@ -219,11 +219,11 @@ class TavernMvuTest {
     @Test
     fun scopedVariablesSurviveRestartAndFollowTheSelectedCharacter() = withDatabase { path ->
         val card = readCharacterCard("""{"name":"航海","description":"记录","first_mes":"登船",
-            "extensions":{"tavern_helper":{"scripts":[{"id":"voyage","content":"for (const type of ['character','global','script','preset']) if (!getVariables({type}).n) replaceVariables({n:1},{type})"}]}}}
+            "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"voyage","content":"for (const type of ['character','global','script','preset']) if (!getVariables({type}).n) replaceVariables({n:1},{type})"}]}}}
         """.encodeToByteArray())
         reopen(path) { state ->
             state.plugins.enableTavern(true)
-            assertTrue(state.saveCharacter(card, true))
+            assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
             state.tavern.refresh()
             state.tavern.refresh()
             val names = setOf("script:voyage", "global", "character", "preset")

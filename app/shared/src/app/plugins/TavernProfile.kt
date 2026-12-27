@@ -6,7 +6,7 @@ import io.github.kineks0_0.luminaweave.domain.regex.scriptsJson
 import io.github.kineks0_0.luminaweave.domain.prompt.BlockType
 import kotlinx.serialization.json.*
 
-// 只向当前会话提供已选角色、身份和启用的脚本，不传递整份原始卡片。
+// 当前角色的脚本目录包含停用项，运行列表仅包含实际启动的脚本。
 internal fun Conversation.tavernProfile(persona: String?, scripts: List<TavernScript>) = buildJsonObject {
     put("description", role.bio)
     put("personality", role.personality)
@@ -30,14 +30,7 @@ internal fun Conversation.tavernProfile(persona: String?, scripts: List<TavernSc
             it.copy(enabled = (scriptOverrides[group.key(it)] ?: it.enabled) && it.error == null)
         }.scriptsJson())
     }
-    putJsonArray("scripts") {
-        for (script in scripts) addJsonObject {
-            put("id", script.id)
-            put("name", script.name)
-            put("content", script.code)
-            put("info", script.info)
-        }
-    }
+    if (scripts.isNotEmpty()) put("scriptTrees", role.tavernHelper.trees)
 }
 
 internal fun Conversation.tavernPresetData() = buildJsonObject {

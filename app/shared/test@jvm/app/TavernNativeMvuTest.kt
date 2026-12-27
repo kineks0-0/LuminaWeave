@@ -27,10 +27,10 @@ class TavernNativeMvuTest {
     fun openingOverridesOnlyThePrimaryBookAndKeepsGlobalVariables() = withDatabase { path ->
         val card = readCharacterCard("""{"name":"向导","description":"路线","first_mes":"<initvar>power: 20</initvar><think><initvar>power: 99</initvar></think>",
             "character_book":{"name":"路线","entries":[{"comment":"[initvar]","enabled":false,"content":"power: 10\nother: 1"}]},
-            "extensions":{"tavern_helper":{"scripts":[{"id":"log","content":"void 0"}]}}}""".encodeToByteArray())
+            "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"log","content":"void 0"}]}}}""".encodeToByteArray())
         withContext(Dispatchers.Main.immediate) {
             reopen(path) { state ->
-                assertTrue(state.saveCharacter(card, true))
+                assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
                 val book = WorldBook("global", "全局", listOf(
                     WorldEntry("[InitVar]", "power: 5\nbag: [a,b]", enabled = false),
                     WorldEntry("[InitVar]", "bag: [c]", enabled = false)
@@ -95,10 +95,10 @@ class TavernNativeMvuTest {
         val body = "<UpdateVariable>_.add('power', 1);</UpdateVariable>"
         val card = readCharacterCard("""{"name":"港口","description":"航海","first_mes":"出发$body",
             "character_book":{"name":"海图","entries":[{"comment":"[initvar]","enabled":false,"content":"power: 5"}]},
-            "extensions":{"tavern_helper":{"scripts":[{"id":"custom","content":${JsonPrimitive(script)}}]}}}""".encodeToByteArray())
+            "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"custom","content":${JsonPrimitive(script)}}]}}}""".encodeToByteArray())
         withContext(Dispatchers.Main.immediate) {
             reopen(path) { state ->
-                assertTrue(state.saveCharacter(card, true))
+                assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
                 state.enableMvu()
                 state.assertPower(6)
                 state.plugins.enableTavern(true)

@@ -16,6 +16,14 @@ declare namespace Lumina {
     entry: string
     scope?: "application" | "session" | "both"
     declarations?: { name: Permission; purpose: string }[]
+    renderNodes?: {
+      id: string
+      stage: "afterRegex" | "afterParse"
+      priority?: number
+      version?: string
+      cache?: "memory" | "persistent" | "none"
+      update?: "once" | "incremental"
+    }[]
     sessionEvents?: Reason[]
     views?: Partial<Record<Slot, string>>
     prompt?: {
@@ -135,7 +143,19 @@ declare namespace Lumina {
     | { source: "decision" | "llm"; answers: Record<string, boolean | string | number>; probabilities: Record<string, number> }
     | { error: string }
   )
+  interface RenderContext {
+    chatId: number
+    branchId: number
+    messageId: number
+    revision: number
+    fromUser: boolean
+    pageIndex: number | null
+  }
   interface Host {
+    registerRenderNode(node: {
+      id: string
+      render(input: string, context: RenderContext): Awaitable<string | null>
+    }): void
     /** 在 onReplyCompleted 中提交，立即返回任务 ID。 */
     decide(task: DecisionTask): string
     onDecisionResult(fn: (result: DecisionResult) => Awaitable<void | { title: string }>): void

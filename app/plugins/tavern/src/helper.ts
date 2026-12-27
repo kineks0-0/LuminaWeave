@@ -30,6 +30,7 @@ export function createTavernHelper(rt: ReturnType<typeof createTavernRuntime>, v
     const getScriptButtons = (id = scriptId()) => clone(buttons[id] || [])
     function replaceScriptButtons(list: Button[], id = scriptId()) {
         buttons[id] = list.map(({name, visible}) => ({name, visible: visible !== false}))
+        if (rt.state.hiddenButtons?.includes(id)) return
         if (typeof document !== 'undefined') {
             let bar = document.getElementById('script-buttons-' + id)
             if (!bar) {
@@ -44,7 +45,8 @@ export function createTavernHelper(rt: ReturnType<typeof createTavernRuntime>, v
                 button.onclick = () => rt.eventEmit(buttonEvent(id, name))
                 bar.appendChild(button)
             }
-        } else {
+        }
+        if (rt.messageId == null || typeof document === 'undefined') {
             const batch = action()
             if (!batch.buttons) batch.buttons = {}
             batch.buttons[id] = buttons[id]
@@ -104,5 +106,5 @@ export function createTavernHelper(rt: ReturnType<typeof createTavernRuntime>, v
         }
     }
 
-    return {api, extend, worldInfo: books.worldInfo, variable, variants, buttons, fill, macros, createRows, readRows, getVariables, replaceVariables, substitudeMacros, expandMacros, scriptApi}
+    return {api, extend, worldInfo: books.worldInfo, saveWorldInfo: books.saveWorldInfo, variable, variants, buttons, fill, macros, createRows, readRows, getVariables, replaceVariables, substitudeMacros, expandMacros, scriptApi}
 }

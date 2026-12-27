@@ -29,12 +29,12 @@ class TavernContextTest {
         """
         val card = readCharacterCard("""{"name":"向导","description":"领航员","first_mes":"码头","creator":"海港",
             "character_book":{"name":"航线","entries":[{"comment":"浅滩","content":"暗礁"}]},
-            "extensions":{"tavern_helper":{"scripts":[{"id":"port","info":"港务","content":${JsonPrimitive(code)}}]}}}
+            "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"port","info":"港务","content":${JsonPrimitive(code)}}]}}}
         """.encodeToByteArray())
         withContext(Dispatchers.Main.immediate) {
             reopen(path) { state ->
                 state.plugins.enableTavern(true)
-                assertTrue(state.saveCharacter(card, true))
+                assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
                 state.panel = null
                 state.tavern.refresh()
                 val chat = state.current
@@ -73,12 +73,12 @@ class TavernContextTest {
             })
         """
         val card = readCharacterCard("""{"name":"向导","first_mes":"出发<状态>仅展示</状态>",
-            "extensions":{"tavern_helper":{"scripts":[{"id":"history","content":${JsonPrimitive(code)}}]}}}
+            "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"history","content":${JsonPrimitive(code)}}]}}}
         """.encodeToByteArray())
         withContext(Dispatchers.Main.immediate) {
             reopen(path) { state ->
                 state.plugins.enableTavern(true)
-                assertTrue(state.saveCharacter(card, true))
+                assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
                 state.library.globalScripts = listOf(io.github.kineks0_0.luminaweave.domain.regex.RegexScript(
                     find = "<状态>.*?</状态>", promptOnly = true))
                 state.panel = null

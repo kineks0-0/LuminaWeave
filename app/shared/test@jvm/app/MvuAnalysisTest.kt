@@ -37,14 +37,14 @@ class MvuAnalysisTest {
 
     private suspend fun AppState.setup(script: String = "") {
         val card = readCharacterCard("""{"name":"向导","description":"金币 {{get_message_variable::stat_data.gold}}",
-            "extensions":{"tavern_helper":{"scripts":[{"id":"crew","content":${JsonPrimitive(script)}}]}},
+            "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"crew","content":${JsonPrimitive(script)}}]}},
             "first_mes":"到达码头。","character_book":{"name":"航线","entries":[
             {"comment":"[initvar]","enabled":false,"content":"gold: 20"},
             {"comment":"[mvu_plot]","enabled":true,"constant":true,"content":"剧情专用"},
             {"comment":"[mvu_update]","enabled":true,"constant":true,"content":"更新专用"}
             ]}}""".encodeToByteArray())
         plugins.enableTavern(true)
-        assertTrue(saveCharacter(card, true))
+        assertTrue(saveCharacter(card.copy(allowCardScripts = true), true))
         current.rename("航程")
         panel = null
         mvu.storage.put("separate:${current.preset.id}", "true")

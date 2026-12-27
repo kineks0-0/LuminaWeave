@@ -104,6 +104,7 @@ internal class Conversation(
     val tree by derivedStateOf { BranchTree(branches, active) }
     val preset get() = library.preset(id)
     private val chatFeatures by derivedStateOf { features(this) }
+    val renderers get() = chatFeatures.renderers
     val markdownPlugin get() = chatFeatures.markdown
     val compactBlocks get() = chatFeatures.compactBlocks
     private val blockInstruction by derivedStateOf {

@@ -10,12 +10,29 @@ interface NativePlugin {
     val name: String
     val required: Set<String> get() = emptySet()
     val optional: Set<String> get() = emptySet()
+    val renderNodes: List<RenderNode> get() = emptyList()
     val canGenerateSummaries: Boolean get() = false
     val canReadMemory: Boolean get() = false
 
     @Composable fun Settings(storage: PluginStorage) {}
     @Composable fun Panel(session: PluginSession) {}
 }
+
+enum class RenderPoint { AfterRegex, AfterParse }
+enum class RenderCachePolicy { None, Memory, Persistent }
+
+data class RenderContext(
+    val chatId: Int, val branchId: Int, val messageId: Int, val revision: Int,
+    val fromUser: Boolean, val pageIndex: Int? = null
+)
+
+/** 仅转换显示副本。返回 null 保留上游结果，pageIndex 非空表示已识别的网页。 */
+class RenderNode(
+    val id: String, val stage: RenderPoint, val priority: Int = 0,
+    val cache: RenderCachePolicy = RenderCachePolicy.Memory, val version: String = "1",
+    val incremental: Boolean = false,
+    val render: suspend (input: String, context: RenderContext) -> String?
+)
 
 interface PluginCache {
     suspend fun read(id: String, input: String, messageId: Int? = null): String?

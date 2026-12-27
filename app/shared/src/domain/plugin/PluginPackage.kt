@@ -4,6 +4,10 @@ import io.github.kineks0_0.luminaweave.domain.prompt.LocalPrompt
 import io.github.kineks0_0.luminaweave.plugins.IllustrationPlugin
 import io.github.kineks0_0.luminaweave.sdk.MarkdownBlockPlugin
 import io.github.kineks0_0.luminaweave.sdk.NativePlugin
+import io.github.kineks0_0.luminaweave.sdk.RenderPoint
+import io.github.kineks0_0.luminaweave.sdk.RenderNode
+import io.github.kineks0_0.luminaweave.sdk.RenderCachePolicy
+import io.github.kineks0_0.luminaweave.app.plugins.renderNode
 import kotlinx.serialization.json.*
 
 internal const val ReadRoles = "role.list"
@@ -48,7 +52,7 @@ internal data class ChatFeatures(
     val scanAfterRegex: Boolean = false, val tavern: Boolean = false, val frontend: PluginPackage? = null, val mvu: Boolean = false,
     val separateMvu: Boolean = false, val markdown: MarkdownBlockPlugin? = null,
     val uiLevel: OpenUILevel = OpenUILevel.Off, val uiModel: String? = null, val agentOverride: Boolean? = null,
-    val compactBlocks: Map<String, String> = emptyMap()
+    val compactBlocks: Map<String, String> = emptyMap(), val renderers: List<PluginPackage> = emptyList()
 )
 
 internal data class PluginPackage(
@@ -75,6 +79,30 @@ internal data class PluginPackage(
         require(name.jsonPrimitive.isString && name.jsonPrimitive.content.isNotBlank())
         slot to name.jsonPrimitive.content
     }.toMap()
+    val renderNodes = native?.renderNodes ?: info["renderNodes"]?.jsonArray.orEmpty().map { declaration ->
+        val node = declaration.jsonObject
+        val key = node.field("id")
+        val point = when (node.field("stage")) {
+            "afterRegex" -> RenderPoint.AfterRegex
+            "afterParse" -> RenderPoint.AfterParse
+            else -> error("未知的消息渲染阶段")
+        }
+        val policy = when (node["cache"]?.jsonPrimitive?.content) {
+            null, "memory" -> RenderCachePolicy.Memory
+            "persistent" -> RenderCachePolicy.Persistent
+            "none" -> RenderCachePolicy.None
+            else -> error("未知的渲染缓存策略")
+        }
+        val update = node["update"]?.jsonPrimitive?.content ?: "once"
+        require(update == "once" || update == "incremental") { "未知的渲染更新方式" }
+        RenderNode(key, point, node["priority"]?.jsonPrimitive?.int ?: 0, policy,
+            node["version"]?.jsonPrimitive?.content ?: version, update == "incremental") { input, context ->
+            renderNode(key, input, context)
+        }
+    }
+    val browserNode = if (tavernPages) renderNodes.singleOrNull { it.incremental } else null
+    val watch = if (browserNode == null) emptyList() else info.getValue("renderNodes").jsonArray.single()
+        .jsonObject["watch"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
     val owner get() = "plugin:$id"
     val scope = info["scope"]?.jsonPrimitive?.content ?: "session"
     val supportsChats get() = scope != "application"
@@ -108,9 +136,16 @@ internal data class PluginPackage(
     fun allows(permission: String) = permission in PluginPermissions && permission in declarations
 
     init {
+        if (renderNodes.isNotEmpty()) {
+            require(supportsChats && allows(ReadMessage)) { "消息渲染节点需要会话范围及读取消息正文权限。" }
+            require(renderNodes.distinctBy { it.id }.size == renderNodes.size &&
+                renderNodes.all { it.id.matches(Regex("[a-zA-Z0-9_.-]+")) }) { "渲染节点标识无效或重复。" }
+            require(renderNodes.all { !it.incremental || it.stage == RenderPoint.AfterParse }) { "仅解析后的节点支持增量更新。" }
+        }
         require(GenerateSummaries !in declarations || (supportsChats && ReadMessage in declarations)) { "生成摘要需声明读取消息正文的能力。" }
         require(tavernPages || TavernSend !in declarations) { "发送酒馆消息仅限酒馆适配包。" }
         if (tavernPages) {
+            require(renderNodes.isEmpty() || renderNodes.size == 1 && browserNode != null) { "网页适配包只支持一个增量节点。" }
             require(tavernApi <= TavernCompatibility.hostApi) { "请先升级应用再安装此酒馆适配包。" }
             require(info["tavernPages"] == JsonPrimitive(true) && name == TavernCompatibility.name &&
                 scope == "session" && views.isEmpty() &&

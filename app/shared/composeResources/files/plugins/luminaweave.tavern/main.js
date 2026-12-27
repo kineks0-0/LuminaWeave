@@ -1,5 +1,335 @@
 "use strict";
 (() => {
+  // src/pages.ts
+  function extractTavernPages(text, helper) {
+    const found = [];
+    const fence = /(?:^[ \t]*)?(?:\\?`){3}([^\s`<]*)(?:[ \t]+|\r?\n|(?=<|\\<))([\s\S]*?)(?:\\?`){3}[ \t]*$/gm;
+    const block = /(?:<!doctype\s+html[^>]*>\s*)?<(\/?)(html|head|body|style|div|section|main|article|details|table|form|button|canvas|script)\b[^>]*>/gi;
+    const scriptEnd = /<\/script\s*>/gi;
+    const styleEnd = /<\/style\s*>/gi;
+    function add(start, end, html) {
+      html = html.replace(/\\?(<(script|style)\b[^>]*>[\s\S]*?)\\?(<\/\2\s*>)|\\(<(?=\/?[a-z]|!doctype\b|!--))/gi, "$1$3$4");
+      found.push({ start, end, html, helper });
+    }
+    function raw(from2, until) {
+      const part = text.slice(from2, until);
+      if (/(?:\\?`){3}/.test(part)) return;
+      let start = 0, end = 0, depth = 0, root;
+      function emit() {
+        if (end > start) add(from2 + start, from2 + end, part.slice(start, end));
+      }
+      block.lastIndex = 0;
+      let tag;
+      while (tag = block.exec(part)) {
+        const name = tag[2].toLowerCase();
+        if (!depth) {
+          if (tag[1]) continue;
+          if (!end || part.slice(end, tag.index).trim()) {
+            emit();
+            start = tag.index;
+          }
+          root = name;
+        }
+        if (!tag[1] && (name === "script" || name === "style")) {
+          const close = name === "script" ? scriptEnd : styleEnd;
+          close.lastIndex = block.lastIndex;
+          if (!close.exec(part)) break;
+          block.lastIndex = close.lastIndex;
+          if (!depth) end = block.lastIndex;
+          continue;
+        }
+        if (name !== root) continue;
+        depth += tag[1] ? -1 : 1;
+        if (!depth) end = block.lastIndex;
+      }
+      emit();
+    }
+    let from = 0, match;
+    while (match = fence.exec(text)) {
+      raw(from, match.index);
+      from = fence.lastIndex;
+      const language = match[1].toLowerCase();
+      const html = match[2].trim();
+      block.lastIndex = 0;
+      if (language === "html" ? /<[^>]+>/.test(html) : !language && block.test(html)) {
+        add(match.index, from, html);
+      }
+    }
+    raw(from, text.length);
+    return found;
+  }
+
+  // src/display.ts
+  function renderPanel(before, context) {
+    const { original, after } = context;
+    if (!original || after == null) return null;
+    if (!original.length) return after;
+    const pages = extractTavernPages(after, "");
+    if (pages.length !== original.length) return after;
+    let a = 0, b = 0;
+    for (const [i, page] of pages.entries()) {
+      if (before.slice(a, original[i].start) !== after.slice(b, page.start)) return after;
+      a = original[i].end;
+      b = page.end;
+    }
+    return before.slice(a) === after.slice(b) ? pages.map((page) => page.html) : after;
+  }
+  function createDisplay(rt, helper, profiles, node) {
+    function formattedHtml(text) {
+      const escape = (part) => part.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replace(/\r?\n/g, "<br>");
+      let html = "", offset = 0;
+      for (const page of extractTavernPages(text, "")) {
+        html += escape(text.slice(offset, page.start)) + page.html;
+        offset = page.end;
+      }
+      return html + escape(text.slice(offset));
+    }
+    function formatAsDisplayedMessage(text, { message_id = "last" } = {}) {
+      const rows = rt.state.messages;
+      let index = typeof message_id === "number" ? message_id : rows.length - 1;
+      if (message_id === "last_user" || message_id === "last_char") {
+        while (index >= 0 && !!rows[index].user !== (message_id === "last_user")) index--;
+      }
+      if (!rows[index]) throw RangeError("\u697C\u5C42\u4E0D\u5B58\u5728");
+      const source = rows[index].user ? "user_input" : "ai_output";
+      const formatted = profiles.api.formatAsTavernRegexedString(text, source, "display", { depth: rows.length - index - 1 });
+      return formattedHtml(helper.api.substitudeMacros(formatted));
+    }
+    const chat = () => typeof document === "undefined" || rt.messageId != null ? null : document.getElementById("chat");
+    function retrieveDisplayedMessage(index) {
+      const jquery = window.jQuery;
+      if (!jquery) throw Error("\u8BFB\u53D6\u663E\u793A\u6D88\u606F\u9700\u8981 jQuery");
+      return jquery(chat()?.querySelector('.mes[mesid="' + Number(index) + '"] .mes_text') ?? void 0);
+    }
+    function display(key, value) {
+      const action = rt.action();
+      action.renderNode = node.id;
+      (action.display ?? (action.display = {}))[key] = value;
+    }
+    const rendered = /* @__PURE__ */ new WeakMap();
+    const controls = 'button, [role="button"]';
+    if (rt.messageId == null) {
+      rt.onInternal("__lwDisplayClick", (key, index) => {
+        const item = Array.from(chat()?.children ?? []).find((el) => el.getAttribute("data-key") === key);
+        item?.querySelectorAll(controls)[index]?.click();
+      });
+    } else if (window.document) {
+      document.addEventListener("click", (e) => {
+        const button = e.target?.closest("[data-lw-click]");
+        if (button && e.isTrusted) rt.action().displayClick = Number(button.getAttribute("data-lw-click"));
+      }, true);
+    }
+    function patchDisplay(html, original) {
+      const template = document.createElement("template");
+      template.innerHTML = html;
+      if (original != null) {
+        let clean2 = function(parent, before) {
+          Array.from(parent.children).forEach((el, i) => {
+            const previous = before?.children[i];
+            if (previous?.isEqualNode(el)) return;
+            if (el.namespaceURI !== "http://www.w3.org/1999/xhtml" || !allowed.has(el.tagName)) {
+              el.replaceWith(document.createTextNode(el.textContent ?? ""));
+              return;
+            }
+            for (const name of el.getAttributeNames()) {
+              if (!["class", "title", "open", "disabled", "colspan", "rowspan"].includes(name)) el.removeAttribute(name);
+            }
+            clean2(el, previous?.tagName === el.tagName ? previous : void 0);
+          });
+        };
+        var clean = clean2;
+        const base = document.createElement("template");
+        base.innerHTML = original;
+        const allowed = new Set("DIV SECTION MAIN ARTICLE DETAILS SUMMARY SPAN P BR B I EM STRONG SMALL UL OL LI TABLE THEAD TBODY TR TD TH H1 H2 H3 H4 BUTTON LABEL HR PRE CODE".split(" "));
+        clean2(template.content, base.content);
+      }
+      function patch(parent, next, end = null) {
+        let i = 0;
+        for (const child of Array.from(next.childNodes)) {
+          const old = parent.childNodes[i++];
+          if (!old || old === end) parent.insertBefore(child, end);
+          else if (old.nodeName !== child.nodeName) old.replaceWith(child);
+          else if (old.isEqualNode(child)) continue;
+          else if (child instanceof Element && old instanceof Element) {
+            for (const name of /* @__PURE__ */ new Set([...old.getAttributeNames(), ...child.getAttributeNames()])) {
+              if (name === "open" && old.tagName === "DETAILS") continue;
+              const value = child.getAttribute(name);
+              if (value == null) old.removeAttribute(name);
+              else if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+            }
+            patch(old, child);
+          } else if (old.nodeValue !== child.nodeValue) old.nodeValue = child.nodeValue;
+        }
+        while (parent.childNodes[i] && parent.childNodes[i] !== end) parent.childNodes[i].remove();
+      }
+      patch(document.body, template.content, document.querySelector("body > #send_form[hidden]"));
+    }
+    let watchingStyles = false;
+    function watchStyles() {
+      watchingStyles = true;
+      const head = document.head;
+      const initial = new Set(head.querySelectorAll("style"));
+      let previous = "";
+      new MutationObserver(() => {
+        const css = Array.from(head.querySelectorAll("style")).filter((el) => !initial.has(el)).map((el) => el.textContent).join("\n");
+        if (css === previous) return;
+        previous = css;
+        rt.action().renderNode = node.id;
+        rt.action().displayStyle = css;
+      }).observe(head, { childList: true, characterData: true, subtree: true });
+    }
+    let sheet;
+    function styleDisplay(css) {
+      if (!css) {
+        sheet?.remove();
+        sheet = void 0;
+        return;
+      }
+      if (!sheet) sheet = document.createElement("style");
+      sheet.textContent = css;
+      if (!sheet.isConnected) document.head.appendChild(sheet);
+    }
+    function sync(refresh) {
+      const root = chat();
+      if (!root) return;
+      if (!watchingStyles) watchStyles();
+      if (!root.hasAttribute("data-messages")) return;
+      const rows = rt.state.messages;
+      while (root.children.length > rows.length) root.lastElementChild.remove();
+      rows.forEach((row, i) => {
+        const key = row.key;
+        if (!key) return;
+        const old = root.children[i];
+        const text = row.display ?? row.text;
+        if (old?.getAttribute("data-key") === key) {
+          if (rendered.get(old) === text && refresh !== i) return;
+          display(key, null);
+        }
+        const item = document.createElement("div");
+        rendered.set(item, text);
+        item.hidden = true;
+        item.className = "mes";
+        item.dataset.key = key;
+        item.setAttribute("mesid", String(i));
+        item.setAttribute("is_user", String(!!row.user));
+        item.setAttribute("ch_name", row.name);
+        item.setAttribute("swipeid", String(row.swipe_id ?? 0));
+        const body = document.createElement("div");
+        body.className = "mes_text";
+        const template = document.createElement("template");
+        template.innerHTML = row.display == null ? formatAsDisplayedMessage(row.text, { message_id: i }) : formattedHtml(row.display);
+        const fragment = template.content;
+        const interactive = fragment.querySelector("script,iframe,object,embed,link,meta,base,style,svg,form");
+        if (interactive) body.textContent = row.text;
+        else {
+          for (const el of fragment.querySelectorAll("*")) {
+            for (const attr of el.getAttributeNames()) {
+              if (/^(on|src|href|action|formaction|autofocus)/i.test(attr)) el.removeAttribute(attr);
+            }
+          }
+          body.appendChild(fragment);
+        }
+        item.appendChild(body);
+        if (old) old.replaceWith(item);
+        else root.appendChild(item);
+        let original;
+        let queued = false, previous;
+        function publish() {
+          queued = false;
+          if (item.parentElement !== root) return;
+          const copy = body.cloneNode(true);
+          copy.querySelectorAll(controls).forEach((button, index) => button.setAttribute("data-lw-click", String(index)));
+          const content = Array.from(copy.childNodes, (node2) => node2.nodeName === "BR" ? "\n" : node2 instanceof Element ? node2.outerHTML : node2.textContent ?? "").join("");
+          if (content === previous) return;
+          previous = content;
+          original ?? (original = extractTavernPages(text, ""));
+          display(item.dataset.key, node.render(text, { original, after: content }));
+        }
+        new MutationObserver(() => {
+          if (queued) return;
+          queued = true;
+          requestAnimationFrame(publish);
+        }).observe(body, { childList: true, characterData: true, attributes: true, subtree: true });
+      });
+    }
+    async function refreshOneMessage(index) {
+      const key = rt.state.messages[index]?.key;
+      if (!key || !chat()) return;
+      sync(index);
+      display(key, null);
+    }
+    return { sync, patchDisplay, styleDisplay, api: { formatAsDisplayedMessage, retrieveDisplayedMessage, refreshOneMessage } };
+  }
+
+  // src/audio.ts
+  function createAudio() {
+    function track({ title, url }) {
+      return { title: title || url.split("/").at(-1)?.split(".")[0] || url, url };
+    }
+    function channel(mode) {
+      const settings = { enabled: true, muted: false, volume: 50, mode };
+      const list = [];
+      let src = "";
+      let player;
+      function play(input) {
+        const next = track(input);
+        const existing = list.find((row) => row.url === next.url || row.title === next.title);
+        if (existing) Object.assign(existing, next);
+        else list.push(next);
+        if (typeof Audio === "undefined") throw Error("\u97F3\u9891\u64AD\u653E\u9700\u8981\u7F51\u9875\u73AF\u5883");
+        if (!player) {
+          player = new Audio();
+          player.onended = () => {
+            if (!list.length || settings.mode === "play_one_and_stop") return;
+            const index = list.findIndex((row) => row.url === src);
+            const i = settings.mode === "shuffle" ? Math.floor(Math.random() * list.length) : settings.mode === "repeat_one" ? Math.max(0, index) : (index + 1) % list.length;
+            play(list[i]);
+          };
+        }
+        player.src = src = next.url;
+        configure({});
+        if (settings.enabled) player.play().catch((e) => console.error("lumina:event-error:\u97F3\u9891\u64AD\u653E\u5931\u8D25 \xB7 " + e.name));
+      }
+      function configure(patch) {
+        Object.assign(settings, patch);
+        settings.volume = Math.max(0, Math.min(100, settings.volume));
+        if (player) {
+          player.muted = settings.muted;
+          player.volume = settings.volume / 100;
+          if (!settings.enabled) player.pause();
+        }
+      }
+      function current() {
+        return {
+          src,
+          title: list.find((row) => row.url === src)?.title ?? "",
+          playing: !!player && !player.paused,
+          progress: player && player.duration ? player.currentTime / player.duration : 0
+        };
+      }
+      return { play, pause: () => player?.pause(), list, settings, configure, current };
+    }
+    const channels = { bgm: channel("repeat_all"), ambient: channel("play_one_and_stop") };
+    if (window.document) window.addEventListener("pagehide", () => {
+      for (const c of Object.values(channels)) c.pause();
+    }, { once: true });
+    return {
+      playAudio: (type, input) => channels[type].play(input),
+      pauseAudio: (type) => channels[type].pause(),
+      getAudioList: (type) => channels[type].list.map(track),
+      replaceAudioList(type, rows) {
+        const list = channels[type].list;
+        list.splice(0, list.length, ...rows.map(track));
+      },
+      appendAudioList(type, rows) {
+        channels[type].list.push(...rows.map(track));
+      },
+      getAudioSettings: (type) => ({ ...channels[type].settings }),
+      setAudioSettings: (type, patch) => channels[type].configure(patch),
+      getCurrentAudio: (type) => channels[type].current()
+    };
+  }
+
   // src/helper.ts
   function createTavernHelper(rt, variables, macros, messages, books) {
     const {
@@ -35,6 +365,7 @@
     const getScriptButtons = (id = scriptId()) => clone(buttons[id] || []);
     function replaceScriptButtons(list, id = scriptId()) {
       buttons[id] = list.map(({ name, visible }) => ({ name, visible: visible !== false }));
+      if (rt.state.hiddenButtons?.includes(id)) return;
       if (typeof document !== "undefined") {
         let bar = document.getElementById("script-buttons-" + id);
         if (!bar) {
@@ -49,7 +380,8 @@
           button.onclick = () => rt.eventEmit(buttonEvent(id, name));
           bar.appendChild(button);
         }
-      } else {
+      }
+      if (rt.messageId == null || typeof document === "undefined") {
         const batch = action();
         if (!batch.buttons) batch.buttons = {};
         batch.buttons[id] = buttons[id];
@@ -131,66 +463,7 @@
         getIframeName: () => "TH-script--" + name + "--" + id
       };
     }
-    return { api, extend, worldInfo: books.worldInfo, variable, variants, buttons, fill, macros, createRows, readRows, getVariables, replaceVariables, substitudeMacros, expandMacros, scriptApi };
-  }
-
-  // src/pages.ts
-  function extractTavernPages(text, helper) {
-    const found = [];
-    const fence = /(?:^[ \t]*)?(?:\\?`){3}([^\s`<]*)(?:[ \t]+|\r?\n|(?=<|\\<))([\s\S]*?)(?:\\?`){3}[ \t]*$/gm;
-    const block = /(?:<!doctype\s+html[^>]*>\s*)?<(\/?)(html|head|body|style|div|section|main|article|details|table|form|button|canvas|script)\b[^>]*>/gi;
-    const scriptEnd = /<\/script\s*>/gi;
-    const styleEnd = /<\/style\s*>/gi;
-    function add(start, end, html) {
-      html = html.replace(/\\?(<(script|style)\b[^>]*>[\s\S]*?)\\?(<\/\2\s*>)|\\(<(?=\/?[a-z]|!doctype\b|!--))/gi, "$1$3$4");
-      found.push({ start, end, html, helper });
-    }
-    function raw(from2, until) {
-      const part = text.slice(from2, until);
-      if (/(?:\\?`){3}/.test(part)) return;
-      let start = 0, end = 0, depth = 0, root;
-      function emit() {
-        if (end > start) add(from2 + start, from2 + end, part.slice(start, end));
-      }
-      block.lastIndex = 0;
-      let tag;
-      while (tag = block.exec(part)) {
-        const name = tag[2].toLowerCase();
-        if (!depth) {
-          if (tag[1]) continue;
-          if (!end || part.slice(end, tag.index).trim()) {
-            emit();
-            start = tag.index;
-          }
-          root = name;
-        }
-        if (!tag[1] && (name === "script" || name === "style")) {
-          const close = name === "script" ? scriptEnd : styleEnd;
-          close.lastIndex = block.lastIndex;
-          if (!close.exec(part)) break;
-          block.lastIndex = close.lastIndex;
-          if (!depth) end = block.lastIndex;
-          continue;
-        }
-        if (name !== root) continue;
-        depth += tag[1] ? -1 : 1;
-        if (!depth) end = block.lastIndex;
-      }
-      emit();
-    }
-    let from = 0, match;
-    while (match = fence.exec(text)) {
-      raw(from, match.index);
-      from = fence.lastIndex;
-      const language = match[1].toLowerCase();
-      const html = match[2].trim();
-      block.lastIndex = 0;
-      if (language === "html" ? /<[^>]+>/.test(html) : !language && block.test(html)) {
-        add(match.index, from, html);
-      }
-    }
-    raw(from, text.length);
-    return found;
+    return { api, extend, worldInfo: books.worldInfo, saveWorldInfo: books.saveWorldInfo, variable, variants, buttons, fill, macros, createRows, readRows, getVariables, replaceVariables, substitudeMacros, expandMacros, scriptApi };
   }
 
   // src/replay.ts
@@ -425,8 +698,8 @@
       eventEmit("global_" + name + "_initialized");
     }
     async function waitGlobalInitialized(name) {
-      if (globals[name] !== void 0) return globals[name];
-      return new Promise((resolve) => eventOnce("global_" + name + "_initialized", () => resolve(globals[name])));
+      if (globals[name] === void 0) await new Promise((resolve) => eventOnce("global_" + name + "_initialized", () => resolve()));
+      return globals[name];
     }
     let pending, creating = 0;
     function flush() {
@@ -488,12 +761,18 @@
           observer?.disconnect();
           generation.dispose();
         }
+        if (name === events.CHAT_COMPLETION_SETTINGS_READY) {
+          const request = args[0];
+          const ready2 = { chat: request.messages, dryRun: false };
+          await eventEmit(events.CHAT_COMPLETION_PROMPT_READY, ready2);
+          const data = { prompt: ready2.chat };
+          await eventEmit(events.GENERATE_AFTER_DATA, data, false);
+          request.messages = data.prompt;
+        }
         await bus.receive(name, ...args);
       }
       if (window.document) window.addEventListener("pagehide", () => receive("pagehide"), { once: true });
-      window.addEventListener("DOMContentLoaded", async () => {
-        if (ready || disposed) return;
-        ready = true;
+      function mountInput() {
         if (typeof document !== "undefined" && !document.querySelector("#send_form, #send_textarea, #send_but")) {
           const form = document.createElement("form");
           form.id = "send_form";
@@ -503,10 +782,24 @@
           input.addEventListener("input", () => helper.fill(input.value));
           form.onsubmit = (e) => {
             e.preventDefault();
-            helper.fill(input.value);
+            if (messageId != null || !Array.isArray(globals.__lwCardModules)) return helper.fill(input.value);
+            const text = input.value.trim();
+            if (!text) return;
+            const batch = action();
+            delete batch.draft;
+            batch.send = text;
+            batch.trigger = true;
+            input.value = "";
           };
           document.body.appendChild(form);
         }
+      }
+      window.addEventListener("DOMContentLoaded", async () => {
+        if (ready || disposed) return;
+        ready = true;
+        mountInput();
+        if (Array.isArray(globals.__lwCardModules)) await Promise.all(globals.__lwCardModules);
+        if (disposed) return;
         if (messageId != null) await eventEmit(iframeEvents.MESSAGE_IFRAME_RENDER_STARTED, getIframeName());
         await eventEmit(events.SETTINGS_LOADED);
         await eventEmit(events.APP_READY);
@@ -533,6 +826,7 @@
         if (prepared) await prepared;
         if (disposed) return;
         state = next;
+        update.syncDisplay?.();
         if (prev.preset !== next.preset) await eventEmit(events.PRESET_CHANGED, { apiId: "openai", name: next.preset });
         if (prev.model !== next.model) await eventEmit(events.CHATCOMPLETION_MODEL_CHANGED, next.model);
         if (switched) {
@@ -572,6 +866,7 @@
         return job;
       };
       let activation;
+      update.mountInput = mountInput;
       update.activate = () => activation ?? (activation = disposed || !mvu ? Promise.resolve() : mvu.activate());
       update.scriptApi = helper.scriptApi;
       update.emit = receive;
@@ -954,7 +1249,36 @@
       return { primary, additional };
     }
     const getGlobalWorldbookNames = () => booksOf("Global");
-    const getChatWorldbookName = () => booksOf("Chat")[0] ?? null;
+    function getChatWorldbookName(chat = "current") {
+      if (chat !== "current") throw Error("\u4EC5\u652F\u6301\u5F53\u524D\u4F1A\u8BDD");
+      return booksOf("Chat")[0] ?? null;
+    }
+    async function rebindChatWorldbook(chat, name) {
+      if (rt.messageId != null) throw Error("\u4EC5\u89D2\u8272\u811A\u672C\u53EF\u5173\u8054\u4F1A\u8BDD\u4E16\u754C\u4E66");
+      const previous = getChatWorldbookName(chat);
+      if (previous === name) return;
+      const next = name === null ? null : linkedBook(name);
+      if (previous) {
+        const old = linkedBook(previous);
+        old.sources = old.sources.filter((s) => s !== "Chat");
+      }
+      next?.sources.push("Chat");
+      rt.action().chatBook = { name, create: false };
+    }
+    async function getOrCreateChatWorldbook(chat, name) {
+      var _a;
+      const previous = getChatWorldbookName(chat);
+      if (previous) return previous;
+      if (rt.messageId != null) throw Error("\u4EC5\u89D2\u8272\u811A\u672C\u53EF\u521B\u5EFA\u4F1A\u8BDD\u4E16\u754C\u4E66");
+      name = name?.trim() || rt.state.character + " \xB7 " + rt.state.chatId;
+      if (getWorldbookNames().includes(name)) await rebindChatWorldbook(chat, name);
+      else {
+        const books = (_a = rt.state).books ?? (_a.books = []);
+        books.push({ name, sources: ["Chat"], entries: [] });
+        rt.action().chatBook = { name, create: true };
+      }
+      return name;
+    }
     const getWorldbookNames = () => (rt.state.books ?? []).map((b) => b.name);
     function linkedBook(name) {
       const book = rt.state.books?.find((b) => b.name === name);
@@ -1008,6 +1332,40 @@
           extra: row.extra && rt.clone(row.extra)
         }];
       })) };
+    }
+    async function saveWorldInfo(name, info) {
+      await replaceWorldbook(name, Object.values(info.entries).map((row) => ({
+        uid: row.uid,
+        name: row.comment,
+        content: row.content,
+        enabled: !row.disable,
+        strategy: {
+          type: row.constant ? "constant" : row.vectorized ? "vectorized" : "selective",
+          keys: row.key,
+          keys_secondary: { keys: row.keysecondary, logic: ["and_any", "not_all", "not_any", "and_all"][row.selectiveLogic] },
+          scan_depth: row.scanDepth ?? "same_as_global"
+        },
+        position: {
+          type: positions[row.position],
+          role: ["system", "user", "assistant"][row.role],
+          order: row.order,
+          depth: row.depth
+        },
+        probability: row.useProbability ? row.probability : 100,
+        recursion: {
+          prevent_incoming: row.excludeRecursion,
+          prevent_outgoing: row.preventRecursion,
+          delay_until: Number(row.delayUntilRecursion) || null
+        },
+        effect: { sticky: row.sticky, cooldown: row.cooldown, delay: row.delay },
+        group: row.group,
+        groupOverride: row.groupOverride,
+        groupWeight: row.groupWeight,
+        caseSensitive: row.caseSensitive ?? void 0,
+        matchWholeWords: row.matchWholeWords ?? void 0,
+        outletName: row.outletName,
+        extra: row.extra
+      })));
     }
     function asKey(key) {
       const pattern = /^\/(.+)\/([a-z]*)$/i.exec(String(key));
@@ -1086,7 +1444,12 @@
     }
     return {
       worldInfo,
+      saveWorldInfo,
       api: {
+        rebindChatWorldbook,
+        getOrCreateChatWorldbook,
+        getOrCreateChatLorebook: (name) => getOrCreateChatWorldbook("current", name),
+        setChatLorebook: (name) => rebindChatWorldbook("current", name),
         getCharWorldbookNames,
         getChatWorldbookName,
         getGlobalWorldbookNames,
@@ -1122,6 +1485,7 @@
       MESSAGE_SWIPE_DELETED: "message_swipe_deleted",
       MORE_MESSAGES_LOADED: "more_messages_loaded",
       GENERATION_AFTER_COMMANDS: "GENERATION_AFTER_COMMANDS",
+      GENERATE_AFTER_DATA: "generate_after_data",
       GENERATION_STARTED: "generation_started",
       GENERATION_ENDED: "generation_ended",
       GENERATION_STOPPED: "generation_stopped",
@@ -1893,7 +2257,7 @@
   }
 
   // src/context.ts
-  function createContext(rt, helper, generation, profiles, prompts, slash) {
+  function createContext(rt, helper, generation, profiles, prompts, slash, display) {
     const { api, variable, variants } = helper;
     const { clone } = rt;
     const builtin = {
@@ -2081,7 +2445,20 @@
         groupId: null,
         getCharacterCardFields,
         getTokenCountAsync,
+        getCharacters: async () => [profiles.getCharData()],
+        get tags() {
+          return profiles.getCharData()?.tags ?? [];
+        },
+        messageFormatting: (text, _name, _system, _user, index) => display.formatAsDisplayedMessage(text, { message_id: index }),
+        updateMessageBlock: (index) => display.refreshOneMessage(index),
+        addOneMessage: (row) => api.createChatMessages([{
+          role: row.is_user ? "user" : row.is_system ? "system" : "assistant",
+          name: row.name,
+          message: row.mes,
+          extra: row.extra
+        }]),
         getTextTokens: (_tokenizer, text) => getTokenCountAsync(text),
+        saveWorldInfo: helper.saveWorldInfo,
         loadWorldInfo: async (name) => profiles.worldInfo(name),
         get maxContext() {
           return rt.state.capacity ?? 0;
@@ -2149,6 +2526,7 @@
       return Object.defineProperties({ getContext: () => context }, Object.getOwnPropertyDescriptors(context));
     }
     const version = () => "4.13.1";
+    const extensionType = (id) => ["JS-Slash-Runner", "regex"].includes(id.replace(/^third-party\//, "")) ? "system" : null;
     helper.extend({
       getMessageId(name) {
         const match = /^TH-message--(\d+)--\d+(?:_\d+)?$/.exec(name);
@@ -2158,8 +2536,11 @@
       builtin,
       getTavernHelperVersion: version,
       getFrontendVersion: version,
-      getTavernVersion: () => "1.19.0",
-      getTavernHelperExtensionId: () => "third-party/JS-Slash-Runner",
+      getTavernVersion: () => "1.21.0",
+      getTavernHelperExtensionId: () => "JS-Slash-Runner",
+      isAdmin: () => false,
+      getExtensionType: extensionType,
+      isInstalledExtension: (id) => extensionType(id) !== null,
       injectPrompts: prompts.injectPrompts,
       uninjectPrompts: prompts.uninjectPrompts
     });
@@ -2188,14 +2569,44 @@
         source: Object.fromEntries(Object.entries(positions).map(([key, n]) => [key, rule.placement.includes(n)])),
         destination: { display: !rule.promptOnly || rule.markdownOnly, prompt: !rule.markdownOnly || rule.promptOnly },
         run_on_edit: rule.runOnEdit,
+        substitute_regex: rule.substituteRegex,
         min_depth: rule.minDepth ?? null,
         max_depth: rule.maxDepth ?? null
       };
     }
-    function getTavernRegexes({ type, name }) {
+    function getTavernRegexes({ type, name, scope = "all", enable_state } = {}) {
+      if (!type) return (scope === "all" ? ["global", "character"] : [scope]).flatMap((type2) => getTavernRegexes({ type: type2 })).filter((row) => !enable_state || enable_state === "all" || row.enabled === (enable_state === "enabled"));
       if (type === "character" && name && !matches(name)) throw Error("\u672A\u5173\u8054\u6B64\u89D2\u8272");
       if (type === "preset" && name && name !== "in_use" && name !== rt.state.preset) throw Error("\u672A\u542F\u7528\u6B64\u9884\u8BBE");
       return rawRules(type).map((rule) => regex(rule, type));
+    }
+    async function replaceTavernRegexes(rows, options = {}) {
+      const target = options.type ?? options.scope;
+      if (target !== "character" || rt.messageId != null || !rt.state.profile?.regexes) throw Error("\u4EC5\u5141\u8BB8\u4FEE\u6539\u5F53\u524D\u89D2\u8272\u7684\u6B63\u5219");
+      getTavernRegexes({ type: target, name: options.name });
+      const rules = rows.map((row) => ({
+        id: row.id,
+        scriptName: row.script_name,
+        disabled: !row.enabled,
+        findRegex: row.find_regex,
+        replaceString: row.replace_string,
+        trimStrings: row.trim_strings ?? [],
+        placement: Object.entries(positions).filter(([key]) => row.source[key]).map(([, n]) => n),
+        markdownOnly: row.destination.display,
+        promptOnly: row.destination.prompt,
+        runOnEdit: row.run_on_edit,
+        minDepth: row.min_depth ?? void 0,
+        maxDepth: row.max_depth ?? void 0,
+        substituteRegex: row.substitute_regex ?? 0
+      }));
+      rt.action().characterRegexes = rt.state.profile.regexes.character = rules;
+    }
+    async function updateTavernRegexesWith(fn, options) {
+      const chat = rt.state.chatId;
+      const rows = await fn(getTavernRegexes(options));
+      if (chat !== rt.state.chatId) throw Error("\u4F1A\u8BDD\u5DF2\u5207\u6362");
+      await replaceTavernRegexes(rows, options);
+      return getTavernRegexes(options);
     }
     function formatAsTavernRegexedString(text, source, destination, { depth, character_name } = {}) {
       const expand = (value) => api.substitudeMacros(value.replace(/\{\{char\}\}/gi, () => character_name ?? rt.state.character));
@@ -2219,18 +2630,70 @@
       }
       return text;
     }
+    function visit(nodes, fn) {
+      for (const node of nodes) {
+        if (node.type === "folder") visit(node.scripts ?? [], fn);
+        else fn(node);
+      }
+    }
     function getScriptTrees({ type }) {
       if (type !== "character") return [];
-      return (profile().scripts ?? []).map((script) => ({
+      const trees = rt.clone(profile().scriptTrees ?? (profile().scripts ?? []).map((script) => ({
         ...script,
         type: "script",
-        enabled: true,
-        button: { enabled: true, buttons: api.getScriptButtons(script.id) },
-        data: api.getVariables({ type: "script", script_id: script.id })
-      }));
+        enabled: true
+      })));
+      visit(trees, (script) => {
+        script.button ?? (script.button = { enabled: true, buttons: [] });
+        script.data ?? (script.data = {});
+        if (script.button.enabled && script.id in helper.buttons) script.button.buttons = api.getScriptButtons(script.id);
+        const data = rt.state.scopes?.["script:" + script.id];
+        if (data) script.data = rt.clone(data);
+      });
+      return trees;
+    }
+    function replaceScriptTrees(trees, { type }) {
+      if (type !== "character" || rt.messageId != null || !rt.state.profile?.scriptTrees) throw Error("\u4EC5\u5F53\u524D\u89D2\u8272\u811A\u672C\u53EF\u4FEE\u6539\u811A\u672C\u76EE\u5F55");
+      const next = rt.clone(trees);
+      visit(next, (script) => {
+        if (typeof script.content !== "string") throw TypeError("\u7F3A\u5C11\u811A\u672C\u5185\u5BB9");
+        if (script.button?.enabled && script.id in helper.buttons && JSON.stringify(script.button.buttons) !== JSON.stringify(helper.buttons[script.id])) {
+          api.replaceScriptButtons(script.button.buttons, script.id);
+        }
+        if (script.data && rt.state.scopes?.["script:" + script.id]) {
+          api.replaceVariables(script.data, { type: "script", script_id: script.id });
+        }
+      });
+      rt.state.profile.scriptTrees = next;
+      rt.action().scriptTrees = next;
+    }
+    function updateScriptTreesWith(fn, target) {
+      const chat = rt.state.chatId;
+      const save = (next) => {
+        if (rt.state.chatId !== chat) throw Error("\u4F1A\u8BDD\u5DF2\u5207\u6362");
+        replaceScriptTrees(next, target);
+        return getScriptTrees(target);
+      };
+      const result = fn(getScriptTrees(target));
+      return Array.isArray(result) ? save(result) : result.then(save);
+    }
+    function scriptInfo(id) {
+      let info = "";
+      visit(getScriptTrees({ type: "character" }), (script) => {
+        if (script.id === id) info = script.info ?? "";
+      });
+      return info;
+    }
+    function replaceScriptInfo(info, id = window.getScriptId?.()) {
+      const trees = getScriptTrees({ type: "character" });
+      visit(trees, (script) => {
+        if (script.id === id) script.info = info;
+      });
+      replaceScriptTrees(trees, { type: "character" });
     }
     function getAllEnabledScriptButtons() {
       return Object.fromEntries(Object.entries(helper.buttons).flatMap(([id, list]) => {
+        if (rt.state.hiddenButtons?.includes(id)) return [];
         const visible = list.filter((b) => b.visible !== false).map((b) => ({
           button_id: "script_button_" + id + ":" + b.name,
           button_name: b.name
@@ -2353,9 +2816,9 @@
         })) };
       }
     }
-    const scriptInfo = (id) => profile().scripts?.find((s) => s.id === id)?.info ?? "";
     return {
       scriptInfo,
+      replaceScriptInfo,
       getCharData,
       getPersona,
       worldInfo,
@@ -2380,9 +2843,14 @@
         getLoadedPresetName: () => rt.state.preset,
         getPresetNames: () => rt.state.preset ? [rt.state.preset] : [],
         getTavernRegexes,
+        replaceTavernRegexes,
+        updateTavernRegexesWith,
         formatAsTavernRegexedString,
         isCharacterTavernRegexesEnabled: () => rawRules("character").some((r) => !r.disabled),
         getScriptTrees,
+        replaceScriptTrees,
+        updateScriptTreesWith,
+        replaceScriptInfo,
         getAllEnabledScriptButtons,
         getScriptWorldbookName: () => null,
         getScriptInfo: () => scriptInfo(window.getScriptId?.())
@@ -2449,6 +2917,8 @@
   }
 
   // src/main.ts
+  var scriptPanel = { id: "script-panel", render: renderPanel };
+  host.registerRenderNode?.(scriptPanel);
   function installTavern(state, messageId, post) {
     const rt = createTavernRuntime(state, messageId, post, createEvents);
     const variables = createVariables(rt);
@@ -2459,38 +2929,60 @@
     const generation = createGeneration(rt, createBridge(rt), prompts, messageId != null);
     const profiles = createProfiles(rt, helper);
     const slash = createSlash(rt, helper, generation);
-    helper.extend({ ...slash().api, ...generation.api(), ...profiles.api, ...createLorebook(helper) });
-    const bind = createContext(rt, helper, generation, profiles, prompts, slash);
+    const display = createDisplay(rt, helper, profiles, scriptPanel);
+    helper.extend({ ...display.api, ...createAudio(), ...slash().api, ...generation.api(), ...profiles.api, ...createLorebook(helper) });
+    const bind = createContext(rt, helper, generation, profiles, prompts, slash, display.api);
     const update = rt.boot(helper, createTavernMvu(rt, helper, createMvuReplay), generation);
     update.scriptApi = (id, name) => {
+      update.mountInput();
       const scoped = helper.scriptApi(id, name);
-      return { ...scoped, ...slash(id).api, ...generation.api(id), SillyTavern: bind(scoped, id), getScriptInfo: () => profiles.scriptInfo(id) };
+      return {
+        ...scoped,
+        ...slash(id).api,
+        ...generation.api(id),
+        SillyTavern: bind(scoped, id),
+        getScriptInfo: () => profiles.scriptInfo(id),
+        replaceScriptInfo: (info) => profiles.replaceScriptInfo(info, id)
+      };
     };
+    update.syncDisplay = display.sync;
+    update.patchDisplay = display.patchDisplay;
+    update.styleDisplay = display.styleDisplay;
     update.reply = generation.reply;
     return update;
   }
-  var bundle = [
-    "(state, messageId, post) => {",
-    createMessages,
-    createVariables,
-    createWorldbooks,
-    createEvents,
-    createMacros,
-    createSlash,
-    createMvuReplay,
-    createTavernRuntime,
-    createTavernHelper,
-    createTavernMvu,
-    createBridge,
-    createGeneration,
-    createLorebook,
-    createProfiles,
-    createPrompts,
-    createContext,
-    installTavern,
-    "return installTavern(state, messageId, post);",
-    "}"
-  ].join("\n");
-  host.onTavernPages((text) => extractTavernPages(text, bundle));
+  function bundle(render) {
+    return [
+      "(state, messageId, post) => {",
+      extractTavernPages,
+      createDisplay,
+      createAudio,
+      createMessages,
+      createVariables,
+      createWorldbooks,
+      createEvents,
+      createMacros,
+      createSlash,
+      createMvuReplay,
+      createTavernRuntime,
+      createTavernHelper,
+      createTavernMvu,
+      createBridge,
+      createGeneration,
+      createLorebook,
+      createProfiles,
+      createPrompts,
+      createContext,
+      installTavern,
+      `const scriptPanel = {id:${JSON.stringify(scriptPanel.id)}, render:${render}};`,
+      "return installTavern(state, messageId, post);",
+      "}"
+    ].join("\n");
+  }
+  host.onTavernPages((text, nodes) => {
+    const render = nodes ? nodes.get(scriptPanel.id) : scriptPanel.render;
+    if (!render) throw Error("\u672A\u6CE8\u518C\u6D88\u606F\u9762\u677F\u8282\u70B9");
+    return extractTavernPages(text, bundle(render));
+  });
   host.onTavernRuntime?.(installTavern);
 })();

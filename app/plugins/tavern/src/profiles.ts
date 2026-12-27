@@ -1,4 +1,4 @@
-import type { Helper, Rule, Tavern } from './contract'
+import type { Helper, Rule, Tavern, ScriptNode } from './contract'
 
 export function createProfiles(rt: Tavern, helper: Helper) {
     const {api} = helper
@@ -14,13 +14,38 @@ export function createProfiles(rt: Tavern, helper: Helper) {
             find_regex: rule.findRegex, replace_string: rule.replaceString, trim_strings: [...rule.trimStrings],
             source: Object.fromEntries(Object.entries(positions).map(([key, n]) => [key, rule.placement.includes(n)])),
             destination: {display: !rule.promptOnly || rule.markdownOnly, prompt: !rule.markdownOnly || rule.promptOnly},
-            run_on_edit: rule.runOnEdit, min_depth: rule.minDepth ?? null, max_depth: rule.maxDepth ?? null
+            run_on_edit: rule.runOnEdit, substitute_regex: rule.substituteRegex, min_depth: rule.minDepth ?? null, max_depth: rule.maxDepth ?? null
         }
     }
-    function getTavernRegexes({type, name}: {type: string, name?: string}) {
+    type RegexOptions = {type?: string, name?: string, scope?: string, enable_state?: string}
+    type RegexEntry = ReturnType<typeof regex>
+    function getTavernRegexes({type, name, scope = 'all', enable_state}: RegexOptions = {}): RegexEntry[] {
+        if (!type) return (scope === 'all' ? ['global','character'] : [scope])
+            .flatMap(type => getTavernRegexes({type}))
+            .filter(row => !enable_state || enable_state === 'all' || row.enabled === (enable_state === 'enabled'))
         if (type === 'character' && name && !matches(name)) throw Error('未关联此角色')
         if (type === 'preset' && name && name !== 'in_use' && name !== rt.state.preset) throw Error('未启用此预设')
         return rawRules(type).map(rule => regex(rule, type))
+    }
+    async function replaceTavernRegexes(rows: RegexEntry[], options: RegexOptions = {}) {
+        const target = options.type ?? options.scope
+        if (target !== 'character' || rt.messageId != null || !rt.state.profile?.regexes) throw Error('仅允许修改当前角色的正则')
+        getTavernRegexes({type:target, name:options.name})
+        const rules = rows.map(row => ({
+            id:row.id, scriptName:row.script_name, disabled:!row.enabled,
+            findRegex:row.find_regex, replaceString:row.replace_string, trimStrings:row.trim_strings ?? [],
+            placement:Object.entries(positions).filter(([key]) => row.source[key]).map(([,n]) => n),
+            markdownOnly:row.destination.display, promptOnly:row.destination.prompt,
+            runOnEdit:row.run_on_edit, minDepth:row.min_depth ?? undefined, maxDepth:row.max_depth ?? undefined, substituteRegex:row.substitute_regex ?? 0
+        }))
+        rt.action().characterRegexes = rt.state.profile.regexes.character = rules
+    }
+    async function updateTavernRegexesWith(fn: (rows: RegexEntry[]) => RegexEntry[] | Promise<RegexEntry[]>, options: RegexOptions) {
+        const chat = rt.state.chatId
+        const rows = await fn(getTavernRegexes(options))
+        if (chat !== rt.state.chatId) throw Error('会话已切换')
+        await replaceTavernRegexes(rows, options)
+        return getTavernRegexes(options)
     }
     function formatAsTavernRegexedString(text: string, source: keyof typeof positions, destination: 'display' | 'prompt',
         {depth, character_name}: {depth?: number, character_name?: string} = {}) {
@@ -42,16 +67,66 @@ export function createProfiles(rt: Tavern, helper: Helper) {
         }
         return text
     }
-    function getScriptTrees({type}: {type: string}) {
+    type Target = {type: string}
+    function visit(nodes: ScriptNode[], fn: (script: ScriptNode) => void) {
+        for (const node of nodes) {
+            if (node.type === 'folder') visit(node.scripts ?? [], fn)
+            else fn(node)
+        }
+    }
+    function getScriptTrees({type}: Target): ScriptNode[] {
         if (type !== 'character') return []
-        return (profile().scripts ?? []).map(script => ({
-            ...script, type: 'script', enabled: true,
-            button: {enabled: true, buttons: api.getScriptButtons(script.id)},
-            data: api.getVariables({type: 'script', script_id: script.id})
-        }))
+        const trees = rt.clone<ScriptNode[]>(profile().scriptTrees ?? (profile().scripts ?? []).map(script => ({
+            ...script, type: 'script', enabled: true
+        })))
+        visit(trees, script => {
+            script.button ??= {enabled:true, buttons:[]}
+            script.data ??= {}
+            if (script.button.enabled && script.id in helper.buttons) script.button.buttons = api.getScriptButtons(script.id)
+            const data = rt.state.scopes?.['script:' + script.id]
+            if (data) script.data = rt.clone(data)
+        })
+        return trees
+    }
+    function replaceScriptTrees(trees: ScriptNode[], {type}: Target) {
+        if (type !== 'character' || rt.messageId != null || !rt.state.profile?.scriptTrees) throw Error('仅当前角色脚本可修改脚本目录')
+        const next = rt.clone(trees)
+        visit(next, script => {
+            if (typeof script.content !== 'string') throw TypeError('缺少脚本内容')
+            if (script.button?.enabled && script.id in helper.buttons &&
+                JSON.stringify(script.button.buttons) !== JSON.stringify(helper.buttons[script.id])) {
+                api.replaceScriptButtons(script.button.buttons, script.id)
+            }
+            if (script.data && rt.state.scopes?.['script:' + script.id]) {
+                api.replaceVariables(script.data, {type:'script', script_id:script.id})
+            }
+        })
+        rt.state.profile.scriptTrees = next
+        rt.action().scriptTrees = next
+    }
+    function updateScriptTreesWith(fn: (trees: ScriptNode[]) => ScriptNode[] | Promise<ScriptNode[]>, target: Target) {
+        const chat = rt.state.chatId
+        const save = (next: ScriptNode[]) => {
+            if (rt.state.chatId !== chat) throw Error('会话已切换')
+            replaceScriptTrees(next, target)
+            return getScriptTrees(target)
+        }
+        const result = fn(getScriptTrees(target))
+        return Array.isArray(result) ? save(result) : result.then(save)
+    }
+    function scriptInfo(id?: string) {
+        let info = ''
+        visit(getScriptTrees({type:'character'}), script => { if (script.id === id) info = script.info ?? '' })
+        return info
+    }
+    function replaceScriptInfo(info: string, id = window.getScriptId?.()) {
+        const trees = getScriptTrees({type:'character'})
+        visit(trees, script => { if (script.id === id) script.info = info })
+        replaceScriptTrees(trees, {type:'character'})
     }
     function getAllEnabledScriptButtons() {
         return Object.fromEntries(Object.entries(helper.buttons).flatMap(([id, list]) => {
+            if (rt.state.hiddenButtons?.includes(id)) return []
             const visible = list.filter(b => b.visible !== false).map(b => ({
                 button_id: 'script_button_' + id + ':' + b.name, button_name: b.name
             }))
@@ -124,9 +199,8 @@ export function createProfiles(rt: Tavern, helper: Helper) {
             }))}
         }
     }
-    const scriptInfo = (id?: string) => profile().scripts?.find(s => s.id === id)?.info ?? ''
     return {
-        scriptInfo, getCharData, getPersona, worldInfo,
+        scriptInfo, replaceScriptInfo, getCharData, getPersona, worldInfo,
         api: {
             getCurrentCharacterName: () => rt.state.character, getCurrentCharacterId: avatar,
             getCharacterIds: () => [avatar()], getCharacterNames: () => [rt.state.character], getCharacter, getCharData,
@@ -136,8 +210,8 @@ export function createProfiles(rt: Tavern, helper: Helper) {
             RawCharacter, getPreset, isPresetSystemPrompt: system, isPresetPlaceholderPrompt: placeholder,
             isPresetNormalPrompt: (row: {id: string}) => !system(row) && !placeholder(row),
             getLoadedPresetName: () => rt.state.preset, getPresetNames: () => rt.state.preset ? [rt.state.preset] : [],
-            getTavernRegexes, formatAsTavernRegexedString, isCharacterTavernRegexesEnabled: () => rawRules('character').some(r => !r.disabled),
-            getScriptTrees, getAllEnabledScriptButtons, getScriptWorldbookName: () => null,
+            getTavernRegexes, replaceTavernRegexes, updateTavernRegexesWith, formatAsTavernRegexedString, isCharacterTavernRegexesEnabled: () => rawRules('character').some(r => !r.disabled),
+            getScriptTrees, replaceScriptTrees, updateScriptTreesWith, replaceScriptInfo, getAllEnabledScriptButtons, getScriptWorldbookName: () => null,
             getScriptInfo: () => scriptInfo((window as Window & {getScriptId?: () => string}).getScriptId?.())
         }
     }

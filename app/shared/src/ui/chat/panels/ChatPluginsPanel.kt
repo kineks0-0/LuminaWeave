@@ -31,9 +31,17 @@ internal fun ChatPluginsPanel(state: AppState, back: () -> Unit) {
     if (diagnosing) CardDiagnostics(state) { diagnosing = false }
     if (chat.tavernEnabled && chat.role.tavernScripts.isNotEmpty()) {
         Text("角色卡脚本", style = SubheadingStyle)
-        for (script in chat.role.tavernScripts) {
-            SwitchRow(script.name, plugins.scriptEnabled(chat, script)) { enabled ->
-                scope.launch { plugins.setScriptEnabled(chat, script, enabled) }
+        val allowed = plugins.cardPermission(chat.role.id) == true
+        SwitchRow("启用酒馆助手脚本", allowed) { plugins.allowCardScripts(chat.role.id, it) }
+        if (!allowed) Text("脚本可自动修改和发送消息、调用模型，可能产生费用。", style = NoteTextStyle)
+        if (allowed) for (item in chat.role.tavernHelper.items) {
+            if (item.parents.any { !plugins.itemEnabled(chat, it) }) continue
+            Column(Modifier.padding(start = Spacing.Lg.size * item.parents.size)) {
+                val label = if (item is TavernFolder) "目录 · ${item.name}" else item.name
+                SwitchRow(label, plugins.itemEnabled(chat, item)) { enabled ->
+                    scope.launch { plugins.setScriptEnabled(chat, item, enabled) }
+                }
+                if (item is TavernScript && item.info.isNotBlank()) Text(item.info, style = NoteTextStyle)
             }
         }
         val session = state.tavern.session

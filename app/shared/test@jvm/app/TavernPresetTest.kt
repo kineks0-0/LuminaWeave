@@ -32,10 +32,10 @@ class TavernPresetTest {
         val exported = settings.copy(blocks = settings.blocks.reversed()).exportPreset("新顺序")
         assertEquals(unsupportedMarkers(raw), unsupportedMarkers(exported))
 
-        val implicit = """{"prompts":[{"identifier":"custom","marker":true,"enabled":false,"content":"原文"}]}"""
+        val implicit = """{"prompts":[{"identifier":"custom","marker":true,"enabled":false,"content":"自定义标记原文"}]}"""
         val roundTrip = importPreset(implicit).defaults.exportPreset("默认顺序")
         assertEquals(unsupportedMarkers(implicit), unsupportedMarkers(roundTrip))
-        assertEquals(1, Regex("原文").findAll(roundTrip).count())
+        assertEquals(1, Regex("自定义标记原文").findAll(roundTrip).count())
     }
 
 

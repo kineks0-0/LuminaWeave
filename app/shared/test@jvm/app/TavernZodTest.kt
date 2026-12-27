@@ -142,10 +142,10 @@ class TavernZodTest {
             })
             $(() => register(Schema))"""
         val card = readCharacterCard("""{"name":"海图","description":"航行","first_mes":"<UpdateVariable>_.add('hp', 4);</UpdateVariable>",
-            "extensions":{"tavern_helper":{"scripts":[{"id":"schema","content":${JsonPrimitive(script)}}]}}}""".encodeToByteArray())
+            "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"schema","content":${JsonPrimitive(script)}}]}}}""".encodeToByteArray())
         reopen(path) { state ->
             state.plugins.enableTavern(true)
-            assertTrue(state.saveCharacter(card, true))
+            assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
             val chat = state.current
             val session = state.tavern.session!!
             state.tavern.refresh()

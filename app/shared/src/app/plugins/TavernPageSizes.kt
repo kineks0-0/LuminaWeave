@@ -24,9 +24,12 @@ internal class TavernPageSizes(events: MessageEvents, private val store: RenderS
     data class Layout(
         val frontend: PluginPackage, val limits: IntRange, val density: Float, val fontScale: Float,
         val dependencies: Set<WebDependency> = WebDependency.entries.toSet(),
-        val restrictNetwork: Boolean = false, val helper: Boolean = true, val replyLayout: String = ""
+        val restrictNetwork: Boolean = false, val helper: Boolean = true, val replyLayout: String = "",
+        val scriptPanel: String? = null
     ) {
-        val profile get() = "${frontend.version}/$limits/$density/$fontScale/$restrictNetwork/$helper/${dependencies.joinToString()}$replyLayout"
+        // 开启角色脚本后，原始 HTML 相同也不能复用替换前的尺寸和快照。
+        val profile get() = "${frontend.version}/$limits/$density/$fontScale/$restrictNetwork/$helper/${dependencies.joinToString()}$replyLayout" +
+            (scriptPanel?.let { "/panel/$it" } ?: "")
     }
 
     // 正则和剧情变量都能改变显示文本，正文版本相同也可能需要重新测量。
@@ -55,6 +58,16 @@ internal class TavernPageSizes(events: MessageEvents, private val store: RenderS
         private val input by lazy {
             "web1/${frame.branch}/${frame.revision}/$profile/${layout.frontend.signature(text)}/"
         }
+
+        // 复用网页识别的输入。脚本刷新只替换对应分支、页码的 HTML 和样式。
+        private fun panelStage(index: Int) = "panel/${frame.branch}/$index"
+
+        suspend fun panel(index: Int) = store?.panel(frame.chat, message, panelStage(index), input)
+
+        fun savePanel(index: Int, panel: Pair<String, String>?) {
+            store?.savePanel(frame.chat, source, panelStage(index), input, panel)
+        }
+
         // 空索引对应整条回复，用于异步识别网页时占位。
         private val sizes = mutableMapOf<Int?, IntSize>()
         private var dirty = false

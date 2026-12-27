@@ -5,15 +5,24 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
+import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
 import io.github.kineks0_0.luminaweave.domain.chat.StoppedReply
+import io.github.kineks0_0.luminaweave.domain.signature
 import io.github.kineks0_0.luminaweave.domain.library.BookSource
+import io.github.kineks0_0.luminaweave.domain.library.ChatBooks
+import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
+import kotlin.uuid.Uuid
 import io.github.kineks0_0.luminaweave.domain.library.bookUses
 import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.regex.scripts
+import io.github.kineks0_0.luminaweave.domain.regex.ScriptOwner
+import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
 import io.github.kineks0_0.luminaweave.plugins.MvuPlugin
 import io.github.kineks0_0.luminaweave.plugins.MvuSyntax
 import io.github.kineks0_0.luminaweave.sdk.VariableInput
@@ -21,12 +30,15 @@ import io.github.kineks0_0.luminaweave.sdk.VariableMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import kotlin.time.TimeSource
 import kotlinx.serialization.json.*
 
-private val profileAccess = Regex("SillyTavern|getChar(?:acter|Data)|RawCharacter|getPersona|TavernRegex|getScriptTrees|getScriptInfo", RegexOption.IGNORE_CASE)
+private const val PanelWaitMillis = 1500L
+private val profileAccess = Regex("SillyTavern|getChar(?:acter|Data)|RawCharacter|getPersona|TavernRegex|formatAsDisplayedMessage|ScriptTrees|ScriptInfo", RegexOption.IGNORE_CASE)
 private val presetAccess = Regex("""\bgetPreset\b""")
-private val requestHook = Regex("chat_completion_settings_ready|injectPrompts|setExtensionPrompt", RegexOption.IGNORE_CASE)
-private val bookAccess = Regex("(?:get|replace|update|set|create|delete)[a-z]*(?:worldbook|lorebook)|WorldInfo|RawCharacter|getCharacterBook", RegexOption.IGNORE_CASE)
+private val requestHook = Regex("chat_completion_(?:settings|prompt)_ready|generate_after_data|injectPrompts|setExtensionPrompt", RegexOption.IGNORE_CASE)
+private val bookAccess = Regex("(?:get|replace|update|set|create|delete|rebind)[a-z]*(?:worldbook|lorebook)|WorldInfo|RawCharacter|getCharacterBook", RegexOption.IGNORE_CASE)
 private val swipeAccess = Regex("swipe|getChatMessages|SillyTavern", RegexOption.IGNORE_CASE)
 private val macro = Regex("""\{\{(user|char|lastMessageId|lastMessage|lastUserMessage|lastCharMessage|messageId|getvar::([^{}]+))\}\}|<(user|char)>""", RegexOption.IGNORE_CASE)
 
@@ -47,10 +59,27 @@ internal class TavernSession(
     private val position = chat.historyPosition
     private val changes = branch.cardChanges.takeIf { background == null }
     val bridge = frontend != null && frontend.allows(FillDraft) && frontend.allows(WriteExtension)
-    val scripts = if (bridge) chat.role.tavernScripts.filter { state.plugins.scriptEnabled(chat, it) } else emptyList()
+    val scripts = if (!bridge) emptyList() else chat.role.tavernScripts
+        .filter { state.plugins.scriptEnabled(chat, it) }
+        .let { enabled ->
+            // 需要共享可调用对象的脚本必须使用同一 window，不能经 JSON 转发函数。
+            if (!supportsWebPanels || enabled.none { it.browser || "initializeGlobal" in it.code }) enabled else enabled.map {
+                if (!it.browser && ("initializeGlobal" in it.code || "waitGlobalInitialized" in it.code))
+                    it.copy(sharedBrowser = true) else it
+            }
+        }
+    val scriptsAuthorized get() = scripts.isNotEmpty() && state.plugins.cardPermission(chat.role.id) == true &&
+        active() && state.tavern.session === this
     var loadErrors by mutableStateOf(emptyList<String>())
     var runtimeError by mutableStateOf<String?>(null)
     var eventError by mutableStateOf<String?>(null)
+    var displayStyle by mutableStateOf("")
+        private set
+    val display by lazy {
+        MessageDisplay(chat, state.renderCache) {
+            mirrorMessages && scriptsAuthorized && WebDependency.Helper in state.webPreferences.dependencies
+        }
+    }
     val webErrors = mutableStateMapOf<String, String>()
 
     fun reportScriptError(line: String, page: String? = null) {
@@ -85,8 +114,28 @@ internal class TavernSession(
 
     private fun uses(pattern: Regex) = scripts.any { pattern.containsMatchIn(it.code) } ||
         chat.scripts.any { pattern.containsMatchIn(it.replace) }
+    val panelNode = frontend?.let { plugin ->
+        plugin.browserNode?.takeIf {
+            scripts.any { script -> script.browser && (plugin.watch.isEmpty() || plugin.watch.any { it in script.code }) }
+        }
+    }
+    val mirrorMessages get() = panelNode != null
+    private val scriptProfile by lazy {
+        if (panelNode == null) null else signature(chat.role.id, buildJsonArray {
+            add(panelNode.id)
+            add(panelNode.version)
+            for (script in scripts) {
+                add(script.id)
+                add(script.code)
+                add(script.data ?: JsonNull)
+            }
+        })
+    }
+    val panelProfile by derivedStateOf {
+        if (chat.renderers.isEmpty()) scriptProfile else scriptProfile.orEmpty() + "/" + display.pipeline.value.profile
+    }
     private val includePreset = bridge && uses(presetAccess)
-    private val includeProfile = bridge && uses(profileAccess)
+    private val includeProfile = bridge && (uses(profileAccess) || scripts.any { it.browser })
     private val includeBooks = bridge && uses(bookAccess)
     private val includeSwipes = bridge && uses(swipeAccess)
     private fun List<ChatMessage>.usesInline(pattern: Regex) = bridge && any {
@@ -102,6 +151,10 @@ internal class TavernSession(
 
     private val profilePersona by derivedStateOf { chat.library.persona(chat, background ?: chat.storyPath, branch) }
     private val profile by derivedStateOf { chat.tavernProfile(profilePersona, scripts) }
+
+    private val buttonKey = "buttons:${chat.role.id}"
+    private fun scriptButtons(script: TavernScript) = if (script.buttonsHidden) null
+        else state.tavern.scopes[buttonKey]?.get(script.id) as? JsonArray ?: script.buttons
 
     val input by derivedStateOf {
         if (background == null && (!currentPath() || engine == null && !bridge)) return@derivedStateOf null
@@ -133,7 +186,8 @@ internal class TavernSession(
                 put("profile", profile)
             }
             changes?.let { put("changes", it) }
-            putJsonObject("buttons") { for (script in scripts) script.buttons?.let { put(script.id, it) } }
+            putJsonArray("hiddenButtons") { for (script in scripts) if (script.buttonsHidden) add(script.id) }
+            putJsonObject("buttons") { for (script in scripts) scriptButtons(script)?.let { put(script.id, it) } }
             put("variables", story.variables)
             if (branch.opening in chat.role.openingIds && (includeSwipes || path.usesInline(swipeAccess))) {
                 put("swipe", chat.role.openingIds.indexOf(branch.opening))
@@ -170,8 +224,12 @@ internal class TavernSession(
                 }
             }
             putJsonArray("messages") {
-                for (message in path) addJsonObject {
+                for ((index, message) in path.withIndex()) addJsonObject {
                     put("id", message.id)
+                    if (mirrorMessages && !message.fromUser) {
+                        val rendered = chat.displayText(message, path.lastIndex - index, state.renderCache::display)
+                        if (rendered != message.text) put("display", rendered)
+                    }
                     put("key", message.variableKey)
                     if (message.extension(TavernStopped) != null || message.extension(StoppedReply) != null) put("stopped", true)
                     put("name", if (message.fromUser) library.name(message.senderId) ?: user else chat.role.title)
@@ -248,14 +306,15 @@ internal class TavernSession(
         }
     }
 
-    val waitForBrowserHook get() = io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels &&
+    val waitForBrowserHook get() = supportsWebPanels &&
         WebDependency.Helper in state.webPreferences.dependencies &&
         scripts.any { it.browser && requestHook.containsMatchIn(it.code) }
     var browserRequest by mutableStateOf<(suspend (JsonObject) -> JsonArray)?>(null)
-    var buttons by mutableStateOf(buildMap {
-        for (script in scripts.filterNot { it.browser }) script.buttons?.let { put(script.id, it.visibleNames()) }
-    })
-        private set
+    val buttons by derivedStateOf {
+        buildMap {
+            for (script in scripts) scriptButtons(script)?.let { put(script.id, it.visibleNames()) }
+        }
+    }
 
     private fun JsonArray.visibleNames() = mapNotNull {
         val button = it.jsonObject
@@ -266,7 +325,9 @@ internal class TavernSession(
         state.panel = null
         state.viewModelScope.launch {
             try {
-                state.tavern.click(this@TavernSession, script, name)
+                if (scripts.any { it.id == script && it.browser } && scriptsAuthorized) {
+                    branch.tavernEvent("script_button_$script:$name")
+                } else state.tavern.click(this@TavernSession, script, name)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 eventError = "$name · 脚本按钮执行失败"
@@ -277,7 +338,6 @@ internal class TavernSession(
 
     var showVariables by mutableStateOf(false)
     var panelFullscreen by mutableStateOf(false)
-    var scriptInteractive = false
     private val inlineStart = CompletableDeferred<Unit>()
 
     // 角色脚本可能没有成功挂载，超时后本会话的网页都直接放行。
@@ -286,8 +346,30 @@ internal class TavernSession(
         withTimeoutOrNull(300L) { inlineStart.await() } ?: allowInlinePages()
     }
 
-    fun allowInlinePages() {
+    // 整个会话共用一次首屏等待窗口，翻阅历史和重新打开网页不再重复等待。
+    private var panelStart: TimeSource.Monotonic.ValueTimeMark? = null
+    private var panelFailed by mutableStateOf(false)
+
+    fun allowInlinePages(failed: Boolean = false) {
+        if (failed) panelFailed = true
+        if (panelStart == null) panelStart = TimeSource.Monotonic.markNow()
         inlineStart.complete(Unit)
+    }
+
+    fun waitingForPanel() = mirrorMessages && !panelFailed && scriptsAuthorized &&
+        (panelStart?.elapsedNow()?.inWholeMilliseconds ?: 0L) < PanelWaitMillis
+
+    fun canRestorePanel(message: ChatMessage) =
+        mirrorMessages && !panelFailed && scriptsAuthorized && !display.hasDisplay(message)
+
+    suspend fun awaitInitialPanel(message: ChatMessage, index: Int) {
+        if (!waitingForPanel()) return
+        val start = panelStart ?: TimeSource.Monotonic.markNow().also { panelStart = it }
+        withTimeoutOrNull(PanelWaitMillis - start.elapsedNow().inWholeMilliseconds) {
+            snapshotFlow {
+                panelFailed || !scriptsAuthorized || display.panel(message, index) != null || display.replacement(message) != null
+            }.first { it }
+        }
     }
 
     val loading get() = active() && (engine != null || needsWorker) && prepared == null && state.tavern.error == null
@@ -339,7 +421,9 @@ internal class TavernSession(
     fun relay(payload: String) {
         if (!active()) return
         val event = runCatching { Json.parseToJsonElement(payload).jsonArray }.getOrNull() ?: return
-        if ((event.firstOrNull() as? JsonPrimitive)?.isString == true) branch.tavernEvents.tryEmit(event)
+        if (event.firstOrNull() != JsonPrimitive("__lwRelay")) return
+        val name = (event.getOrNull(2) as? JsonPrimitive)?.contentOrNull ?: return
+        if (name != "__lwDisplayClick" && !name.startsWith("script_button_")) branch.tavernEvents.tryEmit(event)
     }
 
     // 一次点击的变更记在可见路径末端，回看更早的节点时不会提前生效。
@@ -361,7 +445,15 @@ internal class TavernSession(
             if (active()) chat.notice = "网页变量校验失败，已保留原值"
             return false
         }
-        return write(source, action, interactive = source != null || scriptInteractive)
+        return write(source, action, interactive = source != null || scriptsAuthorized)
+    }
+
+    fun updateDisplay(values: JsonObject) {
+        if (!scriptsAuthorized || panelNode == null) return
+        for ((key, value) in values) {
+            val text = (value as? JsonPrimitive)?.takeIf { it.isString }?.content
+            display.replace(key, text, (value as? JsonArray)?.map { it.jsonPrimitive.content })
+        }
     }
 
     suspend fun write(source: ChatMessage?, action: JsonObject, interactive: Boolean = false): Boolean = writes.withLock {
@@ -369,9 +461,29 @@ internal class TavernSession(
             else active() && state.tab == Tab.Chat && state.panel == null && !chat.busy &&
                 chat.storyPath.any { it.id == source.id && it.contentRevision == source.contentRevision && !it.fromUser }
         if (!current()) return false
-        if (source == null) action["buttons"]?.jsonObject?.forEach { (id, items) ->
-            if (scripts.any { it.id == id && !it.browser }) buttons = buttons + (id to items.jsonArray.visibleNames())
+        action["displayClick"]?.jsonPrimitive?.intOrNull?.let { index ->
+            if (source != null && interactive && scriptsAuthorized && display.hasDisplay(source)) {
+                branch.tavernEvent("__lwDisplayClick", JsonPrimitive(source.variableKey), JsonPrimitive(index))
+            }
+            return false
         }
+        if (("display" in action || "displayStyle" in action) &&
+            (panelNode == null || action["renderNode"]?.jsonPrimitive?.content != panelNode.id)) return false
+        action["displayStyle"]?.jsonPrimitive?.contentOrNull?.let { css ->
+            if (source != null || !scriptsAuthorized) return false
+            displayStyle = css
+        }
+        action["display"]?.jsonObject?.let { values ->
+            if (source != null || !scriptsAuthorized) return false
+            updateDisplay(values)
+        }
+        if (action.keys.all { it == "display" || it == "displayStyle" || it == "renderNode" }) return false
+        val trees = action["scriptTrees"] as? JsonArray
+        val regexes = action["characterRegexes"] as? JsonArray
+        if ((trees != null || regexes != null) && (source != null || !scriptsAuthorized)) return false
+        val buttonChanges = action["buttons"]?.jsonObject?.filterKeys { id ->
+            source == null && scripts.any { it.id == id && !it.buttonsHidden }
+        }.orEmpty()
         val edits = action["send"] as? JsonArray
         val text = (action["send"] as? JsonPrimitive)?.content?.trim()
         val trigger = action["trigger"] == JsonPrimitive(true)
@@ -397,6 +509,24 @@ internal class TavernSession(
         if (draft != null && chat.draft.isNotEmpty()) {
             chat.notice = "请先处理当前草稿。"
             return false
+        }
+        action["chatBook"]?.jsonObject?.let { binding ->
+            if (source != null || !scriptsAuthorized) return false
+            val selection = chat.library.chatBooks[chat.id] ?: ChatBooks()
+            val previous = chat.library.bookUses(chat).firstOrNull { !it.disabled && BookSource.Chat in it.sources }
+            val name = binding.getValue("name").jsonPrimitive.contentOrNull
+            val linked = when {
+                name == null -> null
+                binding["create"] == JsonPrimitive(true) -> {
+                    val book = WorldBook(Uuid.random().toString(), name)
+                    if (!state.saveBook(book) || !scriptsAuthorized) return false
+                    book.id
+                }
+                else -> input?.get("books")?.jsonArray?.firstOrNull { it.jsonObject["name"] == JsonPrimitive(name) }
+                    ?.jsonObject?.get("id")?.jsonPrimitive?.content ?: return false
+            }
+            val remaining = selection.linked.filterNot { it == previous?.id || it == linked }
+            state.updateChatBooks(selection.copy(linked = listOfNotNull(linked) + remaining))
         }
         val books = action["books"]?.jsonObject.orEmpty().entries.associate { (name, entries) ->
             if (!active()) return false
@@ -449,7 +579,13 @@ internal class TavernSession(
         val scopes = action["scopes"]?.jsonObject.orEmpty().entries.associate { (name, value) ->
             keys.getValue(name) to value.jsonObject
         }
-        if (scopes.isNotEmpty() && !state.tavern.save(scopes)) return false
+        val updates = scopes.toMutableMap()
+        if (buttonChanges.isNotEmpty()) {
+            val previous = state.tavern.scopes[buttonKey].orEmpty()
+            val next = JsonObject(previous + buttonChanges)
+            if (next != previous) updates[buttonKey] = next
+        }
+        if (updates.isNotEmpty() && !state.tavern.save(updates)) return false
         if (!current() || chat.storyPath != path) return false
         if (rows != null) {
             val start = edits?.minOf { it.jsonObject.getValue("at").jsonPrimitive.int } ?: path.size
@@ -458,6 +594,11 @@ internal class TavernSession(
         } else if (hasPatch) {
             if (!chat.saveExtension(path.last().id, owner, requireNotNull(patch(path, owner)))) return false
             if (!current() || chat.storyPath.lastOrNull()?.id != path.last().id) return false
+        }
+        if (trees != null && current() && !state.saveScriptTrees(chat.role, trees)) return false
+        if (regexes != null && active()) {
+            val rules = regexes.scripts()
+            if (rules != chat.role.scripts) state.updateScripts(rules, ScriptOwner(ScriptSource.Character, chat.role.id))
         }
         if (sending) {
             if (trigger) {

@@ -96,11 +96,12 @@ internal class TavernWorker(private val label: String, private val onError: (Str
     })
     private var input = ""
     private var clicking = false
+    private var allowAutomaticRequests = false
 
     init {
         js.memoryLimit = 64L * 1024 * 1024
         js.evaluationTimeoutMillis = 2000
-        js.function("canRequestModel") { clicking }
+        js.function("canRequestModel") { clicking || allowAutomaticRequests }
         js.function("readSnapshot") { input }
         js.function("pluginConsole") { args ->
             val level = args[0].toString()
@@ -114,7 +115,8 @@ internal class TavernWorker(private val label: String, private val onError: (Str
     private suspend fun evaluate(code: String, file: String = "tavern.js", module: Boolean = false) =
         withTimeout(4000) { js.evaluate<Any?>(code, filename = file, asModule = module) }
 
-    suspend fun start(plugin: PluginPackage, scripts: List<TavernScript>, snapshot: String) {
+    suspend fun start(plugin: PluginPackage, scripts: List<TavernScript>, snapshot: String, allowRequests: Boolean = false) {
+        allowAutomaticRequests = allowRequests
         input = snapshot
         for ((index, lib) in tavernLibraries.withIndex()) evaluate("$lib\n;void 0", "lib$index.js")
         evaluate("""
@@ -166,7 +168,7 @@ internal class TavernWorker(private val label: String, private val onError: (Str
             }
         }
         flushReady()
-        evaluate("""
+        val startup = """
             (async () => {
                 loaded = true;
                 await updateSnapshot.activate();
@@ -174,22 +176,27 @@ internal class TavernWorker(private val label: String, private val onError: (Str
                 await dispatchLocal('DOMContentLoaded');
                 await dispatchLocal('load');
             })()
-        """.trimIndent())
+        """.trimIndent()
+        evaluate(if (allowAutomaticRequests) "void $startup" else startup)
         input = ""
     }
 
     private suspend fun flushReady() {
-        evaluate("(async()=>{while (ready.length) await ready.shift()()})()")
+        if (allowAutomaticRequests) evaluate("while (ready.length) void ready.shift()()")
+        else evaluate("(async()=>{while (ready.length) await ready.shift()()})()")
     }
 
     suspend fun update(snapshot: String) {
         input = snapshot
-        evaluate("updateSnapshot(JSON.parse(readSnapshot()))")
+        val update = "updateSnapshot(JSON.parse(readSnapshot()))"
+        evaluate(if (allowAutomaticRequests) "void $update" else update)
         input = ""
     }
 
     suspend fun event(name: String, args: JsonArray = JsonArray(emptyList())) {
-        evaluate("dispatchLocal(${JsonPrimitive(name)}, ...$args)")
+        // 事件可能等待模型，先让宿主取走请求，再由 reply 恢复回调。
+        val dispatch = "dispatchLocal(${JsonPrimitive(name)}, ...$args)"
+        evaluate(if (allowAutomaticRequests && name != "pagehide") "void $dispatch" else dispatch)
     }
 
     // 按钮回调可以等待模型。只运行当前微任务，后续由 reply 恢复 Promise。

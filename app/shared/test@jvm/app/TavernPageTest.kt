@@ -16,6 +16,7 @@ import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class TavernPageTest {
@@ -49,7 +50,8 @@ class TavernPageTest {
         assertEquals(html, html.localTavernPage(emptySet()))
     }
 
-    private val pageOnly = bundled.copy(script = """
+    private val legacy = JsonObject(Json.parseToJsonElement(bundled.manifest).jsonObject - "renderNodes")
+    private val pageOnly = bundled.copy(manifest = legacy.toString(), script = """
         host.onTavernPages(text => {
             const start = text.indexOf('<div>')
             return [{start, end: text.indexOf('</div>') + 6, html: '<div>新版</div>'}]

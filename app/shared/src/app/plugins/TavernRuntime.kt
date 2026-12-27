@@ -18,7 +18,6 @@ import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import io.github.kineks0_0.luminaweave.domain.prompt.fromModelMessages
 import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
 import kotlinx.serialization.json.*
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.*
@@ -52,6 +51,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
     val error get() = session?.runtimeError
 
     private var observing: Job? = null
+    private var scriptEvents: Job? = null
 
     fun start(scope: CoroutineScope) {
         if (observing == null) observing = scope.launch { listen() }
@@ -59,14 +59,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
 
     private suspend fun listen() {
         try {
-            coroutineScope {
-                launch {
-                    snapshotFlow { session }.collectLatest { current ->
-                        if (current != null) current.branch.scriptEvents.collect { event -> dispatch(current, event) }
-                    }
-                }
-                snapshotFlow { session?.let { it to it.input } }.collect { refresh() }
-            }
+            snapshotFlow { session?.let { it to it.input } }.collect { refresh() }
         } finally {
             withContext(NonCancellable) { lock.withLock { dispose() } }
         }
@@ -115,8 +108,9 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
                 continue
             }
             val batch = action["requests"] as? JsonArray
-            if (batch == null || action.size > 1) current.write(null, action, interactive)
-            if (batch != null && current === owner) requests?.accept(batch, interactive)
+            val allowed = interactive || current.scriptsAuthorized
+            if (batch == null || action.size > 1) current.write(null, action, allowed)
+            if (batch != null && current === owner) requests?.accept(batch, allowed)
         }
     }
 
@@ -146,6 +140,9 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
             put("messages", messages)
             put("model", chat.memory.chatModel?.modelId.orEmpty())
             put("stream", true)
+            put("char_name", chat.role.title)
+            current.input?.get("user")?.let { put("user_name", it) }
+            chat.memory.chatModel?.let { put("max_tokens", it.maxOutput) }
         }
         val messages = lock.withLock {
             val js = worker?.takeIf { current === owner } ?: return@withLock original
@@ -194,6 +191,8 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
     }
 
     private suspend fun dispose() {
+        scriptEvents?.cancel()
+        scriptEvents = null
         requests?.close()
         requests = null
         val old = worker
@@ -260,6 +259,12 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         val scripts = current.scripts.filterNot(TavernScript::browser)
         val source = if (needsWorker) "酒馆脚本 · 会话 ${current.chat.id}" else "MVU 变量 · 会话 ${current.chat.id}"
         try {
+            // 在脚本启动前订阅分支事件。加载期间的事件在本次刷新释放锁后按顺序分发。
+            if (needsWorker && scriptEvents == null) {
+                scriptEvents = state.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    current.branch.scriptEvents.collect { event -> dispatch(current, event) }
+                }
+            }
             val (frames, actions) = withContext(Dispatchers.Default) {
                 if (!needsWorker) return@withContext current.variableFrames(data) to emptyList<JsonObject>()
                 val snapshot = data.toString()
@@ -268,7 +273,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
                     val created = TavernWorker(source) { current.reportScriptError(it) }
                     worker = created
                     requests = TavernRequests(current, state.viewModelScope) { reply(current, it) }
-                    created.start(requireNotNull(state.plugins.tavernEngine), scripts, snapshot)
+                    created.start(requireNotNull(state.plugins.tavernEngine), scripts, snapshot, allowRequests = scripts.isNotEmpty())
                 } else js.update(snapshot)
                 val engine = requireNotNull(worker)
                 engine.frames() to engine.drain()

@@ -12,6 +12,10 @@ export type Mvu = {
     onMessageDataChange(message: Message, before: Message, index: number): Promise<void>
 }
 type Update = ((next: Snapshot) => Promise<void>) & {
+    mountInput(): void
+    syncDisplay?(): void
+    patchDisplay?(html: string, original?: string | null): void
+    styleDisplay?(css: string): void
     activate(): Promise<void>
     enableRelay(): void
     emit(name: string, ...args: unknown[]): Promise<void>
@@ -109,8 +113,8 @@ export function createTavernRuntime(initialState: Snapshot, messageId: number | 
         eventEmit('global_' + name + '_initialized')
     }
     async function waitGlobalInitialized(name: string) {
-        if (globals[name] !== undefined) return globals[name]
-        return new Promise(resolve => eventOnce('global_' + name + '_initialized', () => resolve(globals[name])))
+        if (globals[name] === undefined) await new Promise<void>(resolve => eventOnce('global_' + name + '_initialized', () => resolve()))
+        return globals[name]
     }
 
     // 同一按键可能同时选择路线、扣除体力并填写输入框，只提交一次。
@@ -179,12 +183,18 @@ export function createTavernRuntime(initialState: Snapshot, messageId: number | 
                 observer?.disconnect()
                 generation.dispose()
             }
+            if (name === events.CHAT_COMPLETION_SETTINGS_READY) {
+                const request = args[0] as {messages: unknown[]}
+                const ready = {chat: request.messages, dryRun:false}
+                await eventEmit(events.CHAT_COMPLETION_PROMPT_READY, ready)
+                const data = {prompt:ready.chat}
+                await eventEmit(events.GENERATE_AFTER_DATA, data, false)
+                request.messages = data.prompt
+            }
             await bus.receive(name, ...args)
         }
         if (window.document) window.addEventListener('pagehide', () => receive('pagehide'), {once:true})
-        window.addEventListener('DOMContentLoaded', async () => {
-            if (ready || disposed) return
-            ready = true
+        function mountInput() {
             // 部分卡片通过父页面的酒馆输入框提交选项。在 WebView 中父页面就是当前文档。
             if (typeof document !== 'undefined' && !document.querySelector('#send_form, #send_textarea, #send_but')) {
                 const form = document.createElement('form')
@@ -193,9 +203,26 @@ export function createTavernRuntime(initialState: Snapshot, messageId: number | 
                 form.innerHTML = '<textarea id="send_textarea"></textarea><button id="send_but" type="submit"></button>'
                 const input = form.querySelector('textarea')!
                 input.addEventListener('input', () => helper.fill(input.value))
-                form.onsubmit = e => { e.preventDefault(); helper.fill(input.value); }
+                form.onsubmit = e => {
+                    e.preventDefault()
+                    if (messageId != null || !Array.isArray(globals.__lwCardModules)) return helper.fill(input.value)
+                    const text = input.value.trim()
+                    if (!text) return
+                    const batch = action()
+                    delete batch.draft
+                    batch.send = text
+                    batch.trigger = true
+                    input.value = ''
+                }
                 document.body.appendChild(form)
             }
+        }
+        window.addEventListener('DOMContentLoaded', async () => {
+            if (ready || disposed) return
+            ready = true
+            mountInput()
+            if (Array.isArray(globals.__lwCardModules)) await Promise.all(globals.__lwCardModules)
+            if (disposed) return
             if (messageId != null) await eventEmit(iframeEvents.MESSAGE_IFRAME_RENDER_STARTED, getIframeName())
             await eventEmit(events.SETTINGS_LOADED)
             await eventEmit(events.APP_READY)
@@ -223,6 +250,7 @@ export function createTavernRuntime(initialState: Snapshot, messageId: number | 
             if (prepared) await prepared
             if (disposed) return
             state = next
+            update.syncDisplay?.()
             if (prev.preset !== next.preset) await eventEmit(events.PRESET_CHANGED, {apiId:'openai', name:next.preset})
             if (prev.model !== next.model) await eventEmit(events.CHATCOMPLETION_MODEL_CHANGED, next.model)
             if (switched) {
@@ -263,6 +291,7 @@ export function createTavernRuntime(initialState: Snapshot, messageId: number | 
             return job
         }
         let activation: Promise<void> | undefined
+        update.mountInput = mountInput
         update.activate = () => activation ??= disposed || !mvu ? Promise.resolve() : mvu.activate()
         update.scriptApi = helper.scriptApi
         update.emit = receive

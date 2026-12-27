@@ -40,7 +40,13 @@ internal suspend fun PluginPackage.runScript(
                     warn: outputLog("WARN"), error: outputLog("ERROR")
                 }
                 let edited, session, activate, render, compose, result, pages, replyCompleted, imageResult, decisionResult
+                const renderNodes = new Map()
                 globalThis.host = {
+                    registerRenderNode(node) {
+                        if (!node || typeof node.id !== "string" || typeof node.render !== "function" || renderNodes.has(node.id))
+                            throw Error("渲染节点无效或重复")
+                        renderNodes.set(node.id, node.render)
+                    },
                     hasPermission: name => hasPluginPermission(name),
                     readMemoryTable: options => {
                         if (typeof readSessionTable !== "function") throw new Error("未获准读取会话记忆。")
@@ -57,7 +63,7 @@ internal suspend fun PluginPackage.runScript(
                     onSession(fn) { session = fn },
                     onActivate(fn) { activate = fn },
                     onRender(fn) { render = fn },
-                    onTavernPages(fn) { pages = fn },
+                    onTavernPages(fn) { pages = text => renderNodes.size ? fn(text, renderNodes) : fn(text) },
                     onCompose(fn) { compose = fn },
                     onResult(fn) { result = fn }
                 }
@@ -83,7 +89,7 @@ internal suspend fun PluginPackage.runScript(
 internal suspend fun PluginPackage.activate() {
     runScript("激活", """
         if (typeof activate === "function") await activate()
-        else if (${views.isEmpty()}) throw new Error("未注册应用启动回调。")
+        else if (${views.isEmpty() && renderNodes.isEmpty()}) throw new Error("未注册应用启动回调。")
         "ok"
     """)
 }

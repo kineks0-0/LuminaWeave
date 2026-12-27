@@ -4,6 +4,16 @@ import { page } from './page.mjs'
 
 const plain = value => JSON.parse(JSON.stringify(value))
 
+test('面板节点按清单注册，正文变化时回到整条消息解析', () => {
+    const {nodes, renderNodes} = page()
+    assert.deepEqual([...nodes.keys()], renderNodes.map(node => node.id))
+    const render = nodes.get('script-panel')
+    const original = [{start: 0, end: 12}]
+    const after = '<div>y</div>'
+    assert.deepEqual(plain(render('<div>x</div>', {original, after})), [after])
+    assert.equal(render('<div>x</div>', {original, after: after + '。'}), after + '。')
+})
+
 test('管道保留引号、转义与消息原文，不执行插入的命令或宏', async () => {
     const messages = [{id:1, name:'甲', text:'/send | {{incvar::n}}', data:{}}]
     const {api, actions} = page(3, {messages})
@@ -155,4 +165,90 @@ test('消息渲染事件携带页面名，准备完成的快照开启转发', as
     await update({...state, relay:true})
     await api.eventEmit('ready')
     assert.equal(actions.at(-1).signal[2], 'ready')
+})
+
+test('角色脚本保留目录、停用项与隐藏按钮，按脚本更新说明', async () => {
+    const target = {type:'character'}
+    const group = {type:'folder', name:'航行', enabled:false, scripts:[
+        {type:'script', id:'guide', enabled:true, content:'void 0', info:'原始',
+            button:{enabled:false, buttons:[{name:'航行', visible:true}]}}
+    ]}
+    const {api, update, actions} = page(4, {profile:{scriptTrees:[group]}, hiddenButtons:['guide']}, null)
+    const guide = update.scriptApi('guide','向导')
+    const first = api.getScriptTrees(target)
+    first[0].scripts[0].info = '副本'
+    assert.equal(guide.getScriptInfo(), '原始')
+    guide.replaceScriptInfo('已修改')
+    assert.equal(guide.getScriptInfo(), '已修改')
+    const trees = await api.updateScriptTreesWith(async items => {
+        items[0].name = '新目录'
+        return items
+    }, target)
+    assert.equal(trees[0].name, '新目录')
+    assert.equal(trees[0].enabled, false)
+    assert.equal(trees[0].scripts[0].button.buttons[0].name, '航行')
+    assert.deepEqual(plain(actions.at(-1).scriptTrees), plain(trees))
+    assert.deepEqual(plain(guide.getAllEnabledScriptButtons()), {})
+    assert.throws(() => page(4,{profile:{scriptTrees:[]}}).api.replaceScriptTrees([],target), /角色脚本/)
+})
+
+test('提示词按酒馆顺序经过三次发送前事件并保留各次修改', async () => {
+    const {api,update} = page(4, {}, null)
+    const events = api.tavern_events
+    api.eventOn(events.CHAT_COMPLETION_PROMPT_READY, arg => { arg.chat = [{role:'user', content:'甲'}] })
+    api.eventOn(events.GENERATE_AFTER_DATA, (arg,dry) => { if (!dry) arg.prompt[0].content += '乙' })
+    api.eventOn(events.CHAT_COMPLETION_SETTINGS_READY, arg => { arg.messages[0].content += '丙' })
+    const request = {messages:[]}
+    await update.emit(events.CHAT_COMPLETION_SETTINGS_READY, request)
+    assert.equal(request.messages[0].content, '甲乙丙')
+})
+
+test('角色脚本创建会话世界书并通过 Context 改写条目，消息页无权更改关联', async () => {
+    const {api, actions, window} = page(3, {books:[]}, null)
+    const name = await api.getOrCreateChatWorldbook('current', '航海日志')
+    assert.equal(name, '航海日志')
+    assert.equal(await api.getOrCreateChatLorebook('另一册'), name)
+    assert.deepEqual(plain(actions[0].chatBook), {name, create:true})
+    await api.createWorldbookEntries(name, [{uid:7, content:'启航'}])
+    const ctx = window.SillyTavern.getContext()
+    const book = await ctx.loadWorldInfo(name)
+    book.entries[7].content = '靠岸'
+    await ctx.saveWorldInfo(name, book)
+    assert.equal((await api.getWorldbook(name))[0].content, '靠岸')
+    await api.setChatLorebook(null)
+    assert.equal(api.getChatWorldbookName('current'), null)
+    await assert.rejects(page().api.getOrCreateChatWorldbook('current'), /角色脚本/)
+})
+
+test('显示副本使用当前角色正则，保留消息原文并转义标签', async () => {
+    const {api, actions, window} = page(3, {character:'领航员', messages:[{text:'起点', data:{}}],
+        profile:{regexes:{character:[]}}}, null)
+    await api.replaceTavernRegexes([{id:'a',script_name:'航线',find_regex:'起点',replace_string:'{{char}}',
+        source:{ai_output:true}, destination:{display:true},enabled:true}],{type:'character'})
+    assert.equal(api.formatAsDisplayedMessage('起点\n<港>'), '领航员<br>&lt;港&gt;')
+    assert.equal(window.SillyTavern.getContext().chat[0].mes, '起点')
+    assert.equal(actions[0].characterRegexes[0].scriptName, '航线')
+    await api.updateTavernRegexesWith(() => [], {type:'character'})
+    assert.equal(api.formatAsDisplayedMessage('起点'), '起点')
+    assert.equal(api.isInstalledExtension(api.getTavernHelperExtensionId()), true)
+    assert.equal(api.getExtensionType('unknown'), null)
+})
+
+test('背景与环境音独立维护列表和播放设置', () => {
+    const {api} = page()
+    api.replaceAudioList('bgm', [{url:'audio/wind.ogg'}])
+    api.appendAudioList('bgm', [{title:'雨', url:'audio/rain.ogg'}])
+    api.setAudioSettings('bgm', {volume:20, muted:true})
+    assert.deepEqual(plain(api.getAudioList('bgm')).map(row => row.title), ['wind','雨'])
+    assert.equal(api.getAudioSettings('bgm').volume, 20)
+    assert.equal(api.getAudioSettings('ambient').muted, false)
+    assert.equal(api.getCurrentAudio('bgm').playing, false)
+})
+
+test('角色脚本读取正则生成的折叠区和按钮时保留 HTML 结构', async () => {
+    const {api} = page(4, {messages:[{text:'面板',data:{}}], profile:{regexes:{character:[]}}}, null)
+    const panel = '<div><details><summary>状态</summary><button>行动</button></details></div>'
+    await api.replaceTavernRegexes([{id:'panel',script_name:'状态',find_regex:'面板',replace_string:panel,
+        source:{ai_output:true},destination:{display:true},enabled:true}], {type:'character'})
+    assert.equal(api.formatAsDisplayedMessage('出发 & 返航\n面板'), '出发 &amp; 返航<br>' + panel)
 })

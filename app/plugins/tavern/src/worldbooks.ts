@@ -25,7 +25,35 @@ export function createWorldbooks(rt: Tavern) {
         return {primary, additional}
     }
     const getGlobalWorldbookNames = () => booksOf('Global')
-    const getChatWorldbookName = () => booksOf('Chat')[0] ?? null
+    function getChatWorldbookName(chat = 'current') {
+        if (chat !== 'current') throw Error('仅支持当前会话')
+        return booksOf('Chat')[0] ?? null
+    }
+    async function rebindChatWorldbook(chat:string, name:string|null) {
+        if (rt.messageId != null) throw Error('仅角色脚本可关联会话世界书')
+        const previous = getChatWorldbookName(chat)
+        if (previous === name) return
+        const next = name === null ? null : linkedBook(name)
+        if (previous) {
+            const old = linkedBook(previous)
+            old.sources = old.sources.filter(s => s !== 'Chat')
+        }
+        next?.sources.push('Chat')
+        rt.action().chatBook = {name, create:false}
+    }
+    async function getOrCreateChatWorldbook(chat:string, name?:string) {
+        const previous = getChatWorldbookName(chat)
+        if (previous) return previous
+        if (rt.messageId != null) throw Error('仅角色脚本可创建会话世界书')
+        name = name?.trim() || rt.state.character + ' · ' + rt.state.chatId
+        if (getWorldbookNames().includes(name)) await rebindChatWorldbook(chat, name)
+        else {
+            const books = rt.state.books ??= []
+            books.push({name, sources:['Chat'], entries:[]})
+            rt.action().chatBook = {name, create:true}
+        }
+        return name
+    }
     const getWorldbookNames = () => (rt.state.books ?? []).map(b => b.name)
     function linkedBook(name: string) {
         const book = rt.state.books?.find(b => b.name === name)
@@ -54,6 +82,23 @@ export function createWorldbooks(rt: Tavern) {
                 outletName:row.outletName ?? '', extra:row.extra && rt.clone(row.extra)
             }]
         }))}
+    }
+    async function saveWorldInfo(name:string, info: NonNullable<ReturnType<typeof worldInfo>>) {
+        await replaceWorldbook(name, Object.values(info.entries).map(row => ({
+            uid:row.uid, name:row.comment, content:row.content, enabled:!row.disable,
+            strategy: {type:row.constant ? 'constant' : row.vectorized ? 'vectorized' : 'selective', keys:row.key,
+                keys_secondary:{keys:row.keysecondary, logic:['and_any','not_all','not_any','and_all'][row.selectiveLogic]},
+                scan_depth:row.scanDepth ?? 'same_as_global'},
+            position:{type:positions[row.position], role:(['system','user','assistant'] as Role[])[row.role],
+                order:row.order, depth:row.depth},
+            probability:row.useProbability ? row.probability : 100,
+            recursion:{prevent_incoming:row.excludeRecursion, prevent_outgoing:row.preventRecursion,
+                delay_until:Number(row.delayUntilRecursion) || null},
+            effect:{sticky:row.sticky, cooldown:row.cooldown, delay:row.delay},
+            group:row.group, groupOverride:row.groupOverride, groupWeight:row.groupWeight,
+            caseSensitive:row.caseSensitive ?? undefined, matchWholeWords:row.matchWholeWords ?? undefined,
+            outletName:row.outletName, extra:row.extra
+        })))
     }
     function asKey(key: string | RegExp) {
         const pattern = /^\/(.+)\/([a-z]*)$/i.exec(String(key))
@@ -120,8 +165,11 @@ export function createWorldbooks(rt: Tavern) {
         return {worldbook, deleted_entries}
     }
     return {
-        worldInfo,
+        worldInfo, saveWorldInfo,
         api: {
+            rebindChatWorldbook, getOrCreateChatWorldbook,
+            getOrCreateChatLorebook: (name?:string) => getOrCreateChatWorldbook('current', name),
+            setChatLorebook: (name:string|null) => rebindChatWorldbook('current', name),
             getCharWorldbookNames, getChatWorldbookName, getGlobalWorldbookNames, getWorldbookNames, getWorldbook,
             replaceWorldbook, updateWorldbookWith, createWorldbookEntries, deleteWorldbookEntries,
             getCharLorebooks: ({name}: {name?: string} = {}) => getCharWorldbookNames(name),

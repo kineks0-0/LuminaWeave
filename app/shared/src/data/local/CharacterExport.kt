@@ -1,6 +1,8 @@
 package io.github.kineks0_0.luminaweave.data.local
 
 import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.plugin.forCardExport
+import io.github.kineks0_0.luminaweave.domain.plugin.withTavernTrees
 import io.github.kineks0_0.luminaweave.domain.regex.scriptsJson
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.platform.portraitPng
@@ -10,7 +12,7 @@ import java.util.zip.CRC32
 import kotlin.io.encoding.Base64
 import kotlinx.serialization.json.*
 
-internal class CharacterExport(private val role: Role) {
+internal class CharacterExport(private val role: Role, private val scopes: Map<String, JsonObject> = emptyMap()) {
     private val source = role.originalJson?.removePrefix("\uFEFF")?.takeIf { it.isNotBlank() }
         ?.let { Json.parseToJsonElement(it).jsonObject }.orEmpty()
     private val data = (source["data"] as? JsonObject) ?: source
@@ -40,7 +42,10 @@ internal class CharacterExport(private val role: Role) {
         return buildJsonObject {
             put("spec", if (v3) "chara_card_v3" else "chara_card_v2")
             put("spec_version", if (v3) "3.0" else "2.0")
-            put("data", JsonObject(fields))
+            val trees = role.tavernHelper.trees
+            val card = JsonObject(fields)
+            val exported = trees.forCardExport(role.id, scopes)
+            put("data", if (trees == exported) card else card.withTavernTrees(exported))
         }.toString().encodeToByteArray()
     }
 

@@ -28,6 +28,7 @@ import io.github.kineks0_0.luminaweave.ui.art.CharacterArt
 import io.github.kineks0_0.luminaweave.ui.components.inputBackground
 import io.github.kineks0_0.luminaweave.ui.components.rememberAvatarPicker
 import io.github.kineks0_0.luminaweave.ui.components.PanelRow
+import io.github.kineks0_0.luminaweave.ui.components.SwitchRow
 import io.github.kineks0_0.luminaweave.ui.components.DetailPage
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
@@ -46,6 +47,7 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
     val role = draft.role
     val editing = remember { state.library.roles.any { it.id == role.id } }
     val importing = !editing && role.originalJson != null
+    val hasScripts = role.tavernScripts.isNotEmpty()
     val action = if (importing) "导入" else "保存"
     val title = when {
         editing -> "编辑角色"
@@ -76,7 +78,8 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
     }
     fun commit(value: CharacterDraft, start: Boolean) {
         scope.launch {
-            if (!state.saveCharacter(value, start)) failure = "保存失败，请检查角色名和本地存储"
+            val card = if (importing && hasScripts) value.copy(allowCardScripts = draft.allowCardScripts == true) else value
+            if (!state.saveCharacter(card, start)) failure = "保存失败，请检查角色名和本地存储"
         }
     }
     fun save(start: Boolean) {
@@ -121,6 +124,14 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
                     if (role.title.isEmpty()) Text("角色名称", color = Muted, fontSize = RoleNameHintSize)
                     input()
                 }
+            }
+            if (hasScripts) {
+                val allowed = if (importing) draft.allowCardScripts else state.plugins.cardPermission(role.id)
+                SwitchRow("启用酒馆助手脚本", allowed == true) { enabled ->
+                    if (importing) change { it.copy(allowCardScripts = enabled) }
+                    else state.plugins.allowCardScripts(role.id, enabled)
+                }
+                Text("包含 ${role.tavernScripts.size} 个脚本，可自动修改和发送消息、调用模型，可能产生费用。", style = NoteTextStyle)
             }
             if (editing && (nameTaken || name.isEmpty())) Text(if (nameTaken) "已有同名角色" else "请填写角色名称", Modifier.align(Alignment.CenterHorizontally),
                 color = MaterialTheme.colorScheme.error)

@@ -21,6 +21,8 @@ import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.domain.plugin.localImports
+import io.github.kineks0_0.luminaweave.domain.plugin.tavernModuleSource
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernLibraryOrigin
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -29,8 +31,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 
 // DOM 脚本运行在各自的子窗口，悬浮控件挂到共同的父文档。
-private fun scriptDocument(scripts: List<TavernScript>, dependencies: Set<WebDependency>): String = buildString {
-    append("""<div id="chat"></div><script>
+private fun scriptDocument(scripts: List<TavernScript>, dependencies: Set<WebDependency>, messages: Boolean): String = buildString {
+    append(if (messages) """<div id="chat" data-messages></div>""" else """<div id="chat"></div>""")
+    append("""<script>
+        window.__lwUpdate.syncDisplay?.();
         // 固定定位的按钮不参与文档流，按可见元素的包围盒裁剪宿主窗口。
         (() => {
             let pending = false, last;
@@ -72,26 +76,64 @@ private fun scriptDocument(scripts: List<TavernScript>, dependencies: Set<WebDep
             schedule();
         })();
 
+        window.__lwCardModules = [];
         function runCardScript(id, name, code) {
             const frame = document.createElement("iframe");
+            frame.name = frame.id = 'TH-script--' + name + '--' + id;
             frame.hidden = true;
             document.body.appendChild(frame);
             const w = frame.contentWindow;
             const api = window.__lwUpdate.scriptApi(id, name);
+            // 部分卡片先拼接 CDN 地址再动态导入，离线时直接使用本地助手模块。
+            const fetchOriginal = w.fetch.bind(w);
+            w.fetch = (url, options) => {
+                const path = String(url).split(/[?#]/)[0];
+                if (path.endsWith('/mvu_zod.js') || /\/MagVarUpdate[@/]/i.test(path)) {
+                    const source = path.endsWith('/mvu_zod.js')
+                        ? ${JsonPrimitive(tavernModuleSource("mvu_zod"))}
+                        : ${JsonPrimitive(tavernModuleSource("mvu"))};
+                    return Promise.resolve(new w.Response(source, {headers:{'Content-Type':'application/javascript'}}));
+                }
+                return fetchOriginal(url, options);
+            };
+            w.__lwImport = url => {
+                const path = String(url).split(/[?#]/)[0];
+                if (path.endsWith('/mvu_zod.js')) url = '${TavernLibraryOrigin}esm/mvu_zod';
+                if (/\/MagVarUpdate[@/]/i.test(path)) url = '${TavernLibraryOrigin}esm/mvu';
+                return import(url);
+            };
+            const wait = api.waitGlobalInitialized;
+            api.waitGlobalInitialized = async key => {
+                const value = await wait(key);
+                Object.defineProperty(w, key, {configurable:true, get:() => window[key]});
+                return value;
+            };
             Object.assign(w, api, {TavernHelper:api});
+            w.addEventListener('error', e => console.error('lumina:event-error:' + name + ' · ' + e.message));
+            w.addEventListener('unhandledrejection', e => console.error('lumina:event-error:' + name + ' · ' + e.reason));
             if (api.getScriptButtons && api.getScriptButtons().length) api.replaceScriptButtons(api.getScriptButtons());
-            for (const key of ['Mvu','SillyTavern','jQuery','$','_','jsyaml','YAML','JSON5','JSONRepair','registerMvuSchema','jsonpatch','toastr','z','Zod']) {
+            for (const key of ['Mvu','SillyTavern','Vue','VueRouter','jQuery','$','_','jsyaml','YAML','JSON5','JSONRepair','registerMvuSchema','jsonpatch','toastr','z','Zod']) {
                 if (key in window && !(key in api)) w[key] = window[key];
             }
             const script = w.document.createElement("script");
             script.type = "module";
+            window.__lwCardModules.push(new Promise(resolve => {
+                script.onload = resolve;
+                script.onerror = () => {
+                    console.error('lumina:event-error:' + name + ' · 模块加载失败，请检查依赖和联网设置');
+                    resolve();
+                };
+            }));
             script.textContent = code;
             w.document.body.appendChild(script);
         }
     """)
     for (script in scripts) {
         fun encoded(value: String) = JsonPrimitive(value).toString().replace("<", "\\u003c")
-        append("runCardScript(${encoded(script.id)},${encoded(script.name)},${encoded(script.code.localImports(dependencies))});\n")
+        val local = script.code.localImports(dependencies)
+        val code = if ("MagVarUpdate" in local || "mvu_zod" in local)
+            local.replace(Regex("""\bimport\s*\(\s*([A-Za-z_$][\w$]*)\s*\)"""), "window.__lwImport($1)") else local
+        append("runCardScript(${encoded(script.id)},${encoded(script.name)},${encoded(code)});\n")
     }
     append("</script>")
 }
@@ -115,7 +157,7 @@ internal fun TavernScripts(state: AppState, panel: TavernPanel, chatSettled: Boo
     key(session, state.restrictTavernNetwork, dependencies) {
         var document by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(Unit) {
-            document = withContext(Dispatchers.Default) { scriptDocument(scripts, dependencies) }
+            document = withContext(Dispatchers.Default) { scriptDocument(scripts, dependencies, session.mirrorMessages) }
         }
         var helper by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(Unit) {
@@ -131,8 +173,6 @@ internal fun TavernScripts(state: AppState, panel: TavernPanel, chatSettled: Boo
         val snapshot = session.snapshot
         val anchor = panel.anchor?.takeIf { show && !it.visible.isEmpty && it.full == full &&
             (full || (panel.bounds?.isEmpty == false && !panel.collapsed && !panel.showingVariables)) }
-        SideEffect { session.scriptInteractive = anchor != null }
-        DisposableEffect(session) { onDispose { session.scriptInteractive = false } }
         Box(scriptPosition(anchor, viewport, panel.bounds)) {
             val html = document
             // 只延后新脚本的首次挂载，切回同一会话时保留运行中的网页。

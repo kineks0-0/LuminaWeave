@@ -25,7 +25,8 @@ internal fun CharacterExportSheet(state: AppState, role: Role?, close: () -> Uni
 
     val card by produceState<CharacterExport?>(null, role) {
         try {
-            value = withContext(Dispatchers.IO) { CharacterExport(role) }
+            val scopes = state.tavern.scopes.toMap()
+            value = withContext(Dispatchers.IO) { CharacterExport(role, scopes) }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             failed = true

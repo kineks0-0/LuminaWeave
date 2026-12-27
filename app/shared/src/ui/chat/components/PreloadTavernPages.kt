@@ -15,7 +15,6 @@ import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
 import io.github.kineks0_0.luminaweave.ui.plugins.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 private data class Neighbor(val key: PageKey, val message: ChatMessage, val page: TavernPage, val source: String)
@@ -29,7 +28,7 @@ internal fun PreloadTavernPages(chat: Conversation, scroll: LazyListState, displ
     if (count == 0 || !web.preview.canPreload || session.loading || scroll.isScrollInProgress) return
     val frontend = chat.tavernFrontend ?: return
     val density = LocalDensity.current
-    val layout = TavernPageSizes.Layout(frontend, limits, density.density, density.fontScale, web.dependencies, web.restrictNetwork, session.active(), ChatStyles.webLayout())
+    val layout = TavernPageSizes.Layout(frontend, limits, density.density, density.fontScale, web.dependencies, web.restrictNetwork, session.active(), ChatStyles.webLayout(), session.panelProfile)
     val visible = web.visiblePages.toMap()
     val range by remember(scroll) {
         derivedStateOf {
@@ -40,7 +39,7 @@ internal fun PreloadTavernPages(chat: Conversation, scroll: LazyListState, displ
     val window = range ?: return
     val forward = scroll.lastScrolledForward
     var neighbors by remember { mutableStateOf(emptyList<Neighbor>()) }
-    LaunchedEffect(window, visible, forward, layout, messages, chat.scripts, count) {
+    LaunchedEffect(window, visible, forward, layout, messages, chat.scripts, chat.renderers, count) {
         neighbors = emptyList()
         delay(120)
         val results = mutableListOf<Neighbor>()
@@ -49,16 +48,12 @@ internal fun PreloadTavernPages(chat: Conversation, scroll: LazyListState, displ
             val message = messages[index]
             if (message.fromUser || message.interrupted) return@getOrPut emptyList()
             val entry = display.entry(message, messages.lastIndex - index)
-            val text = entry.text.value
-            if ('<' !in text) return@getOrPut emptyList()
+            val input = entry.visibleText
+            if ('<' !in input && chat.renderers.isEmpty()) return@getOrPut emptyList()
             val source = "酒馆 · 会话 ${chat.id} · 消息 ${message.id}"
-            val pages = visible.entries.firstOrNull { it.key.first == message.id }?.value ?: try {
-                entry.pages(frontend, text, source)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                return@getOrPut emptyList()
-            }
+            val shown = visible.entries.firstOrNull { it.key.first == message.id }?.value
+            val (text, pages) = if (shown != null && chat.renderers.isEmpty()) MessageDisplay.Prepared(input, shown)
+                else entry.prepare(input, frontend, source)
             if (pages.isEmpty()) return@getOrPut emptyList()
             val reply = session.pageSizes.reply(chat.id, session.branch.id, message, text, layout)
             pages.mapIndexed { i, page -> Neighbor(PageKey(reply, i, pages.size, web.preview.enabled), message, page, "$source · 第 ${i + 1} 页") }
@@ -92,7 +87,7 @@ internal fun PreloadTavernPages(chat: Conversation, scroll: LazyListState, displ
             }.heightIn(limits.first.dp, limits.last.dp), propagateMinConstraints = true) {
             val frame = item.key.frame?.let { session.frames.sizes[it] }
             if (frame?.width == constraints.maxWidth && frame.layout == layout.profile) return@BoxWithConstraints
-            WebPanel(item.page.html, true, item.source, null, item.key, web, item.page.bridge(item.message),
+            WebPanel(item.page.html, !item.page.isolated, item.source, null, item.key, web, item.page.bridge(item.message),
                 preloading = true, fallback = {})
         }
     }

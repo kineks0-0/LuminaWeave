@@ -42,12 +42,12 @@ class CardDiagnosticsTest {
     fun reportsOnlyTheAffectedScriptAndUsesCurrentOverrides() = withDatabase { path ->
         val role = readCharacterCard("""{"name":"灯塔","description":"港口","first_mes":"登船",
             "extensions":{"tavern_helper":{"scripts":[
-                {"id":"plain","name":"计数","content":"void 0"},
+                {"enabled":true,"id":"plain","name":"计数","content":"void 0"},
                 {"id":"web","name":"面板","enabled":false,"content":"document.title = '灯塔'"}
             ]}}}""".encodeToByteArray())
         withContext(Dispatchers.Main.immediate) {
             reopen(path) { state ->
-                assertTrue(state.saveCharacter(role, true))
+                assertTrue(state.saveCharacter(role.copy(allowCardScripts = true), true))
                 val web = state.webPreferences
                 state.changeWebPreferences(web.copy(dependencies = web.dependencies - WebDependency.Helper))
                 val checks = state.cardLimitations(true)
@@ -66,10 +66,10 @@ class CardDiagnosticsTest {
     @Test
     fun scriptLoadErrorBelongsOnlyToTheAffectedSession() = withDatabase { path ->
         val card = readCharacterCard("""{"name":"旅店","description":"港口","first_mes":"入住",
-            "extensions":{"tavern_helper":{"scripts":[{"id":"bad","name":"登记","content":"throw Error('房号缺失')"}]}}}""".encodeToByteArray())
+            "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"bad","name":"登记","content":"throw Error('房号缺失')"}]}}}""".encodeToByteArray())
         withContext(Dispatchers.Main.immediate) {
             reopen(path) { state ->
-                assertTrue(state.saveCharacter(card, true))
+                assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
                 state.tavern.refresh()
                 assertTrue(state.cardLimitations(true).any { "登记" in it && "房号缺失" in it })
                 state.plugins.setScriptEnabled(state.current, card.role.tavernScripts.single(), false)
@@ -96,10 +96,10 @@ class CardDiagnosticsTest {
             eventOnButton('取票', async () => { throw Error('缺少凭证') })
         """
         val card = readCharacterCard("""{"name":"导游","description":"港口","first_mes":"开始",
-            "extensions":{"tavern_helper":{"scripts":[{"id":"port","name":"船票","content":${JsonPrimitive(script)}}]}}}""".encodeToByteArray())
+            "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"port","name":"船票","content":${JsonPrimitive(script)}}]}}}""".encodeToByteArray())
         withContext(Dispatchers.Main.immediate) {
             reopen(path) { state ->
-                assertTrue(state.saveCharacter(card, true))
+                assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
                 state.panel = null
                 state.tavern.refresh()
                 val session = assertNotNull(state.tavern.session)

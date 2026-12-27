@@ -17,6 +17,22 @@
 
 `Settings` 可在插件详情中提供设置，`Panel` 可在会话插件页提供操作。会话通过 `PluginSession.message(index)` 读取本次路径，旧消息按需加载。会话私有数据用 `session.storage`，插件全局数据用 `Settings` 收到的存储。只把可重建的数据交给 `storage.cache`。缓存标识与输入键必须同时匹配，输入键应包含算法版本和实际依赖的输入。消息渲染和插件快照共用 8 MiB、512 条的容量上限。
 
+## 消息渲染节点
+
+会话插件通过 `NativePlugin.renderNodes` 注册，不需要实现界面。
+
+```kotlin
+override val renderNodes = listOf(
+    RenderNode("time", RenderPoint.AfterRegex, priority = 10) { input, context ->
+        if (context.fromUser) null else input.replace("[时间]", "时刻")
+    }
+)
+```
+
+`AfterRegex` 接收显示正则后的整条消息。`AfterParse` 接收单个网页，未识别到网页时接收整条正文。只有网页的 `context.pageIndex` 非空。节点在后台运行，返回 null 保留上游结果。只影响会话显示，和 [JS 节点](../samples/README.md#消息渲染节点)共用排序、缓存和失败回退规则。
+
+默认使用内存缓存。选择 `RenderCachePolicy.Persistent` 时，修改算法需更新节点的 `version`。可在 `AfterParse` 设置 `incremental = true`，接收优先级数值更小的上游节点发布的面板更新。
+
 ## 消息与会话记忆
 
 `session.message(index)` 供本地界面读取原文，下标从 0 开始。`message(index, stage)` 可选 `MessageStage.Raw`、`Expanded`、`Display`、`Prompt` 或 `Compact`。展开变量、界面显示与模型输入各有用途。发给模型的上下文使用 `Prompt` 或 `Compact`。精简版在提示词过滤之后处理已执行的变量指令、卡片和插件内容块。

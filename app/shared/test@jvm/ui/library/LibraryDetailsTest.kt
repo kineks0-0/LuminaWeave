@@ -165,7 +165,8 @@ class LibraryDetailsTest {
             assertNull(it.find("# 渡口"))
             assertNull(it.find("**末班船**"))
             val body = assertNotNull(it.find("末班船")).boundsInRoot
-            val trigger = assertNotNull(it.find("关键词 · 码头")).boundsInRoot
+            assertNotNull(it.find("关键词"))
+            val trigger = assertNotNull(it.find("码头")).boundsInRoot
             val full = assertNotNull(it.find("全屏阅读")).boundsInRoot
             assertTrue(body.bottom <= trigger.top)
             assertTrue(full.center.y in trigger.top..trigger.bottom)

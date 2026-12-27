@@ -10,7 +10,7 @@ export function createEvents() {
         MESSAGE_UPDATED: 'message_updated', MESSAGE_DELETED: 'message_deleted', MESSAGE_SWIPED: 'message_swiped',
         MESSAGE_REASONING_EDITED: 'message_reasoning_edited', MESSAGE_REASONING_DELETED: 'message_reasoning_deleted',
         MESSAGE_SWIPE_DELETED: 'message_swipe_deleted', MORE_MESSAGES_LOADED: 'more_messages_loaded',
-        GENERATION_AFTER_COMMANDS: 'GENERATION_AFTER_COMMANDS',
+        GENERATION_AFTER_COMMANDS: 'GENERATION_AFTER_COMMANDS', GENERATE_AFTER_DATA: 'generate_after_data',
         GENERATION_STARTED: 'generation_started', GENERATION_ENDED: 'generation_ended',
         GENERATION_STOPPED: 'generation_stopped', STREAM_TOKEN_RECEIVED: 'stream_token_received',
         CHAT_COMPLETION_SETTINGS_READY: 'chat_completion_settings_ready',

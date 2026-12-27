@@ -8,12 +8,16 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams
 import android.webkit.*
 import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.webkit.WebViewOutcomeReceiver
 import androidx.webkit.WebViewStartUpConfig
 import androidx.webkit.WebViewStartUpResult
 import androidx.webkit.WebViewStartupException
 import kotlinx.coroutines.asExecutor
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
+import io.github.kineks0_0.luminaweave.sdk.RenderCachePolicy
+import io.github.kineks0_0.luminaweave.sdk.RenderPoint
+import io.github.kineks0_0.luminaweave.ui.chat.components.staticPanel
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
 import io.github.kineks0_0.luminaweave.app.plugins.TavernRequests
 import io.github.kineks0_0.luminaweave.app.plugins.prepareTavernMessages
@@ -49,6 +53,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -113,14 +119,34 @@ private class WebPage(val web: WebView, val html: String, val scripts: Boolean, 
     var shown = false
     var frame: Pair<PageKey, TavernSession>? = null
     private var initialCapture: Job? = null
+    private var previewDirty = false
     var action: ((String) -> Unit)? = null
     var requests: TavernRequests? = null
     var prepareId = 0
     val pendingPrompts = mutableMapOf<Int, CompletableDeferred<JsonArray>>()
     var data: String? = null
+    var waitingForPanel = false
+    var savedPanel: Pair<String, String>? = null
+    var displayedHtml: String? = null
+    private var originalPanel: String? = null
+    var displayStyle = ""
     val loaded = mutableStateOf(false)
     val visualReady = mutableStateOf(false)
     val failed = mutableStateOf(false)
+
+    fun updatePanel(updated: String?, css: String, original: String?) {
+        if (displayStyle == css && displayedHtml == updated && originalPanel == original) return
+        previewDirty = true
+        if (displayStyle != css) {
+            displayStyle = css
+            web.evaluateJavascript("window.__lwUpdate?.styleDisplay?.(${JsonPrimitive(css)})", null)
+        }
+        if (displayedHtml != updated || originalPanel != original) {
+            originalPanel = original
+            displayedHtml = updated
+            web.evaluateJavascript("window.__lwUpdate?.patchDisplay?.(${JsonPrimitive(updated ?: html)}, ${JsonPrimitive(original)})", null)
+        }
+    }
 
     fun visibility(visible: Boolean, running: Boolean) {
         if (scripts && !failed.value) web.evaluateJavascript(
@@ -130,10 +156,16 @@ private class WebPage(val web: WebView, val html: String, val scripts: Boolean, 
     fun bindFrame(key: PageKey, session: TavernSession) {
         if (frame != null) return
         frame = key to session
+        previewDirty = true
         // 等首屏按网页实际高度完成布局，再读取尺寸。
-        web.postOnAnimation {
-            if (!retired && !failed.value) initialCapture = captureFrame(web, key, html, session, stats)
-        }
+        web.postOnAnimation { refreshPreview() }
+    }
+
+    fun refreshPreview() {
+        val (key, session) = frame ?: return
+        if (!previewDirty || retired || failed.value) return
+        previewDirty = false
+        initialCapture = captureFrame(web, key, html, session, stats)
     }
 
     fun release(done: () -> Unit = { web.disposePage() }) {
@@ -386,7 +418,8 @@ ${if (allowNetwork) "" else offlinePolicy(scripts, vue)}
 html{color:var(--lw-text,${if (dark) "#ffffff" else "#101010"});color-scheme:var(--lw-scheme,${if (dark) "dark" else "light"})}</style>"""
 
 // 快照包含未经处理的消息正文，不能让其中的 </script> 提前结束引导脚本。
-private fun String.asScriptData() = "JSON.parse(" + JsonPrimitive(this).toString().replace("<", "\\u003c") + ")"
+private fun String.asScriptLiteral() = JsonPrimitive(this).toString().replace("<", "\\u003c")
+private fun String.asScriptData() = "JSON.parse(" + asScriptLiteral() + ")"
 
 // 只影响当前文档，不调用会暂停全部 WebView 的 pauseTimers。
 private const val OffscreenThrottle = """<script>
@@ -415,19 +448,30 @@ private const val OffscreenThrottle = """<script>
 
 private fun document(
     html: String, scripts: Boolean, dark: Boolean, allowNetwork: Boolean,
-    dependencies: Set<WebDependency>, bridge: WebBridge?, throttle: Boolean
+    dependencies: Set<WebDependency>, bridge: WebBridge?, throttle: Boolean, css: String, panel: String?
 ): String {
     val script = bridge?.script.takeIf { scripts }
     val source = if (bridge?.background == true) html else html.localTavernPage(dependencies)
-    val body = if (source.startsWith("<!doctype", true) || source.startsWith("<html", true)) source
-        else "</head><body>$source</body></html>"
+    val body = when {
+        // 使用与后续更新相同的 DOM 补丁，首帧不再先显示未替换的面板。
+        panel != null -> """</head><body><script>window.__lwUpdate.patchDisplay(${panel.asScriptLiteral()})</script></body></html>"""
+        source.startsWith("<!doctype", true) || source.startsWith("<html", true) -> source
+        else -> "</head><body>$source</body></html>"
+    }
     val init = if (bridge == null || script == null) "" else {
         """<script>window.__lwUpdate = (${script.replace("</", "<\\/")})(
             ${bridge.data.asScriptData()},
-            action => location.href = action.signal
-                ? "lumina://signal?event=" + encodeURIComponent(JSON.stringify(action.signal))
-                : "lumina://tavern?action=" + encodeURIComponent(JSON.stringify(action))
-        );</script>"""
+            action => {
+                if (action.display && action.renderNode && window.__lwDisplay && Object.keys(action).length === 2) {
+                    window.__lwDisplay.postMessage(JSON.stringify(action));
+                    return;
+                }
+                location.href = action.signal
+                    ? "lumina://signal?event=" + encodeURIComponent(JSON.stringify(action.signal))
+                    : "lumina://tavern?action=" + encodeURIComponent(JSON.stringify(action));
+            }
+        );
+        ${if (css.isEmpty()) "" else "window.__lwUpdate.styleDisplay?.(${css.asScriptLiteral()});"}</script>"""
     }
     val libs = buildString {
         if (scripts && throttle) append(OffscreenThrottle)
@@ -482,7 +526,7 @@ private fun LiveWebPanel(
         Spacer(Modifier.fillMaxWidth().pageSize(pageKey, ready = false))
         return
     }
-    val allowNetwork = tavern?.restrictNetwork == false
+    val allowNetwork = scripts && tavern?.restrictNetwork == false
     val minHeight = LocalTavernWeb.current.height?.first ?: 0
     val minHeightPx = with(LocalDensity.current) { minHeight.dp.roundToPx() }
     val log = "网页 · $source"
@@ -554,7 +598,7 @@ private fun LiveWebPanel(
     }
     if (page == null || page.failed.value) {
         LaunchedEffect(Unit) {
-            if (bridge?.background == true) tavern?.session?.allowInlinePages()
+            if (bridge?.background == true) tavern?.session?.allowInlinePages(failed = true)
             PluginLog.write(log, "网页加载失败，已回退", "ERROR")
             val address = pageKey?.frame
             if (address != null && tavern?.session?.frames?.sizes?.containsKey(address) == true) {
@@ -581,6 +625,24 @@ private fun LiveWebPanel(
             stats.reload = { page.discard = true; revision++ }
         }
         val session = tavern?.session
+        val message = bridge?.message.takeIf { scripts }
+        val index = pageKey?.index ?: bridge?.pageIndex ?: 0
+        fun panel() = message?.let { session?.display?.panel(it, index) }
+        val staticPage = message != null && remember(html) { html.staticPanel() }
+        val panelReply = pageKey?.reply?.takeIf { staticPage && session?.panelNode?.cache == RenderCachePolicy.Persistent }
+        val pipeline = if (staticPage && session?.mirrorMessages == true)
+            session.display.pipeline.value.takeIf { it.hasIncrementalConsumers } else null
+        fun panelStyle() = if (staticPage) session?.displayStyle.orEmpty() else ""
+        fun reveal() {
+            web.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) {
+                    if (page.retired) return
+                    stats.visualNanos = System.nanoTime() - stats.start
+                    page.visualReady.value = true
+                    if (bridge?.background == true) session?.allowInlinePages()
+                }
+            })
+        }
         if (session != null && bridge != null && scripts && !preloading) {
             val scope = rememberCoroutineScope()
             DisposableEffect(page, session) {
@@ -604,10 +666,36 @@ private fun LiveWebPanel(
             if (loaded) return@LaunchedEffect
             val origin = if (session == null) "https://lumina.invalid/"
                 else "https://c${session.chat.id}-${session.branch.id}.lumina.invalid/"
+            // 纯显示更新走当前角色脚本主文档的消息通道，避免每次刷新都发起网页导航。
+            if (bridge?.background == true && session != null && session.mirrorMessages &&
+                WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                WebViewCompat.addWebMessageListener(web, "__lwDisplay", setOf(origin.removeSuffix("/"))) { _, event, _, main, _ ->
+                    if (main && !page.retired && web.isAttachedToWindow) {
+                        runCatching {
+                            val action = Json.parseToJsonElement(requireNotNull(event.data)).jsonObject
+                            if (action.getValue("renderNode").jsonPrimitive.content == session.panelNode?.id)
+                                session.updateDisplay(action.getValue("display").jsonObject)
+                        }.onFailure { PluginLog.write(log, "面板更新失败", "ERROR") }
+                    }
+                }
+            }
             val profile = WebStats.developer
+            if (panelReply != null && message != null && session?.canRestorePanel(message) == true) {
+                page.savedPanel = panelReply.panel(index)
+            }
+            // 读取缓存期间可能已收到本轮脚本结果，实时结果优先。
+            val saved = page.savedPanel?.takeIf { message != null && session?.canRestorePanel(message) == true }
+            val css = saved?.second ?: panelStyle()
+            page.displayStyle = css
+            val initial = saved?.first ?: panel()
+            // 先加载网页依赖，保留原有高度或快照。首次替换就绪前不把原面板写入 DOM。
+            page.waitingForPanel = pipeline != null || (staticPage && initial == null && session?.waitingForPanel() == true &&
+                !session.display.hasDisplay(message))
+            val firstHtml = if (page.waitingForPanel) "" else initial
+            page.displayedHtml = firstHtml
             val content = withContext(Dispatchers.Default) {
                 val start = System.nanoTime()
-                document(html, scripts, dark, allowNetwork, dependencies, bridge, inlinePage && cache?.options?.throttle == true).also {
+                document(html, scripts, dark, allowNetwork, dependencies, bridge, inlinePage && cache?.options?.throttle == true, css, firstHtml).also {
                     stats.buildNanos = System.nanoTime() - start
                     if (profile) stats.documentBytes = it.encodeToByteArray().size
                 }
@@ -644,6 +732,45 @@ private fun LiveWebPanel(
             val events = if (bridge.background) session.branch.scriptEvents else session.branch.tavernEvents
             events.collect { event ->
                 web.evaluateJavascript("window.__lwUpdate && window.__lwUpdate.emit && window.__lwUpdate.emit(...${event.toString().asScriptData()})", null)
+            }
+        }
+        if (loaded && session != null && message != null) {
+            LaunchedEffect(page, session, message, index, pipeline) {
+                if (page.waitingForPanel && page.savedPanel == null && !session.display.hasDisplay(message)) {
+                    session.awaitInitialPanel(message, index)
+                }
+                // 命中缓存时不受首屏超时影响，等待真实替换或明确撤销。
+                var pending = page.savedPanel
+                fun flush() {
+                    if (pending != page.savedPanel) {
+                        panelReply?.savePanel(index, pending)
+                        page.savedPanel = pending
+                    }
+                }
+                try {
+                    snapshotFlow {
+                        page.savedPanel?.takeIf { session.canRestorePanel(message) } ?: (panel() to panelStyle())
+                    }.collectLatest { (updated, css) ->
+                        val input = updated ?: html
+                        val processed = pipeline?.render(RenderPoint.AfterParse, input, session.chat.id,
+                            session.branch.id, message, session.display.cache, index, incremental = true)
+                        val passive = processed != null && processed != input
+                        page.updatePanel(if (passive) processed else updated, css, input.takeIf { passive })
+                        if (page.waitingForPanel) {
+                            page.waitingForPanel = false
+                            reveal()
+                        }
+                        if (panelReply == null || !session.scriptsAuthorized || !session.display.hasDisplay(message)) return@collectLatest
+                        pending = updated?.let { it to css }
+                        if (pending != page.savedPanel) {
+                            delay(350)
+                            flush()
+                            page.refreshPreview()
+                        }
+                    }
+                } finally {
+                    flush()
+                }
             }
         }
         if (loaded && bridge != null && scripts) LaunchedEffect(bridge.data) {
@@ -706,27 +833,24 @@ private fun LiveWebPanel(
                             ConsoleMessage.MessageLevel.DEBUG -> "DEBUG"
                             else -> "INFO"
                         }
-                        if (level == "ERROR") session?.reportScriptError(line, source)
+                        if (level == "ERROR") {
+                            session?.reportScriptError(line, source)
+                            if (bridge?.background == true && session?.webErrors?.containsKey(source) == true) {
+                                session.allowInlinePages(failed = true)
+                            }
+                        }
                         PluginLog.write(log, "行 ${message.lineNumber()}  $line", level)
                         return true
                     }
                 }
-                // 消息页面只接受用户手势。后台脚本通过独立的会话处理器写入变量。
+                // 自动操作仅开放给当前会话已授权的角色脚本，消息页面仍需用户手势。
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String) {
                         if (page.retired || url == "https://reset.lumina.invalid/") return
                         PluginLog.write(log, "加载完成")
                         if (stats.reuses > 0) view.clearHistory()
                         loaded = true
-                        // 主文档加载完成时，WebView 可能仍在显示空白帧。
-                        view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
-                            override fun onComplete(requestId: Long) {
-                                if (page.retired) return
-                                stats.visualNanos = System.nanoTime() - stats.start
-                                page.visualReady.value = true
-                                if (bridge?.background == true) session?.allowInlinePages()
-                            }
-                        })
+                        if (!page.waitingForPanel) reveal()
                     }
 
                     override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -748,7 +872,7 @@ private fun LiveWebPanel(
                         } else if (uri.scheme == "lumina" && uri.host == "tavern") {
                             val payload = uri.getQueryParameter("action") ?: return true
                             val values = runCatching { Json.parseToJsonElement(payload).jsonObject }.getOrNull() ?: return true
-                            val clicked = request.hasGesture()
+                            val clicked = request.hasGesture() || (bridge?.background == true && session?.scriptsAuthorized == true)
                             val batch = values["requests"] as? JsonArray
                             if (batch != null) page.requests?.accept(batch, clicked)
                             val action = values - "requests"

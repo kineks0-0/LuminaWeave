@@ -38,7 +38,6 @@ import io.github.kineks0_0.luminaweave.data.local.chatStoreFactory
 import io.github.kineks0_0.luminaweave.ui.AppContent
 import io.github.kineks0_0.luminaweave.ui.StartupRecoveryScreen
 import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
-import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import io.github.kineks0_0.luminaweave.ui.components.LocalMarkdownImages
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalSmoothStreaming
@@ -106,7 +105,7 @@ fun LuminaApp(
     // 按缩放前的窗口宽度选布局，避免调整应用缩放时跨档。
     val compact = LocalWindowInfo.current.containerSize.width < with(system) { 420.dp.roundToPx() }
     CompositionLocalProvider(LocalDensity provides density, LocalCompactLayout provides compact,
-        LocalMarkdownImages provides state.markdownImages, LocalRenderCache provides remember(state) { RenderCache(state.renderStore) },
+        LocalMarkdownImages provides state.markdownImages, LocalRenderCache provides state.renderCache,
         LocalLibraryImages providesComputed { images.value }, LocalStreamingAnimation provides state.streamingAnimation,
         LocalSmoothStreaming provides state.smoothStreaming, LocalStreamingFollow provides state.streamingFollow) {
         AppContent(state, dark, { failure ->

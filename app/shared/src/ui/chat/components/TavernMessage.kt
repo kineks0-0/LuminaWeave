@@ -88,20 +88,20 @@ internal fun TavernMessage(
         }
         part(pages.size)
     }
-    if (raw || opened != null) TavernPageDialog(opened, message, "$source · 第 ${pages.indexOf(opened) + 1} 页") {
+    if (raw || opened != null) TavernPageDialog(opened, message, pages.indexOf(opened), "$source · 第 ${pages.indexOf(opened) + 1} 页") {
         opened = null
         raw = false
     }
 }
 
 @Composable
-internal fun TavernPage.bridge(message: ChatMessage, filled: () -> Unit = {}): WebBridge? {
+internal fun TavernPage.bridge(message: ChatMessage, index: Int = 0, filled: () -> Unit = {}): WebBridge? {
     if (WebDependency.Helper !in LocalTavernWeb.current.dependencies) return null
     val session = LocalTavernWeb.current.session ?: return null
     val script = helper ?: return null
     val data = session.snapshot ?: return null
     val scope = rememberCoroutineScope()
-    return WebBridge("(data, post) => ($script)(data, ${message.id}, post)", data, message = message) { action ->
+    return WebBridge("(data, post) => ($script)(data, ${message.id}, post)", data, message = message, pageIndex = index) { action ->
         scope.launch {
             try {
                 if (session.apply(message, action)) filled()
@@ -130,7 +130,7 @@ private fun InlinePage(id: PageKey, pages: List<TavernPage>, message: ChatMessag
     Box(Modifier.fillMaxWidth().heightIn(limits.first.dp, limits.last.dp).onGloballyPositioned {
         visible = !it.boundsInWindow().isEmpty
     }.pageTransition(id, visible && !scrolling && web.performance.animate), propagateMinConstraints = true) {
-        if (visible && LocalTavernWeb.current.session?.loading != true) WebPanel(page.html, true, source, click = null, pageKey = id, bridge = page.bridge(message),
+        if (visible && LocalTavernWeb.current.session?.loading != true) WebPanel(page.html, !page.isolated, source, click = null, pageKey = id, bridge = page.bridge(message),
             tavern = LocalTavernWeb.current, scrolling = scrolling) {
             ChatHint(enabled = !ChatStyles.wrapReply) { Text("网页加载失败", style = NoteTextStyle) }
         }
@@ -162,7 +162,7 @@ internal fun Modifier.pageTransition(id: PageKey, enabled: Boolean): Modifier {
 }
 
 @Composable
-private fun TavernPageDialog(page: TavernPage?, message: ChatMessage, pageSource: String, close: () -> Unit) {
+private fun TavernPageDialog(page: TavernPage?, message: ChatMessage, index: Int, pageSource: String, close: () -> Unit) {
     var scripts by remember(page) { mutableStateOf(true) }
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = PageSurface) {
@@ -171,7 +171,7 @@ private fun TavernPageDialog(page: TavernPage?, message: ChatMessage, pageSource
                     IconButton(close) { Glyph(AppIcons.Close, "关闭页面") }
                     Text(if (page == null) "消息原文" else "原卡页面", Modifier.weight(1f), style = RowTextStyle)
                     if (page != null) WebStatsButton(pageSource, fullScreen = true)
-                    if (page != null) TextButton({ scripts = !scripts }) {
+                    if (page != null && !page.isolated) TextButton({ scripts = !scripts }) {
                         Text(if (scripts) "停用脚本" else "允许脚本")
                     }
                 }
@@ -183,8 +183,8 @@ private fun TavernPageDialog(page: TavernPage?, message: ChatMessage, pageSource
                 }
                 if (page == null) source()
                 else if (scripts && LocalTavernWeb.current.session?.loading == true) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else WebPanel(page.html, scripts, pageSource, click = null,
-                    bridge = if (scripts) page.bridge(message, close) else null,
+                else WebPanel(page.html, scripts && !page.isolated, pageSource, click = null,
+                    bridge = if (scripts) page.bridge(message, index, close) else null,
                     tavern = LocalTavernWeb.current, fallback = source)
             }
         }

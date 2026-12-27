@@ -2,30 +2,48 @@ package io.github.kineks0_0.luminaweave.domain.plugin
 
 import kotlinx.serialization.json.*
 
-internal data class TavernScript(
-    val id: String, val name: String, val code: String, val enabled: Boolean, val data: JsonObject? = null,
-    val buttons: JsonArray? = null, val info: String = ""
-) {
+internal interface TavernItem {
+    val id: String
+    val name: String
+    val enabled: Boolean
+    val parents: List<TavernFolder>
     val key get() = "${TavernCompatibility.id}:script:$id"
+}
+
+internal data class TavernFolder(
+    override val id: String, override val name: String, override val enabled: Boolean,
+    override val parents: List<TavernFolder>
+) : TavernItem
+
+internal data class TavernScript(
+    override val id: String, override val name: String, val code: String, override val enabled: Boolean, val data: JsonObject? = null,
+    val buttons: JsonArray? = null, val info: String = "",
+    override val parents: List<TavernFolder> = emptyList(), val sharedBrowser: Boolean = false, val buttonsHidden: Boolean = false
+) : TavernItem {
     val browser by lazy {
-        usesBrowser.containsMatchIn(code) || module.findAll(code).any { tavernModule(it.groupValues[1]) in browserModules }
+        sharedBrowser || usesBrowser.containsMatchIn(code) || module.findAll(code).any { tavernModule(it.groupValues[1]) in browserModules }
     }
 
     private companion object {
-        val usesBrowser = Regex("""\b(?:document|HTMLElement|MutationObserver|fetch|localStorage|setTimeout|setInterval)\b|\$\s*\(\s*['"`]""")
+        val usesBrowser = Regex("""\b(?:document|parent|HTMLElement|jQuery|Vue|MutationObserver|fetch|localStorage|setTimeout|setInterval|playAudio|pauseAudio|getAudioList|appendAudioList|replaceAudioList|getCurrentAudio|getAudioSettings|setAudioSettings|retrieveDisplayedMessage|refreshOneMessage)\b|\$\s*\(\s*window|\$\s*\(\s*['"`]""")
         val browserModules = setOf(null, "jquery", "vue")
         val module = Regex("""(?:\bfrom\s*|\bimport\s*\(?\s*)['"](https?://[^'"]+|vue|jquery)['"]""")
     }
 }
 
-/** 导入只保存角色卡原文。进入已启用的会话后才按原顺序展开脚本目录。 */
-internal class TavernHelper(val scripts: List<TavernScript>, val variables: JsonObject?)
+internal class TavernHelper(
+    val items: List<TavernItem>, val variables: JsonObject?, val trees: JsonArray = JsonArray(emptyList())
+) {
+    val scripts = items.filterIsInstance<TavernScript>()
+}
+
+private val codeFence = Regex("""^`{3}(?:javascript|js|mjs)?\s*\n([\s\S]*?)\n`{3}$""", RegexOption.IGNORE_CASE)
 
 internal fun readTavernHelper(original: String?): TavernHelper {
     if (original == null || ("tavern_helper" !in original && "TavernHelper_" !in original)) {
         return TavernHelper(emptyList(), null)
     }
-    val root = Json.parseToJsonElement(original).jsonObject
+    val root = Json.parseToJsonElement(original.removePrefix("\uFEFF")).jsonObject
     val data = root["data"] as? JsonObject ?: root
     val extensions = data["extensions"] as? JsonObject ?: return TavernHelper(emptyList(), null)
     val helper = extensions["tavern_helper"]
@@ -38,27 +56,78 @@ internal fun readTavernHelper(original: String?): TavernHelper {
     }
     val rawScripts = if (hasHelper) field("scripts") else extensions["TavernHelper_scripts"]
     val rawVariables = if (hasHelper) field("variables") else extensions["TavernHelper_characterScriptVariables"]
-    val scripts = buildList {
-        fun collect(items: JsonElement?, parent: Boolean) {
-            for (entry in (items as? JsonArray).orEmpty()) {
-                val raw = entry as? JsonObject ?: continue
-                val type = (raw["type"] as? JsonPrimitive)?.contentOrNull
-                val item = if (type == "script" && raw["value"] is JsonObject) raw["value"]!!.jsonObject else raw
-                fun value(key: String) = (item[key] as? JsonPrimitive)?.contentOrNull
-                val enabled = parent && value("enabled") != "false"
-                val children = item["scripts"] as? JsonArray
-                    ?: if (type == "folder") item["value"] as? JsonArray else null
-                if (children != null) {
-                    collect(children, enabled)
-                    continue
+    val items = mutableListOf<TavernItem>()
+    fun collect(list: JsonElement?, parents: List<TavernFolder>): JsonArray = buildJsonArray {
+        for (entry in (list as? JsonArray).orEmpty()) {
+            val raw = entry as? JsonObject ?: continue
+            val item = raw["value"] as? JsonObject ?: raw
+            fun field(key: String) = (item[key] as? JsonPrimitive)?.contentOrNull
+            val legacy = item["value"] as? JsonArray
+            val children = item["scripts"] as? JsonArray ?: legacy
+            val folder = children != null || field("type") == "folder"
+            val id = field("id")?.ifBlank { null } ?: "script-${items.size}"
+            val name = field("name")?.ifBlank { null } ?: if (folder) "脚本目录" else "脚本 ${items.size + 1}"
+            val enabled = field("enabled")?.toBooleanStrictOrNull() ?: (legacy != null)
+            val node = item.toMutableMap()
+            node.remove("value")
+            node["type"] = JsonPrimitive(if (folder) "folder" else "script")
+            node["id"] = JsonPrimitive(id)
+            node["name"] = JsonPrimitive(name)
+            node["enabled"] = JsonPrimitive(enabled)
+            if (folder) {
+                val group = TavernFolder(id, name, enabled, parents)
+                items.add(group)
+                node["scripts"] = collect(children, parents + group)
+            } else {
+                val code = field("content")?.takeIf { it.isNotBlank() } ?: continue
+                val button = item["button"] as? JsonObject ?: buildJsonObject {
+                    put("enabled", true)
+                    put("buttons", item["buttons"] as? JsonArray ?: JsonArray(emptyList()))
                 }
-                val code = value("content")?.takeIf { it.isNotBlank() } ?: continue
-                val id = value("id")?.takeIf { it.isNotBlank() } ?: "script-$size"
-                add(TavernScript(id, value("name").orEmpty().ifBlank { "脚本 ${size + 1}" }, code, enabled, item["data"] as? JsonObject,
-                    (item["button"] as? JsonObject)?.takeUnless { it["enabled"] == JsonPrimitive(false) }?.get("buttons") as? JsonArray, value("info").orEmpty()))
+                node.remove("buttons")
+                node["button"] = button
+                val source = codeFence.matchEntire(code.trim())?.groupValues?.get(1) ?: code
+                items.add(TavernScript(id, name, source, enabled, item["data"] as? JsonObject,
+                    button.takeUnless { it["enabled"] == JsonPrimitive(false) }?.get("buttons") as? JsonArray,
+                    field("info").orEmpty(), parents, buttonsHidden = button["enabled"] == JsonPrimitive(false)))
             }
+            add(JsonObject(node))
         }
-        collect(rawScripts, true)
     }
-    return TavernHelper(scripts, rawVariables as? JsonObject)
+    val trees = collect(rawScripts, emptyList())
+    return TavernHelper(items, rawVariables as? JsonObject, trees)
+}
+
+internal fun JsonObject.withTavernTrees(trees: JsonArray): JsonObject {
+    val extensions = this["extensions"] as? JsonObject ?: JsonObject(emptyMap())
+    val helper = when (val raw = extensions["tavern_helper"]) {
+        is JsonObject -> raw
+        is JsonArray -> buildJsonObject {
+            for (entry in raw.filterIsInstance<JsonArray>()) if (entry.size == 2) put(entry[0].jsonPrimitive.content, entry[1])
+        }
+        else -> buildJsonObject { extensions["TavernHelper_characterScriptVariables"]?.let { put("variables", it) } }
+    }
+    val updated = JsonObject(helper + ("scripts" to trees))
+    val next = extensions - "TavernHelper_scripts" - "TavernHelper_characterScriptVariables" + ("tavern_helper" to updated)
+    return JsonObject(this + ("extensions" to JsonObject(next)))
+}
+
+internal fun JsonArray.forCardExport(roleId: String, scopes: Map<String, JsonObject>): JsonArray = buildJsonArray {
+    for (node in this@forCardExport) {
+        val item = node.jsonObject
+        val children = item["scripts"] as? JsonArray
+        if (children != null) {
+            add(JsonObject(item + ("scripts" to children.forCardExport(roleId, scopes))))
+            continue
+        }
+        val id = item.getValue("id").jsonPrimitive.content
+        val options = item["export_with"] as? JsonObject
+        val fields = item.toMutableMap()
+        if (options?.get("data") == JsonPrimitive(false)) fields["data"] = JsonObject(emptyMap())
+        else scopes["script:$roleId:$id"]?.let { fields["data"] = it }
+        val buttons = if (options?.get("button") == JsonPrimitive(false)) JsonArray(emptyList())
+            else scopes["buttons:$roleId"]?.get(id)
+        if (buttons != null) fields["button"] = JsonObject(item.getValue("button").jsonObject + ("buttons" to buttons))
+        add(JsonObject(fields))
+    }
 }

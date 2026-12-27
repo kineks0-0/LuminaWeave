@@ -125,6 +125,29 @@ host.onImageResult(({ taskId, error }) => {
 
 `generateImage` 返回任务 ID，宿主在脚本返回后执行请求，成功后将图片挂到原回复。底图 `sourceImageId` 和参考图只能取自本次事件的 `referenceIds`。生图服务配置、密钥和参考图文件由宿主管理。回调字段见 [SDK 类型定义](lumina.d.ts)。
 
+### 消息渲染节点
+
+在会话插件清单中声明 `message.read` 和节点，在入口脚本中按同一 ID 注册。节点只修改显示副本，不改变消息原文和模型输入。
+
+```json
+"renderNodes": [
+  { "id": "time", "stage": "afterRegex", "priority": 10, "cache": "memory" }
+]
+```
+
+```js
+host.registerRenderNode({
+  id: "time",
+  render(input, context) {
+    return context.fromUser ? null : input.replaceAll("[时间]", "时刻")
+  }
+})
+```
+
+`afterRegex` 处理显示正则后的整条消息。`afterParse` 处理识别出的每个网页，`pageIndex` 从 0 开始。没有网页时处理整条正文，`pageIndex` 为 null。同一阶段按 `priority` 从小到大运行，默认 0，同值按插件和节点 ID 排序。返回字符串替换显示内容，返回 null 或执行失败时沿用上游结果。普通节点生成的网页不授予角色脚本权限。
+
+`cache` 默认 `memory`，可选 `persistent` 或 `none`。输入、分支、消息版本或插件变化会使缓存失效。仅 `afterParse` 可声明 `"update": "incremental"`，接收上游面板变化。酒馆适配包的 `script-panel` 优先级为 100，后续增量节点可用 110。增量回调只处理当前面板，适合轻量、无副作用的转换。
+
 ### 界面与交互
 
 `views` 可声明 `home`、`reply`、`chat`。以 `body` 提供原生组件树，返回 `null` 可跳过渲染。首页与会话内容区可附加离线 HTML。Web 页面用 `lumina://action/0` 引用当前布局的第一个动作。首页可打开角色，回复和会话可在声明 `draft.fill` 后填入空草稿。模型文本应按纯文本展示。
@@ -181,6 +204,13 @@ eventOnButton('出航', async () => {
 })
 ```
 
+内置适配包 1.21.0 支持按角色授权运行内嵌脚本。以下功能需要配套的应用版本。
+
+- 导入时默认关闭脚本。允许后，脚本可在当前会话响应事件，自动改写或发送消息、请求生成。普通消息网页仍需点击。生成可能产生费用。
+- Android 角色脚本可用 `initializeGlobal` 和 `waitGlobalInitialized` 共享带方法的对象。消息网页使用独立窗口，跨窗口通信请用事件和可序列化数据。
+- `getScriptTrees({type:'character'})` 返回完整角色目录。脚本可用 `updateScriptTreesWith`、`replaceScriptTrees` 或 `replaceScriptInfo` 修改配置。导出时遵循脚本的 `export_with` 设置。
+- `retrieveDisplayedMessage(0).text('启程')` 替换开场白的显示文本，`refreshOneMessage(0)` 恢复显示。其他接口和限制见[兼容性矩阵](../../docs/tavern-compatibility.md)。
+
 内置适配包 1.19.0 需要宿主接口 4。
 
 - Android 消息网页和角色脚本可从内置库导入 jQuery、Lodash、Zod、js-yaml、JSON5、jsonrepair 和 JSON Patch 的常用接口。应用保留 importmap 中的自定义地址。「网页依赖」控制对应的离线模块。
@@ -217,7 +247,7 @@ const tickets = await triggerSlash(`
 
 - 用 `|` 传递结果，`{{pipe}}` 读取上一步输出。用双引号或 `\|` 保留正文中的竖线。`/let` 声明局部变量或闭包，`/var` 读取或修改变量，`/run` 执行闭包。
 - 支持 `/test`、`/if`、`/times`、`/while`、`/break`、`/return` 和 `/abort`。循环索引 `{{timesIndex}}` 从 0 开始。支持基本算术、`/messages` 读取楼层，以及 `/len`、`/upper`、`/lower` 等文本处理。
-- `/gen` 使用会话编排，`/genraw` 以指定文本为输入。两者都通过独立生成返回管道结果，沿用点击授权和计费规则。
+- `/gen` 使用会话编排，`/genraw` 以指定文本为输入。两者都通过独立生成返回管道结果，沿用当前环境的授权和计费规则。
 - `triggerSlash` 遇到未支持的命令会抛出异常，执行 `/abort` 返回 `undefined`。需要区分错误和主动中止时，可用 `SillyTavern.executeSlashCommandsWithOptions(text, {handleExecutionErrors:true})` 查看 `pipe`、`isAborted` 和 `isError`。
 - `substitudeMacros` 支持嵌套宏。通过 `SillyTavern.registerMacro` 注册命名宏，通过 `registerMacroLike` 注册正则替换。自定义宏只在当前脚本运行环境生效。
 - `eventMakeFirst`、`eventMakeLast` 调整顺序，订阅返回的 `stop()` 可取消监听。`eventClearAll()` 只清理调用脚本的监听。`await eventEmit(...)` 等待本地回调完成，跨页面事件通过宿主异步送达。QuickJS 向网页转发需要配套的应用版本。
@@ -225,12 +255,12 @@ const tickets = await triggerSlash(`
 内置适配包 1.13.0 增加以下会话接口，完整功能需要宿主接口 3。
 
 - `getCharacter`、`getCharData`、`RawCharacter`、`getPersona` 和 `getPreset` 读取当前会话的资料。名称和 ID 列表仅列出当前选择。角色头像 ID 不代表可访问的图片地址。
-- `getScriptTrees` 返回当前启用的角色脚本，按执行顺序展开。通过 `getScriptInfo` 和 `getAllEnabledScriptButtons` 查看脚本说明和可见按钮。正则可按来源读取，并通过 `formatAsTavernRegexedString` 处理文本。
+- 通过 `getScriptInfo` 和 `getAllEnabledScriptButtons` 查看脚本说明和可见按钮。正则可按来源读取，并通过 `formatAsTavernRegexedString` 处理文本。
 - `SillyTavern.getContext()` 可读角色字段、当前模型名称和容量。修改 `chatMetadata` 后用 `saveMetadata()` 保存，修改已有楼层后用 `saveChat()` 保存。增删消息使用消息接口。扩展设置按角色保存。Token 数量按文本估算。
 - `rotateChatMessages(begin, middle, end)` 交换相邻的两个楼层区间。修改已有剧情和旋转楼层会创建分支。旧版 Lorebook 条目接口和 `loadWorldInfo` 使用当前分支已关联、已启用的世界书。
 - 角色脚本可用 `injectPrompts`、`uninjectPrompts` 或 `setExtensionPrompt` 向聊天请求注入文本，支持深度、角色、异步过滤和单次注入。独立生成也接受 `injects`。注入不参与世界书扫描。消息网页中的注入仅用于该网页自己的独立请求。
-- `generate('normal')` 触发主聊天回复，`generateQuietPrompt` 和 `generate('quiet')` 返回独立生成结果。`stopGeneration` 仅停止发起脚本的独立请求。写入和请求生成沿用点击授权。
-- 暂不支持跨会话管理资料、酒馆服务器文件、扩展安装、音频控制或完整酒馆页面 DOM。
+- `generate('normal')` 触发主聊天回复，`generateQuietPrompt` 和 `generate('quiet')` 返回独立生成结果。`stopGeneration` 仅停止发起脚本的独立请求。消息网页写入正文和请求生成需点击。
+- 暂不支持跨会话管理资料、酒馆服务器文件、扩展安装或完整酒馆页面 DOM。
 
 内置适配包 1.12.0 增加独立文本生成。点击网页或脚本按钮时可以请求当前聊天模型，结果返回脚本，不追加聊天消息。每次请求都可能计费。详见[适配包构建与测试](../plugins/tavern/README.md)。
 
@@ -252,11 +282,11 @@ eventOnButton('规划航线', async () => {
 
 内置适配包 1.11.0 支持以下操作。
 
-- `createChatMessages`、`setChatMessages` 和 `deleteChatMessages` 支持批量操作。增删消息和修改正文需要点击授权，修改已有剧情会新建分支。候选回复只包含卡片提供的开场白或当前分支写入的候选项。
+- `createChatMessages`、`setChatMessages` 和 `deleteChatMessages` 支持批量操作。消息网页增删消息和修改正文需要点击授权，修改已有剧情会新建分支。候选回复只包含卡片提供的开场白或当前分支写入的候选项。
 - `getWorldbook`、`replaceWorldbook`、`updateWorldbookWith`、`createWorldbookEntries` 和 `deleteWorldbookEntries` 只处理已关联、已启用的世界书。变更随分支存档，资料库原书保持不变。
 - `triggerSlash('/setvar key=n 2 | /incvar n | /echo {{pipe}}')` 返回字符串 `3`。支持局部和全局变量命令、索引、管道，以及 `/send`、`/sendas`、`/sys`、`/setinput` 和 `/trigger`。其他未接入的命令会报错。
 
-内置适配包 1.9.0 增加 `tavern.send`。发送和生成要求在当前会话点击按钮，加载、定时器和后台通知不能触发。生成请求可能计费。旧版只读包及仅声明读取、写入扩展和填草稿的适配包保留原权限。
+内置适配包 1.9.0 增加 `tavern.send`。普通消息网页发送和生成要求在当前会话点击按钮，加载、定时器和后台通知不能触发。生成请求可能计费。旧版只读包及仅声明读取、写入扩展和填草稿的适配包保留原权限。
 
 内置适配包 1.10.0 使用随应用提供的 [MVU 解析器](../plugins/mvu/typescript/syntax.ts)。全局世界书与角色世界书中标题含 `[initvar]` 的条目提供初始 `stat_data`。同一本书内按条目顺序合并，数组整体替换。跨书的同名顶层字段以先加载的为准。开场白中的 `<initvar>` 覆盖主角色世界书的初值，仍可从其他书补充字段。
 
