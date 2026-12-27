@@ -231,7 +231,7 @@ private fun MemoryEditor(
     val valid = if (schema == null) content.isNotBlank() else
         columns.any { !values[it.id].isNullOrBlank() } && columns.none(::invalid)
     val title = (if (fact == null) "新增" else "修改") + (schema?.label ?: "记忆")
-    CardSheet(title, close) {
+    SheetDetail(title, close) {
         if (entry != null) TextButton({ visit(entry.source?.range?.first ?: entry.recordedAt - 1) }) { Text(entry.origin) }
         if (schema == null) AppTextField(content, { content = it }, Modifier.fillMaxWidth(), label = { Text("内容") }, minLines = 2)
         for (column in columns) {
@@ -239,7 +239,7 @@ private fun MemoryEditor(
             if (column.type == "reference") {
                 var picking by remember { mutableStateOf(false) }
                 PanelRow(AppIcons.Document, column.label, position.label(column, value).ifBlank { "未指定" }) { picking = true }
-                if (picking) {
+                if (picking) CardSheet(column.label, { picking = false }) {
                     val places = position.entries.map { it.fact }.filter { it.table == "place" }
                     for (place in places) TextButton({ values[column.id] = place.id; picking = false }) {
                         Text(listOfNotNull(place.fields["name"], place.fields["area"], place.path.ifEmpty { null }).joinToString(" · "))

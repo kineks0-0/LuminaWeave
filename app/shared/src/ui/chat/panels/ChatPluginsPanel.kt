@@ -1,8 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.chat.panels
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -17,7 +15,6 @@ import io.github.kineks0_0.luminaweave.sdk.ChatPlugin
 import io.github.kineks0_0.luminaweave.sdk.MemoryPlugin
 import io.github.kineks0_0.luminaweave.ui.art.ArtGroups
 import io.github.kineks0_0.luminaweave.ui.components.*
-import io.github.kineks0_0.luminaweave.ui.library.CardSheet
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
 import io.github.kineks0_0.luminaweave.ui.settings.MemoryPanel
 import io.github.kineks0_0.luminaweave.ui.settings.MvuSheet
@@ -27,9 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun ChatPluginsPanel(
-    state: AppState, expanded: MutableSet<String> = remember(state.current.id) { mutableStateSetOf() }, back: () -> Unit
-) {
+internal fun ChatPluginsPanel(state: AppState, back: () -> Unit) {
     PanelTitle("会话插件", back)
     val chat = state.current
     val plugins = state.plugins
@@ -62,21 +57,20 @@ internal fun ChatPluginsPanel(
             }
             else -> "已开启"
         }
-        if (plugin.id == ArtPluginId || plugin.native === Galgame) {
-            val open = plugin.id in expanded
-            val icon = if (plugin.id == ArtPluginId) AppIcons.Camera else AppIcons.Book
-            SettingsLink(plugin.name, if (open) "" else status, icon, expanded = open) {
-                if (open) expanded.remove(plugin.id) else expanded.add(plugin.id)
+        var show by remember { mutableStateOf(false) }
+        val icon = when {
+            plugin.id == ArtPluginId -> AppIcons.Camera
+            plugin.native === Galgame -> AppIcons.Book
+            else -> AppIcons.Grid
+        }
+        SettingsLink(plugin.name, status, icon) { show = true }
+        if (show) {
+            val close = { show = false }
+            when {
+                plugin.id == ArtPluginId -> SheetPopup(plugin.name, close) { ArtGroups(state, plugin, session = true) }
+                plugin.native === Galgame -> SheetPopup(plugin.name, close) { PluginSettings(state, plugin) }
+                else -> SheetDetail(plugin.name, close) { PluginSettings(state, plugin) }
             }
-            Expandable(open, Modifier.fillMaxWidth().background(Quiet, RoundedCornerShape(PanelRadius))
-                .padding(horizontal = Spacing.Md.size, vertical = Spacing.Xs.size)) {
-                if (plugin.id == ArtPluginId) ArtGroups(state, plugin, session = true)
-                else PluginSettings(state, plugin)
-            }
-        } else {
-            var show by remember { mutableStateOf(false) }
-            SettingsLink(plugin.name, status, AppIcons.Grid) { show = true }
-            if (show) CardSheet(plugin.name, { show = false }) { PluginSettings(state, plugin) }
         }
     }
 }
@@ -91,7 +85,7 @@ private fun ScriptSettings(state: AppState, preset: Boolean) {
     var show by remember(chat, chat.preset.id) { mutableStateOf(false) }
     val allowed = if (preset) plugins.presetPermission(chat.preset.id) else plugins.cardPermission(chat.role.id) == true
     SettingsLink(title, if (allowed) "已开启" else "已关闭", AppIcons.List) { show = true }
-    if (show) CardSheet(title, { show = false }) {
+    if (show) SheetDetail(title, { show = false }) {
         SwitchRow("启用酒馆助手脚本", allowed) {
             if (preset) plugins.allowPresetScripts(chat.preset.id, it) else plugins.allowCardScripts(chat.role.id, it)
         }
@@ -134,7 +128,7 @@ private fun MvuEntry(state: AppState, plugin: PluginPackage?, engine: Boolean) {
     SettingsLink("MVU", if (engine) mode else "已关闭", AppIcons.Sliders) {
         if (plugin == null) settings = true else show = true
     }
-    if (show && plugin != null) CardSheet("MVU", { show = false }) {
+    if (show && plugin != null) SheetDetail("MVU", { show = false }) {
         if (engine) SettingsLink("变量更新", mode, AppIcons.Sliders) { settings = true }
         Text(plugin.name, style = SubheadingStyle)
         PluginSettings(state, plugin)

@@ -10,6 +10,9 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import coil3.PlatformContext
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.Illustration
@@ -195,9 +198,12 @@ class IllustrationPanelTest {
         val messages = state.current.active.messages
         messages.clear()
         val loader = libraryImageLoader(PlatformContext.INSTANCE)
+        val owner = object : NavigationEventDispatcherOwner {
+            override val navigationEventDispatcher = NavigationEventDispatcher()
+        }
         for (dark in listOf(false, true)) {
             ImageComposeScene(320, 680) {
-                CompositionLocalProvider(LocalLibraryImages provides loader) {
+                CompositionLocalProvider(LocalLibraryImages provides loader, LocalNavigationEventDispatcherOwner provides owner) {
                     LuminaTheme(dark, AppearanceSettings(seed = 0xff236b58.toInt())) {
                         Column { ChatPluginsPanel(state) {} }
                     }

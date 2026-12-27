@@ -113,7 +113,7 @@ private fun MemoryOverview(state: AppState, history: SummaryHistory, idle: Boole
     if (place != null) {
         val events = position.eventsAt(place.id)
         PanelRow(AppIcons.Document, "此地往事", place.fields["name"].orEmpty()) { showEvents = true }
-        if (showEvents) CardSheet("此地往事", { showEvents = false }) {
+        if (showEvents) SheetDetail("此地往事", { showEvents = false }) {
             if (events.isEmpty()) Text("这里还没有记录过事件", style = SectionTextStyle)
             for (entry in events) {
                 Column(Modifier.fillMaxWidth().clickable { visit(entry.source?.range?.first ?: entry.recordedAt - 1) }
@@ -127,7 +127,7 @@ private fun MemoryOverview(state: AppState, history: SummaryHistory, idle: Boole
     }
     if (inventory != null) {
         PanelRow(AppIcons.Grid, "背包", "${inventory.items.size} 种") { showItems = true }
-        if (showItems) CardSheet("背包", { showItems = false }) {
+        if (showItems) SheetDetail("背包", { showItems = false }) {
             if (inventory.items.isEmpty()) Text("背包是空的", style = SectionTextStyle)
             for (item in inventory.items) {
                 Row(Modifier.fillMaxWidth().heightIn(min = TouchTarget), verticalAlignment = Alignment.CenterVertically) {

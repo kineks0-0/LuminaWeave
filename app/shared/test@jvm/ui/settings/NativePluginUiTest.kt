@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.use
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.NavigationEventInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.enableBuiltIn
@@ -24,17 +26,22 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 class NativePluginUiTest {
-    @Test fun chatPluginsExpandIndependentlyAndSurviveMemoryNavigation() {
+    private val back = object : NavigationEventInput() {
+        fun press() = dispatchOnBackCompleted()
+    }
+    private val owner = object : NavigationEventDispatcherOwner {
+        override val navigationEventDispatcher = NavigationEventDispatcher().apply { addInput(back) }
+    }
+
+    @Test fun pluginPopupsAndDetailPagesReturnToTheirOwnParent() {
         val state = AppState(false)
         runBlocking {
             state.restore()
             state.plugins.enableBuiltIn("illustration")
             state.plugins.enableBuiltIn("visual-novel")
+            state.plugins.setOverride(state.plugins.enableBuiltIn("mvu"), state.current, true)
             val memory = state.plugins.enableBuiltIn("memory")
             state.plugins.native.select(state.current.id, memory.id)
-        }
-        val owner = object : NavigationEventDispatcherOwner {
-            override val navigationEventDispatcher = NavigationEventDispatcher()
         }
         state.panel = Panel.Options
         ImageComposeScene(320, 600) {
@@ -59,23 +66,48 @@ class NativePluginUiTest {
             assertNotNull(find("长期记忆")).config[SemanticsProperties.Text].let { labels ->
                 assertEquals(listOf("长期记忆", "已开启"), labels.map { it.text })
             }
-            click("剧情阅读")
-            click("对话插图")
-            assertNotNull(find("自动插图"))
-            assertNotNull(find("开启"))
-            val scroll = nodes().mapNotNull { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) }
-            assertTrue(scroll.any { it.maxValue() > 0f && it.value() == 0f })
-            click("会话记忆")
-            assertNotNull(find("阶段摘要"))
-            click("返回")
-            assertNotNull(find("自动插图"))
-            assertNotNull(find("开启"))
-            click("剧情阅读")
+            val windows = scene.semanticsOwners.size
+            fun open(label: String, expected: String, popups: Int = 0) {
+                click(label)
+                assertEquals(windows + popups, scene.semanticsOwners.size, label)
+                assertNotNull(find(expected), expected)
+            }
+            open("角色卡诊断", "酒馆兼容设置")
+            open("酒馆兼容设置", "启用酒馆兼容")
+            open("返回", "酒馆兼容设置")
+            open("返回", "会话插件")
+            open("MVU", "变量更新")
+            open("变量更新", "MVU 变量更新")
+            open("返回", "变量更新")
+            open("返回", "会话插件")
+            open("长期记忆", "跟随全局", 1)
+            open("长期记忆", "会话插件")
+            open("剧情阅读", "开启", 1)
+            open("关闭剧情阅读", "会话插件")
             assertNull(find("开启"))
-            assertNotNull(find("自动插图"))
-            click("返回")
-            click("会话插件")
+            open("对话插图", "自动插图", 1)
+            open("自动插图", "开启自动插图？", 2)
+            assertFalse(state.imageTasks.automatic(state.current))
+            open("取消", "自动插图", 1)
+            open("插图分组", "添加分组", 1)
+            open("添加分组", "分组名称", 1)
+            val draft = AnnotatedString("夜景")
+            nodes().first { SemanticsActions.SetText in it.config }.config[SemanticsActions.SetText].action!!(draft)
+            settle()
+            open("绘画提示词", "新建提示词", 2)
+            open("新建提示词", "名称", 2)
+            back.press()
+            settle()
+            assertEquals(windows + 2, scene.semanticsOwners.size)
+            assertNotNull(find("新建提示词"))
+            open("关闭绘画提示词", "分组名称", 1)
+            assertTrue(nodes().any { it.config.getOrNull(SemanticsProperties.EditableText) == draft })
+            open("返回", "添加分组", 1)
+            open("返回", "自动插图", 1)
+            open("关闭对话插图", "会话插件")
             assertNull(find("自动插图"))
+            open("会话记忆", "阶段摘要")
+            open("返回", "会话插件")
         }
     }
 
@@ -110,10 +142,14 @@ class NativePluginUiTest {
             state.restore()
             state.plugins.setOverride(state.plugins.enableBuiltIn("visual-novel"), state.current, true)
         }
-        ImageComposeScene(360, 640) { Column { ChatPluginsPanel(state) {} } }.use { scene ->
+        ImageComposeScene(360, 640) {
+            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+                Column { ChatPluginsPanel(state) {} }
+            }
+        }.use { scene ->
             var frame = 0L
             val modes = mapOf("普通对话" to null, "对白卡片" to ViewSlot.Reply, "视觉小说" to ViewSlot.Chat)
-            fun tab(name: String) = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true).single {
+            fun tab(name: String) = scene.semanticsOwners.last().getAllSemanticsNodes(mergingEnabled = true).single {
                 it.config.getOrNull(SemanticsProperties.Text)?.any { label -> label.text == name } == true
             }
             scene.render(frame++).close()

@@ -20,13 +20,13 @@ internal fun MvuSheet(state: AppState, close: () -> Unit) {
     val preset = chat.preset.id
     val storage = state.mvu.storage
     fun save(key: String, value: Any) = storage.put("$key:$preset", value.toString())
-    CardSheet("MVU 变量更新", close) {
+    SheetDetail("MVU 变量更新", close) {
         if (!chat.supportsMvuAnalysis()) {
             Text("当前角色卡未配置分步解析，变量随回复更新。", style = RowTextStyle)
-            return@CardSheet
+            return@SheetDetail
         }
         SwitchRow("额外模型解析", chat.separateMvu) { save("separate", it) }
-        if (!chat.separateMvu) return@CardSheet
+        if (!chat.separateMvu) return@SheetDetail
         val options = storage.mvuOptions(preset)
         IndependentModel(state, storage, preset)
         SwitchRow("回复后自动解析", options.auto) { save("auto", it) }
@@ -55,7 +55,7 @@ internal fun MvuSheet(state: AppState, close: () -> Unit) {
         RuleField("排除世界书条目", options.exclude) { save("exclude", it) }
         AppTextField(options.instructions, { save("instructions", it) }, Modifier.fillMaxWidth().padding(vertical = 6.dp),
             label = { Text("附加解析指令") }, minLines = 2)
-        MvuActions(state.tavern.session ?: return@CardSheet)
+        MvuActions(state.tavern.session ?: return@SheetDetail)
     }
 }
 
@@ -87,7 +87,7 @@ internal fun MvuActions(session: TavernSession) {
         if (engine.canUndo(branch)) TextButton({ engine.undo(chat) }, enabled = !chat.busy) { Text("撤销") }
     }
     branch.analysisError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = NoteTextStyle) }
-    if (editing) CardSheet("增量校正", { editing = false }) {
+    val correction: @Composable ColumnScope.() -> Unit = {
         if (preview == null) {
             var direction by remember { mutableStateOf("") }
             AppTextField(direction, { direction = it }, Modifier.fillMaxWidth(), minLines = 2,
@@ -105,5 +105,9 @@ internal fun MvuActions(session: TavernSession) {
                 TextButton({ engine.confirm(chat); editing = false }, enabled = changes.isNotEmpty()) { Text("应用校正") }
             }
         }
+    }
+    if (editing) {
+        if (preview == null) SheetDetail("增量校正", { editing = false }, correction)
+        else CardSheet("增量校正", { editing = false }, content = correction)
     }
 }

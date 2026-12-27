@@ -72,6 +72,15 @@ internal fun ArtSheet(title: String, close: () -> Unit, generation: Boolean = fa
 }
 
 @Composable
+internal fun ArtDetail(
+    title: String, close: () -> Unit, generation: Boolean = false, content: @Composable ColumnScope.() -> Unit
+) {
+    if (inSheetPages) SheetDetail(title, close) {
+        Column(Modifier.fillMaxWidth().imePadding(), verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size), content = content)
+    } else ArtSheet(title, close, generation, content)
+}
+
+@Composable
 internal fun RatioSetting(ratio: ImageRatio, display: Boolean = false, change: (ImageRatio) -> Unit) {
     fun label(value: ImageRatio) = if (display && value == ImageRatio.Auto) "原图比例" else value.label
     MenuSetting(if (display) "显示比例" else "图片比例", label(ratio)) {
@@ -133,7 +142,7 @@ internal fun ArtPromptPicker(state: AppState, group: ArtGroup, change: (ArtGroup
         change(group.copy(preset = if (text == null) "" else source.id, text = text?.id.orEmpty()))
         show = false
     }
-    ArtSheet("绘画提示词", { show = false }) {
+    val choices: @Composable ColumnScope.() -> Unit = {
         MenuSetting("提示词库", source.title) {
             for (preset in library.presets) Option(preset.title, preset == source) { source = preset }
         }
@@ -152,12 +161,21 @@ internal fun ArtPromptPicker(state: AppState, group: ArtGroup, change: (ArtGroup
             }
         }
     }
-    editing?.let { item ->
-        LibraryEditor(settings, item, { editing = null }, state.art.uses(source.id, item.id)) { next ->
-            state.updatePreset(source, next)
-            editing = null
-            if (settings.texts.none { it.id == item.id }) select(next.texts.find { it.id == item.id })
+    val editor: @Composable () -> Unit = {
+        editing?.let { item ->
+            LibraryEditor(settings, item, { editing = null }, state.art.uses(source.id, item.id)) { next ->
+                state.updatePreset(source, next)
+                editing = null
+                if (settings.texts.none { it.id == item.id }) select(next.texts.find { it.id == item.id })
+            }
         }
+    }
+    if (inSheetPages) SheetPopup("绘画提示词", { show = false }) {
+        choices()
+        editor()
+    } else {
+        ArtSheet("绘画提示词", { show = false }, content = choices)
+        editor()
     }
 }
 
@@ -207,7 +225,7 @@ internal fun ArtGroups(state: AppState, plugin: PluginPackage, session: Boolean)
     IllustrationFit(state)
     SettingsLink("插图分组", "${groups.count { it.enabled }} 组启用") { show = true }
     if (!show) return
-    ArtSheet("插图分组", { show = false }) {
+    ArtDetail("插图分组", { show = false }) {
         ImageServiceLink(state)
         for ((i, group) in groups.withIndex()) {
             HorizontalDivider()
@@ -222,7 +240,7 @@ internal fun ArtGroups(state: AppState, plugin: PluginPackage, session: Boolean)
     if (index < 0) return
     var group by remember(index) { mutableStateOf(groups.getOrNull(index) ?: ArtGroup()) }
     var byFloor by remember(index) { mutableStateOf(group.interval > 0) }
-    ArtSheet(if (index < groups.size) "编辑分组" else "添加分组", { index = -1 }) {
+    ArtDetail(if (index < groups.size) "编辑分组" else "添加分组", { index = -1 }) {
         AppTextField(group.name, { group = group.copy(name = it) }, Modifier.fillMaxWidth(),
             label = { Text("分组名称") }, singleLine = true)
         SwitchRow("启用分组", group.enabled) { group = group.copy(enabled = it) }

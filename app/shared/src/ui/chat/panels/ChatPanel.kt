@@ -46,6 +46,7 @@ import io.github.kineks0_0.luminaweave.ui.components.UnsupportedRow
 import io.github.kineks0_0.luminaweave.ui.components.CheckRow
 import io.github.kineks0_0.luminaweave.ui.components.Action
 import io.github.kineks0_0.luminaweave.ui.components.PanelTitle
+import io.github.kineks0_0.luminaweave.ui.components.SheetPages
 import io.github.kineks0_0.luminaweave.ui.components.SegmentedTabs
 import io.github.kineks0_0.luminaweave.ui.components.SegmentTab
 import io.github.kineks0_0.luminaweave.ui.settings.PresetPicker
@@ -76,15 +77,13 @@ internal fun ChatPanel(state: AppState, target: Panel?, wallpaperEdit: Wallpaper
     }
     val previous = pages.getOrNull(pages.lastIndex - 1)
     val back: (() -> Unit)? = previous?.let { { go(it) } }
-    val expandedPlugins = remember(state.currentOrNull?.id, Panel.Plugins in pages) { mutableStateSetOf<String>() }
-    PanelContent { ChatSheet(state, panel, sheet, wallpaperEdit, back, go, expandedPlugins) }
+    PanelContent { ChatSheet(state, panel, sheet, wallpaperEdit, back, go) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatSheet(
-    state: AppState, panel: Panel, sheet: SheetState, wallpaperEdit: WallpaperEdit?, back: (() -> Unit)?, go: (Panel?) -> Unit,
-    expandedPlugins: MutableSet<String>
+    state: AppState, panel: Panel, sheet: SheetState, wallpaperEdit: WallpaperEdit?, back: (() -> Unit)?, go: (Panel?) -> Unit
 ) {
     val transition = updateTransition(panel)
     val expansion = rememberSheetExpansion(sheet)
@@ -217,7 +216,7 @@ private fun ChatSheet(
                     val edit = remember { checkNotNull(wallpaperEdit) }
                     WallpaperPanel(state, edit, generatingWallpaper, { generatingWallpaper = it }) { go(Panel.Options) }
                 }
-                Panel.Plugins -> ChatPluginsPanel(state, expandedPlugins) { go(Panel.Options) }
+                Panel.Plugins -> ChatPluginsPanel(state) { go(Panel.Options) }
                 Panel.Overview, Panel.Role, Panel.Services, Panel.SendPreview, Panel.StreamingPreview,
                 Panel.Display, Panel.Colors, Panel.ChatStyle, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog, Panel.ModelRequests -> Unit
             }
@@ -240,8 +239,15 @@ private fun Transition<Panel>.ChatSheetPages(
         }
     }
     FadeThrough(Modifier.fillMaxWidth().then(preview), sizeTransform = SizeTransform { _, _ -> sizeSpec }) { page ->
-        if (page == Panel.Memory) {
-            Box(Modifier.fillMaxWidth().height(expansion.contentHeight()).nestedScroll(expansion)) { content(page) }
+        if (page == Panel.Memory || page == Panel.Plugins) {
+            SheetPages {
+                if (page == Panel.Memory) {
+                    Box(Modifier.fillMaxWidth().height(expansion.contentHeight()).nestedScroll(expansion)) { content(page) }
+                } else {
+                    Column(Modifier.verticalScroll(rememberScrollState())
+                        .padding(start = PageInset, end = PageInset, bottom = PageInset)) { content(page) }
+                }
+            }
             return@FadeThrough
         }
         if (page == Panel.Preview) {

@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -284,13 +283,13 @@ internal fun TavernSettings(state: AppState) {
         var performance by remember { mutableStateOf(false) }
         SettingsLink("网页依赖", "${web.dependencies.size}/${WebDependency.entries.size}") { dependencies = true }
         SettingsLink("网页性能", web.performance.label) { performance = true }
-        if (dependencies) CardSheet("网页依赖", { dependencies = false }) {
+        if (dependencies) SheetDetail("网页依赖", { dependencies = false }) {
             for (lib in WebDependency.entries) SwitchRow(lib.label, lib in web.dependencies) { enabled ->
                 state.changeWebPreferences(web.copy(dependencies = if (enabled) web.dependencies + lib else web.dependencies - lib))
             }
             Text("关闭依赖可能影响网页样式、脚本或变量更新。", style = NoteTextStyle)
         }
-        if (performance) CardSheet("网页性能", { performance = false }) { WebPerformanceSettings(state) }
+        if (performance) SheetDetail("网页性能", { performance = false }) { WebPerformanceSettings(state) }
         SwitchRow("限制酒馆网页访问对话", !state.plugins.tavernHelper) { state.plugins.enableTavernHelper(!it) }
         SwitchRow("限制酒馆网页联网", state.restrictTavernNetwork, state::changeTavernNetworkRestriction)
     }
@@ -408,26 +407,29 @@ private fun PageHeightSetting(state: AppState) {
     val min = lower.toIntOrNull() ?: 0
     val max = upper.toIntOrNull() ?: 0
     val close = { editing = false }
-    PanelDialog(onDismissRequest = close, title = { Text("网页高度") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                AppTextField(lower, { if (it.length <= 4 && it.all(Char::isDigit)) lower = it },
-                    label = { Text("下限") }, suffix = { Text("dp") }, singleLine = true, isError = min < 1,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                AppTextField(upper, { if (it.length <= 4 && it.all(Char::isDigit)) upper = it },
-                    label = { Text("上限") }, suffix = { Text("dp") }, singleLine = true, isError = max < min,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                if (max in 1 until min) Text("上限不能小于下限", color = MaterialTheme.colorScheme.error)
-                TextButton({
-                    lower = DefaultPageHeight.first.toString()
-                    upper = DefaultPageHeight.last.toString()
-                }) { Text("恢复默认") }
-            }
-        },
-        confirmButton = {
-            TextButton({ state.changePageHeight(min..max); close() }, enabled = min in 1..max) { Text("完成") }
-        },
-        dismissButton = { TextButton(close) { Text("取消") } })
+    val fields: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            AppTextField(lower, { if (it.length <= 4 && it.all(Char::isDigit)) lower = it },
+                label = { Text("下限") }, suffix = { Text("dp") }, singleLine = true, isError = min < 1,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            AppTextField(upper, { if (it.length <= 4 && it.all(Char::isDigit)) upper = it },
+                label = { Text("上限") }, suffix = { Text("dp") }, singleLine = true, isError = max < min,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            if (max in 1 until min) Text("上限不能小于下限", color = MaterialTheme.colorScheme.error)
+            TextButton({
+                lower = DefaultPageHeight.first.toString()
+                upper = DefaultPageHeight.last.toString()
+            }) { Text("恢复默认") }
+        }
+    }
+    val done: @Composable () -> Unit = {
+        TextButton({ state.changePageHeight(min..max); close() }, enabled = min in 1..max) { Text("完成") }
+    }
+    if (inSheetPages) SheetDetail("网页高度", close) {
+        fields()
+        done()
+    } else PanelDialog(onDismissRequest = close, title = { Text("网页高度") }, text = fields,
+        confirmButton = done, dismissButton = { TextButton(close) { Text("取消") } })
 }
 
 @Composable
@@ -567,12 +569,9 @@ internal fun GroupDivider() {
 @Composable
 internal fun SettingsLink(
     name: String, value: String = "", icon: DrawableResource? = null,
-    trailing: @Composable (() -> Unit)? = null, expanded: Boolean? = null, click: () -> Unit
+    trailing: @Composable (() -> Unit)? = null, click: () -> Unit
 ) {
-    val disclosure = if (expanded == null) Modifier else Modifier.semantics {
-        stateDescription = if (expanded) "已展开" else "已收起"
-    }
-    Row(Modifier.fillMaxWidth().then(disclosure).clickable(onClick = click).heightIn(min = ItemHeight).padding(vertical = 8.dp),
+    Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = ItemHeight).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
             Glyph(icon, tint = Color.Unspecified)
@@ -585,10 +584,7 @@ internal fun SettingsLink(
                 .padding(end = 4.dp), color = Muted, fontSize = ValueTextSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         trailing?.invoke()
-        Box(Modifier.size(IconSize), contentAlignment = Alignment.Center) {
-            if (expanded == null) Glyph(AppIcons.ChevronRight, size = IconSizes.Medium)
-            else DisclosureArrow(expanded, IconSizes.Medium, vertical = true)
-        }
+        Box(Modifier.size(IconSize), contentAlignment = Alignment.Center) { Glyph(AppIcons.ChevronRight, size = IconSizes.Medium) }
     }
 }
 

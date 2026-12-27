@@ -25,11 +25,13 @@ internal fun PanelSheet(
     onDismissRequest: () -> Unit,
     sheetState: SheetState = rememberBottomSheetState(SheetValue.Hidden),
     scrimColor: Color = BottomSheetDefaults.ScrimColor,
+    dismissOnBack: Boolean = true,
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
     content: @Composable ColumnScope.() -> Unit
 ) {
     PanelContent {
         ModalBottomSheet(onDismissRequest, sheetState = sheetState, containerColor = PanelSurface,
+            properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissOnBack),
             scrimColor = scrimColor, dragHandle = dragHandle, content = content)
     }
 }

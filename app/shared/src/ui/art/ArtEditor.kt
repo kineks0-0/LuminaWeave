@@ -124,7 +124,7 @@ internal fun StyleSetting(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    ArtSheet("画风描述", { show = false }, generation = true) {
+    ArtDetail("画风描述", { show = false }, generation = true) {
         if (models.isEmpty()) {
             Text("请在模型服务中配置支持图片输入的聊天模型", style = NoteTextStyle)
         } else if (!busy) {
@@ -224,6 +224,7 @@ internal fun ArtEditor(
     val choose = rememberCoverPicker { if (it != null) base = it else error = "无法读取底图" }
     fun run(block: suspend () -> Unit) {
         progress = "生成中…"
+        imageError = null
         error = null
         scope.launch {
             try { block() }
@@ -333,9 +334,12 @@ internal fun ArtEditor(
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        imageError?.let { ImageErrorDialog(it) { imageError = null } }
+        imageError?.let {
+            if (inSheetPages) Text(it, color = MaterialTheme.colorScheme.error)
+            else ImageErrorDialog(it) { imageError = null }
+        }
     }
-    if (avatar || message != null) ArtSheet(title, close, generation = true) { editor() }
+    if (avatar || message != null) ArtDetail(title, close, generation = true) { editor() }
     else {
         PanelTitle(title, close)
         Column(Modifier.fillMaxWidth().imePadding(), verticalArrangement = Arrangement.spacedBy(4.dp)) { editor() }

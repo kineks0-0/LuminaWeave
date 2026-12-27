@@ -7,7 +7,7 @@ import androidx.compose.ui.Modifier
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernSend
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
-import io.github.kineks0_0.luminaweave.ui.library.CardSheet
+import io.github.kineks0_0.luminaweave.ui.components.SheetDetail
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
 import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.settings.TavernSettings
@@ -61,12 +61,12 @@ internal fun AppState.cardLimitations(webSupported: Boolean): List<String> = bui
 @Composable
 internal fun CardDiagnostics(state: AppState, close: () -> Unit) {
     var settings by remember { mutableStateOf(false) }
-    CardSheet("角色卡诊断", close) {
+    SheetDetail("角色卡诊断", close) {
         val limitations = state.cardLimitations(supportsWebPanels)
         for (line in limitations.ifEmpty { listOf("未发现已知的交互限制。") }) {
             Text(line, Modifier.padding(vertical = RowPadding), style = RowTextStyle)
         }
         SettingsLink("酒馆兼容设置") { settings = true }
     }
-    if (settings) CardSheet("酒馆兼容", { settings = false }) { TavernSettings(state) }
+    if (settings) SheetDetail("酒馆兼容", { settings = false }) { TavernSettings(state) }
 }

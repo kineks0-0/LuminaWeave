@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.ui.components.AppTextField
+import io.github.kineks0_0.luminaweave.ui.components.SheetDetail
+import io.github.kineks0_0.luminaweave.ui.components.inSheetPages
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
 import io.github.kineks0_0.luminaweave.ui.components.Expandable
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
@@ -218,25 +220,35 @@ internal fun PromptEditorSheet(
     val focus = remember { FocusRequester() }
     val focusName = initialName == ""
     val focusedField = Modifier.fillMaxWidth().focusRequester(focus)
+    val editor: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier.padding(top = Spacing.Sm.size, bottom = Spacing.Xs.size),
+            verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)) {
+            AppTextField(name, { name = it },
+                if (focusName) focusedField else Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true)
+            AppTextField(text, { text = it }, if (focusName) Modifier.fillMaxWidth() else focusedField,
+                label = { Text(bodyLabel) }, placeholder = { Text("可使用 {{char}} 和 {{user}}") },
+                minLines = 4, maxLines = 12)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            action()
+            Spacer(Modifier.weight(1f))
+            TextButton(close) { Text("取消") }
+            val canSave = text.isNotBlank() && name.isNotBlank()
+            PrimaryButton({ save(name.trim(), text) }, enabled = canSave) { Text("完成", fontSize = RowTextStyle.fontSize) }
+        }
+    }
+    if (inSheetPages) {
+        SheetDetail(title, close) {
+            editor(Modifier)
+            LaunchedEffect(Unit) { focus.requestFocus() }
+        }
+        return
+    }
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     PanelSheet(onDismissRequest = close, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().padding(horizontal = SheetInset, vertical = Spacing.Sm.size)) {
             Text(title, Modifier.align(Alignment.CenterHorizontally), style = LocalTextStyle.current.merge(SheetTitleStyle))
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = Spacing.Sm.size, bottom = Spacing.Xs.size),
-                verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)) {
-                AppTextField(name, { name = it },
-                    if (focusName) focusedField else Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true)
-                AppTextField(text, { text = it }, if (focusName) Modifier.fillMaxWidth() else focusedField,
-                    label = { Text(bodyLabel) }, placeholder = { Text("可使用 {{char}} 和 {{user}}") },
-                    minLines = 4, maxLines = 12)
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                action()
-                Spacer(Modifier.weight(1f))
-                TextButton(close) { Text("取消") }
-                val canSave = text.isNotBlank() && name.isNotBlank()
-                PrimaryButton({ save(name.trim(), text) }, enabled = canSave) { Text("完成", fontSize = RowTextStyle.fontSize) }
-            }
+            editor(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()))
         }
         LaunchedEffect(sheet.currentValue) {
             if (sheet.currentValue == SheetValue.Expanded) focus.requestFocus()
