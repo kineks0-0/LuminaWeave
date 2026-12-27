@@ -72,6 +72,57 @@ class MemoryPositionTest {
         assertEquals("周五", log.at(path.take(20)).first().content)
     }
 
+    @Test fun historicalMergeKeepsLaterEditsAndForgetsOnTheirOwnBranch() = withEmptyDatabase { file ->
+        val store = ChatStore(file)
+        val state = AppState(false, store)
+        try {
+            state.restore()
+            val chat = state.harbor()
+            store.insert(listOf(chat))
+            val (a, b) = chat.branches
+            val log = state.plugins.native.log(chat)
+            log.append(a.messages.take(20), listOf(Change(null, "旧安排", "日程"), Change(null, "周五", "约定")))
+            log.append(a.messages.take(110), listOf(Change("M2", "周日", "约定")))
+            log.append(b.messages.take(110), listOf(Change("M2", "周六")))
+            log.append(b.messages.take(120), listOf(Change("M2", null)))
+            log.append(a.messages.take(50), listOf(Change("M2", null, "日程")))
+            val shared = log.at(a.messages.take(50)).single()
+            assertEquals("M1", shared.id)
+            assertEquals("周五", shared.content)
+            assertEquals("周日", log.at(a.messages).single().content)
+            assertEquals("周六", log.at(b.messages.take(110)).single().content)
+            assertTrue(log.at(b.messages).isEmpty())
+        } finally { store.closeAfter(state) }
+        reopen(file) { app ->
+            val chat = app.chats.single { it.title == "东码头" }
+            assertTrue(app.loadHistory(chat))
+            val (a, b) = chat.branches
+            val log = app.plugins.native.log(chat)
+            val history = log.history(log.position(chat, b))
+            assertEquals(listOf("周六", "周五", "旧安排"), history.versions("日程").map { it.after?.content })
+            assertEquals("遗忘", history.revisions.last().action)
+            assertEquals("M1", history.revisions.last().before?.id)
+            assertTrue(log.at(b.messages).isEmpty())
+            assertEquals(mapOf("日程" to "周日"), log.at(a.messages).associate { it.path to it.content })
+        }
+    }
+
+    @Test fun aLaterAddToTheOldPathDoesNotTakeBackAMovedFact() = runBlocking {
+        val chat = AppState(false).harbor()
+        val log = MemoryLog(chat.id, null)
+        val path = chat.messages
+        log.append(path.take(20), listOf(Change(null, "看展", "约定")))
+        log.append(path.take(110), listOf(Change(null, "聚餐", "约定")))
+        log.append(path.take(120), listOf(Change("M1", "周五聚餐")))
+        log.append(path.take(50), listOf(Change("M1", null, "约定/看展")))
+        val facts = log.at(path.take(110))
+        assertEquals(mapOf("约定/看展" to "看展", "约定" to "聚餐"), facts.associate { it.path to it.content })
+        assertEquals(2, facts.map { it.id }.distinct().size)
+        log.append(path, listOf(Change("M1", "看画展")))
+        assertEquals("看画展", log.at(path).single { it.path == "约定/看展" }.content)
+        assertEquals("周五聚餐", log.at(path).single { it.path == "约定" }.content)
+    }
+
     @Test fun oldDuplicatePathsFollowReplayOrderAndStayForgotten() = runBlocking {
         val chat = AppState(false).harbor()
         val data = """{"path":"我/约定"}"""
