@@ -80,22 +80,25 @@ internal fun SummarySources(
                 }
                 if (range != null) items(range.count()) { offset ->
                     val index = range.first + offset
-                    val message = history.context.path[index]
-                    val source = current.source
-                    val note = when {
-                        source?.filtered?.get(index)?.isBlank() == true -> " · 压缩时跳过"
-                        source != null && message.contentRevision != (source.revisions[index] ?: 0) -> " · 原文已修改"
-                        else -> ""
-                    }
                     val background = if (index == focus) Modifier.background(Soft) else Modifier
-                    Column(Modifier.fillMaxWidth().then(background).padding(horizontal = SheetInset, vertical = RowPadding),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.Xs.size)) {
-                        val speaker = history.context.input.speaker(message).ifBlank { if (message.fromUser) "我" else "角色" }
-                        Text("第 ${index + 1} 条 · $speaker$note", style = NoteTextStyle)
-                        SelectionContainer { Text(originalText(message), style = SummaryTextStyle) }
-                    }
+                    SourceMessage(history, index, current.source, background.padding(horizontal = SheetInset, vertical = RowPadding))
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun SourceMessage(history: SummaryHistory, index: Int, source: MemorySource?, modifier: Modifier) {
+    val message = history.context.path[index]
+    val note = when {
+        source?.filtered?.get(index)?.isBlank() == true -> " · 压缩时跳过"
+        source != null && message.contentRevision != (source.revisions[index] ?: 0) -> " · 原文已修改"
+        else -> ""
+    }
+    Column(Modifier.fillMaxWidth().then(modifier), verticalArrangement = Arrangement.spacedBy(Spacing.Xs.size)) {
+        val speaker = history.context.input.speaker(message).ifBlank { if (message.fromUser) "我" else "角色" }
+        Text("第 ${index + 1} 条 · $speaker$note", style = NoteTextStyle)
+        SelectionContainer { Text(originalText(message), style = SummaryTextStyle) }
     }
 }

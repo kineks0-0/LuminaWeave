@@ -145,18 +145,9 @@ private fun MemoryOverview(state: AppState, history: SummaryHistory, idle: Boole
     var showItems by remember { mutableStateOf(false) }
     if (place != null || inventory != null) HorizontalDivider()
     if (place != null) {
-        val events = position.eventsAt(place.id)
         PanelRow(AppIcons.Document, "此地往事", place.fields["name"].orEmpty()) { showEvents = true }
         if (showEvents) SheetDetail("此地往事", { showEvents = false }) {
-            if (events.isEmpty()) Text("这里还没有记录过事件", style = SectionTextStyle)
-            for (entry in events) {
-                Column(Modifier.fillMaxWidth().clickable { visit(entry.source?.range?.first ?: entry.recordedAt - 1) }
-                    .padding(vertical = RowPadding)) {
-                    Text(listOfNotNull(entry.fact.fields["time"], entry.fact.fields["people"]).joinToString(" · ").ifBlank { entry.origin },
-                        style = NoteTextStyle)
-                    Text(entry.fact.fields["summary"].orEmpty(), style = RowTextStyle)
-                }
-            }
+            PlaceEvents(history, position.eventsAt(place.id), visit)
         }
     }
     if (inventory != null) {

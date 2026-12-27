@@ -14,12 +14,20 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+private val MemorySource.firstIncluded get() = range.firstOrNull { filtered[it]?.isBlank() != true }
+
 internal data class MemoryEntry(
     val fact: Fact, val recordedAt: Int, val source: MemorySource?, val manual: Boolean,
     val dependencies: List<MemorySource> = emptyList()
 ) {
     val directory = fact.path.trim('/')
-    val origin get() = source?.let { "来源 · ${it.label}" } ?: "记录于第 $recordedAt 条"
+    val recordedLabel get() = "记录于第 $recordedAt 条"
+    val origin get() = source?.let { "来源 · ${it.label}" } ?: recordedLabel
+    // 修正事件时保留最初的剧情位置和后续补充依据，手动写入本身没有原文。
+    val eventSources = if (fact.table == "event") {
+        (dependencies + listOfNotNull(source)).filter { it.firstIncluded != null }
+            .distinctBy { it.range }.sortedBy { it.firstIncluded }
+    } else emptyList()
 }
 
 internal data class MemoryPosition(
@@ -27,7 +35,7 @@ internal data class MemoryPosition(
     val schemas: Map<String, MemorySchema>, val version: Int
 ) {
     fun eventsAt(place: String) = entries.filter { it.fact.table == "event" && it.fact.fields["place"] == place }
-        .sortedBy { it.source?.range?.first ?: it.recordedAt - 1 }
+        .sortedBy { it.eventSources.firstOrNull()?.firstIncluded ?: it.recordedAt - 1 }
 
     fun directory(path: String): List<MemoryEntry> {
         val name = path.trim('/')

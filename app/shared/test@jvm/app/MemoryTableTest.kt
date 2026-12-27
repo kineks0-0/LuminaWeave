@@ -64,21 +64,37 @@ class MemoryTableTest {
         assertTrue(changes("""{"operations":[{"op":"update","id":"M8","fields":{"owner":"别人"}}]}""", previous).isEmpty())
     }
 
-    private fun potion(name: String, hp: Int) = Change(null, null, "我/背包/$name", "item",
-        mapOf("name" to name, "heal" to hp.toString(), "owner" to "我", "quantity" to "2"),
-        listOf(MemoryColumn("heal", "使用后恢复", "number", "HP")))
+    private fun potion(name: String, hp: Int) = changes("""{"operations":[{
+        "op":"add","path":"我/背包/$name","table":"item","fields":{"name":"$name","heal":$hp,"owner":"我","quantity":2},
+        "columns":[{"id":"heal","label":"使用后恢复","type":"number","unit":"HP"}]
+    }]}""", emptyList()).single()
 
     @Test fun stableColumnsSparseChangesAndPluginPermissions() = runBlocking {
         val state = AppState(false)
         val chat = state.memoryChat()
         val host = state.plugins.native
         val log = host.log(chat)
-        log.append(chat.messages.take(20), listOf(potion("小回复药", 20), potion("大回复药", 50)))
+        log.append(chat.messages.take(20), listOf(potion("小回复药", 20), potion("大回复药", 50), first.first()),
+            evidence = MemorySource(18..19))
         val table = log.position(chat).table("item")!!
         val column = table.columns.single { it.label == "使用后恢复" }
-        assertEquals(listOf("20", "50"), table.rows.map { it.fact.fields[column.id] })
+        assertEquals(memorySchemas.getValue("item").columns + column, table.columns)
+        assertEquals(listOf("20", "50", null), table.rows.map { it.fact.fields[column.id] })
         assertEquals("HP", column.unit)
         assertEquals("number", column.type)
+        assertEquals(table, host.session(LongTermMemory, chat, chat.active, chat.messages).table("item"))
+        val context = PluginContext(chat)
+        val plugin = PluginPackage("""{"id":"app.test","name":"记忆","sdk":1,"entry":"main.js","version":"1",
+            "declarations":[{"name":"memory.read","purpose":"查表"}]}""", "host.onActivate(() => {})")
+        val read = """JSON.stringify(host.readMemoryTable({table:'item'}))"""
+        val shared = Json.parseToJsonElement(plugin.runScript("读表", read, context)).jsonObject
+        val extension = shared.getValue("columns").jsonArray.single { it.jsonObject["id"] == JsonPrimitive(column.id) }.jsonObject
+        assertEquals(JsonPrimitive(column.label), extension["label"])
+        assertEquals(JsonPrimitive(column.type), extension["type"])
+        assertEquals(JsonPrimitive(column.unit), extension["unit"])
+        assertEquals(listOf(JsonPrimitive(20), JsonPrimitive(50), null), shared.getValue("rows").jsonArray.map {
+            it.jsonObject.getValue("fields").jsonObject[column.id]
+        })
         val old = log.position(chat, chat.active, 19)
         assertTrue(old.table("item")!!.columns.none { it == column })
         val collision = listOf(MemoryColumn("hp", "使用后恢复", "number", "MP"), MemoryColumn("key", "名称", "number"))
@@ -91,9 +107,6 @@ class MemoryTableTest {
         assertNull(entry.fields["quantity"])
         assertEquals(table.columns, log.position(chat).table("item")!!.columns)
         assertTrue("25HP" in chat.promptPlan(input = "我有回复药吗？").compose().parts.single { it.purpose == io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose.Recall }.text)
-        val context = PluginContext(chat)
-        val plugin = PluginPackage("""{"id":"app.test","name":"记忆","sdk":1,"entry":"main.js","version":"1",
-            "declarations":[{"name":"memory.read","purpose":"查表"}]}""", "host.onActivate(() => {})")
         val request = """JSON.stringify(host.readMemoryTable({table:'item', where:{name:'小回复药'}}))"""
         val result = Json.parseToJsonElement(plugin.runScript("读表", request, context)).jsonObject
         val row = result.getValue("rows").jsonArray.single().jsonObject
