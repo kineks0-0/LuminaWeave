@@ -67,6 +67,34 @@ class ServiceBalanceTest {
     }
 
     @Test
+    fun openUncensoredUsesRemainingKeyCreditsOnBothOfficialRoutes() {
+        val preset = ServicePreset.OpenUncensored
+        assertEquals("https://api.openuncensored.com/v1", preset.newService().url)
+        assertNull(ServicePreset.forUrl("https://api.openuncensored.com.example.org/v1"))
+        val credits = """{"data":{"remaining_usd":4.18,"balance_usd":4.2,"pending_usage_usd":0.02}}"""
+        val routes = mapOf(preset.baseUrl to "/v1", "https://openuncensored.com/api/v1" to "/api/v1")
+        withServer(routes.values.associate { "$it/credits" to (200 to credits) }) { url, requests ->
+            for ((base, path) in routes) {
+                val detected = ServicePreset.forUrl(serviceUrl("$base/images/generations"))
+                assertEquals(preset, detected)
+                val service = ChatService("id", "relay", url.removeSuffix("/v1") + path, "test", preset = detected)
+                assertEquals(BalanceResult(key = "$4.18"), service.queryBalance())
+                assertEquals("GET $path/credits Bearer test", requests.last())
+            }
+        }
+    }
+
+    @Test
+    fun explicitRuleOverridesNewPreset() = withServer(mapOf(
+        "/custom" to (200 to """{"left":123}""")
+    )) { url, requests ->
+        val rule = BalanceRule(false, "/custom", "left", unit = "点")
+        val service = ChatService("id", "relay", url, "test", preset = ServicePreset.OpenUncensored, balanceRule = rule)
+        assertEquals(BalanceResult(key = "123 点"), service.queryBalance())
+        assertEquals(listOf("GET /custom Bearer test"), requests)
+    }
+
+    @Test
     fun deepSeekUsesSiteRootAndPreservesCurrencies() = withServer(mapOf(
         "/user/balance" to (200 to """{"balance_infos":[{"currency":"CNY","total_balance":"0"},{"currency":"USD","total_balance":"0.021"}]}""")
     )) { url, _ ->

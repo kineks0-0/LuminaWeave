@@ -67,7 +67,8 @@ internal fun ServiceForm(
     val provider = serviceIcon(name, url)
     val preset = ServicePreset.forUrl(url)
     var balanceRule by remember(service) { mutableStateOf(service?.balanceRule) }
-    val rule = balanceRule.takeIf { preset == null }
+    val editBalance = preset == null || (service?.balanceRule != null && service.url == url)
+    val rule = balanceRule.takeIf { editBalance }
     val requiresKey = preset != null || rule != null || (service?.needsKey == true && service.url == url)
     val target = if (!showConnection) service else url?.takeIf { rule?.valid != false }?.let {
         ChatService(serviceId, name.trim().ifEmpty { Url(it).host }, it, key.trim(),
@@ -110,7 +111,7 @@ internal fun ServiceForm(
             if (service != null && state.library.configs.values.count { it.serviceId == service.id } > 1) {
                 Text("同一服务的模型共用地址和密钥", style = NoteTextStyle)
             }
-            if (preset == null) BalanceFields(rule) { balanceRule = it }
+            if (editBalance) BalanceFields(rule, if (preset == null) "不查询" else "内置查询") { balanceRule = it }
             if (mode == ServiceMode.Connection) {
                 PrimaryButton({
                     state.updateService(target ?: return@PrimaryButton)
@@ -153,14 +154,14 @@ internal fun ServiceForm(
 }
 
 @Composable
-private fun BalanceFields(rule: BalanceRule?, change: (BalanceRule?) -> Unit) {
+private fun BalanceFields(rule: BalanceRule?, defaultLabel: String, change: (BalanceRule?) -> Unit) {
     val method = when (rule?.newApi) {
         true -> "New API"
         false -> "自定义"
-        null -> "不查询"
+        null -> defaultLabel
     }
     MenuSetting("余额查询", method) {
-        Option("不查询", rule == null) { change(null) }
+        Option(defaultLabel, rule == null) { change(null) }
         Option("New API", rule?.newApi == true) { if (rule?.newApi != true) change(BalanceRule(newApi = true)) }
         Option("自定义", rule?.newApi == false) { if (rule?.newApi != false) change(BalanceRule(newApi = false)) }
     }

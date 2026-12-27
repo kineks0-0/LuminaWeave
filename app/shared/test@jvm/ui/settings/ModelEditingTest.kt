@@ -51,6 +51,40 @@ class ModelEditingTest {
     }
 
     @Test
+    fun openUncensoredIsListedWithItsOfficialEndpoint() = runBlocking {
+        val state = AppState(false)
+        state.loadCatalog()
+        state.openServices()
+        ImageComposeScene(360, 900) { LuminaTheme(false) { ModelServicesPage(state) } }.use { scene ->
+            scene.settle()
+            scene.click("OpenUncensored")
+            assertTrue(scene.nodes().any {
+                it.config.getOrNull(SemanticsProperties.EditableText)?.text == "https://api.openuncensored.com/v1"
+            })
+            assertNull(scene.find("切换余额查询"))
+        }
+    }
+
+    @Test
+    fun existingOpenUncensoredRuleSurvivesEditUntilReset() {
+        val state = AppState(false)
+        val rule = BalanceRule(false, "/custom", "left")
+        val service = ChatService("relay", "Relay", ServicePreset.OpenUncensored.baseUrl, "test", balanceRule = rule)
+        ImageComposeScene(360, 980) {
+            LuminaTheme(false) { ServiceForm(state, service, mode = ServiceMode.Connection) {} }
+        }.use { scene ->
+            scene.settle()
+            scene.replace("Relay", "Updated")
+            scene.click("保存")
+            assertEquals(rule, state.library.services.getValue(service.id).balanceRule)
+            scene.click("余额查询")
+            scene.click("内置查询")
+            scene.click("保存")
+            assertNull(state.library.services.getValue(service.id).balanceRule)
+        }
+    }
+
+    @Test
     fun balancesRefreshOncePerServiceAcrossSearchAndReentry() = runBlocking {
         val requests = CopyOnWriteArrayList<String>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

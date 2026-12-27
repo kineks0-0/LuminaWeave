@@ -60,7 +60,7 @@ private fun ChatService.fetchBalance(path: String, parse: (JsonObject) -> Balanc
         balanceClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return BalanceResult(error = when (response.code) {
                 401 -> "密钥无效"
-                403 -> if (path == "/api/v1/credits") "无权查询账户余额" else "无查询权限"
+                403 -> if (preset == ServicePreset.OpenRouter && path == "/api/v1/credits") "无权查询账户余额" else "无查询权限"
                 else -> "查询失败（${response.code}）"
             })
             val body = Json.parseToJsonElement(response.body.string()).jsonObject
@@ -75,7 +75,8 @@ private fun ChatService.fetchBalance(path: String, parse: (JsonObject) -> Balanc
 }
 
 internal suspend fun ChatService.queryBalance(): BalanceResult = withContext(Dispatchers.IO) {
-    when (preset) {
+    // 已配置的中转站即使后来加入预设，也继续使用用户保存的查询规则。
+    when (preset.takeIf { balanceRule == null }) {
         ServicePreset.DeepSeek -> fetchBalance("/user/balance") { body ->
             val amounts = body.getValue("balance_infos").jsonArray.map {
                 it.number("total_balance").amount(it.jsonObject.getValue("currency").jsonPrimitive.content)
@@ -96,6 +97,9 @@ internal suspend fun ChatService.queryBalance(): BalanceResult = withContext(Dis
             }
             val account = credits.await()
             BalanceResult(limit.key, account.account, limit.error ?: account.error)
+        }
+        ServicePreset.OpenUncensored -> fetchBalance("${url.toHttpUrl().encodedPath}/credits") {
+            BalanceResult(key = it.number("data.remaining_usd").amount("USD"))
         }
         null -> {
             val rule = requireNotNull(balanceRule)

@@ -30,12 +30,17 @@ internal enum class ServicePreset(val baseUrl: String, val models: List<ListedMo
         models = listOf("deepseek-flash", "deepseek-v4-pro").map { ListedModel(it, 1_048_576, EffortSupport.DeepSeek) },
         maxOutput = 393_216
     ),
-    OpenRouter("https://openrouter.ai/api/v1");
+    OpenRouter("https://openrouter.ai/api/v1"),
+    OpenUncensored("https://api.openuncensored.com/v1");
 
     fun newService() = ChatService(Uuid.random().toString(), name, baseUrl, key = "")
 
     companion object {
-        fun forUrl(url: String?) = entries.firstOrNull { url == it.baseUrl || it == DeepSeek && url == "${it.baseUrl}/v1" }
+        fun forUrl(url: String?) = when (url) {
+            "${DeepSeek.baseUrl}/v1" -> DeepSeek
+            "https://openuncensored.com/api/v1" -> OpenUncensored
+            else -> entries.firstOrNull { url == it.baseUrl }
+        }
     }
 }
 
