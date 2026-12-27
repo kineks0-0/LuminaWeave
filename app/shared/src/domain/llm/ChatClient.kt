@@ -21,7 +21,7 @@ internal interface ChatClient {
     suspend fun describeImages(service: ChatService, model: ChatModel, instruction: String, images: List<ByteArray>): String =
         throw ChatFailure("不支持图片识别")
 
-    suspend fun agent(service: ChatService, model: ChatModel, request: AgentRequest): List<AgentCall> =
+    suspend fun agent(service: ChatService, model: ChatModel, request: AgentRequest): AgentReply =
         throw ChatFailure("不支持工具请求")
 
     suspend fun decisions(service: ChatService, model: ChatModel, task: DecisionTask): JsonObject =
@@ -46,6 +46,6 @@ internal interface ChatClient {
     ): Int?
 }
 
-internal class ChatFailure(
+internal open class ChatFailure(
     val hint: String, val transient: Boolean = false, val overLimit: Boolean = false, val retryAfterSeconds: Long? = null
 ) : Exception(hint)

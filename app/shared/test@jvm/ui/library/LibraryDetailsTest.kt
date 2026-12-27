@@ -5,9 +5,11 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.use
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
@@ -16,6 +18,9 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import coil3.PlatformContext
 import io.github.kineks0_0.luminaweave.app.sampleState
 import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
+import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
+import io.github.kineks0_0.luminaweave.domain.character.Role as CharacterRole
+import io.github.kineks0_0.luminaweave.domain.library.LibraryDrafts
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
 import io.github.kineks0_0.luminaweave.domain.worldbook.*
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
@@ -52,6 +57,56 @@ class LibraryDetailsTest {
     private fun ImageComposeScene.click(label: String) {
         assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!()
         settle()
+    }
+
+    @Test
+    fun characterToolbarOpensCardConversationWithoutChangingTheDraft() {
+        val state = sampleState()
+        val role = state.library.roles.first()
+        state.library.drafts[role.id] = LibraryDrafts(name = "")
+        val drafts = listOf(
+            Triple("新建角色", "保存", CharacterDraft()),
+            Triple("导入角色卡", "导入", CharacterDraft(CharacterRole("import", "渡船人", originalJson = "{}"))),
+            Triple("编辑角色", "已存草稿", CharacterDraft(role))
+        )
+        for (scale in listOf(1.3f, 1.5f, 2f)) for ((title, action, draft) in drafts) {
+            state.characterDraft = draft
+            scene(320) {
+                CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = scale)) {
+                    CharacterEditor(state, state.characterDraft!!)
+                }
+            }.use { scene ->
+                scene.settle()
+                fun exact(label: String) = scene.nodes().single {
+                    it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text == label ||
+                        it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+                }
+                fun layout(node: SemanticsNode): TextLayoutResult {
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+                    return layouts.single()
+                }
+                val heading = exact(title)
+                if (scale == 1.3f) assertFalse(layout(heading).isLineEllipsized(0))
+                val star = exact("对话制卡").touchBoundsInRoot
+                val button = exact(action)
+                val label = layout(button)
+                assertEquals(1, label.lineCount, "$title $scale $action")
+                assertFalse(label.isLineEllipsized(0))
+                assertTrue(star.width >= 48f && star.height >= 48f)
+                assertTrue(exact("返回").boundsInRoot.right <= heading.boundsInRoot.left)
+                assertTrue(heading.boundsInRoot.right <= star.left)
+                assertTrue(star.right <= button.boundsInRoot.left)
+                assertEquals(star.center.y, button.boundsInRoot.center.y, 1f)
+                assertTrue(star.bottom <= exact("选择头像").boundsInRoot.top)
+                if (draft.role.title.isEmpty()) assertTrue(SemanticsProperties.Disabled in button.config)
+                scene.click("对话制卡")
+                assertNotNull(scene.find(if (action == "已存草稿") "描述修改要求" else "输入角色设定"))
+                back.press()
+                scene.settle()
+                assertEquals(draft, state.characterDraft)
+            }
+        }
     }
 
     @Test

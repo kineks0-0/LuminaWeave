@@ -17,7 +17,7 @@ import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.streaming.IncompleteStreamException
 import ai.koog.prompt.streaming.StreamFrame
 import io.github.kineks0_0.luminaweave.domain.llm.AgentRequest
-import io.github.kineks0_0.luminaweave.domain.llm.AgentCall
+import io.github.kineks0_0.luminaweave.domain.llm.AgentReply
 import io.github.kineks0_0.luminaweave.domain.llm.ToolsUnsupported
 import io.github.kineks0_0.luminaweave.domain.llm.RequestTrace
 import io.github.kineks0_0.luminaweave.domain.llm.RequestLog
@@ -410,7 +410,7 @@ internal class OpenAIChatClient(
         }
     }
 
-    override suspend fun agent(service: ChatService, model: ChatModel, request: AgentRequest): List<AgentCall> =
+    override suspend fun agent(service: ChatService, model: ChatModel, request: AgentRequest): AgentReply =
         withContext(Dispatchers.IO) {
             try {
                 val payload = agentRequest(service, model, request)

@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.ui.library
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.use
 import androidx.navigationevent.NavigationEventDispatcher
@@ -17,18 +18,28 @@ import io.github.kineks0_0.luminaweave.domain.display.Paint
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import kotlin.test.*
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.serialization.json.*
 
 class CardConversationTest {
     @Test fun narrowPreviewRequiresExplicitSelection() {
+        val requests = mutableListOf<Boolean>()
         val client = object : ChatClient by ChatCompletions {
-            override suspend fun agent(service: ChatService, model: ChatModel, request: AgentRequest) =
-                listOf(AgentCall(request.tool.name, buildJsonObject {
+            override suspend fun agent(service: ChatService, model: ChatModel, request: AgentRequest): AgentReply {
+                requests.add(request.native)
+                val message = request.context.getValue("用户要求").jsonPrimitive.content
+                when (message) {
+                    "聊聊" -> return AgentReply(text = "他遇事冷静。")
+                    "再想想" -> return AgentReply()
+                    "等等" -> awaitCancellation()
+                }
+                return AgentReply(listOf(AgentCall(request.tool.name, buildJsonObject {
                     putJsonObject("changes") {
                         put("personality", "沉稳")
-                        put("opening", "再会".repeat(200))
+                        put("opening", if (message == "只改开场白") "请上船" else "再会".repeat(200))
                     }
-                }, "test"))
+                }, "test")))
+            }
         }
         val state = AppState(false, client = client)
         val service = ChatService("s", "本地", "http://localhost", "")
@@ -61,14 +72,34 @@ class CardConversationTest {
                     find(label).config[SemanticsActions.OnClick].action!!()
                     settle()
                 }
+                fun input() = nodes().single { SemanticsActions.SetText in it.config }.config
+                fun send(text: String) {
+                    input()[SemanticsActions.SetText].action!!(AnnotatedString(text))
+                    settle()
+                    requests.clear()
+                    click("发送")
+                }
                 settle()
-                nodes().single { SemanticsActions.SetText in it.config }.config[SemanticsActions.SetText]
-                    .action!!(AnnotatedString("改性格和开场白"))
-                settle()
-                click("发送")
+                send("改性格和开场白")
                 assertNull(saved)
                 assertTrue(SemanticsProperties.Disabled in find("应用").config)
                 click("性格")
+                click("开场白")
+                send("聊聊")
+                find("他遇事冷静。")
+                assertEquals(ToggleableState.On, find("开场白").config[SemanticsProperties.ToggleableState])
+                send("再想想")
+                assertEquals(listOf(true, false), requests)
+                find("重试")
+                assertEquals("再想想", input()[SemanticsProperties.EditableText].text)
+                send("等等")
+                click("停止生成")
+                assertEquals(listOf(true), requests)
+                assertEquals("等等", input()[SemanticsProperties.EditableText].text)
+                assertEquals(ToggleableState.On, find("开场白").config[SemanticsProperties.ToggleableState])
+                send("只改开场白")
+                assertEquals(ToggleableState.Off, find("开场白").config[SemanticsProperties.ToggleableState])
+                assertEquals(ToggleableState.On, find("性格").config[SemanticsProperties.ToggleableState])
                 assertFalse(SemanticsProperties.Disabled in find("应用").config)
                 click("应用")
                 assertEquals("沉稳", saved?.role?.personality)

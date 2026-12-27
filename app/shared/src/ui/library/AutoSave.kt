@@ -19,7 +19,8 @@ internal class AutoSave<T>(
     private val lock = Mutex()
     private var stored by mutableStateOf(read())
     private var written by mutableStateOf(false)
-    private var failed by mutableStateOf(false)
+    var failed by mutableStateOf(false)
+        private set
     private var closing = false
 
     fun flush(close: (() -> Unit)? = null) {

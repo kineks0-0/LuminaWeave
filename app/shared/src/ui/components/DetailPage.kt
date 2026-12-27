@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -51,22 +52,39 @@ internal fun DetailPage(
     Surface(Modifier.fillMaxSize(), color = PageSurface) {
         Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().heightIn(min = ToolbarHeight).padding(horizontal = PageInset - ActionInset)) {
-                    if (backLabel != null) TextButton(back, Modifier.align(Alignment.CenterStart)) {
+                Layout(modifier = Modifier.fillMaxWidth().heightIn(min = ToolbarHeight)
+                    .padding(horizontal = PageInset - ActionInset), content = {
+                    if (backLabel != null) TextButton(back) {
                         Text(backLabel)
-                    } else IconButton(back, Modifier.align(Alignment.CenterStart)) {
+                    } else IconButton(back) {
                         Glyph(AppIcons.ChevronLeft, "返回")
                     }
-                    val center = Modifier.align(Alignment.Center).padding(horizontal = titleInset)
                     if (onTitleClick == null) {
-                        Text(title, center, style = DetailTitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    } else Row(center.clickable(role = Role.Button, onClick = onTitleClick).heightIn(min = TouchTarget),
+                        Text(title, style = DetailTitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else Row(Modifier.clickable(role = Role.Button, onClick = onTitleClick).heightIn(min = TouchTarget),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(title, Modifier.weight(1f, fill = false), style = DetailTitleStyle,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Glyph(AppIcons.ChevronDown, size = IconSizes.Medium)
                     }
-                    Box(Modifier.align(Alignment.CenterEnd)) { actions() }
+                    Box { actions() }
+                }) { (navigation, heading, buttons), constraints ->
+                    val width = constraints.maxWidth
+                    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                    val nav = navigation.measure(loose)
+                    val controls = buttons.measure(loose.copy(maxWidth = width - nav.width))
+                    // 先给两端操作留出实际宽度，标题在剩余空间内尽量靠近页面中心。
+                    val inset = titleInset.roundToPx()
+                    val start = maxOf(inset, nav.width)
+                    val end = width - maxOf(inset, controls.width)
+                    val label = heading.measure(loose.copy(maxWidth = (end - start).coerceAtLeast(0)))
+                    val height = maxOf(constraints.minHeight, nav.height, controls.height, label.height)
+                    layout(width, height) {
+                        nav.placeRelative(0, (height - nav.height) / 2)
+                        val x = ((width - label.width) / 2).coerceIn(start, maxOf(start, end - label.width))
+                        label.placeRelative(x, (height - label.height) / 2)
+                        controls.placeRelative(width - controls.width, (height - controls.height) / 2)
+                    }
                 }
                 Column(Modifier.fillMaxSize().padding(horizontal = contentInset), content = content)
             }

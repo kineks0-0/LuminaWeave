@@ -36,6 +36,7 @@ internal fun CardConversation(
         job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val next = state.askCard(dialogue, draft.role, editing, message)
+                ensureActive()
                 selected = selected.filterTo(mutableSetOf()) { dialogue.changes[it] == next.changes[it] }
                 dialogue = next
                 input = ""

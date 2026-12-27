@@ -23,13 +23,13 @@ class AgentTest {
     private var answer: suspend (AgentRequest) -> String = { "{}" }
     private val client = object : ChatClient {
         override suspend fun models(service: ChatService) = emptyList<ListedModel>()
-        override suspend fun agent(service: ChatService, model: ChatModel, request: AgentRequest): List<AgentCall> {
+        override suspend fun agent(service: ChatService, model: ChatModel, request: AgentRequest): AgentReply {
             calls.add(request)
             models.add(model.id)
             val reply = Json.parseToJsonElement(answer(request))
-            return (reply as? JsonArray ?: listOf(reply)).mapIndexed { index, args ->
+            return AgentReply((reply as? JsonArray ?: listOf(reply)).mapIndexed { index, args ->
                 AgentCall(request.tool.name, args.jsonObject, "call$index")
-            }
+            })
         }
 
         override suspend fun stream(service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
@@ -259,6 +259,36 @@ class AgentTest {
         assertEquals(1, ordinary.parts.count { it.text == "夜间封闭" })
         assertTrue(ordinary.parts.any { it.text == "不授权" })
         assertTrue(collected.all { it == "夜间封闭" })
+    }
+
+    @Test fun cardRetriesShareOneRequestAndOnlyUnsupportedToolsAreRemembered() = withChat { state, _ ->
+        val role = Role("one", "渡船人", personality = "开朗")
+        val draft = CardDialogue(changes = mapOf(CardField.Opening to "你好"))
+        suspend fun send() = state.askCard(draft, role, true, "改性格")
+        val valid = """{"changes":{"personality":"沉稳"}}"""
+        for (invalid in listOf("[]", "[{},{}]", """{"changes":{"scripts":"脚本"}}""",
+            """{"changes":{"name":" "}}""", """{"question":"如何？","changes":{"bio":"旅人"}}""")) {
+            calls.clear()
+            answer = { if (it.native) invalid else valid }
+            val result = send()
+            assertEquals(listOf(true, false), calls.map { it.native })
+            assertEquals(calls.first().context, calls.last().context)
+            assertEquals("改性格", result.turns.single().user)
+            assertEquals(draft.changes + (CardField.Personality to "沉稳"), result.changes)
+        }
+        assertTrue(service.jsonOnlyModels.isEmpty())
+        calls.clear()
+        answer = { if (it.native) throw ToolsUnsupported() else """{"changes":{}}""" }
+        assertFailsWith<ChatFailure> { send() }
+        assertEquals(listOf(true, false), calls.map { it.native })
+        calls.clear()
+        answer = { if (calls.size == 1) "{}" else valid }
+        assertEquals("沉稳", send().changes[CardField.Personality])
+        assertEquals(listOf(false, false), calls.map { it.native })
+        calls.clear()
+        answer = { throw ChatFailure("服务超时") }
+        assertFailsWith<ChatFailure> { send() }
+        assertEquals(1, calls.size)
     }
 
     @Test fun cardDraftAndSelectedEdits() = withDatabase { path ->

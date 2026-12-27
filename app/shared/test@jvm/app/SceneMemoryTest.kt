@@ -24,16 +24,16 @@ class SceneMemoryTest {
     private var review = false
     private val client = object : ChatClient {
         override suspend fun models(service: ChatService) = emptyList<ListedModel>()
-        override suspend fun agent(service: ChatService, model: ChatModel, request: AgentRequest): List<AgentCall> {
+        override suspend fun agent(service: ChatService, model: ChatModel, request: AgentRequest): AgentReply {
             calls.add(request)
             if (fail) throw ChatFailure("请求失败")
             val queries = if (review) listOf("灯塔", "告白") else listOf("灯塔")
-            return queries.map { term ->
+            return AgentReply(queries.map { term ->
                 AgentCall(request.tool.name, buildJsonObject {
                     put("review", review)
                     putJsonArray("memory") { add(term) }
                 }, term)
-            }
+            })
         }
         override suspend fun stream(service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
             onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?, onReasoning: ((String) -> Unit)?): Int? {

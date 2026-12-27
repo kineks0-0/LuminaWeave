@@ -96,9 +96,16 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
         state.characterDraft = update(state.characterDraft ?: draft)
     }
     DetailPage(title, ::back, {
-        if (saver != null) saver.Status(state.library.drafts(role.id).name != null)
-        else TextButton({ save(false) }, enabled = canSave) { Text(action, fontSize = RowTextStyle.fontSize) }
-    }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ makingCard = true }) { Glyph(AppIcons.Sparkle, "对话制卡") }
+            if (saver == null) {
+                TextButton({ save(false) }, enabled = canSave, contentPadding = PaddingValues(0.dp)) {
+                    Text(action, fontSize = RowTextStyle.fontSize, maxLines = 1)
+                }
+            } else if (!saver.failed) saver.Status(state.library.drafts(role.id).name != null)
+        }
+    }, titleInset = TouchTarget) {
+        if (saver?.failed == true) Box(Modifier.align(Alignment.End)) { saver.Status() }
         Column(Modifier.weight(1f).verticalScroll(scroll)) {
             val cover = role.avatar != null
             val shape = if (cover) RoundedCornerShape(RoleCoverRadius) else CircleShape
@@ -112,7 +119,6 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
                     Glyph(AppIcons.Camera, "选择头像", if (cover) IconSizes.Medium else IconSizes.Large)
                 }
             }
-            PanelRow(AppIcons.Sparkle, "对话制卡") { makingCard = true }
             CharacterArt(state, draft)
             BasicTextField(role.title, { state.characterDraft = draft.copy(role = role.copy(title = it)) },
                 Modifier.fillMaxWidth().padding(top = 18.dp).inputBackground(RoundedCornerShape(PanelRadius))
