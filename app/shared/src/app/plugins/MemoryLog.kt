@@ -18,6 +18,7 @@ internal data class MemoryEntry(
     val fact: Fact, val recordedAt: Int, val source: MemorySource?, val manual: Boolean,
     val dependencies: List<MemorySource> = emptyList()
 ) {
+    val directory = fact.path.trim('/')
     val origin get() = source?.let { "来源 · ${it.label}" } ?: "记录于第 $recordedAt 条"
 }
 
@@ -28,8 +29,10 @@ internal data class MemoryPosition(
     fun eventsAt(place: String) = entries.filter { it.fact.table == "event" && it.fact.fields["place"] == place }
         .sortedBy { it.source?.range?.first ?: it.recordedAt - 1 }
 
-    fun directory(path: String) = entries.filter {
-        it.fact.path == path || path.isNotBlank() && it.fact.path.startsWith("$path/")
+    fun directory(path: String): List<MemoryEntry> {
+        val name = path.trim('/')
+        val prefix = "$name/"
+        return entries.filter { it.directory == name || it.directory.startsWith(prefix) }
     }
 
     fun table(id: String, where: Map<String, String> = emptyMap()): MemoryTable? {

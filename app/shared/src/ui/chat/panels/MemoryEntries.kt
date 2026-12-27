@@ -28,31 +28,28 @@ internal fun MemoryEntries(state: AppState, visit: (Int) -> Unit) {
     val host = state.plugins.native
     val log = host.log(chat)
     val position = log.position(chat)
+    val mapped = chat.role.inventoryPath.isNotEmpty()
     val provider = host.provider(chat)
     val scope = rememberCoroutineScope()
     var view by remember(chat, position.version) { mutableStateOf("") }
-    var path by remember(chat, position.version) { mutableStateOf("") }
+    var path by remember(chat, position.version) { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
-    var form by remember(position.path, position.version) { mutableStateOf<MemoryForm?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var form by remember(chat, chat.active, position.path, position.version) { mutableStateOf<MemoryForm?>(null) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     val schema = position.schemas[view]
     val names = mapOf("" to "全部记忆", "/" to "按目录查看") + position.schemas.mapValues { it.value.label }
     val enabled = position.path.isNotEmpty() && !chat.busy && !saving && chat.active.organizing == null
-    val rows = when {
-        schema != null -> position.entries.filter { it.fact.table == schema.id }
-        view == "/" -> position.entries.filter { it.fact.path == path }
-        else -> position.entries
-    }
-    fun edit(entry: MemoryEntry?) {
+    fun edit(entry: MemoryEntry?, type: MemorySchema? = schema) {
+        adding = false
         error = false
-        form = MemoryForm(entry, if (entry == null) schema else position.schemas[entry.fact.table], path)
+        form = MemoryForm(entry, if (entry == null) type else position.schemas[entry.fact.table], path.orEmpty())
     }
     fun save(change: Change) {
         saving = true
         scope.launch {
-            if (log.append(position.path, listOf(change), mapped = chat.role.inventoryPath.isNotEmpty(),
-                    version = position.version)) form = null else error = true
+            if (log.append(position.path, listOf(change), mapped = mapped, version = position.version)) form = null else error = true
             saving = false
         }
     }
@@ -87,16 +84,20 @@ internal fun MemoryEntries(state: AppState, visit: (Int) -> Unit) {
         Box(Modifier.weight(1f)) {
             PanelRow(AppIcons.ListChecks, names.getValue(view)) { picking = true }
         }
-        TextButton({ edit(null) }, enabled = enabled) { Text("新增") }
+        TextButton({ if (schema == null) adding = true else edit(null) }, enabled = enabled) { Text("新增") }
         if (provider != null && position.path.isNotEmpty()) {
             MemoryVersions(state, enabled && chat.active.compression?.result?.isActive != true)
         }
+    }
+    if (adding) CardSheet("新增记忆", { adding = false }) {
+        PanelRow(AppIcons.Document, "普通记忆") { edit(null) }
+        for (table in position.schemas.values) PanelRow(AppIcons.Grid, table.label) { edit(null, table) }
     }
     if (picking) CardSheet("查看方式", { picking = false }) {
         for ((id, label) in names) PanelRow(if (id in position.schemas) AppIcons.Grid else AppIcons.ListChecks,
             label, selected = view == id) {
             view = id
-            path = ""
+            path = null
             picking = false
         }
     }
@@ -105,26 +106,10 @@ internal fun MemoryEntries(state: AppState, visit: (Int) -> Unit) {
         return
     }
     if (provider == null) Text("可在会话插件中启用长期记忆", style = NoteTextStyle)
-    if (view == "/") {
-        val prefix = path.takeIf { it.isNotBlank() }?.plus("/").orEmpty()
-        val folders = position.entries.mapNotNull {
-            it.fact.path.takeIf { name -> name.startsWith(prefix) }?.removePrefix(prefix)?.substringBefore('/')?.ifBlank { null }
-        }.distinct()
-        if (path.isNotEmpty()) PanelRow(AppIcons.ChevronLeft, path, showChevron = false) {
-            path = path.substringBeforeLast('/', "")
-        }
-        for (folder in folders) PanelRow(AppIcons.Document, folder, position.directory(prefix + folder).size.toString()) {
-            path = prefix + folder
-        }
-        if (folders.isEmpty() && rows.isEmpty()) Text("此目录暂无记忆", style = SectionTextStyle)
-    } else if (rows.isEmpty()) Text(if (schema == null) "暂无长期记忆" else "暂无${schema.label}记录", style = SectionTextStyle)
-    val mapped = chat.role.inventoryPath.isNotEmpty()
-    if (schema != null && rows.isNotEmpty()) {
-        MemoryTableRows(position, schema.visibleColumns(mapped), rows, ::edit)
-    } else for (entry in rows.asReversed()) {
+    @Composable fun entryRow(entry: MemoryEntry, label: String) {
         val fact = entry.fact
-        Column(Modifier.fillMaxWidth().clickable { edit(entry) }.padding(vertical = Spacing.Sm.size)) {
-            if (fact.path.isNotBlank()) Text(fact.path, style = NoteTextStyle)
+        Column(Modifier.fillMaxWidth().clickable { edit(entry) }.heightIn(min = TouchTarget).padding(vertical = Spacing.Sm.size)) {
+            if (label.isNotBlank() && label != fact.fields["name"]) Text(label, style = NoteTextStyle)
             val display = position.schemas[fact.table]?.let { table ->
                 table.visibleColumns(mapped).mapNotNull { column -> fact.fields[column.id]?.let { position.label(column, it) } }
                     .joinToString(" · ")
@@ -133,8 +118,39 @@ internal fun MemoryEntries(state: AppState, visit: (Int) -> Unit) {
             Text(entry.origin, style = NoteTextStyle)
         }
     }
+    when {
+        schema != null -> key(schema.id) {
+            val rows = position.entries.filter { it.fact.table == schema.id }
+            if (rows.isEmpty()) Text("暂无${schema.label}记录", style = SectionTextStyle)
+            else MemoryTableRows(position, schema.visibleColumns(mapped), rows) { edit(it) }
+        }
+        view == "/" -> MemoryDirectory(position, path, { path = it }) { entry, name -> entryRow(entry, name) }
+        position.entries.isEmpty() -> Text("暂无长期记忆", style = SectionTextStyle)
+        else -> for (entry in position.entries.asReversed()) entryRow(entry, entry.directory)
+    }
     form?.let { item ->
         MemoryEditor(item, position, mapped, enabled, error, { form = null }, ::save, visit)
+    }
+}
+
+@Composable
+private fun MemoryDirectory(
+    position: MemoryPosition, path: String?, navigate: (String?) -> Unit, row: @Composable (MemoryEntry, String) -> Unit
+) {
+    // null 是目录首页，空路径只收纳未分类的记录。
+    if (path != null) PanelRow(AppIcons.ChevronLeft, path.ifEmpty { "未分类" }, showChevron = false) {
+        navigate(path.substringBeforeLast('/', "").ifEmpty { null })
+    }
+    val entries = if (path == null) position.entries else position.directory(path)
+    if (entries.isEmpty()) Text("此目录暂无记忆", style = SectionTextStyle)
+    val (here, children) = entries.partition { it.directory == path }
+    for (entry in here.asReversed()) row(entry, "")
+    val prefix = path?.let { "$it/" }.orEmpty()
+    for ((name, group) in children.groupBy { it.directory.removePrefix(prefix).substringBefore('/') }) {
+        val next = prefix + name
+        if (path == null || group.any { it.directory != next }) {
+            PanelRow(AppIcons.Document, name.ifEmpty { "未分类" }, group.size.toString()) { navigate(next) }
+        } else for (entry in group.asReversed()) row(entry, name)
     }
 }
 
@@ -178,7 +194,8 @@ private fun MemoryVersions(state: AppState, enabled: Boolean) {
 
 private fun MemorySchema.visibleColumns(mapped: Boolean) = when {
     id == "event" -> columns.sortedByDescending { it.id == description }
-    mapped && id == "item" -> columns.filterNot { it.id in inventoryFields }
+    id == "item" -> columns.filterNot { mapped && it.id in inventoryFields }
+        .sortedByDescending { it.id == "name" || it.id == description }
     else -> columns
 }
 
@@ -192,18 +209,25 @@ private fun MemoryTableRows(
     position: MemoryPosition, columns: List<MemoryColumn>, rows: List<MemoryEntry>, open: (MemoryEntry) -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val width = maxOf(TouchTarget * 2, maxWidth / minOf(3, columns.size))
+        val viewport = maxWidth
+        val visible = (viewport / (TouchTarget * 2)).toInt().coerceAtLeast(3)
+        val width = viewport / minOf(visible, columns.size)
         Column(Modifier.horizontalScroll(rememberScrollState())) {
             Row {
                 for (column in columns) Text(column.label, Modifier.width(width).padding(vertical = Spacing.Sm.size), style = SectionTextStyle)
             }
             for (entry in rows) {
-                Row(Modifier.clickable { open(entry) }.heightIn(min = TouchTarget), verticalAlignment = Alignment.CenterVertically) {
-                    for (column in columns) {
-                        val value = entry.fact.fields[column.id]?.let { position.label(column, it) } ?: "—"
-                        Text(value, Modifier.width(width).padding(end = Spacing.Sm.size), style = SummaryTextStyle,
-                            maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.clickable { open(entry) }.heightIn(min = TouchTarget).padding(vertical = Spacing.Xs.size),
+                    verticalArrangement = Arrangement.Center) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        for (column in columns) {
+                            val value = entry.fact.fields[column.id]?.let { position.label(column, it) } ?: "—"
+                            Text(value, Modifier.width(width).padding(end = Spacing.Sm.size), style = SummaryTextStyle,
+                                maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
                     }
+                    if (entry.directory.isNotEmpty()) Text(entry.directory, Modifier.widthIn(max = viewport),
+                        style = NoteTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -218,7 +242,7 @@ private fun MemoryEditor(
     val entry = form.entry
     val fact = entry?.fact
     val schema = form.schema
-    var path by remember { mutableStateOf(fact?.path ?: form.directory) }
+    var path by remember { mutableStateOf(entry?.directory ?: form.directory) }
     var content by remember { mutableStateOf(fact?.content.orEmpty()) }
     val values = remember { mutableStateMapOf<String, String>().apply { putAll(fact?.fields.orEmpty()) } }
     val columns = schema?.visibleColumns(mapped).orEmpty()
@@ -226,11 +250,29 @@ private fun MemoryEditor(
         val value = values[column.id]?.trim()?.ifBlank { null }
         if (value == fact?.fields?.get(column.id)) null else column.id to value
     }.toMap()
+    // 后续只改说明时，仍要继承用户在更早位置修正的目录，反之亦然。
+    val directory = path.trim().trim('/').takeIf { it != entry?.directory }
+    val text = content.trim().takeIf { schema == null && it != fact?.content }
+    val change = if (directory == null && text == null && changes.isEmpty()) null
+        else Change(fact?.id, text, directory, schema?.id, changes)
     fun invalid(column: MemoryColumn) = column.type == "number" &&
         !values[column.id].isNullOrBlank() && values[column.id]?.toDoubleOrNull()?.isFinite() != true
     val valid = if (schema == null) content.isNotBlank() else
         columns.any { !values[it.id].isNullOrBlank() } && columns.none(::invalid)
     val title = (if (fact == null) "新增" else "修改") + (schema?.label ?: "记忆")
+    var forgetting by remember { mutableStateOf(false) }
+    if (forgetting && fact != null) PanelDialog(
+        onDismissRequest = { forgetting = false },
+        title = { Text("遗忘这条记忆？") },
+        text = {
+            val scope = if (position.references > 1) "${position.references} 个分支" else "当前分支"
+            Text("从第 ${position.path.size} 条消息起，${scope}将不再保留这条记忆。")
+        },
+        dismissButton = { TextButton({ forgetting = false }) { Text("取消") } },
+        confirmButton = {
+            TextButton({ forgetting = false; save(Change(fact.id, null)) }, enabled = enabled) { Text("确认遗忘") }
+        }
+    )
     SheetDetail(title, close) {
         if (entry != null) TextButton({ visit(entry.source?.range?.first ?: entry.recordedAt - 1) }) { Text(entry.origin) }
         if (schema == null) AppTextField(content, { content = it }, Modifier.fillMaxWidth(), label = { Text("内容") }, minLines = 2)
@@ -255,13 +297,10 @@ private fun MemoryEditor(
         if (position.references > 1) Text("此位置由 ${position.references} 个分支共用", Modifier.padding(top = RowPadding), style = NoteTextStyle)
         if (error) Text("保存失败，请重试", color = MaterialTheme.colorScheme.error)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (fact != null) TextButton({ save(Change(fact.id, null)) }, enabled = enabled) { Text("遗忘") }
+            if (fact != null) TextButton({ forgetting = true }, enabled = enabled) { Text("遗忘") }
             Spacer(Modifier.weight(1f))
             TextButton(close) { Text("取消") }
-            TextButton({
-                val directory = path.trim().trim('/')
-                save(Change(fact?.id, if (schema == null) content.trim() else null, directory, schema?.id, changes))
-            }, enabled = enabled && valid) { Text("保存") }
+            TextButton({ change?.let(save) }, enabled = enabled && valid && change != null) { Text("保存") }
         }
     }
 }

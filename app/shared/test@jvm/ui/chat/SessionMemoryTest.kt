@@ -94,9 +94,13 @@ class SessionMemoryTest {
         assertTrue(assertNotNull(node.config.getOrNull(SemanticsActions.OnClick)?.action, label).invoke())
         settle(frames)
     }
-    private fun ImageComposeScene.setText(index: Int, value: String) {
-        nodes().filter { SemanticsActions.SetText in it.config }[index]
-            .config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(value))
+
+    private fun ImageComposeScene.fill(label: String, value: String) {
+        val field = nodes().single { node ->
+            SemanticsActions.SetText in node.config &&
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true
+        }
+        field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(value))
         settle(5)
     }
 
@@ -117,10 +121,17 @@ class SessionMemoryTest {
                 assertTrue(middle < start && middle > -width)
                 scene.settle()
                 assertNotNull(scene.find("会面改到周日"))
-                scene.click("长期记忆")
-                assertNotNull(scene.find("全部记忆"))
+                scene.click("长期记忆", frames = 6)
+                val incoming = assertNotNull(scene.find("全部记忆")).positionInRoot.x
+                assertTrue(incoming > start && incoming < width)
+                scene.settle()
                 assertNotNull(scene.find("周日"))
                 assertNull(scene.find("周五"))
+                scene.click("全部记忆")
+                scene.click("物品")
+                val last = if (width == 720) "数量" else "持有者"
+                assertTrue(assertNotNull(scene.find(last)).boundsInRoot.width > 0)
+                if (width < 720) assertEquals(0f, assertNotNull(scene.find("持有状态")).boundsInRoot.width)
                 scene.click("概览")
                 assertEquals(start, assertNotNull(scene.find("剧情回顾")).boundsInRoot.left)
             }
@@ -344,9 +355,9 @@ class SessionMemoryTest {
             scene.settle()
             assertNotNull(scene.find("消息已隐藏，压缩时跳过"))
             assertNull(scene.find("首次覆盖"))
-            scene.setText(0, "110")
+            scene.fill("消息序号", "110")
             assertNotNull(scene.find("关联摘要已停用"))
-            scene.setText(0, "132")
+            scene.fill("消息序号", "132")
             assertNotNull(scene.find("尚未压缩"))
             assertNull(scene.find("查看来源"))
         }
@@ -462,6 +473,8 @@ class SessionMemoryTest {
 
     @Test fun eventSummaryIsVisibleAndEditableOnANarrowScreen() = runBlocking {
         val state = sample()
+        val chat = state.current
+        val log = state.plugins.native.log(chat)
         ImageComposeScene(320, 700) {
             LuminaTheme(true) { Surface { MemoryPanel(state, {}) } }
         }.use { scene ->
@@ -472,14 +485,197 @@ class SessionMemoryTest {
             val result = assertNotNull(scene.find("经过与结果"))
             assertTrue(result.boundsInRoot.width > 0 && result.positionInRoot.x < 80)
             scene.click("归还银钥匙")
-            scene.setText(0, "亲手交还银钥匙")
+            scene.fill("经过与结果", "亲手交还银钥匙")
             scene.click("保存")
             assertNotNull(scene.find("亲手交还银钥匙"))
+            scene.click("新增")
+            scene.fill("经过与结果", "重逢")
+            scene.click("场所")
+            scene.click("东码头 · 海港")
+            scene.click("保存")
+            assertEquals(2, log.position(chat).eventsAt("M2").size)
+            scene.click("重逢")
+            scene.click("场所")
+            scene.click("清空")
+            scene.click("保存")
         }
-        val position = state.plugins.native.log(state.current).position(state.current)
+        val position = log.position(chat)
         val event = position.eventsAt("M2").single()
         assertEquals("亲手交还银钥匙", event.fact.fields["summary"])
         assertContains(position.directory("海港"), event)
+        assertEquals(mapOf("summary" to "重逢"), position.table("event")!!.rows.last().fact.fields)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun directoryMovesOnlyTheSelectedKeyAndClearsJustItsQuantity() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val (a, b) = chat.branches
+        val host = state.plugins.native
+        val log = host.log(chat)
+        val bag = "我/背包/钥匙"
+        val moved = "阿遥/物品/钥匙"
+        chat.draft = "等我回来"
+        log.append(a.messages.take(80), listOf("银制", "铜制").map {
+            Change(null, null, bag, "item", mapOf("name" to "钥匙", "owner" to "我", "quantity" to "1", "description" to it))
+        })
+        val (silver, copper) = log.position(chat).directory(bag).map { it.fact }
+        chat.select(a, 125)
+        ImageComposeScene(320, 720) {
+            LuminaTheme(false, AppearanceSettings(seed = 0xff236b58.toInt())) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            scene.click("长期记忆")
+            scene.click("全部记忆")
+            scene.click("按目录查看")
+            scene.click("我")
+            scene.click("背包")
+            assertNotNull(scene.find("钥匙 · 铜制"))
+            scene.click("钥匙 · 银制")
+            assertNull(scene.find("此位置由"))
+            assertTrue(SemanticsProperties.Disabled in assertNotNull(scene.find("保存")).config)
+            scene.fill("目录", moved)
+            scene.fill("持有者", "阿遥")
+            scene.fill("数量", "")
+            scene.click("保存")
+            assertNull(scene.find("钥匙 · 银制"))
+            assertNotNull(scene.find("钥匙 · 铜制"))
+            scene.click("按目录查看")
+            scene.click("物品")
+            assertTrue(assertNotNull(scene.find("说明")).boundsInRoot.width > 0)
+            val row = assertNotNull(scene.find("银制"))
+            assertTrue(row.config[SemanticsProperties.Text].any { it.text == moved })
+            scene.click("物品")
+            scene.click("全部记忆")
+            scene.click(moved)
+            assertNotNull(scene.find("修改物品"))
+            scene.click("取消")
+        }
+        val position = log.position(chat)
+        val updated = position.table("item")!!.rows.single { it.fact.id == silver.id }.fact
+        assertEquals(moved, updated.path)
+        assertEquals(silver.fields - "quantity" + ("owner" to "阿遥"), updated.fields)
+        assertEquals(copper, position.directory(bag).single().fact)
+        assertEquals(copper.id, host.inventory(chat)!!.items.single().id)
+        assertEquals(listOf(silver, copper), log.position(chat, a, 124).directory(bag).map { it.fact })
+        assertEquals(listOf(silver, copper), log.position(chat, b).directory(bag).map { it.fact })
+        assertEquals(125, chat.historyPosition)
+        assertEquals("等我回来", chat.draft)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun browsingAndEditingContentPreservesTheOriginalPath() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val log = state.plugins.native.log(chat)
+        val path = "/我/梦境/白塔/"
+        log.append(chat.messages.take(45), listOf(Change(null, "塔顶看星星", path)))
+        ImageComposeScene(320, 700) {
+            LuminaTheme(false) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            scene.click("长期记忆")
+            scene.click("全部记忆")
+            scene.click("按目录查看")
+            scene.click("我")
+            scene.click("梦境")
+            scene.click("塔顶看星星")
+            assertTrue(SemanticsProperties.Disabled in assertNotNull(scene.find("保存")).config)
+            scene.fill("内容", "塔顶看月亮")
+            scene.click("保存")
+            assertNotNull(scene.find("塔顶看月亮"))
+        }
+        assertEquals(path, log.position(chat).directory("我/梦境").single().fact.path)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun sharedDirectoryAddsAndForgetsAtTheReadingPosition() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val log = state.plugins.native.log(chat)
+        chat.select(chat.active, 35)
+        ImageComposeScene(320, 700) {
+            LuminaTheme(true) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            scene.click("长期记忆")
+            scene.click("全部记忆")
+            scene.click("按目录查看")
+            assertNull(scene.find("周五"))
+            scene.click("未分类")
+            scene.click("周五")
+            scene.fill("目录", "我/约定")
+            scene.click("保存")
+            assertNotNull(scene.find("此目录暂无记忆"))
+            scene.click("未分类")
+            scene.click("我")
+            assertNotNull(scene.find("周五"))
+            scene.click("新增")
+            scene.click("场所")
+            assertNotNull(scene.find("此位置由 2 个分支共用"))
+            scene.fill("名称", "灯塔")
+            scene.click("保存")
+            scene.click("按目录查看")
+            scene.click("场所")
+            assertNotNull(scene.find("灯塔"))
+            chat.select(chat.active, 64)
+            scene.settle()
+            scene.click("灯塔")
+            scene.click("遗忘")
+            assertNotNull(scene.find("从第 64 条消息起，2 个分支"))
+            scene.click("取消")
+            assertTrue(log.position(chat).entries.any { it.fact.content == "灯塔" })
+            scene.click("遗忘")
+            scene.click("确认遗忘")
+            assertNull(scene.find("灯塔"))
+        }
+        for (branch in chat.branches) {
+            fun tower(at: Int) = log.position(chat, branch, at).table("place")!!.rows.singleOrNull { it.fact.content == "灯塔" }
+            assertNull(tower(34))
+            assertEquals("我", tower(35)?.fact?.path)
+            assertNotNull(tower(63))
+            assertNull(tower(64))
+        }
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun laterEditsLeaveEarlierCorrectionsToOtherFieldsIntact() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val (a, b) = chat.branches
+        val log = state.plugins.native.log(chat)
+        ImageComposeScene(360, 740) {
+            LuminaTheme(false) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            scene.click("长期记忆")
+            scene.click("银钥匙")
+            scene.fill("说明", "刻有星纹")
+            scene.click("保存")
+            chat.select(b)
+            scene.settle()
+            scene.click("周五")
+            scene.fill("目录", "约定")
+            scene.click("保存")
+            chat.select(b, 20)
+            scene.settle()
+            scene.click("周五")
+            scene.fill("内容", "未保存的修改")
+            chat.select(a, 20)
+            scene.settle()
+            assertNull(scene.find("修改记忆"))
+            scene.click("银钥匙")
+            scene.fill("目录", "我/纪念品")
+            scene.click("保存")
+            scene.click("周五")
+            scene.fill("内容", "周六")
+            scene.click("保存")
+        }
+        val key = log.position(chat, a, 140).directory("我/纪念品").single().fact
+        assertEquals("刻有星纹", key.fields["description"])
+        assertEquals("阿遥", key.fields["owner"])
+        assertEquals("周六", log.position(chat, b).directory("约定").single().fact.content)
+        assertEquals("周日", log.at(a.messages).first().content)
         assertTrue(requests.isEmpty())
     }
 
@@ -496,7 +692,7 @@ class SessionMemoryTest {
             scene.click("长期记忆")
             scene.click("周五")
             assertNotNull(scene.find("此位置由 2 个分支共用"))
-            scene.setText(0, "周六")
+            scene.fill("内容", "周六")
             scene.click("保存")
             scene.settle()
             assertNotNull(scene.find("周六"))
