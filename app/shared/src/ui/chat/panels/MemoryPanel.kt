@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.chat.panels
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -9,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.plugins.currentPlace
@@ -38,6 +40,7 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
     val initial = remember(chat) { state.memorySummary }
     val pager = rememberTabPagerState(3, initialPage = if (target == null && initial == null) 0 else 1)
     val history by remember(chat, branch) { derivedStateOf { chat.memory.history() } }
+    val browser = remember(chat, branch, branch.memoryVersion) { MemoryBrowser() }
     var preview by remember(branch, chat.historyPosition) { mutableStateOf<RecompressionTarget?>(null) }
     val working = branch.compression?.result?.isActive == true || branch.organizing != null
     val status = branch.recompression.takeUnless { chat.inHistory }
@@ -50,7 +53,7 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
         go(null)
     }
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.padding(horizontal = PageInset)) { PanelTitle("会话记忆", back) }
+        PanelHeading("会话记忆", back, Modifier.padding(horizontal = PageInset))
         UnderlineTabs(listOf("概览", "阶段摘要", "长期记忆"), pager, edgePadding = PageInset, fixed = true)
         if (working || branch.compression?.error != null) Row(
             Modifier.fillMaxWidth().padding(horizontal = PageInset), verticalAlignment = Alignment.CenterVertically
@@ -69,6 +72,10 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
             Text(it, Modifier.padding(horizontal = PageInset), style = NoteTextStyle)
         }
         TabPager(pager, Modifier.fillMaxWidth().weight(1f)) { page ->
+            if (page == 2) {
+                MemoryEntries(state, browser, ::visit)
+                return@TabPager
+            }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(horizontal = PageInset, vertical = RowPadding), verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)) {
                 when (page) {
@@ -78,7 +85,6 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
                         StageSummaries(state, history, target, !working, ::visit) { preview = it }
                         if (target != null) CompressionControls(state, working, go)
                     }
-                    2 -> MemoryEntries(state, ::visit)
                 }
             }
         }
@@ -109,13 +115,26 @@ private fun MemoryOverview(state: AppState, history: SummaryHistory, idle: Boole
     }
     if (history.pending.isNotEmpty()) Text("部分摘要将在下次压缩时更新", style = NoteTextStyle)
     if (recent.isNotEmpty() && records.isNotEmpty()) Text("近期进展", Modifier.padding(top = RowPadding), style = RowTextStyle, fontWeight = Title)
-    for (message in recent) {
-        val index = history.context.path.indexOfLast { it.id == message.id }
-        if (index < end) continue
-        Column(Modifier.fillMaxWidth().clickable { visit(index) }.heightIn(min = TouchTarget).padding(vertical = Spacing.Xs.size)) {
-            val speaker = if (message.fromUser) "我" else chat.role.title
-            Text("$speaker · 第 ${index + 1} 条", style = NoteTextStyle)
-            Text(message.text, style = SummaryTextStyle, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    val messages = recent.associateBy { message -> history.context.path.indexOfLast { it.id == message.id } }
+        .filterKeys { it >= end }
+    val turns = messages.entries.groupBy { (index, message) ->
+        if (!message.fromUser && messages[index - 1]?.fromUser == true) index - 1 else index
+    }
+    for (turn in turns.values) {
+        Row(Modifier.fillMaxWidth().padding(vertical = Spacing.Xs.size).height(IntrinsicSize.Min)) {
+            Spacer(Modifier.width(StrokeWidth.Strong).fillMaxHeight().background(Soft))
+            Column(Modifier.weight(1f).padding(start = Spacing.Lg.size),
+                verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)) {
+                for ((index, message) in turn) {
+                    Column(Modifier.fillMaxWidth().clickable { visit(index) }.heightIn(min = TouchTarget)
+                        .padding(vertical = Spacing.Xs.size)) {
+                        val speaker = if (message.fromUser) "我" else chat.role.title
+                        Text("$speaker · 第 ${index + 1} 条", Modifier.padding(bottom = Spacing.Xs.size), style = NoteTextStyle)
+                        Text(message.text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" "),
+                            style = SummaryTextStyle, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
         }
     }
     val host = state.plugins.native
@@ -161,13 +180,20 @@ internal data class MemoryRange(
     val label: String, val detail: String, val value: Int, val actionable: Boolean = true, val menuDetail: String = detail
 )
 
+internal enum class MemoryActionLayout { Full, Centered, Inline }
+
 @Composable
-internal fun MemoryAction(title: String, options: List<MemoryRange>, enabled: Boolean, run: (Int) -> Unit) {
+internal fun MemoryAction(
+    title: String, options: List<MemoryRange>, enabled: Boolean,
+    layout: MemoryActionLayout = MemoryActionLayout.Full, run: (Int) -> Unit
+) {
     var selected by remember(options) { mutableStateOf(options.first()) }
     var adjusting by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(selected.detail, Modifier.weight(1f), style = RowTextStyle)
+    val centered = layout == MemoryActionLayout.Centered
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(selected.detail, Modifier.weight(1f, fill = !centered), style = if (centered) NoteTextStyle else SectionTextStyle)
         if (options.size > 1) TextButton({ adjusting = true }) { Text("调整范围") }
+        if (layout == MemoryActionLayout.Inline) TextButton({ run(selected.value) }, enabled = enabled) { Text(title) }
     }
     if (adjusting) CardSheet("调整范围", { adjusting = false }) {
         for (option in options) PanelRow(AppIcons.ListChecks, option.label, option.menuDetail,
@@ -176,8 +202,12 @@ internal fun MemoryAction(title: String, options: List<MemoryRange>, enabled: Bo
             adjusting = false
         }
     }
-    if (selected.actionable) PrimaryButton({ run(selected.value) }, Modifier.fillMaxWidth().height(ItemHeight), enabled = enabled) {
-        Text(title, fontSize = RowTextStyle.fontSize)
+    if (layout != MemoryActionLayout.Inline && selected.actionable) {
+        val button = if (centered) Modifier.padding(top = SheetInset, bottom = Spacing.Xs.size)
+            .widthIn(min = 165.dp).heightIn(min = TouchTarget) else Modifier.fillMaxWidth().height(ItemHeight)
+        PrimaryButton({ run(selected.value) }, button, enabled = enabled) {
+            Text(title, fontSize = if (centered) ValueTextSize else RowTextStyle.fontSize)
+        }
     }
 }
 

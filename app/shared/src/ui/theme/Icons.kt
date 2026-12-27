@@ -53,6 +53,7 @@ internal object AppIcons {
     val Rewind = icon("回到这里", Res.drawable.ic_rewind)
     val Branch = icon("分支", Res.drawable.ic_branch)
     val Document = icon("文档", Res.drawable.ic_file_text)
+    val Folder = icon("文件夹", Res.drawable.ic_folder)
     val Sliders = icon("选项", Res.drawable.ic_sliders_horizontal)
     val Sparkle = icon("助手", Res.drawable.ic_sparkle)
     val User = icon("身份", Res.drawable.ic_user_round)

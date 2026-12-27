@@ -16,7 +16,12 @@ import org.jetbrains.compose.resources.DrawableResource
 
 @Composable
 internal fun PanelTitle(title: String, back: (() -> Unit)? = null) {
-    Box(Modifier.fillMaxWidth().padding(bottom = 20.dp), contentAlignment = Alignment.Center) {
+    PanelHeading(title, back, Modifier.padding(bottom = Spacing.Xl.size))
+}
+
+@Composable
+internal fun PanelHeading(title: String, back: (() -> Unit)?, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         if (back != null) IconButton(back, Modifier.align(Alignment.CenterStart)) {
             Glyph(AppIcons.ChevronLeft, "返回")
         }
@@ -25,11 +30,11 @@ internal fun PanelTitle(title: String, back: (() -> Unit)? = null) {
 }
 
 @Composable
-internal fun PanelRow(icon: DrawableResource, name: String, value: String = "",
+internal fun PanelRow(icon: DrawableResource?, name: String, value: String = "",
                      selected: Boolean = false, showChevron: Boolean = true, click: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = ItemHeight).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(IconGap)) {
-        Glyph(icon, tint = Color.Unspecified)
+        if (icon != null) Glyph(icon, tint = Color.Unspecified)
         Text(name, Modifier.weight(1f), style = RowTextStyle)
         if (value.isNotEmpty()) Text(value, Modifier.widthIn(max = 185.dp),
             maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = ValueTextSize)

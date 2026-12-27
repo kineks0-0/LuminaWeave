@@ -21,7 +21,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun StageSummaries(
+internal fun ColumnScope.StageSummaries(
     state: AppState, history: SummaryHistory, target: Int?, idle: Boolean, visit: (Int) -> Unit,
     preview: (RecompressionTarget) -> Unit
 ) {
@@ -36,14 +36,27 @@ internal fun StageSummaries(
     var versions by remember { mutableStateOf<List<MemorySummary>?>(null) }
     var source by remember(history.branch) { mutableStateOf<MemorySummary?>(null) }
     var original by remember(index) { mutableStateOf(false) }
-    if (history.at > 0) {
+    var locating by remember(target) { mutableStateOf(target != null) }
+    val stages = history.current.filter { it.kind != SummaryKind.Overview }.sortedByDescending { it.covered }
+    @Composable fun locateButton() {
+        if (history.at > 0) TextButton({ locating = true }) {
+            Text("按消息序号查看", style = TypeScale.Label)
+            Glyph(AppIcons.ChevronRight, size = IconSizes.Small)
+        }
+    }
+    if (!locating && stages.isEmpty()) {
+        MemoryEmpty("暂无阶段摘要", stage = true) { locateButton() }
+        return
+    }
+    if (!locating) locateButton()
+    else if (history.at > 0) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppTextField(query, { query = it.filter(Char::isDigit) }, Modifier.weight(1f),
                 label = { Text("消息序号") }, placeholder = { Text("1–${history.at}") },
                 isError = query.isNotEmpty() && index == null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true)
             if (index != null) TextButton({ original = true }) { Text("查看原文") }
-            if (query.isNotEmpty()) TextButton({ query = "" }) { Text("全部") }
+            TextButton({ query = ""; locating = false }) { Text("全部") }
         }
     }
     if (index != null && trace != null) {
@@ -68,8 +81,7 @@ internal fun StageSummaries(
             TextButton({ preview(RecompressionTarget(trace.stage, index)) }, enabled = idle) { Text("重新压缩") }
         }
     }
-    val rows = if (trace != null) listOfNotNull(trace.used, trace.stage?.takeUnless { trace.skipped }).distinct() else
-        history.current.filter { it.kind != SummaryKind.Overview }.sortedByDescending { it.covered }
+    val rows = if (trace != null) listOfNotNull(trace.used, trace.stage?.takeUnless { trace.skipped }).distinct() else stages
     if (rows.isEmpty() && query.isEmpty()) Text("暂无阶段摘要", style = SectionTextStyle)
     for (record in rows) key(record.version) {
         val valid = record in history.valid
