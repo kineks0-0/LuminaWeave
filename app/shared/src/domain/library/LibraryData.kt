@@ -136,7 +136,7 @@ internal class LibraryData {
         return personas[PersonaUse(chat.id, branch)] ?: personas[PersonaUse(chat.id)]
     }
 
-    fun item(id: String?) = items.firstOrNull { it.id == id }
+    fun item(id: String?) = items.toList().firstOrNull { it.id == id }
     fun name(id: String?) = item(id)?.let { displayName(it) }
 
     // 自动命名的模型沿用原始 ID 存储，改 ID 后名称随之更新。
