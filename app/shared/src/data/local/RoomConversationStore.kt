@@ -66,6 +66,9 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         conversations().updateBranchDraft(storedDraft(text, data), chat, id)
     }
 
+    override fun stopWaiting(chat: Int, branch: Int, tip: Int) =
+        writer.enqueue { conversations().stopWaiting(chat, branch, tip) }
+
     override fun blockState(chat: Int, message: Int, owner: String, data: MessageExtension) = writer.enqueue {
         conversations().insertMessageExtension(owner, data.payload, chat, message, data.basedOnRevision)
     }
@@ -108,6 +111,7 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         message: ChatMessage?,
         select: Boolean,
         clearDraftOf: Int?,
+        clearPersona: PersonaUse?,
         inherited: Map<PersonaUse, String>,
         copyHistory: Boolean,
         additions: List<ChatMessage>
@@ -132,6 +136,9 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         } else emptyList()
         return writer.enqueueTransaction {
             val dao = conversations()
+            // 停止后立即续发或上一条回复写入失败时，内存中的父节点可能还未落盘。
+            val parent = (additions.firstOrNull() ?: message)?.parentId ?: tip
+            if (parent != 0) check(dao.hasMessage(chat, parent)) { "父消息未保存" }
             if (additions.isNotEmpty() || message != null && (message.fromUser || message.interrupted)) dao.setStatus(chat, "Saved")
             for (row in additions) saveMessage(chat, row)
             if (message != null) saveMessage(chat, message)
@@ -141,6 +148,7 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
             for (summary in summaries) insertSummary(chat, branch.id, summary)
             for (change in changes) dao.addMissingMessageExtension(change)
             if (clearDraftOf != null) dao.clearDraft(chat, clearDraftOf)
+            if (clearPersona != null) library().deletePersonaUseByChatAndBranchAndNode(chat, clearPersona.branch, clearPersona.node)
             for ((use, persona) in inherited) {
                 library().insertPersonaUse(PersonaUseRow(chat, branch.id, use.node, persona))
             }

@@ -9,6 +9,9 @@ import io.github.kineks0_0.luminaweave.data.local.saveCharacter
 import io.github.kineks0_0.luminaweave.data.local.setChatPlugin
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.library.item
+import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.sdk.Change
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,12 +19,191 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.assertNull
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 class ChatStoreTest {
+    @Test
+    fun failedSendKeepsTheDraftAndNeverRequestsAnOrphanReply() = withDatabase { path ->
+        var calls = 0
+        val client = object : ChatClient {
+            override suspend fun models(service: ChatService) = emptyList<ListedModel>()
+            override suspend fun stream(
+                service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
+                onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?, onReasoning: ((String) -> Unit)?
+            ): Int? {
+                calls++
+                onSent()
+                onText("收到")
+                return null
+            }
+        }
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("""CREATE TRIGGER reject_input BEFORE INSERT ON message
+                WHEN NEW.fromUser=1 AND NEW.body='后续输入' BEGIN SELECT RAISE(ABORT, 'reject input'); END""")
+        }
+        reopen(path, client) { state ->
+            val chat = state.sessions.single { it.title == "东岸来信" }
+            state.open(chat)
+            val model = ChatModel("main", "local", "chat", 8192, 512)
+            state.configureModel(model.item(""), ChatService("local", "本机", "http://localhost", ""), model)
+            val before = chat.messages.toList()
+            chat.fillDraft(" 后续输入 ", "表单")
+            coroutineScope { chat.send(this) }
+            assertEquals(0, calls)
+            assertEquals(before, chat.messages)
+            assertFalse(chat.busy)
+            assertFalse(chat.active.awaitingFirstChunk)
+            assertEquals(" 后续输入 ", chat.draft)
+            assertEquals("表单", chat.active.draftData)
+            assertEquals("保存失败，请重试", chat.notice)
+        }
+        reopen(path, client) { state ->
+            val chat = state.current
+            assertEquals("寄信的人，是你自己。", chat.messages.last().text)
+            assertEquals(" 后续输入 ", chat.draft)
+            assertEquals("表单", chat.active.draftData)
+            chat.draft = "重试"
+            coroutineScope { chat.send(this) }
+            assertEquals(1, calls)
+        }
+        reopen(path) { state ->
+            val (input, reply) = state.current.messages.takeLast(2)
+            assertEquals("重试", input.text)
+            assertEquals(input.id, reply.parentId)
+            assertEquals("收到", reply.text)
+        }
+    }
+
+    @Test
+    fun stoppingAndSendingAgainDuringAFailedWriteRestoresInputsInOrder() = withDatabase { path ->
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("""CREATE TRIGGER reject_input BEFORE INSERT ON message
+                WHEN NEW.body='未发送' BEGIN SELECT RAISE(ABORT, 'reject input'); END""")
+        }
+        val store = ChatStore(path)
+        val state = AppState(false, store)
+        val release = CompletableDeferred<Unit>()
+        try {
+            state.restore()
+            val chat = state.sessions.single { it.title == "东岸来信" }
+            state.open(chat)
+            val tip = chat.messages.last()
+            chat.draft = "未发送"
+            store.writer.enqueue { release.await() }
+            coroutineScope {
+                chat.send(this)
+                chat.stop()
+                chat.draft = "下一条"
+                chat.send(this)
+                chat.stop()
+                chat.draft = "草稿"
+                release.complete(Unit)
+            }
+            assertFalse(chat.busy)
+            assertEquals(tip, chat.messages.last())
+            assertEquals("未发送\n下一条\n草稿", chat.draft)
+        } finally {
+            release.complete(Unit)
+            store.closeAfter(state)
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            assertEquals("寄信的人，是你自己。", chat.messages.last().text)
+            assertFalse(chat.active.awaitingFirstChunk)
+            assertEquals("未发送\n下一条\n草稿", chat.draft)
+        }
+    }
+
+    @Test
+    fun failedReplyCannotBecomeTheParentOfTheNextInput() = withDatabase { path ->
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("""CREATE TRIGGER reject_reply BEFORE INSERT ON message
+                WHEN NEW.fromUser=0 BEGIN SELECT RAISE(ABORT, 'reject reply'); END""")
+        }
+        reopen(path) { state ->
+            val chat = state.sessions.single { it.title == "东岸来信" }
+            state.open(chat)
+            chat.draft = "第一条"
+            coroutineScope { chat.send(this) }
+            chat.draft = "下一条"
+            coroutineScope { chat.send(this) }
+            assertEquals("下一条", chat.draft)
+            assertFalse(chat.busy)
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            assertEquals("第一条", chat.messages.last().text)
+            assertTrue(chat.active.awaitingFirstChunk)
+            assertEquals("下一条", chat.draft)
+        }
+    }
+
+    @Test
+    fun failedRetryKeepsTheSavedInputAndTheNextDraftSeparate() = withDatabase { path ->
+        reopen(path) { state ->
+            val chat = state.current
+            val job = Job()
+            chat.draft = "已保存"
+            chat.send(CoroutineScope(coroutineContext + job))
+            chat.draft = "下一条"
+            job.cancelAndJoin()
+        }
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("""CREATE TRIGGER reject_retry BEFORE INSERT ON branch
+                WHEN NEW.waiting=1 BEGIN SELECT RAISE(ABORT, 'reject retry'); END""")
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            assertTrue(chat.active.awaitingFirstChunk)
+            coroutineScope { chat.retry(this) }
+            assertTrue(state.operationFailed)
+            assertFalse(chat.busy)
+            assertTrue(chat.active.awaitingFirstChunk)
+            assertEquals("已保存", chat.messages.single().text)
+            assertEquals("下一条", chat.draft)
+        }
+    }
+
+    @Test
+    fun failedForkRestoresTheReadingPositionDraftAndPendingPersona() = withDatabase { path ->
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("""CREATE TRIGGER reject_fork BEFORE INSERT ON branch
+                WHEN NEW.id=3 BEGIN SELECT RAISE(ABORT, 'reject fork'); END""")
+        }
+        reopen(path) { state ->
+            val chat = state.sessions.single { it.title == "东岸来信" }
+            state.open(chat)
+            val original = chat.active
+            val node = chat.messages.first().id
+            chat.select(original, node)
+            state.selectPersona(state.library.items.first { it.id == "boat" })
+            val personas = state.library.personas.toMap()
+            chat.fillDraft("在钟楼等我", "地点")
+            coroutineScope { chat.send(this) }
+            assertEquals(2, chat.branches.size)
+            assertEquals(original, chat.active)
+            assertEquals(node, chat.historyPosition)
+            assertEquals(personas, state.library.personas.toMap())
+            assertEquals("在钟楼等我", chat.draft)
+            assertEquals("地点", chat.active.draftData)
+            assertFalse(chat.busy)
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            assertEquals(2, chat.branches.size)
+            assertEquals(chat.messages.single().id, chat.historyPosition)
+            assertEquals("boat", state.library.persona(chat))
+            assertEquals("在钟楼等我", chat.draft)
+            assertEquals("地点", chat.active.draftData)
+        }
+    }
+
     @Test
     fun copyInMemoryKeepsDraftAndBranchChangesLocal() = runBlocking {
         val state = sampleState()

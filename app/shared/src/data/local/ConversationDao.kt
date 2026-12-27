@@ -49,6 +49,9 @@ internal interface ConversationDao {
     @Query("SELECT * FROM message WHERE chat=:chat")
     suspend fun messages(chat: Int): List<MessageRow>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM message WHERE chat=:chat AND id=:id)")
+    suspend fun hasMessage(chat: Int, id: Int): Boolean
+
     @Query("SELECT * FROM branch ORDER BY chat, id")
     suspend fun allBranches(): List<BranchRow>
 
@@ -136,6 +139,9 @@ internal interface ConversationDao {
 
     @Query("UPDATE branch SET draft=:draft WHERE chat=:chat AND id=:id")
     suspend fun updateBranchDraft(draft: String, chat: Int, id: Int)
+
+    @Query("UPDATE branch SET waiting=0 WHERE chat=:chat AND id=:id AND tip=:tip")
+    suspend fun stopWaiting(chat: Int, id: Int, tip: Int)
 
     @Query("UPDATE message SET body=:body, interrupted=:interrupted WHERE chat=:chat AND id=:id")
     suspend fun updateReply(body: String, interrupted: Boolean, chat: Int, id: Int)

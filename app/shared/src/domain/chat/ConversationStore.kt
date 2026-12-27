@@ -18,6 +18,7 @@ internal interface ConversationStore {
     suspend fun saveSummary(chat: Int, branch: Int, summary: MemorySummary) = saveSummaries(chat, branch, listOf(summary))
     suspend fun saveSummaries(chat: Int, branch: Int, records: List<MemorySummary>): Boolean
     fun updateReply(chat: Int, message: ChatMessage)
+    fun stopWaiting(chat: Int, branch: Int, tip: Int)
     fun reject(chat: Int, branch: Branch, user: Int, restoreDraft: Boolean)
 
     fun saveBranch(
@@ -26,6 +27,7 @@ internal interface ConversationStore {
         message: ChatMessage?,
         select: Boolean = false,
         clearDraftOf: Int? = null,
+        clearPersona: PersonaUse? = null,
         inherited: Map<PersonaUse, String> = emptyMap(),
         copyHistory: Boolean = false,
         additions: List<ChatMessage> = emptyList()

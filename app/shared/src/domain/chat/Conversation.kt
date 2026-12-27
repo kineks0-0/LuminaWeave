@@ -397,9 +397,12 @@ internal class Conversation(
         return true
     }
 
-    private fun fork(path: List<ChatMessage>, origin: Branch, position: Int, persona: String?): Branch {
+    private class Fork(val branch: Branch, val pending: PersonaUse?, val rollback: () -> Unit)
+
+    private fun fork(path: List<ChatMessage>, origin: Branch, position: Int, persona: String?): Fork {
         val next = Branch(branches.last().id + 1, path, visited = ++lastVisit, opening = origin.opening)
         val prefix = blockPrefix(origin.id)
+        val copied = mutableListOf<ChatMessage>()
         for ((index, message) in path.withIndex()) {
             val inherited = buildMap {
                 for ((owner, data) in message.extensions) {
@@ -411,6 +414,7 @@ internal class Conversation(
             }
             if (inherited.isEmpty()) continue
             val copy = message.copy(extensions = message.extensions + inherited)
+            copied.add(message)
             replaceMessage(copy)
             next.messages[index] = copy
         }
@@ -424,14 +428,26 @@ internal class Conversation(
         if (position != 0 && personaNode in nodes && persona != null) {
             library.personas[PersonaUse(id, next.id, personaNode)] = persona
         }
-        if (active == origin && cursor == position) {
-            clearPendingPersona()
+        val selected = active == origin && cursor == position
+        val previous = returnPosition
+        val pending = pendingPersona?.takeIf { selected && it in library.personas }
+        val pendingId = pending?.let { library.personas.remove(it) }
+        if (selected) {
             returnPosition = null
             active = next
             cursor = 0
         }
         branches.add(next)
-        return next
+        return Fork(next, pending) {
+            if (active === next) {
+                moveTo(origin, position)
+                returnPosition = previous
+                if (pending != null && pendingId != null) library.personas[pending] = pendingId
+            }
+            branches.remove(next)
+            library.personas.keys.removeAll { it.chat == id && it.branch == next.id }
+            copied.forEach(::replaceMessage)
+        }
     }
 
     fun stop() {
@@ -450,7 +466,8 @@ internal class Conversation(
         pendingReasoning = ""
         if (branch.awaitingFirstChunk) {
             branch.awaitingFirstChunk = false
-            store?.saveBranch(id, branch, message = null)
+            // 发送事务可能仍在队列中，停止时不能把未保存的消息写成分支末端。
+            store?.stopWaiting(id, branch.id, branch.messages.lastOrNull()?.id ?: 0)
         } else {
             val last = branch.messages.last()
             val reply = if (owner != null && payload != null) {
@@ -469,6 +486,10 @@ internal class Conversation(
             store?.updateReply(id, result)
             replyScope?.let { checkAfterReply(it, branch) }
         }
+        clearReply()
+    }
+
+    private fun clearReply() {
         generatingBranch = null
         replyJob = null
         replyScope = null
@@ -535,7 +556,8 @@ internal class Conversation(
             }
         }
         val changes = if (split) rows.cardEvents(start, messages.size) else null
-        val branch = if (split) fork(path, origin, position, sender) else origin
+        val fork = if (split) fork(path, origin, position, sender) else null
+        val branch = fork?.branch ?: origin
         if (split) {
             branch.cardChanges = changes
             for ((i, row) in rows.withIndex()) {
@@ -550,13 +572,9 @@ internal class Conversation(
             branch.messages.addAll(added)
             branch.awaitingFirstChunk = false
             branch.error = null
-            if (store?.saveBranch(id, branch, null, select = split, inherited = inherited,
+            if (store?.saveBranch(id, branch, null, select = split, inherited = inherited, clearPersona = fork?.pending,
                     copyHistory = split, additions = added)?.await() == false) {
-                if (split) {
-                    if (active === branch) moveTo(origin, position)
-                    branches.remove(branch)
-                    inherited.keys.forEach { library.personas.remove(it) }
-                } else branch.messages.removeAll(added.toSet())
+                if (fork != null) fork.rollback() else branch.messages.removeAll(added.toSet())
                 notice = "保存失败，请重试"
                 return false
             }
@@ -573,8 +591,8 @@ internal class Conversation(
         val position = cursor
         prepareRequest(scope, path, continuing = path.lastOrNull()?.fromUser != true) { request ->
             if (active !== branch || position != cursor || path != messages) return@prepareRequest
-            val target = if (position == 0) branch else fork(path, branch, position, library.persona(this, path))
-            generate(scope, target, path.lastOrNull(), request, newBranch = target !== branch)
+            val fork = if (position == 0) null else fork(path, branch, position, library.persona(this, path))
+            generate(scope, branch, path.lastOrNull(), request, fork)
         }
     }
 
@@ -602,23 +620,18 @@ internal class Conversation(
             val data = origin.draftData
             origin.draft = ""
             origin.draftData = null
-            val target = if (position == 0) origin else fork(path, origin, position, sender)
+            val fork = if (position == 0) null else fork(path, origin, position, sender)
             if (prompt.isEmpty()) {
-                generate(scope, target, path.lastOrNull(), request, newBranch = target != origin)
+                generate(scope, origin, path.lastOrNull(), request, fork)
                 return@prepareRequest
             }
             val parentId = path.lastOrNull()?.id ?: 0
             val userMessage = ChatMessage(nextMessageId++, parentId, fromUser = true, text = prompt,
                 extensions = if (data == null) emptyMap() else mapOf(TurnData to MessageExtension(0, data)),
                 senderId = sender, sentAt = messageTime())
-            target.messages.add(userMessage)
+            (fork?.branch ?: origin).messages.add(userMessage)
             onSent(userMessage.id)
-            generate(
-                scope, target, userMessage, request,
-                newBranch = target != origin,
-                clearDraftOf = origin.id.takeIf { target != origin },
-                originalDraft = originalDraft
-            )
+            generate(scope, origin, userMessage, request, fork, originalDraft)
         }
     }
 
@@ -645,8 +658,7 @@ internal class Conversation(
             if (message.fromUser && origin.messages.lastOrNull()?.id == message.id) {
                 generate(scope, origin, message, it, regeneration = true)
             } else {
-                val target = fork(path, origin, position, sender)
-                generate(scope, target, path.lastOrNull(), it, newBranch = true, regeneration = true)
+                generate(scope, origin, path.lastOrNull(), it, fork(path, origin, position, sender), regeneration = true)
             }
         }
     }
@@ -1020,44 +1032,65 @@ internal class Conversation(
         }
     }
 
+    private fun restoreUnsent(origin: Branch, branch: Branch, input: ChatMessage, originalDraft: String) {
+        val start = branch.messages.indexOfFirst { it.id == input.id }
+        if (start < 0) return
+        // 停止后立即续发的输入也依赖这条消息，按发送顺序一起退回草稿。
+        val unsent = branch.messages.subList(start, branch.messages.size)
+        val drafts = buildList {
+            add(originalDraft)
+            for (i in 1 until unsent.size) add(unsent[i].text)
+            if (origin.draft.isNotEmpty()) add(origin.draft)
+            if (branch !== origin && branch.draft.isNotEmpty()) add(branch.draft)
+        }
+        unsent.clear()
+        origin.draftData = input.extension(TurnData)
+        origin.draft = drafts.joinToString("\n")
+        store?.draft(id, origin.id, origin.draft, origin.draftData)
+    }
+
     private fun generate(
         scope: CoroutineScope,
-        branch: Branch,
+        origin: Branch,
         userMessage: ChatMessage?,
         request: Request?,
-        newBranch: Boolean = false,
-        clearDraftOf: Int? = null,
+        fork: Fork? = null,
         originalDraft: String? = null,
         regeneration: Boolean = false
     ) {
+        val branch = fork?.branch ?: origin
+        val waiting = branch.awaitingFirstChunk
+        val error = branch.error
         val parentId = userMessage?.id ?: 0
         val variables = tavernEnabled
         replyScope = scope
         generatingBranch = branch
         branch.awaitingFirstChunk = true
         branch.error = null
-        val inherited = if (newBranch) {
+        val inherited = if (fork != null) {
             library.personas.filterKeys { it.chat == id && it.branch == branch.id }
         } else emptyMap()
         val firstSend = status == ChatStatus.Draft && userMessage?.fromUser == true
-        val saved = store?.saveBranch(id, branch, userMessage, select = newBranch && active == branch,
-            clearDraftOf = clearDraftOf, inherited = inherited, copyHistory = newBranch)
+        val saved = store?.saveBranch(id, branch, userMessage, select = fork != null && active == branch,
+            clearDraftOf = origin.id.takeIf { fork != null && originalDraft != null },
+            clearPersona = fork?.pending, inherited = inherited, copyHistory = fork != null)
 
-        replyJob = scope.launch(start = if (firstSend) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) {
+        replyJob = scope.launch(start = if (saved != null || firstSend) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) {
             if (request != null) trackModelTask(coroutineContext.job)
-            if (firstSend) {
-                if (saved != null && !withContext(NonCancellable) { saved.await() }) {
-                    branch.messages.remove(userMessage)
-                    branch.draftData = userMessage.extension(TurnData)
-                    branch.draft = listOfNotNull(originalDraft, branch.draft.takeIf { it.isNotEmpty() }).joinToString("\n")
-                    branch.awaitingFirstChunk = false
-                    generatingBranch = null
-                    replyScope = null
-                    notice = "保存失败，请重试"
-                    return@launch
-                }
-                status = ChatStatus.Saved
-                ensureActive()
+            // 用户消息和回复分开落盘，只有父节点提交成功后才能开始生成。
+            if (saved != null && !withContext(NonCancellable) { saved.await() }) {
+                if (originalDraft != null && userMessage != null) restoreUnsent(origin, branch, userMessage, originalDraft)
+                branch.awaitingFirstChunk = waiting
+                branch.error = error
+                fork?.rollback()
+                if (isActive || replyJob === coroutineContext.job) clearReply()
+                notice = "保存失败，请重试"
+                return@launch
+            }
+            if (firstSend) status = ChatStatus.Saved
+            if (!isActive) {
+                if (replyJob === coroutineContext.job) clearReply()
+                return@launch
             }
             val activations = request?.activations ?: promptPlan(branch.messages, "", branch).compose().activations
             if (variables) {
@@ -1145,9 +1178,7 @@ internal class Conversation(
                 pendingReasoning = ""
                 handleFailure(branch, parentId, originalDraft, failure, firstSend)
                 if (variables) branch.tavernEvent("generation_stopped")
-                generatingBranch = null
-                replyJob = null
-                replyScope = null
+                clearReply()
                 if (branch.messages.lastOrNull()?.interrupted == true) checkAfterReply(scope, branch)
             } finally {
                 // 正文出现前的错误按分支记录，成功或中断的回复按消息记录。
