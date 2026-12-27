@@ -126,7 +126,7 @@ class ThinkingTest {
                 assertFalse(parts.any { "推理片段" in it.text })
                 onSent()
                 onReasoning?.invoke("推理片段\n")
-                if (parts.last().text == "停止") awaitCancellation()
+                if (parts.lastOrNull { it.role == "user" }?.text == "停止") awaitCancellation()
                 onReasoning?.invoke("第二段")
                 onText("正文")
                 return null

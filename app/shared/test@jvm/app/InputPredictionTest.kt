@@ -207,7 +207,7 @@ class InputPredictionTest {
                 val original = chat.messages.toList()
                 state.submit()
                 withTimeout(5000) { while (chat.busy) delay(10) }
-                assertTrue(chat.lastRequest!!.parts.last().text.startsWith("请继续当前对话"))
+                assertTrue(chat.lastRequest!!.parts.last { it.role == "user" }.text.startsWith("请继续当前对话"))
                 assertEquals(original, chat.messages.dropLast(1))
                 assertFalse(chat.messages.last().fromUser)
                 assertEquals(original.last().id, chat.messages.last().parentId)

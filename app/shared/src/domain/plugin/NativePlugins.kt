@@ -71,5 +71,5 @@ internal fun NativePlugin.asPackage(): PluginPackage {
             }
         }
     }
-    return PluginPackage(manifest.toString(), "", native = this)
+    return PluginPackage(manifest.toString(), "", enabled = this === LongTermMemory, native = this)
 }

@@ -7,6 +7,7 @@ import io.github.kineks0_0.luminaweave.domain.library.TaskModel
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import kotlin.test.*
@@ -208,7 +209,8 @@ class MvuAnalysisTest {
                 assertEquals(listOf("甲板"), session.buttons["crew"])
                 state.tavern.click(session, "crew", "甲板")
                 state.gold(20)
-                assertEquals("观察海面", client.turns.single().last().text)
+                assertEquals("观察海面", client.turns.single().last { it.role == "user" }.text)
+                assertEquals(PromptPurpose.Format, client.turns.single().last().purpose)
                 assertEquals(listOf("登船"), chat.messages.filter { it.fromUser }.map { it.text })
                 client.update = "<UpdateVariable><JSONPatch>[]</JSONPatch></UpdateVariable>"
                 state.mvu.start(chat)

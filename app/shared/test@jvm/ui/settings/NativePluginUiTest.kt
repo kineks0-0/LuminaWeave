@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.use
 import androidx.navigationevent.NavigationEventDispatcher
@@ -196,6 +197,11 @@ class NativePluginUiTest {
             buttons("主聊天设置").single().config[SemanticsActions.OnClick].action!!()
             buttons("回复格式要求").single().config[SemanticsActions.OnClick].action!!()
             assertEquals(1, buttons("当前会话预览").size)
+            val judge = buttons("先判断，再单独提取").single().config
+            assertEquals(ToggleableState.On, judge[SemanticsProperties.ToggleableState])
+            assertEquals(1, buttons("独立模型").size)
+            judge[SemanticsActions.OnClick].action!!()
+            assertTrue(buttons("独立模型").isEmpty())
             buttons("独立请求").first().config[SemanticsActions.OnClick].action!!()
             assertEquals(OutputMode.Independent, state.plugins.native.mode(Galgame.id, preset.id))
             assertEquals(OutputMode.Main, state.plugins.native.mode(Galgame.id, "other"))

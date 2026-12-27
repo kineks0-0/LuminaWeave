@@ -53,11 +53,12 @@ internal fun ReplyFormatPage(state: AppState, preset: PromptPreset, back: () -> 
                     for (value in modes) SegmentTab(if (timing == Timing.Summary && value == OutputMode.Main)
                         "随摘要生成" else value.label, selected == value) { storage.put("mode:${preset.id}", value.name) }
                 }
-                val judge = timing == Timing.Decide && mode == OutputMode.Main
-                if (judge) SwitchRow("先判断，再单独提取", storage.get("judge:${preset.id}") == "true") {
+                val canJudge = timing == Timing.Decide && mode == OutputMode.Main
+                val judge = canJudge && host.judgeMemory(plugin.id, preset.id)
+                if (canJudge) SwitchRow("先判断，再单独提取", judge) {
                     storage.put("judge:${preset.id}", it.toString())
                 }
-                if (selected == OutputMode.Independent || judge && storage.get("judge:${preset.id}") == "true") {
+                if (selected == OutputMode.Independent || judge) {
                     IndependentModel(state, storage, preset.id)
                 }
             }

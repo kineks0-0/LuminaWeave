@@ -231,8 +231,9 @@ class PromptPresetTest {
                 assertEquals("去栈桥", preview.parts[1].text)
                 assertEquals("角色与身份", preview.parts[2].source)
                 assertEquals(1, preview.parts.count { it.text == "去码头" })
-                assertEquals(listOf("小雨，请用第一人称。", "去码头"), preview.parts.takeLast(2).map { it.text })
-                assertEquals("文本片段 · 附注", preview.traces.single { it.position == preview.parts.lastIndex - 1 }.source)
+                val turn = preview.parts.indexOfLast { it.purpose == PromptPurpose.Turn }
+                assertEquals(listOf("小雨，请用第一人称。", "去码头"), preview.parts.slice(turn - 1..turn).map { it.text })
+                assertEquals("文本片段 · 附注", preview.traces.single { it.position == turn - 1 }.source)
             }
         }
         reopen(path) { state ->

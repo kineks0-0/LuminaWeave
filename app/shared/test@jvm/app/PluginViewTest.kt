@@ -70,16 +70,23 @@ class PluginViewTest {
     }
 
     @Test
-    fun builtInsStartDisabledAndCannotBeReplacedOrUninstalled() = withDatabase { path ->
+    fun onlyLongTermMemoryStartsEnabledAndBuiltInsCannotBeReplacedOrUninstalled() = withDatabase { path ->
         reopen(path) { state ->
             val plugins = state.plugins
             assertFalse(state.developerMode)
             assertEquals(bundled, plugins.installed.toList())
-            assertTrue(plugins.installed.all { it.builtIn && !it.enabled })
-            assertTrue(plugins.chatPlugins.isEmpty())
+            assertTrue(plugins.installed.all { it.builtIn })
+            val memory = plugins.installed.single { it.enabled }
+            assertEquals(memory, plugins.chatPlugins.single())
+            assertSame(LongTermMemory, plugins.native.provider(state.current))
             assertFailsWith<IllegalArgumentException> { plugins.uninstall(shelf) }
             assertFailsWith<IllegalArgumentException> { plugins.install(novel) }
             assertEquals(bundled, plugins.installed.toList())
+            plugins.enable(memory, false)
+        }
+        reopen(path) { state ->
+            assertNull(state.plugins.native.provider(state.current))
+            assertTrue(state.plugins.chatPlugins.isEmpty())
         }
     }
 
@@ -164,7 +171,7 @@ class PluginViewTest {
             }
             reopen(path) { state ->
                 val plugins = state.plugins
-                assertTrue(plugins.installed.none { it.enabled })
+                assertSame(LongTermMemory, plugins.installed.single { it.enabled }.native)
                 assertNull(plugins.selected())
                 assertNull(plugins.selected(state.current))
                 plugins.enableBuiltIn("role-shelf")

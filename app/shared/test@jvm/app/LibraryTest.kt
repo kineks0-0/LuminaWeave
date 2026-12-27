@@ -276,7 +276,7 @@ class LibraryTest {
             chat.send(this)
             chat.stop()
             state.selectPersona(state.library.profiles.getValue("boat").item)
-            assertEquals("用户 · 小雨", chat.buildPrompt().last().label)
+            assertEquals("用户 · 小雨", chat.buildPrompt().last { it.role == "user" }.label)
         }
         BundledSQLiteDriver().open(path).use { db ->
             db.execSQL("ALTER TABLE message DROP COLUMN sender")
@@ -292,10 +292,10 @@ class LibraryTest {
                 chat.buildPrompt(input = "下一句").filter { it.role == "user" }.map { it.label })
             val profiles = state.library.profiles
             assertTrue(state.delete(profiles.getValue("rain").item, profiles.getValue("boat").item))
-            assertEquals("用户", chat.buildPrompt().last().label)
+            assertEquals("用户", chat.buildPrompt().last { it.role == "user" }.label)
         }
         reopen(path) { state ->
-            assertEquals("用户", state.current.buildPrompt().last().label)
+            assertEquals("用户", state.current.buildPrompt().last { it.role == "user" }.label)
             assertEquals("小雨，码头见", state.current.messages.first().text)
         }
     }

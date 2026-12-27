@@ -209,7 +209,7 @@ internal fun PromptPlan.tavernPrompts(method: String, params: JsonObject): List<
                 else -> listOf(step)
             }
         }
-        val parts = PromptPlan(data, order).compose().parts
+        val parts = PromptPlan(data, order).compose(format = "").parts
         val injections = params["injects"]?.jsonArray ?: return parts
         val output = parts.toMutableList()
         for (item in injections) {

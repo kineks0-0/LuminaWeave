@@ -9,6 +9,7 @@ import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.domain.summary.recent
 import io.github.kineks0_0.luminaweave.domain.summary.SummaryHistory
+import io.github.kineks0_0.luminaweave.plugins.LongTermMemory
 import io.github.kineks0_0.luminaweave.sdk.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
@@ -21,7 +22,7 @@ internal class NativeHost(
     private val values = mutableStateMapOf<Triple<Int, String, String>, String>()
     private val logs = mutableMapOf<Int, MemoryLog>()
     val providers get() = plugins.installed.filter { it.native is MemoryPlugin && it.enabled }
-    private val memoryKey by lazy { nativePlugins.values.first { it is MemoryPlugin }.id }
+    private val memoryKey = LongTermMemory.id
 
     fun storage(plugin: String, chat: Int = 0) = object : PluginStorage {
         override val cache by lazy { plugins.cache(plugin, chat) }
@@ -82,7 +83,7 @@ internal class NativeHost(
     }
 
     fun log(chat: Conversation) = logs.getOrPut(chat.id) { MemoryLog(chat.id, store?.writer) }
-    fun selection(chat: Int) = storage(memoryKey, chat).get("provider").orEmpty()
+    fun selection(chat: Int) = storage(memoryKey, chat).get("provider") ?: if (chat == 0) memoryKey else ""
     fun select(chat: Int, value: String) = storage(memoryKey, chat).put("provider", value)
     fun provider(chat: Conversation) = providers.firstOrNull {
         it.id == selection(chat.id).ifEmpty { selection(0) }
@@ -93,6 +94,8 @@ internal class NativeHost(
     } ?: OutputMode.Main
 
     fun timing(id: String, preset: String) = Timing.entries.find { it.name == storage(id).get("timing:$preset") } ?: Timing.Decide
+
+    fun judgeMemory(id: String, preset: String) = storage(id).get("judge:$preset") != "false"
 
     private fun active(plugin: OutputPlugin, chat: Conversation) = when (plugin) {
         CardCaptions -> chat.markdownPlugin?.id == plugin.id && chat.markdownPlugin?.language == "openui-lang"
@@ -138,13 +141,12 @@ internal class NativeHost(
             }
             for (plugin in listeners) {
                 if (!enabled) continue
-                val config = storage(plugin.id)
                 val mode = mode(plugin.id, preset)
                 if (mode == OutputMode.Off) continue
                 val timing = if (plugin is MemoryPlugin) timing(plugin.id, preset) else null
                 if (summary != (timing == Timing.Summary)) continue
                 val independent = timing == Timing.Turn || timing == Timing.Periodic || mode == OutputMode.Independent
-                val decision = !independent && timing == Timing.Decide && config.get("judge:$preset") == "true"
+                val decision = !independent && timing == Timing.Decide && judgeMemory(plugin.id, preset)
                 val model = outputModel(chat, plugin, preset)
                 val service = model?.let { chat.library.services[it.serviceId] }
                 for (field in plugin.fields(session(plugin, chat, branch, path), query)) {
@@ -226,7 +228,7 @@ internal class NativeHost(
             chat.library.settingsFor(chat.preset).blocks.none { it.type == BlockType.Format && !it.enabled } &&
             mode(request.plugin.id, preset) == request.configuredMode &&
             (request.plugin !is MemoryPlugin || request.timing == timing(request.plugin.id, preset)) &&
-            (!request.decision || storage(request.plugin.id).get("judge:$preset") == "true")
+            (!request.decision || judgeMemory(request.plugin.id, preset))
 
         val context by lazy { chat.messageContext(path, branch) }
         suspend fun deliver(request: FieldRequest, range: IntRange, data: JsonObject): Boolean {

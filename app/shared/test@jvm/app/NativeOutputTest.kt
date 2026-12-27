@@ -64,8 +64,6 @@ class NativeOutputTest {
         val plugin = plugins.enableBuiltIn("visual-novel")
         plugins.setOverride(plugin, current, true)
         plugins.select(current, SelectedView(plugin, ViewSlot.Chat))
-        plugins.enableBuiltIn("memory")
-        plugins.native.select(0, LongTermMemory.id)
         return current
     }
 
@@ -295,6 +293,7 @@ class NativeOutputTest {
             reopen(path, client) { state ->
                 val chat = state.prepare()
                 val host = state.plugins.native
+                host.storage(LongTermMemory.id).put("judge:${chat.preset.id}", "false")
                 val cache = state.plugins.cache("a", chat.id)!!
                 cache.write("k", "1", "命中")
                 assertEquals("命中", cache.read("k", "1"))
@@ -398,7 +397,6 @@ class NativeOutputTest {
                 assertEquals(choices, chat.messages.last().extension("plugin:${Galgame.id}"))
                 host.storage(Galgame.id).put(key, "Off")
                 host.storage(LongTermMemory.id).put(key, "Main")
-                host.storage(LongTermMemory.id).put("judge:${chat.preset.id}", "true")
                 answer = body + """<lw-plugin id="luminaweave.memory">{"extract":false}</lw-plugin>"""
                 chat.send(this)
                 until { !chat.busy }

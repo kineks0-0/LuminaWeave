@@ -273,7 +273,7 @@ class SummaryIntegrationTest {
             repeat(50) { exchange(chat, "输入${it + 1}") }
             chat.active.compression?.result?.await()
             assertEquals(80, chat.summary?.covered)
-            assertEquals(requests.last().dropLast(19), batches.single().dropLast(1))
+            assertEquals(requests.last().filterNot { it.purpose == PromptPurpose.Format }.dropLast(19), batches.single().dropLast(1))
             assertEquals("回复40", batches.single()[batches.single().lastIndex - 1].text)
             repeat(20) { exchange(chat, "输入${it + 51}") }
             chat.draft = "留到下轮"
@@ -288,7 +288,7 @@ class SummaryIntegrationTest {
             assertEquals("相邻原文", reference.source)
             assertEquals("相邻原文（仅供理解，不计入本段）\n用户：输入40\n角色：回复40", reference.text)
             val prefix = batches.last().dropLast(2)
-            assertEquals(requests.last().dropLast(19), prefix)
+            assertEquals(requests.last().filterNot { it.purpose == PromptPurpose.Format }.dropLast(19), prefix)
             assertEquals("此前对话摘要\n摘要1", prefix.takeLast(41).first().text)
             assertEquals("输入41", prefix.takeLast(40).first().text)
             assertEquals("回复60", prefix.last().text)
@@ -341,10 +341,11 @@ class SummaryIntegrationTest {
             chat.active.backgroundCheck?.join()
             chat.active.compression?.result?.await()
             val request = batches.single()
-            assertEquals(sent.parts, request.take(sent.parts.size))
+            val prefix = sent.parts.filterNot { it.purpose == PromptPurpose.Format }
+            assertEquals(prefix, request.take(prefix.size))
             assertEquals(requests.single(), sent.parts)
             assertEquals(listOf("回复1", "记录 ${chat.role.title} 的约定。", "压缩为一句话。"),
-                request.drop(sent.parts.size).map { it.text })
+                request.drop(prefix.size).map { it.text })
             assertEquals(listOf("assistant", "user", "user"), request.takeLast(3).map { it.role })
             assertSame(sent, chat.lastRequest)
             assertEquals("下一轮草稿", chat.draft)

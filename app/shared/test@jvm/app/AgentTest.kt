@@ -47,6 +47,7 @@ class AgentTest {
         open(chats.first { it.title == "东岸来信" })
         configureModels(service, listOf(model, fast).map { it.item("") to it }, model.id)
         selectTaskModel(TaskModel.Fast.slot, fast.id)
+        plugins.native.storage(LongTermMemory.id).put("judge:${current.preset.id}", "false")
         plugins.setAgentOverride(current, true)
         return current
     }

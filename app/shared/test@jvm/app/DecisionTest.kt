@@ -249,6 +249,7 @@ class DecisionTest {
             reopen(path, api) { state ->
                 state.start(Role.Assistant)
                 val chat = state.current
+                state.plugins.native.select(chat.id, "off")
                 state.configureModels(service, listOf(model, fast).map { it.item("") to it }, model.id)
                 state.selectTaskModel(TaskModel.Fast.slot, fast.id)
                 chat.draft = "出发"
@@ -280,10 +281,7 @@ class DecisionTest {
                 state.configureModels(service, listOf(model, fast, judge, image).map { it.item("") to it }, model.id)
                 state.selectTaskModel(TaskModel.Fast.slot, fast.id)
                 state.selectTaskModel(TaskModel.Decision.slot, judge.id)
-                state.plugins.enableBuiltIn("memory")
                 val host = state.plugins.native
-                host.select(0, LongTermMemory.id)
-                host.storage(LongTermMemory.id).put("judge:${chat.preset.id}", "true")
                 val art = state.plugins.enableBuiltIn("illustration")
                 state.plugins.setOverride(art, chat, true)
                 state.art.setRules(listOf(ArtGroup("王城", judge = true)))

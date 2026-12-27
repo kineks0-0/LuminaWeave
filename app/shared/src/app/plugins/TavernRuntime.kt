@@ -128,7 +128,9 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
     suspend fun prepareRequest(chat: Conversation, branch: Branch, parts: List<PromptPart>): List<PromptPart> {
         val current = session?.takeIf { it.chat === chat && it.branch === branch && it.active() } ?: return parts
         if (current.scripts.isEmpty()) return parts
-        val sent = parts.modelMessages()
+        // 脚本按末条消息定位本轮输入，插件回复格式在脚本处理后追加。
+        val format = parts.lastOrNull()?.takeIf { it.purpose == PromptPurpose.Format }
+        val sent = (if (format == null) parts else parts.dropLast(1)).modelMessages()
         val original = buildJsonArray {
             for ((index, part) in sent.withIndex()) addJsonObject {
                 put("role", part.role)
@@ -187,7 +189,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
                 part.role == role && part.text == text -> part
                 else -> part.copy(role = role, text = text, origins = emptyMap())
             }
-        }.fromModelMessages()
+        }.fromModelMessages() + listOfNotNull(format)
     }
 
     private suspend fun dispose() {
