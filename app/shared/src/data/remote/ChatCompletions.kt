@@ -260,12 +260,14 @@ internal class OpenAIChatClient(
         }
         try {
             val router = service.includesImageCatalog && service.preset == ServicePreset.OpenRouter
+            val siliconFlowChat = service.preset?.isSiliconFlow == true && service.protocol in ServiceProtocol.chatProtocols
             suspend fun <T> fetch(path: String, parse: (String) -> T) = modelRequest(log(), service, "", "获取模型",
                 protocol = if (path == "images/models") ServiceProtocol.Images else service.protocol) { diagnostics ->
                 val body = transport(diagnostics = diagnostics).use { client ->
-                    if (router) {
+                    if (router || siliconFlowChat) {
                         val response = client.get("${service.url}/$path") {
-                            if (path == "models") parameter("output_modalities", "text,decisions")
+                            if (siliconFlowChat) parameter("sub_type", "chat")
+                            else if (path == "models") parameter("output_modalities", "text,decisions")
                             bearerAuth(service.key)
                         }
                         val raw = response.bodyAsText()

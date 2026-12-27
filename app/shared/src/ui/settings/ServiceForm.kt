@@ -68,7 +68,8 @@ internal fun ServiceForm(
     val provider = serviceIcon(name, url)
     val preset = ServicePreset.forUrl(url)
     var balanceRule by remember(service) { mutableStateOf(service?.balanceRule) }
-    val editBalance = preset == null || (service?.balanceRule != null && service.url == url)
+    val builtInBalance = preset?.hasBuiltInBalance == true
+    val editBalance = !builtInBalance || (service?.balanceRule != null && service.url == url)
     val rule = balanceRule.takeIf { editBalance }
     val requiresKey = preset != null || rule != null || (service?.needsKey == true && service.url == url)
     val target = if (!showConnection) service else url?.takeIf { rule?.valid != false }?.let {
@@ -112,7 +113,7 @@ internal fun ServiceForm(
             if (service != null && state.library.configs.values.count { it.serviceId == service.id } > 1) {
                 Text("同一服务的模型共用地址和密钥", style = NoteTextStyle)
             }
-            if (editBalance) BalanceFields(rule, if (preset == null) "不查询" else "内置查询") { balanceRule = it }
+            if (editBalance) BalanceFields(rule, if (builtInBalance) "内置查询" else "不查询") { balanceRule = it }
             if (mode == ServiceMode.Connection) {
                 PrimaryButton({
                     state.updateService(target ?: return@PrimaryButton)

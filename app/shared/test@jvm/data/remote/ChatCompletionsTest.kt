@@ -74,6 +74,7 @@ class ChatCompletionsTest {
     private val calls = CopyOnWriteArrayList<JsonObject>()
     private val titleCalls = CopyOnWriteArrayList<JsonObject>()
     private val auth = CopyOnWriteArrayList<String>()
+    private val modelQueries = CopyOnWriteArrayList<String?>()
 
     private fun localServer(
         prefix: String = "/proxy/v1",
@@ -81,6 +82,7 @@ class ChatCompletionsTest {
     ) = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("$prefix/models") { exchange ->
+            modelQueries.add(exchange.requestURI.query)
             val body = """{"data":[{"id":"test","context_length":12345},{"id":"other","max_tokens":500},
                 {"id":"hosted","context_length":128000,"max_input_tokens":44000,
                 "top_provider":{"context_length":64000,"max_completion_tokens":8192},
@@ -388,6 +390,21 @@ class ChatCompletionsTest {
         assertTrue(model.modalities.edit)
         assertFalse(model.modalities.chat)
         assertContains(model.modalities.output, Modality.Audio)
+    }
+
+    @Test
+    fun siliconFlowSitesRequestOnlyChatModels() = localServer { local, _ ->
+        for ((preset, site) in listOf(ServicePreset.SiliconFlowCN to "cn", ServicePreset.SiliconFlowGlobal to "com")) {
+            val service = preset.newService()
+            assertEquals("https://api.siliconflow.$site/v1/chat/completions", service.endpoint)
+            assertEquals(preset, service.preset)
+            assertTrue(service.needsKey)
+            val connection = ChatService(local.id, service.name, local.url, local.key, preset = preset)
+            assertNull(connection.balance)
+            ChatCompletions.models(connection)
+        }
+        ChatCompletions.models(local)
+        assertEquals(listOf("sub_type=chat", "sub_type=chat", null), modelQueries.toList())
     }
 
     @Test

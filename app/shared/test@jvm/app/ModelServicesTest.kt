@@ -102,6 +102,12 @@ class ModelServicesTest {
         assertEquals(Res.drawable.brand_openai, modelIcon("gpt-4.1", gateway.icon))
         assertEquals(gateway.icon, modelIcon("private-model", gateway.icon))
         assertEquals(Res.drawable.brand_deepseek, serviceIcon("个人账户", "https://api.deepseek.com/v1"))
+        assertEquals(Res.drawable.brand_openuncensored, ServicePreset.OpenUncensored.newService().icon)
+        assertEquals(Res.drawable.brand_openuncensored, serviceIcon("备用", "https://openuncensored.com/api/v1"))
+        assertEquals(Res.drawable.brand_typesafe, serviceIcon("备用", "https://api.typesafe.ai/v1"))
+        assertEquals(Res.drawable.brand_jina, serviceIcon("备用", "https://api.jina.ai/v1"))
+        assertEquals(Res.drawable.brand_typesafe, modelIcon("typesafe/jev-latest"))
+        assertEquals(Res.drawable.brand_jina, modelIcon("jina-decision-v1"))
         assertEquals(ServicePreset.OpenRouter, gateway.preset)
     }
 

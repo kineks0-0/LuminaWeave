@@ -26,6 +26,9 @@ private fun brand(value: String?) = when (value) {
     "generativelanguage.googleapis.com", "gemini", "google", "google gemini" -> AppIcons.Gemini
     "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com", "qwen", "通义千问", "千问", "百炼" -> AppIcons.Qwen
     "openrouter.ai", "openrouter" -> AppIcons.OpenRouter
+    "api.openuncensored.com", "openuncensored.com", "openuncensored" -> AppIcons.OpenUncensored
+    "api.typesafe.ai", "typesafe", "jev" -> AppIcons.TypeSafe
+    "api.jina.ai", "jina", "jina ai" -> AppIcons.Jina
     "api.siliconflow.cn", "api.siliconflow.com", "siliconflow", "硅基流动" -> AppIcons.SiliconCloud
     "api.moonshot.cn", "api.moonshot.ai", "moonshot", "月之暗面" -> AppIcons.Moonshot
     "kimi" -> AppIcons.Kimi

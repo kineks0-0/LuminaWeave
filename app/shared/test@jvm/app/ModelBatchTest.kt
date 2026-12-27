@@ -133,6 +133,16 @@ class ModelBatchTest {
     }
 
     @Test
+    fun siliconFlowFallsBackToLocalChatModelsUntilFetched() {
+        val catalog = listOf(ListedModel("chat"), ListedModel("paint", output = setOf(Modality.Image))).associateBy { it.id }
+        for (preset in listOf(ServicePreset.SiliconFlowCN, ServicePreset.SiliconFlowGlobal)) {
+            val options = ModelOptions(preset, catalog, emptyMap())
+            assertEquals(listOf("chat"), options.available.toList())
+            assertEquals(listOf("remote"), options.refreshed(listOf(ListedModel("remote"))).available.toList())
+        }
+    }
+
+    @Test
     fun localCatalogUsesProviderAndFullModelId() = runBlocking {
         val catalog = bundledCatalog()
         assertEquals(128000, catalog.models("https://api.openai.com/v1")["gpt-4o"]?.capacity)

@@ -31,9 +31,19 @@ internal enum class ServicePreset(val baseUrl: String, val models: List<ListedMo
         maxOutput = 393_216
     ),
     OpenRouter("https://openrouter.ai/api/v1"),
-    OpenUncensored("https://api.openuncensored.com/v1");
+    OpenUncensored("https://api.openuncensored.com/v1"),
+    SiliconFlowCN("https://api.siliconflow.cn/v1"),
+    SiliconFlowGlobal("https://api.siliconflow.com/v1");
 
-    fun newService() = ChatService(Uuid.random().toString(), name, baseUrl, key = "")
+    val label get() = when (this) {
+        SiliconFlowCN -> "硅基流动（国内站）"
+        SiliconFlowGlobal -> "硅基流动（国际站）"
+        else -> name
+    }
+    val isSiliconFlow get() = this == SiliconFlowCN || this == SiliconFlowGlobal
+    val hasBuiltInBalance get() = !isSiliconFlow
+
+    fun newService() = ChatService(Uuid.random().toString(), label, baseUrl, key = "")
 
     companion object {
         fun forUrl(url: String?) = when (url) {
@@ -72,7 +82,7 @@ internal class ChatService(
 
     val key by credential
     // 更换服务配置时会创建新的 ChatService。
-    val balance by lazy { if ((preset != null || balanceRule != null) && key.isNotBlank()) ServiceBalance() else null }
+    val balance by lazy { if ((preset?.hasBuiltInBalance == true || balanceRule != null) && key.isNotBlank()) ServiceBalance() else null }
     val jsonOnlyModels = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     val imageSizes = java.util.Collections.synchronizedMap(mutableMapOf<Pair<String, Boolean>, Set<String>>())
     val needsKey get() = (requiresKey || preset != null) && key.isBlank()

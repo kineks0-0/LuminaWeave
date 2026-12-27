@@ -101,7 +101,7 @@ internal suspend fun ChatService.queryBalance(): BalanceResult = withContext(Dis
         ServicePreset.OpenUncensored -> fetchBalance("${url.toHttpUrl().encodedPath}/credits") {
             BalanceResult(key = it.number("data.remaining_usd").amount("USD"))
         }
-        null -> {
+        ServicePreset.SiliconFlowCN, ServicePreset.SiliconFlowGlobal, null -> {
             val rule = requireNotNull(balanceRule)
             fetchBalance(if (rule.newApi) "/api/usage/token" else rule.path, rule::parse)
         }

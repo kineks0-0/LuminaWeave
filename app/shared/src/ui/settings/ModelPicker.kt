@@ -36,7 +36,7 @@ internal fun ModelPicker(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
     }
     for (preset in ServicePreset.entries) {
         if (state.library.services.values.none { it.preset == preset }) {
-            PanelRow(serviceIcon(preset.name, preset.baseUrl), "添加 ${preset.name} 服务") {
+            PanelRow(serviceIcon(preset.label, preset.baseUrl), "添加 ${preset.label} 服务") {
                 state.editService(preset.newService())
             }
         }

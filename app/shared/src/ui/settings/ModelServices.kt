@@ -245,11 +245,12 @@ private fun ProviderPicker(back: () -> Unit, choose: (ChatService?) -> Unit) {
                 val terms = when (it) {
                     ServicePreset.OpenRouter -> "OpenRouter 聊天 生图 判别"
                     ServicePreset.OpenUncensored -> "OpenUncensored 聊天 生图"
-                    else -> it.name
+                    ServicePreset.SiliconFlowCN, ServicePreset.SiliconFlowGlobal -> "${it.label} SiliconFlow 聊天"
+                    else -> it.label
                 }
                 terms.contains(query.trim(), ignoreCase = true)
             }
-            for (preset in matches) SettingsLink(preset.name, icon = serviceIcon(preset.name, preset.baseUrl)) {
+            for (preset in matches) SettingsLink(preset.label, icon = serviceIcon(preset.label, preset.baseUrl)) {
                 choose(preset.newService())
             }
             for (provider in DecisionProvider.entries) {

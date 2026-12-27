@@ -23,7 +23,10 @@ internal class ModelOptions(
         listed[id]?.output?.contains(Modality.Decisions) != false
     } else if (imagesOnly) listed.keys.filter { id ->
         Modality.Image in (listed[id]?.output ?: catalog[id]?.output).orEmpty()
-    } else listed.keys.ifEmpty { preset?.models?.map { it.id } ?: catalog.keys }
+    } else listed.keys.ifEmpty {
+        if (preset?.isSiliconFlow == true) catalog.values.filter { it.modalities.chat }.map { it.id }
+        else preset?.models?.map { it.id } ?: catalog.keys
+    }
 
     fun details(id: String, saved: Modalities? = null): ListedModel {
         if (decisionsOnly) return ListedModel(id, output = setOf(Modality.Decisions))
