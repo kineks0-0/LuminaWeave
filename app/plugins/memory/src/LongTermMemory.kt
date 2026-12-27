@@ -19,7 +19,7 @@ object LongTermMemory : MemoryPlugin {
         val locationMapped = session?.locationMapped == true
         val location = if (locationMapped) "当前位置由变量管理" else "另记我/当前位置，content 与实际所在场所 name 完全一致"
         val item = if (inventoryMapped) "item(name,description) 只记物品特征和用途，持有、数量和状态由变量管理。"
-            else "物品 item(name,owner,status,quantity,description) 记持有人（我或人名），实际转手同步更新 owner 和 status。quantity 写余量。"
+            else "物品 item(name,owner,status,quantity,description) 实际转手同步更新持有人（我或人名）和状态，数量填剩余量。description 只记特征和用途。"
         val rules = """
             只记明确的新事实和变化，不推测。提议、沉默不算同意，复述不重记。区分亲历、传闻、误信和知情人。
             按时间合并同一事项。更新现状，保留往事，重要转折另记事件。

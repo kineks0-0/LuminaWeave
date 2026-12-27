@@ -49,6 +49,32 @@ internal class MemoryDraft(val log: MemoryLog) {
     val progress = mutableListOf<NativeRow>()
 }
 
+private val memoryId = Regex("M[0-9]+")
+
+private fun List<Change>.placesFirst(current: Map<String, Fact>, prior: List<Fact>): List<Change> {
+    fun Change.target() = if (id == null) table else current[id]?.table
+    val firstEvent = indexOfFirst { it.target() == "event" && it.fields["place"] != null }
+    if (firstEvent < 0) return this
+
+    // 只移动事件之后的场所操作，已按顺序输出的记录保留原编号。
+    val (places, rest) = drop(firstEvent).partition { it.target() == "place" }
+    val ordered = take(firstEvent).toMutableList()
+    ordered.addAll(places)
+    val location = lastOrNull {
+        (it.id == null || it.id in current) && it.target() == null &&
+            (it.path ?: current[it.id]?.path) == "我/当前位置"
+    }?.content
+    // 仅补建本批当前位置和事件共同指明的场所，不重复创建未被召回的旧场所。
+    if (!location.isNullOrBlank() && !memoryId.matches(location) &&
+        rest.any { it.target() == "event" && it.fields["place"] == location } &&
+        prior.none { it.table == "place" && it.fields["name"] == location } &&
+        ordered.none { it.target() == "place" && it.fields["name"] == location }) {
+        ordered.add(Change(null, null, table = "place", fields = mapOf("name" to location)))
+    }
+    ordered.addAll(rest)
+    return ordered
+}
+
 internal class MemoryLog(
     private val chat: Int, private val writer: StorageWriter?, rows: List<MemoryRow> = emptyList(), private val offset: Int = 0
 ) {
@@ -188,8 +214,7 @@ internal class MemoryLog(
         // 在整批操作开始前排除提取期间被修改或遗忘的条目，同一批内可以继续更新和引用。
         if (expected != null) current.values.retainAll(expected.toSet())
         val schemas = (prior?.schemas ?: memorySchemas).toMutableMap()
-        val addedPlaces = mutableListOf<Fact>()
-        val rows = changes.mapNotNull { change ->
+        val rows = changes.placesFirst(current, prior?.facts.orEmpty()).mapNotNull { change ->
             val previous = current[change.id]
             if (change.id != null && previous == null) return@mapNotNull null
             val id = change.id ?: "M${index + 1}"
@@ -198,10 +223,14 @@ internal class MemoryLog(
             if (mapped && resolved.table == "item") resolved = resolved.copy(fields = resolved.fields - inventoryFields)
             val place = resolved.fields["place"]
             if (resolved.table == "event" && place != null) {
-                val known = current[place]?.takeIf { it.table == "place" }
-                val target = known ?: addedPlaces.singleOrNull { it.fields["name"] == place }
-                val fields = if (target == null) resolved.fields - "place" else resolved.fields + ("place" to target.id)
-                resolved = resolved.copy(fields = fields)
+                // 未召回的同名场所也会造成歧义，明确的 ID 始终优先。
+                val target = current.values.resolvePlace(place)?.takeIf { candidate ->
+                    candidate.id == place || prior?.facts.orEmpty().none {
+                        it.table == "place" && it.fields["name"] == place && it.id !in current
+                    }
+                }
+                // 明确改了地点却无法定位时，不能让事件继续挂在旧场所。
+                resolved = resolved.copy(fields = resolved.fields + ("place" to target?.id))
             }
             val content = if (change.forget) {
                 current.remove(id)
@@ -211,7 +240,6 @@ internal class MemoryLog(
                 val fact = resolved.applyTo(previous, id, source.id, time, schemas)
                 if (fact.content.isBlank() || previous?.copy(message = source.id, time = time) == fact) return@mapNotNull null
                 current[id] = fact
-                if (previous == null && fact.table == "place") addedPlaces.add(fact)
                 resolved.content.orEmpty()
             }
             val details = buildJsonObject {

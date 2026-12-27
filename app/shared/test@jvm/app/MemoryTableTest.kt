@@ -114,7 +114,8 @@ class MemoryTableTest {
         }
         val plain = rules()
         assertContains(plain, "item(name,owner,status,quantity,description)")
-        assertContains(plain, "实际转手同步更新 owner 和 status")
+        assertContains(plain, "实际转手同步更新持有人（我或人名）和状态")
+        assertContains(plain, "description 只记特征和用途")
         assertContains(plain, "复述不重复扣减")
         assertContains(plain, "我/当前位置，content 与实际所在场所 name 完全一致")
         assertContains(plain, "换地点另记")
@@ -149,24 +150,98 @@ class MemoryTableTest {
         assertEquals("灯塔重新点亮", position.eventsAt(place.id).single().fact.fields["summary"])
     }
 
-    @Test fun firstVisitCanReferenceANewPlaceInTheSameReply() = runBlocking {
+    @Test fun eventsResolveUniquePlaceNamesBeforeAndAfterTheirCreation() = runBlocking {
         val state = AppState(false)
         val chat = state.memoryChat()
         val log = state.plugins.native.log(chat)
         val visit = """{"operations":[
-            {"op":"add","table":"place","fields":{"name":"东码头"}},
-            {"op":"add","table":"event","fields":{"place":"东码头","summary":"初次见面"}}
+            {"op":"add","table":"event","fields":{"place":"东码头","summary":"初次见面"}},
+            {"op":"add","table":"place","fields":{"name":"东码头","traits":"栈桥"}},
+            {"op":"add","path":"我/当前位置","content":"东码头"}
         ]}"""
         log.append(chat.messages.take(40), changes(visit, emptyList()), expected = emptyList())
         val position = log.position(chat)
         val place = position.table("place")!!.rows.single().fact
+        assertEquals("栈桥", place.fields["traits"])
         assertEquals("初次见面", position.eventsAt(place.id).single().fact.fields["summary"])
+        val again = Change(null, null, table = "event", fields = mapOf("place" to "东码头", "summary" to "重逢"))
+        log.append(chat.messages.take(60), listOf(again), expected = log.at(chat.messages))
+        assertEquals(listOf("初次见面", "重逢"), log.position(chat).eventsAt(place.id).map { it.fact.fields["summary"] })
+
         val sameName = Change(null, null, "场所", "place", mapOf("name" to "钟楼"))
         val event = Change(null, null, "事件", "event", mapOf("summary" to "听见钟声", "place" to "钟楼"))
         log.append(chat.messages.take(80), listOf(sameName, sameName, event), expected = emptyList())
         val saved = log.position(chat).table("event")!!.rows.last().fact
         assertEquals("听见钟声", saved.fields["summary"])
         assertNull(saved.fields["place"])
+
+        val tower = log.at(chat.messages).first { it.fields["name"] == "钟楼" }
+        val explicit = event.copy(fields = mapOf("summary" to "登顶", "place" to tower.id))
+        log.append(chat.messages.take(90), listOf(event, explicit), expected = listOf(tower))
+        assertEquals(listOf("登顶"), log.position(chat).eventsAt(tower.id).map { it.fact.fields["summary"] })
+    }
+
+    @Test fun ambiguousMoveUnlinksTheOldPlaceWhileEditingOnlyTheSummaryKeepsIt() = runBlocking {
+        val chat = AppState(false).memoryChat()
+        val log = MemoryLog(chat.id, null)
+        val tower = Change(null, null, table = "place", fields = mapOf("name" to "钟楼"))
+        val visit = Change(null, null, table = "event", fields = mapOf("place" to "东码头", "summary" to "见面"))
+        log.append(chat.messages.take(20), listOf(first.last(), tower, tower, visit))
+        val original = log.position(chat).table("event")!!.rows.single().fact
+        val dock = original.fields.getValue("place")
+        val edit = Change(original.id, null, fields = mapOf("summary" to "相约见面"))
+        log.append(chat.messages.take(30), listOf(edit))
+        val move = edit.copy(fields = mapOf("place" to "钟楼", "summary" to "在钟楼见面"))
+        log.append(chat.messages.take(40), listOf(move), expected = log.at(chat.messages))
+
+        assertEquals("相约见面", log.position(chat, at = 30).eventsAt(dock).single().fact.fields["summary"])
+        assertTrue(log.position(chat).eventsAt(dock).isEmpty())
+        val moved = log.position(chat).table("event")!!.rows.single().fact
+        assertEquals(original.id, moved.id)
+        assertEquals("在钟楼见面", moved.fields["summary"])
+        assertNull(moved.fields["place"])
+    }
+
+    @Test fun missingPlaceRequiresAnExplicitMatchingLocationInTheSameBatch() = runBlocking {
+        val chat = AppState(false).memoryChat()
+        val log = MemoryLog(chat.id, null)
+        log.append(chat.messages.take(20), listOf(Change(null, "钟楼", "我/当前位置")))
+        val visible = log.at(chat.messages)
+        val actions = changes("""{"operations":[
+            {"op":"add","table":"event","fields":{"place":"东码头","summary":"交还钥匙"}},
+            {"op":"add","table":"event","fields":{"place":"东码头","summary":"互道再见"}},
+            {"op":"add","table":"event","fields":{"place":"钟楼","summary":"从前的约定"}},
+            {"op":"update","id":"M1","content":"东码头"}
+        ]}""", visible)
+        log.append(chat.messages.take(40), actions, evidence = MemorySource(38..39), expected = visible)
+        val position = log.position(chat)
+        val row = position.table("place")!!.rows.single()
+        assertEquals(mapOf("name" to "东码头"), row.fact.fields)
+        assertEquals(39..40, row.source)
+        assertEquals(listOf("交还钥匙", "互道再见"), position.eventsAt(row.fact.id).map { it.fact.fields["summary"] })
+        assertTrue(log.position(chat, at = 39).table("place")!!.rows.isEmpty())
+
+        val unlinked = changes("""{"operations":[
+            {"op":"add","path":"我/当前位置","content":"东码头"},
+            {"op":"add","table":"event","fields":{"place":"东码头","summary":"回来"}}
+        ]}""", emptyList())
+        log.append(chat.messages.take(60), unlinked, expected = emptyList())
+        assertEquals(1, log.position(chat).table("place")!!.rows.size)
+        assertNull(log.position(chat).table("event")!!.rows.last().fact.fields["place"])
+    }
+
+    @Test fun misplacedEventFieldsDoNotTurnAPlaceUpdateIntoAnEvent() = runBlocking {
+        val chat = AppState(false).memoryChat()
+        val log = MemoryLog(chat.id, null)
+        log.append(chat.messages.take(20), first)
+        val visible = log.at(chat.messages)
+        val actions = changes("""{"operations":[
+            {"op":"update","id":"M3","fields":{"place":"新港","summary":"交还钥匙"}},
+            {"op":"add","path":"我/当前位置","content":"新港"}
+        ]}""", visible)
+        log.append(chat.messages.take(40), actions, expected = visible)
+        assertEquals("东码头", log.position(chat).table("place")!!.rows.single().fact.fields["name"])
+        assertTrue(log.position(chat).table("event")!!.rows.isEmpty())
     }
 
     @Test fun explicitInventoryMappingSurvivesCardRoundTripAndAnEmptyListWins() = runBlocking {

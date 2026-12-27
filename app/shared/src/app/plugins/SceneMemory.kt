@@ -10,18 +10,20 @@ import kotlinx.serialization.json.contentOrNull
 private val arrival = Regex("(?:来到|回到|抵达|到达|走进|身处|返回)了?\\s*$")
 private val future = Regex("明天|打算|约好|准备|想要|如果|计划|将要|等到")
 
+internal fun Collection<Fact>.resolvePlace(value: String?): Fact? = value?.let { name ->
+    firstOrNull { it.table == "place" && it.id == name }
+        ?: singleOrNull { it.table == "place" && it.fields["name"] == name }
+}
+
 /** 场所表是地点目录。当前位置来自角色卡、记忆中的明确定位或近期已经发生的转场。 */
 internal fun Conversation.currentPlace(
     branch: Branch, context: MessageContext, facts: List<Fact>, turn: String = ""
 ): Fact? {
     val places = facts.filter { it.table == "place" }
     if (places.isEmpty()) return null
-    fun resolve(value: String?) = value?.let { name ->
-        places.firstOrNull { it.id == name } ?: places.singleOrNull { it.fields["name"] == name }
-    }
     if (role.locationPath.isNotEmpty()) {
         val location = branch.variable(context.path.size, role.locationPath)
-        return resolve((location as? JsonPrimitive)?.contentOrNull)
+        return places.resolvePlace((location as? JsonPrimitive)?.contentOrNull)
     }
     val saved = facts.lastOrNull { it.path == "我/当前位置" }
     val recent = context.visible.takeLast(6).takeLastWhile { context.path[it].id != saved?.message }
@@ -37,7 +39,7 @@ internal fun Conversation.currentPlace(
             if (matches.isNotEmpty()) return matches.singleOrNull()
         }
     }
-    return resolve(saved?.content)
+    return places.resolvePlace(saved?.content)
 }
 
 /** 物品只能在事件自己的来源范围内帮助识别改写，其他阶段仍可讲述它的来历。 */
