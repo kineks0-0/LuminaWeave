@@ -28,6 +28,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
@@ -67,6 +68,11 @@ internal fun ChatPanel(state: AppState, target: Panel?, wallpaperEdit: Wallpaper
     val pages = if (target == null || target == history.lastOrNull()) history
         else history.takeWhile { it != target } + target
     val panel = pages.lastOrNull() ?: return
+    // 从消息直接进入会话记忆时也要释放输入框焦点，避免选物品触发草稿续写。
+    if (target == Panel.Memory || target == Panel.Inventory) {
+        val focus = LocalFocusManager.current
+        LaunchedEffect(Unit) { focus.clearFocus() }
+    }
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     if (target != null) {
         SideEffect { history = pages }
@@ -164,7 +170,8 @@ private fun ChatSheet(
                 Panel.Memory -> MemoryPanel(state, go, pageBack)
                 Panel.Inventory -> {
                     PanelTitle("背包", pageBack)
-                    InventoryContent(state.plugins.native.inventory(state.current))
+                    val chat = state.current
+                    InventoryContent(chat, state.plugins.native.inventory(chat)) { go(null) }
                 }
                 Panel.Usage -> UsagePanel(state, go)
                 Panel.Service -> ServiceForm(state, back = pageBack) { go(null) }

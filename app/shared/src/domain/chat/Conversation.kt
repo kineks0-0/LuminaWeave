@@ -212,7 +212,11 @@ internal class Conversation(
     }
 
     fun chooseBlock(branch: Branch, message: ChatMessage, text: String, data: String?) {
-        if (busy || text.isBlank() || blockMessage(branch, message) == null) return
+        if (blockMessage(branch, message) != null) fillDraft(text, data)
+    }
+
+    fun fillDraft(text: String, data: String? = null) {
+        if (busy || text.isBlank()) return
         if (draft.isNotEmpty()) {
             notice = "请先处理当前草稿"
             return

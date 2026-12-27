@@ -22,6 +22,7 @@ import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import io.github.kineks0_0.luminaweave.domain.summary.*
 import io.github.kineks0_0.luminaweave.plugins.LongTermMemory
 import io.github.kineks0_0.luminaweave.sdk.Change
@@ -125,6 +126,7 @@ class SessionMemoryTest {
         val before = log.position(chat)
         chat.draft = "等等，我还有话要说"
         b.draft = "明早再来"
+        b.draftData = """{"when":"tomorrow"}"""
         state.panel = Panel.Options
         chat.select(a, 19)
         ImageComposeScene(320, 700) {
@@ -140,6 +142,7 @@ class SessionMemoryTest {
             scene.click("背包")
             assertEquals(Panel.Inventory, state.panel)
             assertFalse(SemanticsActions.OnClick in assertNotNull(scene.find("银钥匙")).config)
+            assertNull(scene.find("填入草稿"))
             assertNull(scene.find("×"))
             assertEquals(109, chat.historyPosition)
             scene.click("返回")
@@ -160,12 +163,79 @@ class SessionMemoryTest {
             scene.click("背包")
             assertNotNull(scene.find("银钥匙"))
             assertNotNull(scene.find("长期记忆提取已暂停"))
+            scene.click("银钥匙")
+            assertNull(state.panel)
+            assertEquals("请先处理当前草稿", chat.notice)
         }
         assertSame(b, chat.active)
         assertEquals("等等，我还有话要说", a.draft)
         assertEquals("明早再来", b.draft)
+        assertEquals("""{"when":"tomorrow"}""", b.draftData)
         assertEquals(before, log.position(chat, a))
         assertTrue(requests.isEmpty())
+    }
+
+    @Test fun inventoryKeepsTheItemAndOnlySendsTheEditedDraftOnSubmit() = runBlocking {
+        val state = sample()
+        state.library.predictReply = false
+        state.library.predictSuffix = true
+        state.library.predictionDelay = 0
+        val chat = state.current
+        val (a, b) = chat.branches
+        a.draft = "先等一等"
+        chat.select(b)
+        val messages = chat.messages.toList()
+        val host = state.plugins.native
+        val before = host.inventory(chat)
+        ImageComposeScene(320, 700) {
+            LuminaTheme(false, AppearanceSettings(seed = 0xff236b58.toInt())) {
+                Surface { ChatScreen(state, {}, {}) }
+                ChatPanel(state, state.panel) { state.panel = it }
+            }
+        }.use { scene ->
+            fun composer() = assertNotNull(scene.find("消息输入框")).config
+            fun edit(text: String) {
+                composer()[SemanticsActions.SetText].action!!(AnnotatedString(text))
+                scene.settle()
+            }
+            scene.settle()
+            scene.click("会话选项")
+            scene.click("背包")
+            val row = assertNotNull(scene.find("银钥匙"))
+            assertTrue(row.boundsInRoot.height >= 48 && row.boundsInRoot.right <= 320)
+            scene.click("填入草稿")
+            assertNull(state.panel)
+            assertEquals("我拿出银钥匙", composer()[SemanticsProperties.EditableText].text)
+            assertNull(b.draftData)
+            edit("我把银钥匙交给阿遥")
+            assertEquals("我把银钥匙交给阿遥", chat.draft)
+            assertEquals(before, host.inventory(chat))
+            edit("")
+            assertEquals("", chat.draft)
+            assertEquals(before, host.inventory(chat))
+            composer()[SemanticsActions.RequestFocus].action!!()
+            scene.settle()
+            assertTrue(composer()[SemanticsProperties.Focused])
+            state.showMemory(chat.messages.last().id)
+            scene.settle()
+            scene.click("概览")
+            scene.click("背包")
+            scene.click("银钥匙")
+            assertNull(state.panel)
+            assertNull(scene.find("填入草稿"))
+            assertFalse(composer()[SemanticsProperties.Focused])
+            assertEquals("我拿出银钥匙", chat.draft)
+            val action = "我拿出银钥匙，问守卫能开哪扇门"
+            edit(action)
+            assertEquals(messages, chat.messages)
+            assertTrue(requests.isEmpty())
+            scene.click("发送")
+            withTimeout(5000) { while (chat.busy) delay(10) }
+            assertEquals(action, requests.flatten().single { it.purpose == PromptPurpose.Turn }.text)
+            assertEquals("", chat.draft)
+            assertEquals("先等一等", a.draft)
+            assertEquals(before, host.inventory(chat))
+        }
     }
 
     @Test fun mappedInventoryIsIndependentOfMemoryAndTheTavernPanel() = runBlocking {
@@ -191,6 +261,13 @@ class SessionMemoryTest {
             scene.click("背包")
             for (label in listOf("怀表", "表盖刻着一只飞鸟", "× 1", "绷带", "× 2")) assertNotNull(scene.find(label), label)
             assertNull(scene.find("长期记忆提取已暂停"))
+            scene.click("怀表")
+            assertNull(state.panel)
+            assertEquals("我拿出怀表", chat.draft)
+            assertEquals(data, chat.active.tavernFrames.stat(chat.messages.last()))
+            assertEquals(before, requests)
+            scene.click("会话选项")
+            scene.click("背包")
             val empty = Json.parseToJsonElement("""{"主角":{"行囊":[]}}""").jsonObject
             chat.active.tavernFrames = TavernFrames(stats = mapOf(key to empty))
             scene.settle()

@@ -87,7 +87,7 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(horizontal = PageInset, vertical = RowPadding), verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)) {
                 when (page) {
-                    0 -> MemoryOverview(state, history, !working, ::visit)
+                    0 -> MemoryOverview(state, history, !working, ::visit) { go(null) }
                     1 -> {
                         if (target == null) CompressionControls(state, working, go)
                         StageSummaries(state, history, target, !working, ::visit) { preview = it }
@@ -100,7 +100,7 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
 }
 
 @Composable
-private fun MemoryOverview(state: AppState, history: SummaryHistory, idle: Boolean, visit: (Int) -> Unit) {
+private fun MemoryOverview(state: AppState, history: SummaryHistory, idle: Boolean, visit: (Int) -> Unit, close: () -> Unit) {
     val chat = state.current
     val overview = history.overview
     val records = if (overview == null) history.selected else listOf(overview)
@@ -160,7 +160,7 @@ private fun MemoryOverview(state: AppState, history: SummaryHistory, idle: Boole
     }
     if (inventory != null) {
         PanelRow(AppIcons.Backpack, "背包", "${inventory.items.size} 种") { showItems = true }
-        if (showItems) SheetDetail("背包", { showItems = false }) { InventoryContent(inventory) }
+        if (showItems) SheetDetail("背包", { showItems = false }) { InventoryContent(chat, inventory, close) }
     }
 }
 

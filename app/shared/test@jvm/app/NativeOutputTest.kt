@@ -460,6 +460,90 @@ class NativeOutputTest {
         }
     }
 
+    @Test fun inventoryTradeOnlyTakesEffectOnTheBranchWithConfirmedItemChanges() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                val chat = state.prepareExtraction(Timing.Decide)
+                val host = state.plugins.native
+                val log = host.log(chat)
+                assertTrue(log.append(chat.messages, listOf(
+                    Change(null, null, table = "item", fields = mapOf("name" to "怀表", "owner" to "我"))
+                )))
+                val watch = host.inventory(chat)!!.items.single()
+                val offer = "我把怀表递给守卫，问他能不能换一把钥匙"
+                chat.fillDraft(offer)
+                assertTrue(calls.isEmpty())
+                answer = """<lw-reply>守卫摇摇头。</lw-reply><lw-plugin id="luminaweave.memory">{"extract":false}</lw-plugin>"""
+                chat.send(this)
+                until { !chat.busy }
+                assertEquals(offer, calls.single().single { it.purpose == PromptPurpose.Turn }.text)
+                assertEquals(watch, host.inventory(chat)!!.items.single())
+                val refused = chat.active
+
+                answer = """<lw-reply>守卫收下怀表，递给你钥匙。</lw-reply><lw-plugin id="luminaweave.memory">{"extract":true}</lw-plugin>"""
+                memory = """<lw-plugin id="luminaweave.memory">{"operations":[
+                    {"op":"update","id":"${watch.id}","fields":{"owner":"守卫"}},
+                    {"op":"add","table":"item","fields":{"name":"钥匙","owner":"我"}}
+                ]}</lw-plugin>"""
+                extractionGate = CompletableDeferred()
+                chat.regenerate(this, chat.messages.last())
+                until { !chat.busy && extractions.isNotEmpty() }
+                val accepted = chat.active
+                assertEquals(watch, host.inventory(chat)!!.items.single())
+                chat.select(refused)
+                extractionGate!!.complete(Unit)
+                extractions.single().join()
+                assertEquals(watch, host.inventory(chat)!!.items.single())
+                assertEquals("钥匙", host.inventory(chat, accepted)!!.items.single().name)
+            }
+            reopen(path, client) { state ->
+                val chat = state.current
+                val host = state.plugins.native
+                assertEquals("怀表", host.inventory(chat)!!.items.single().name)
+                chat.select(chat.branches.single { it.messages.last().text == "守卫收下怀表，递给你钥匙。" })
+                assertEquals("钥匙", host.inventory(chat)!!.items.single().name)
+                assertEquals(3, calls.size)
+            }
+        }
+    }
+
+    @Test fun mappedTradeFollowsTheReplyVariableUpdateAcrossBranchesAndRestart() = withDatabase { path ->
+        val card = readCharacterCard("""{"name":"守卫","first_mes":"钟楼前。<initvar>行囊: {怀表: 1, 钥匙: 0}</initvar>",
+            "extensions":{"luminaweave_inventory":["行囊"]}}""".encodeToByteArray())
+        suspend fun AppState.itemName(): String {
+            tavern.refresh()
+            assertNull(tavern.error)
+            return plugins.native.inventory(current)!!.items.single().name
+        }
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path, client) { state ->
+                state.plugins.enableTavern(false)
+                assertTrue(state.saveCharacter(card, true))
+                val chat = state.current
+                chat.rename("钟楼")
+                state.plugins.native.select(chat.id, "off")
+                state.plugins.setOverride(state.plugins.enableBuiltIn("mvu"), chat, true)
+                state.configureModel(model.item(""), service, model)
+                assertEquals("怀表", state.itemName())
+                chat.fillDraft("我拿出怀表，向守卫换钥匙")
+                answer = "守卫同意了。"
+                chat.send(this)
+                until { !chat.busy }
+                assertEquals("怀表", state.itemName())
+                answer += "<UpdateVariable>_.add('行囊.怀表', -1);_.add('行囊.钥匙', 1);</UpdateVariable>"
+                chat.regenerate(this, chat.messages.last())
+                until { !chat.busy }
+                assertEquals("钥匙", state.itemName())
+            }
+            reopen(path, client) { state ->
+                assertEquals("钥匙", state.itemName())
+                state.current.select(state.current.branches.first())
+                assertEquals("怀表", state.itemName())
+                assertEquals(2, calls.size)
+            }
+        }
+    }
+
     @Test fun extractionAndPredictionOnlyReadThePromptSideOfRegex() = withDatabase { path ->
         withContext(Dispatchers.Main.immediate) {
             reopen(path, client) { state ->
