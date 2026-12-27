@@ -33,6 +33,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.countInput
 import io.github.kineks0_0.luminaweave.domain.llm.serviceUrl
 import io.github.kineks0_0.luminaweave.domain.prompt.PresetModule
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
 import io.github.kineks0_0.luminaweave.domain.prompt.LocalPrompt
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
@@ -903,7 +904,7 @@ class ChatCompletionsTest {
                 assertFalse(state.library.services.getValue(service.id).needsKey)
                 val original = state.chats.single { it.role == Role.Assistant }
                 assertTrue(state.loadHistory(original))
-                assertEquals("snapshot", original.lastRequest?.parts?.last()?.text)
+                assertEquals("snapshot", original.lastRequest?.parts?.single { it.purpose == PromptPurpose.Turn }?.text)
                 val reply = original.messages.last()
                 assertNotNull(reply.extension(DiagnosticsOwner))
                 assertNull(original.requestLog()!![original.id, reply.id])
@@ -922,7 +923,7 @@ class ChatCompletionsTest {
                 assertTrue(state.library.services.getValue("other").key.isEmpty())
                 val original = state.chats.single { it.role == Role.Assistant }
                 assertTrue(state.loadHistory(original))
-                assertEquals("重启后继续", original.lastRequest?.parts?.last()?.text)
+                assertEquals("重启后继续", original.lastRequest?.parts?.single { it.purpose == PromptPurpose.Turn }?.text)
             }
         } finally {
             dir.deleteRecursively()
