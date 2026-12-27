@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.app
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import io.github.kineks0_0.luminaweave.app.plugins.inventory
 import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.library.Kind
@@ -12,6 +13,8 @@ import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.summary.*
 import io.github.kineks0_0.luminaweave.sdk.Change
+import io.github.kineks0_0.luminaweave.sdk.MemoryColumn
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.*
 import kotlin.test.*
 
@@ -113,6 +116,108 @@ class SummaryStagesTest {
             assertEquals(listOf(1, 2), history.inputs(original).map { it.version })
             assertEquals(40..79, history.originals(history.inputs(original).last()))
             assertEquals(6, history.versions.size)
+        }
+    }
+
+    @Test fun editingSharedHistoryFillsOnlyTheGapUntilOneBranchIsRecompressed() = runBlocking {
+        val chat = stages(AppState(false, client = client))
+        val (a, b) = chat.branches
+        b.summaries.addAll(a.summaries.take(2))
+        fun context() = chat.promptPlan(input = "后来呢？").compose().parts
+            .filter { it.purpose == PromptPurpose.Summary || it.purpose == PromptPurpose.History }.map { it.text }
+        fun originals(range: IntRange) = range.map { chat.messages[it - 1].text }
+        val (first, _, third, merge) = a.summaries
+        val tail = listOf(third.part.text) + originals(121..140)
+        assertEquals(2, chat.affectedMemories(a.messages[62]))
+        assertTrue(chat.editMessage(a.messages[62], "在东码头归还了钥匙。"))
+        assertEquals(listOf(merge.part.text) + tail, context())
+        assertTrue(chat.editMessage(a.messages[62], "在东码头归还了铜钥匙。", updateMemory = true))
+        assertEquals(listOf(first.part.text) + originals(41..80) + tail, context())
+        val plan = assertNotNull(chat.memory.history().plan(62))
+        assertEquals(listOf(40..79), plan.rawRanges)
+        assertEquals(4, calls.size)
+        assertTrue(chat.memory.recompress(plan))
+        assertEquals(listOf(a.summaries.last().part.text) + tail, context())
+        assertTrue(calls[4].any { "归还了铜钥匙" in it.text })
+        chat.select(b)
+        assertEquals(listOf(first.part.text) + originals(41..140), context())
+        assertNull(chat.memory.history().trace(62).used)
+        assertEquals(6, calls.size)
+    }
+
+    @Test fun importedBranchKeepsItsPositionSummarySourcesAndInventorySeparateFromTheOriginal() = withEmptyDatabase { path ->
+        val out = ByteArrayOutputStream()
+        val store = ChatStore(path)
+        val state = AppState(false, store, client)
+        val originalId: Int
+        try {
+            state.restore()
+            val chat = stages(state, store)
+            originalId = chat.id
+            val (a, b) = chat.branches
+            val log = state.plugins.native.log(chat)
+            assertTrue(log.append(a.messages.take(20), listOf(
+                Change(null, null, "场所/东码头", "place", mapOf("name" to "东码头")),
+                Change(null, null, "我/背包", "item", mapOf("name" to "怀表", "owner" to "我", "price" to "50"),
+                    listOf(MemoryColumn("price", "价值", "number", "金币")))
+            )))
+            assertTrue(log.append(a.messages.take(64), listOf(Change(null, null, table = "event",
+                fields = mapOf("place" to "M1", "summary" to "交还银钥匙"))), evidence = MemorySource(61..63)))
+            assertTrue(log.append(a.messages.take(110), listOf(Change("M2", null, "守卫", fields = mapOf("owner" to "守卫")))))
+            val before = log.position(chat).entries
+            assertTrue(chat.memory.recompress(assertNotNull(chat.memory.history().plan(62))))
+            assertEquals(before, log.position(chat).entries)
+            chat.select(b, b.messages[109].id)
+            chat.draft = "留在东码头"
+            val selection = mapOf(BackupGroup.Chats to mapOf(chat.id.toString() to chat.title))
+            assertTrue(state.exportData(selection, out, singleChat = true))
+        } finally {
+            store.closeAfter(state)
+        }
+        val backup = DataBackup { out.toByteArray().inputStream() }
+        reopen(path, client) { assertTrue(it.importData(backup, backup.options, singleChat = true)) }
+        fun AppState.imported() = chats.single { it.title == "东码头" && it.id != originalId }
+        reopen(path, client) { app ->
+            val copy = app.imported()
+            app.open(copy)
+            assertSame(copy, app.current)
+            val (a, b) = copy.branches
+            assertSame(b, copy.active)
+            assertEquals(b.messages[109].id, copy.historyPosition)
+            assertEquals("留在东码头", copy.draft)
+            val host = app.plugins.native
+            val log = host.log(copy)
+            val watch = host.inventory(copy)!!.items.single()
+            assertEquals("怀表", watch.name)
+            assertContains(watch.description, "50金币")
+            assertEquals(61..63, log.position(copy).eventsAt("M1").single().source?.range)
+            assertNull(copy.memory.history().trace(62).used)
+            copy.select(a)
+            assertTrue(host.inventory(copy)!!.items.isEmpty())
+            assertEquals(watch.id, log.position(copy).directory("守卫").single().fact.id)
+            val trace = copy.memory.history().trace(62)
+            assertEquals(2, trace.first?.version)
+            assertEquals(5, trace.stage?.version)
+            assertEquals(6, trace.used?.version)
+            assertTrue(log.append(copy.messages, listOf(Change(watch.id, null, "我/背包", fields = mapOf("owner" to "我")))))
+            assertEquals(watch, host.inventory(copy)!!.items.single())
+            app.start(copy.role)
+            withTimeout(5000) { while (app.currentOrNull?.status != ChatStatus.Draft) delay(5) }
+            val fresh = app.current
+            assertEquals(copy.role.id, fresh.role.id)
+            assertTrue(fresh.memory.history().versions.isEmpty())
+            assertTrue(host.log(fresh).position(fresh).entries.isEmpty())
+            assertNull(host.inventory(fresh))
+        }
+        reopen(path, client) { app ->
+            val original = app.chats.single { it.id == originalId }
+            val copy = app.imported()
+            assertTrue(app.loadHistory(original))
+            assertTrue(app.loadHistory(copy))
+            val host = app.plugins.native
+            assertTrue(host.inventory(original, original.branches.first())!!.items.isEmpty())
+            assertEquals("怀表", host.inventory(copy, copy.branches.first())!!.items.single().name)
+            assertEquals(6, calls.size)
         }
     }
 

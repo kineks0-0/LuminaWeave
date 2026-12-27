@@ -61,7 +61,9 @@ class TavernVariablesTest {
                 chat.active.backgroundCheck?.join()
                 chat.active.compression?.result?.await()
                 assertEquals(preview, calls.single())
-                assertEquals(preview, compressions.single().dropLast(1))
+                val compression = compressions.single()
+                assertEquals("压缩指令", compression.last().source)
+                assertEquals(preview.filterNot { it.purpose == PromptPurpose.Format }, compression.dropLast(1))
                 assertEquals("山路行程", chat.summary?.text)
                 val first = chat.active
                 val message = chat.messages.last()
