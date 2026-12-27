@@ -230,6 +230,7 @@ internal class ModelConfigRow(
     val maxOutput: Int,
     val tokenizer: String?,
     val modalities: String?,
+    val generation: String?,
 )
 
 @Entity(tableName = "model_limits", primaryKeys = ["model"])

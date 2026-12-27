@@ -28,6 +28,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
+import kotlinx.serialization.json.JsonObject
 
 internal fun TokenUnit.contextSummary(capacity: Int, output: Int, estimated: Boolean): String {
     val label = if (estimated) "上下文约" else "上下文"
@@ -64,6 +65,8 @@ internal fun ModelEditor(
     var output by remember(id) { mutableStateOf(initial?.takeIf { draft.edited }?.maxOutput?.toString()) }
     var tokenizer by remember(id) { mutableStateOf(initial?.tokenizer) }
     var thinking by remember(id) { mutableStateOf(initial?.thinking) }
+    var generation by remember(id) { mutableStateOf(initial?.generation ?: JsonObject(emptyMap())) }
+    var editingGeneration by remember(id) { mutableStateOf(false) }
     val settings = thinking ?: info.initialThinking()
     val automatic = info.capacity ?: EstimatedCapacity
     val capacityText = capacity ?: automatic.toString()
@@ -176,9 +179,20 @@ internal fun ModelEditor(
             }
             if (types.chat && id.isNotEmpty()) {
                 HorizontalDivider(Modifier.padding(top = RowPadding))
+                if (source.service != null) {
+                    SettingsLink("生成参数") { editingGeneration = true }
+                    HorizontalDivider()
+                }
                 SettingsHeading("推理与思考")
                 ThinkingSettings(settings) { thinking = it }
             }
+        }
+    }
+
+    if (editingGeneration && source.service != null) {
+        GenerationSettings(generation, source.service.protocol) {
+            generation = it
+            editingGeneration = false
         }
     }
 
@@ -187,7 +201,8 @@ internal fun ModelEditor(
         val config = ChatModel(model?.id ?: Uuid.random().toString(), service.id, id,
             if (types.chat || valid) total else EstimatedCapacity,
             if (types.chat || valid) reserved else recommendedOutput(EstimatedCapacity, null),
-            settings, maxInput = maxInput, outputLimit = ceiling, estimated = estimated, tokenizer = tokenizer, modalities = types)
+            settings, maxInput = maxInput, outputLimit = ceiling, estimated = estimated, tokenizer = tokenizer, modalities = types,
+            generation = generation)
         return ModelDraft(config, displayName.orEmpty().trim(), edited = true)
     }
 

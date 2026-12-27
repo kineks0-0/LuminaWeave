@@ -48,7 +48,7 @@ import androidx.room.*
         ChatSummaryRow::class,
         RequestScopeRow::class,
     ],
-    version = 28
+    version = 29
 )
 @ConstructedBy(ChatDatabaseConstructor::class)
 internal abstract class ChatDatabase : RoomDatabase() {

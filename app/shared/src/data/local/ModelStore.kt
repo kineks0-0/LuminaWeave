@@ -46,7 +46,8 @@ internal suspend fun ModelDao.readModels(data: LibraryData) {
                 enabled = row.enabled ?: levels.isNotEmpty())
         }
         data.configs[row.id] = ChatModel(row.id, service, model, row.capacity, row.maxOutput, thinking,
-            row.maxInput, row.outputLimit, row.estimated == true, row.tokenizer, Modalities.decode(row.modalities))
+            row.maxInput, row.outputLimit, row.estimated == true, row.tokenizer, Modalities.decode(row.modalities),
+            row.generation?.let { Json.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap()))
     }
     for (slot in data.invalidModelUses()) {
         data.models.remove(slot)
@@ -54,7 +55,8 @@ internal suspend fun ModelDao.readModels(data: LibraryData) {
     }
 }
 
-private fun ChatModel.row() = ModelConfigRow(id, serviceId, modelId, capacity, maxOutput, tokenizer, modalities.encode())
+private fun ChatModel.row() = ModelConfigRow(id, serviceId, modelId, capacity, maxOutput, tokenizer,
+    modalities.encode(), generation.takeIf { it.isNotEmpty() }?.toString())
 
 // 旧版独立配置和旧备份在恢复事务中只转换一次，沿用已有服务时保留其聊天协议和密钥。
 internal suspend fun ChatDatabase.migrateImageModel(data: LibraryData) {

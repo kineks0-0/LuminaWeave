@@ -33,6 +33,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.Modality
 import io.github.kineks0_0.luminaweave.domain.llm.MvuFormat
 import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
+import io.github.kineks0_0.luminaweave.domain.llm.putGeneration
 import io.github.kineks0_0.luminaweave.domain.llm.withoutImagePath
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
@@ -458,17 +459,20 @@ internal class OpenAIChatClient(
         val params = if (responses) {
             val summary = if (level != null && level != Effort.None && onReasoning != null && service.preset != ServicePreset.DeepSeek)
                 ReasoningSummary.AUTO else null
+            val extra = buildJsonObject {
+                putGeneration(model, service.protocol)
+                if (extension != null) putJsonObject("reasoning") {
+                    put("effort", extension.value)
+                    if (summary != null) put("summary", "auto")
+                }
+            }
             OpenAIResponsesParams(maxTokens = model.maxOutput, store = false,
                 reasoning = native?.let { ReasoningConfig(it, summary) },
-                additionalProperties = extension?.let {
-                    mapOf("reasoning" to buildJsonObject {
-                        put("effort", it.value)
-                        if (summary != null) put("summary", "auto")
-                    })
-                })
+                additionalProperties = extra.takeIf { it.isNotEmpty() })
         } else {
             val deepSeek = service.preset == ServicePreset.DeepSeek
             val extra = buildJsonObject {
+                putGeneration(model, service.protocol)
                 if (deepSeek) {
                     put("max_tokens", model.maxOutput)
                     if (level != null) putJsonObject("thinking") {

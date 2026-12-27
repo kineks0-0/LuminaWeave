@@ -11,6 +11,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.Modality.*
 import io.github.kineks0_0.luminaweave.ui.settings.save
 import java.io.ByteArrayOutputStream
 import kotlin.test.*
+import kotlinx.serialization.json.*
 
 class ModelModalitiesTest {
     private val service = ChatService("service", "本地", "http://localhost/v1", "test", protocol = ServiceProtocol.Responses)
@@ -173,6 +174,48 @@ class ModelModalitiesTest {
                 assertEquals(ServiceProtocol.Responses, state.library.services.getValue(service.id).protocol)
             }
         }
+    }
+
+    @Test
+    fun generationParametersSurviveUpgradeEditAndBackup() = withDatabase { path ->
+        reopen(path) { it.configureModel(text.item(""), service, text) }
+        BundledSQLiteDriver().open(path).use { db ->
+            db.execSQL("ALTER TABLE model_config DROP COLUMN generation")
+            db.execSQL("PRAGMA user_version=28")
+        }
+        val model = text.copy(generation = Json.parseToJsonElement(
+            """{"temperature":0,"top_p":0.95,"provider":{"order":["a"],"allow_fallbacks":false}}"""
+        ).jsonObject)
+        reopen(path) { state ->
+            assertEquals(text, state.library.configs[text.id])
+            assertTrue(state.editModel(ModelDraft(model)))
+        }
+        val output = ByteArrayOutputStream()
+        reopen(path) { state ->
+            assertEquals(model, state.library.configs[text.id])
+            assertTrue(state.exportData(state.backupOptions().filterKeys { it == BackupGroup.Models }, output))
+        }
+        val backup = DataBackup { output.toByteArray().inputStream() }
+        val restored = ChatStore("$path-copy")
+        try {
+            val library = assertNotNull(backup.restore(restored, backup.options)).second.library
+            assertEquals(model, library.configs[text.id])
+        } finally { restored.close().join() }
+    }
+
+    @Test
+    fun customParametersCannotShadowBuiltInOrExistingFields() {
+        val existing = setOf("top_k")
+        for (key in listOf("", "top_k", "temperature", "presence_penalty", "stream", "messages", "model", "tools")) {
+            assertNotNull(customParameterError(key, existing), key)
+        }
+        assertNull(customParameterError("min_p", existing))
+        assertNull(customParameterValue("plain"))
+        assertNull(customParameterValue("""{"bad":oops}"""))
+        assertEquals(JsonPrimitive("40"), customParameterValue("\"40\""))
+        assertEquals(JsonPrimitive(40), customParameterValue("40"))
+        assertEquals(JsonNull, customParameterValue("null"))
+        assertNotNull(customParameterValue("""{"order":["a"],"fallback":false}"""))
     }
 
     @Test

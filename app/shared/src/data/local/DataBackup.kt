@@ -427,7 +427,7 @@ private class BackupMerge(
                             require(slot == 0 || table == "model_use" && (slot in -4..-1 || TaskModel.from(slot) != null))
                             stmt.bindInt(index, slot)
                         }
-                        table == "model_config" && key in setOf("tokenizer", "modalities") && key !in row -> stmt.bindNull(index)
+                        table == "model_config" && key in setOf("tokenizer", "modalities", "generation") && key !in row -> stmt.bindNull(index)
                         row.getValue(key) == JsonNull -> stmt.bindNull(index)
                         key in blobs -> stmt.bindBlob(index, Base64.decode(row.text(key)))
                         else -> stmt.bindText(index, row.text(key))

@@ -15,9 +15,12 @@ import io.github.kineks0_0.luminaweave.domain.chat.generateTitle
 import io.github.kineks0_0.luminaweave.domain.chat.reasoning
 import io.github.kineks0_0.luminaweave.domain.llm.Thinking
 import io.github.kineks0_0.luminaweave.domain.llm.Modality
+import io.github.kineks0_0.luminaweave.domain.llm.MvuFormat
 import io.github.kineks0_0.luminaweave.domain.llm.RequestPart
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
+import io.github.kineks0_0.luminaweave.domain.llm.AgentRequest
+import io.github.kineks0_0.luminaweave.domain.llm.AgentTool
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
 import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
@@ -222,6 +225,30 @@ class ChatCompletionsTest {
     }
 
     @Test
+    fun generationParametersReachBothStreamingAndStructuredRequests() = localServer { local, config ->
+        val fields = Json.parseToJsonElement("""{"temperature":0,"top_p":0.95,"frequency_penalty":-0.5,
+            "presence_penalty":1,"top_k":40,"provider":{"order":["a"],"allow_fallbacks":false}}""").jsonObject
+        val model = config.copy(generation = fields)
+        for (protocol in ServiceProtocol.chatProtocols) {
+            val service = ChatService(local.id, local.name, local.url, local.key, protocol = protocol)
+            val parts = listOf(PromptPart("user", "测试"))
+            ChatCompletions.stream(service, model, parts, 0, {}, {})
+            val structured = mvuRequest(service, model, parts, MvuFormat.Tool)
+            val empty = JsonObject(emptyMap())
+            val agent = agentRequest(service, model, AgentRequest(AgentTool("lookup", "查询", empty), empty))
+            for (body in listOf(calls.last(), structured, agent)) {
+                for ((key, value) in fields) {
+                    if (protocol == ServiceProtocol.Responses && key.endsWith("_penalty")) assertFalse(key in body)
+                    else assertEquals(value, body[key], "$protocol / $key")
+                }
+                assertEquals(JsonPrimitive(model.modelId), body["model"])
+            }
+            ChatCompletions.stream(service, config, parts, 0, {}, {})
+            assertTrue(calls.last().keys.intersect(fields.keys).isEmpty())
+        }
+    }
+
+    @Test
     fun openRouterRetriesOnlyAdmissionTimeoutWithinConfiguredLimit() = localServer { local, config ->
         val service = ChatService(local.id, local.name, local.url, local.key, preset = ServicePreset.OpenRouter)
         suspend fun send(text: String) {
@@ -386,7 +413,8 @@ class ChatCompletionsTest {
         assertEquals(393_216, flash.outputLimit)
         assertEquals(listOf(Effort.None, Effort.Low, Effort.High, Effort.Max), flash.effort?.levels)
         val state = AppState(false)
-        val model = config.copy(modelId = flash.id, maxOutput = 256, thinking = flash.initialThinking())
+        val model = config.copy(modelId = flash.id, maxOutput = 256, thinking = flash.initialThinking(),
+            generation = buildJsonObject { put("temperature", 0.9) })
         val item = LibraryItem(model.id, Kind.Model, "日常对话")
         state.configureModel(item, service, model)
         assertEquals("日常对话 · ${service.name}", state.modelName)
@@ -394,6 +422,7 @@ class ChatCompletionsTest {
         val request = calls.single()
         assertEquals("Bearer fixture-secret", auth.single())
         assertEquals(flash.id, request.getValue("model").jsonPrimitive.content)
+        assertEquals(JsonPrimitive(0.9), request["temperature"])
         assertTrue(request.getValue("stream").jsonPrimitive.boolean)
         assertEquals(256, request.getValue("max_tokens").jsonPrimitive.int)
         assertFalse("max_completion_tokens" in request)
@@ -446,7 +475,9 @@ class ChatCompletionsTest {
         assertEquals("首行", ChatCompletions.generateTitle(service, config.copy(thinking = settings), "首行\n原文", "回复"))
         assertTrue(titleCalls.isEmpty())
         val available = settings.copy(manual = listOf(Effort.None, Effort.High))
-        ChatCompletions.generateTitle(service, config.copy(thinking = available), "首行", "回复")
+        val model = config.copy(thinking = available, generation = buildJsonObject { put("temperature", 0) })
+        ChatCompletions.generateTitle(service, model, "首行", "回复")
+        assertEquals(JsonPrimitive(0), titleCalls.last()["temperature"])
         assertEquals("none", titleCalls.last()["reasoning_effort"]?.jsonPrimitive?.content)
         assertEquals(64, titleCalls.last()["max_completion_tokens"]?.jsonPrimitive?.int)
         ChatCompletions.generateTitle(service, config.copy(thinking = available.copy(title = Effort.High)), "首行", "回复")

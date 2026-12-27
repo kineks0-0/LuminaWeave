@@ -1,5 +1,7 @@
 package io.github.kineks0_0.luminaweave.domain.llm
 
+import kotlinx.serialization.json.JsonObject
+
 internal enum class Modality(val label: String) {
     Text("文本"), Image("图片"), Audio("音频"), Decisions("判别");
 
@@ -99,7 +101,8 @@ internal data class ChatModel(
     val outputLimit: Int? = null,
     val estimated: Boolean = false,
     val tokenizer: String? = null,
-    val modalities: Modalities = Modalities()
+    val modalities: Modalities = Modalities(),
+    val generation: JsonObject = JsonObject(emptyMap())
 ) {
     val inputLimit get() = inputBudget(capacity, maxOutput, maxInput)
 

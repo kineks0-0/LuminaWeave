@@ -189,6 +189,53 @@ class ModelEditingTest {
     }
 
     @Test
+    fun generationSettingsSaveOnReturnAndRespectProtocol() = runBlocking {
+        for (protocol in ServiceProtocol.chatProtocols) {
+            val state = AppState(false)
+            val service = ChatService("service", "本地", "https://example.com/v1", "", protocol = protocol)
+            val model = ChatModel("model", service.id, "demo", 8192, 512)
+            state.configureModel(model.item("日常"), service, model)
+            state.loadCatalog()
+            state.openServices(service.id)
+            val dark = protocol == ServiceProtocol.Responses
+            ImageComposeScene(320, 720) {
+                LuminaTheme(dark, AppearanceSettings(seed = 0xff456abc.toInt())) { ModelServicesPage(state) }
+            }.use { scene ->
+                fun open() {
+                    scene.click("日常")
+                    scene.click("高级设置")
+                    scene.click("生成参数")
+                }
+                scene.settle()
+                open()
+                assertEquals(protocol == ServiceProtocol.ChatCompletions, scene.find("频率惩罚") != null)
+                scene.nodes().last { node ->
+                    node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "温度" } == true
+                }.config[SemanticsActions.OnClick].action!!()
+                scene.settle()
+                scene.replace("", "0.83")
+                scene.click("确定")
+                scene.click("添加参数")
+                scene.replace("", "40")
+                scene.replace("", "temperature")
+                assertNotNull(scene.find("与内置参数重名"))
+                scene.replace("temperature", "top_k")
+                scene.click("确定")
+                scene.click("返回")
+                scene.click("返回")
+                val saved = state.library.configs.getValue(model.id).generation
+                assertEquals("0.83", saved["temperature"].toString())
+                assertEquals("40", saved["top_k"].toString())
+                open()
+                scene.click("恢复默认")
+                scene.click("返回")
+                scene.click("返回")
+                assertTrue(state.library.configs.getValue(model.id).generation.isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun backSavesValidChangesAndAsksOnlyAboutLostAssignments() = runBlocking {
         val state = AppState(false)
         val service = ChatService("service", "本地", "https://example.com/v1", "")

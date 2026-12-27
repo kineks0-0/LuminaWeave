@@ -33,6 +33,7 @@ private val patchSchema = Json.parseToJsonElement("""
 internal fun JsonObjectBuilder.modelOptions(service: ChatService, model: ChatModel, stream: Boolean) {
     val responses = service.protocol == ServiceProtocol.Responses
     val deepSeek = service.preset == ServicePreset.DeepSeek
+    putGeneration(model, service.protocol)
     put("model", model.modelId)
     put("stream", stream)
     if (responses) put("store", false)

@@ -283,10 +283,11 @@ class DataBackupTest {
     }
 
     @Test
-    fun olderServiceArchiveHasNoBalanceRule() = withDatabase { path ->
+    fun olderModelArchiveHasNoBalanceRuleOrGenerationParameters() = withDatabase { path ->
         val legacy = ByteArrayOutputStream()
         reopen(path) { state ->
-            state.updateService(ChatService("old", "Old", "https://example.com/v1", "fixture"))
+            val model = ChatModel("chat", "old", "test", 8192, 512)
+            state.configureModel(model.item(""), ChatService("old", "Old", "https://example.com/v1", "fixture"), model)
             ZipInputStream(state.archive(BackupGroup.Models).inputStream()).use { input ->
                 ZipOutputStream(legacy).use { output ->
                     while (true) {
@@ -294,6 +295,9 @@ class DataBackupTest {
                         output.putNextEntry(ZipEntry(entry.name))
                         if (entry.name == "Models/service") {
                             val row = """{"id":"old","name":"Old","url":"https://example.com/v1","requiresKey":"1","protocol":"ChatCompletions"}"""
+                            output.write(row.encodeToByteArray())
+                        } else if (entry.name == "Models/model_config") {
+                            val row = """{"id":"chat","service":"old","model":"test","capacity":"8192","maxOutput":"512"}"""
                             output.write(row.encodeToByteArray())
                         } else input.copyTo(output)
                     }
@@ -304,6 +308,7 @@ class DataBackupTest {
             val backup = DataBackup { legacy.toByteArray().inputStream() }
             assertTrue(state.importData(backup, backup.options))
             assertNull(state.library.services.getValue("old").balanceRule)
+            assertTrue(state.library.configs.getValue("chat").generation.isEmpty())
         }
     }
 
