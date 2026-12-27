@@ -93,8 +93,8 @@ class SessionMemoryTest {
         }
         return matches.lastOrNull { it.config[SemanticsProperties.Text].first().text == label }
             ?: matches.lastOrNull { node -> node.config[SemanticsProperties.Text].any { it.text == label } }
-            ?: matches.lastOrNull()
             ?: nodes().lastOrNull { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true }
+            ?: matches.lastOrNull()
     }
     private suspend fun ImageComposeScene.awaitLabel(label: String) {
         withTimeout(5000) {
@@ -1020,10 +1020,164 @@ class SessionMemoryTest {
             scene.fill("内容", "塔顶看日出")
             scene.fill("目录", "我/梦境/白塔")
             scene.click("覆盖原记忆")
+            assertNotNull(scene.find("现有内容"))
+            assertNotNull(scene.find("塔顶看月亮"))
+            assertNotNull(scene.find("覆盖后"))
+            assertNotNull(scene.find("塔顶看日出"))
+            scene.click("取消")
+            assertEquals("塔顶看月亮", log.position(chat).directory("我/梦境").single().fact.content)
+            scene.click("覆盖原记忆")
+            scene.click("确认覆盖")
             assertNotNull(scene.find("塔顶看日出"))
             assertNull(scene.find("塔顶看月亮"))
         }
         assertEquals(path, log.position(chat).directory("我/梦境").single().fact.path)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun changingTheSourceWhileEditingCannotMoveUnpreviewedContent() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val log = state.plugins.native.log(chat)
+        chat.select(chat.active, 10)
+        log.append(chat.messages, listOf(Change(null, "看日落", "约定"), Change(null, "看海", "计划")))
+        val source = log.at(chat.messages).last().id
+        ImageComposeScene(320, 700) {
+            LuminaTheme(false) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            scene.click("长期记忆")
+            scene.click("看海")
+            scene.click("编辑")
+            scene.fill("目录", "约定")
+            scene.click("覆盖原记忆")
+            log.append(chat.messages, listOf(Change(source, "看雪")), evidence = MemorySource(8..9))
+            scene.settle()
+            assertNull(scene.find("确认覆盖"))
+            assertNotNull(scene.find("记忆已变化，请关闭后重新编辑"))
+            assertTrue(SemanticsProperties.Disabled in assertNotNull(scene.find("覆盖原记忆")).config)
+            assertTrue(SemanticsProperties.Disabled in assertNotNull(scene.find("遗忘")).config)
+            scene.click("取消")
+            assertNotNull(scene.find("看雪"))
+            assertNotNull(scene.find("看日落"))
+        }
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun movingIntoAnOccupiedDirectoryPreviewsBothPathsBeforeSaving() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val log = state.plugins.native.log(chat)
+        chat.select(chat.active, 10)
+        log.append(chat.messages.take(8), listOf(Change(null, "看日落", "约定"), Change(null, "看海", "计划")),
+            evidence = MemorySource(6..7))
+        val original = log.at(chat.messages)
+        ImageComposeScene(320, 700) {
+            LuminaTheme(false) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            scene.click("长期记忆")
+            scene.click("看海")
+            scene.click("编辑")
+            scene.fill("目录", "/约定/")
+            scene.fill("内容", "看星星")
+            scene.click("覆盖原记忆")
+            assertNotNull(scene.find("计划 → 约定"))
+            assertNotNull(scene.find("移出前"))
+            assertNotNull(scene.find("目标原内容"))
+            assertNotNull(scene.find("看日落"))
+            assertNotNull(scene.find("看星星"))
+            scene.click("取消")
+            assertEquals(original, log.at(chat.messages))
+            scene.click("覆盖原记忆")
+            scene.click("确认覆盖")
+            assertEquals("看星星", log.at(chat.messages).single().content)
+            assertEquals(original.first().id, log.at(chat.messages).single().id)
+            scene.click("长期记忆更多操作")
+            scene.click("变更记录")
+            scene.awaitLabel("移动并覆盖 · 计划 → 约定")
+            scene.click("历史版本 · 计划")
+            scene.awaitLabel("此目录当前没有普通记忆")
+            assertNotNull(scene.find("看海"))
+            scene.click("提取 · 第 7–8 条")
+            assertEquals(7, chat.messages.size)
+        }
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun pathHistoryPreviewsAndRestoresWithoutChangingOtherPaths() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val log = state.plugins.native.log(chat)
+        val path = "我/灯塔"
+        log.append(chat.messages.take(30), listOf(Change(null, "红灯", path)))
+        log.append(chat.messages, listOf(Change(null, "绿灯", path)))
+        val other = log.at(chat.messages).filterNot { it.path == path }
+        ImageComposeScene(320, 720) {
+            LuminaTheme(true) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            scene.click("长期记忆")
+            scene.click("绿灯")
+            scene.click("历史版本")
+            scene.awaitLabel("版本 2 · 当前版本")
+            scene.click("恢复此版")
+            assertNotNull(scene.find("恢复后"))
+            assertNotNull(scene.find("红灯"))
+            scene.click("取消")
+            assertEquals("绿灯", log.at(chat.messages).last().content)
+            scene.click("恢复此版")
+            scene.click("确认恢复")
+            scene.awaitLabel("版本 3 · 当前版本 · 恢复自版本 1")
+            scene.click("返回")
+            assertNotNull(scene.find("红灯"))
+            scene.click("长期记忆更多操作")
+            scene.click("变更记录")
+            scene.awaitLabel("恢复 · 我/灯塔")
+            assertNotNull(scene.find("变更前"))
+            assertNotNull(scene.find("变更后"))
+            scene.click("历史版本")
+            scene.awaitLabel("版本 3 · 当前版本")
+            scene.click("返回")
+            assertNotNull(scene.find("变更记录"))
+            scene.click("返回")
+            assertNotNull(scene.find("连续阅读"))
+        }
+        assertEquals(other, log.at(chat.messages).filterNot { it.path == path })
+        assertEquals("红灯", log.at(chat.messages).last().content)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun emptyHistoryCanRecoverAForgottenPathAtASharedTurn() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        state.plugins.installed.clear()
+        assertNull(state.plugins.native.provider(chat))
+        val log = state.plugins.native.log(chat)
+        chat.select(chat.active, 10)
+        log.append(chat.messages, listOf(Change(null, "银铃", "信物")))
+        log.append(chat.messages, listOf(Change(log.at(chat.messages).single().id, null)))
+        ImageComposeScene(320, 700) {
+            LuminaTheme(false, AppearanceSettings(seed = 0xff236b58.toInt())) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            scene.click("长期记忆")
+            assertNotNull(scene.find("暂无长期记忆"))
+            scene.click("长期记忆更多操作")
+            scene.click("变更记录")
+            scene.awaitLabel("遗忘 · 信物")
+            assertNull(scene.find("周五"))
+            scene.click("历史版本")
+            scene.awaitLabel("此目录当前没有普通记忆")
+            scene.click("恢复此版")
+            assertNotNull(scene.find("第 10 条起生效 · 2 个分支共用"))
+            scene.click("确认恢复")
+            scene.awaitLabel("版本 2 · 当前版本")
+            chat.select(chat.branches.last(), 9)
+            scene.settle()
+            assertNull(scene.find("银铃"))
+            assertNull(scene.find("版本 2 · 当前版本"))
+        }
         assertTrue(requests.isEmpty())
     }
 

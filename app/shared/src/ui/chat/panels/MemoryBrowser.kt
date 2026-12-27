@@ -59,7 +59,7 @@ private val types = linkedMapOf("event" to "事件", "place" to "场所", "item"
 @Composable
 internal fun MemoryList(
     browser: MemoryBrowser, position: MemoryPosition, mapped: Boolean,
-    edit: (MemoryEntry) -> Unit, visit: (Int) -> Unit
+    edit: (MemoryEntry) -> Unit, versions: (String) -> Unit, visit: (Int) -> Unit
 ) {
     val view = browser.view
     val scroll = browser.scrolls.getValue(view)
@@ -79,7 +79,7 @@ internal fun MemoryList(
             val open = id in expanded
             MemoryRecordRow(position, entry, label, columns, mapped, open,
                 toggle = { if (open) expanded.remove(id) else expanded.add(id) },
-                edit = { edit(entry) }, visit = { visit(entry.source?.range?.first ?: entry.recordedAt - 1) })
+                edit = { edit(entry) }, versions = versions, visit = { visit(entry.source?.range?.first ?: entry.recordedAt - 1) })
         }
     }
     if (view == MemoryView.Reading) {
@@ -171,7 +171,7 @@ private fun MemoryCells(columns: List<MemoryColumn>, toggle: (() -> Unit)?, expa
 @Composable
 private fun MemoryRecordRow(
     position: MemoryPosition, entry: MemoryEntry, label: String, columns: List<MemoryColumn>,
-    mapped: Boolean, expanded: Boolean, toggle: () -> Unit, edit: () -> Unit, visit: () -> Unit
+    mapped: Boolean, expanded: Boolean, toggle: () -> Unit, edit: () -> Unit, versions: (String) -> Unit, visit: () -> Unit
 ) {
     val fact = entry.fact
     val schema = position.schemas[fact.table]
@@ -209,8 +209,17 @@ private fun MemoryRecordRow(
                 val content = value(field) ?: if (columns.isNotEmpty() && field.id.startsWith("x_")) "—" else null
                 content?.let { field.label to it }
             }
-            if (details.isNotEmpty() || entry.directory.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth().background(Quiet, RoundedCornerShape(PanelRadius)).padding(Spacing.Md.size),
+            val path = fact.uniquePath
+            val panel = Modifier.fillMaxWidth().background(Quiet, RoundedCornerShape(PanelRadius))
+            if (path != null) {
+                Row(panel.padding(start = Spacing.Md.size), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.Md.size)) {
+                    Text("目录", style = NoteTextStyle)
+                    Text(path, Modifier.weight(1f).padding(vertical = Spacing.Sm.size), style = TypeScale.Caption)
+                    TextButton({ versions(path) }) { Text("历史版本") }
+                }
+            } else if (details.isNotEmpty() || entry.directory.isNotEmpty()) {
+                Column(panel.padding(Spacing.Md.size),
                     verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)) {
                     for ((name, content) in details) MemoryField(name, content)
                     if (entry.directory.isNotEmpty()) MemoryField("目录", entry.directory)
@@ -218,12 +227,7 @@ private fun MemoryRecordRow(
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    TextButton(visit) {
-                        Text(entry.origin, style = NoteTextStyle)
-                        Box(Modifier.padding(start = Spacing.Xs.size).rotate(45f)) {
-                            Glyph(AppIcons.Send, "跳到聊天", size = IconSizes.Small, tint = Muted)
-                        }
-                    }
+                    MemorySourceButton(entry.origin, visit)
                 }
                 TextButton(edit) {
                     Glyph(AppIcons.Edit, size = IconSizes.Small)
@@ -232,6 +236,16 @@ private fun MemoryRecordRow(
             }
         }
         HorizontalDivider()
+    }
+}
+
+@Composable
+internal fun MemorySourceButton(label: String, visit: () -> Unit) {
+    TextButton(visit) {
+        Text(label, Modifier.weight(1f, fill = false), style = NoteTextStyle)
+        Box(Modifier.padding(start = Spacing.Xs.size).rotate(45f)) {
+            Glyph(AppIcons.Send, "跳到聊天", size = IconSizes.Small, tint = Muted)
+        }
     }
 }
 

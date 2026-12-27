@@ -45,7 +45,13 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
     val pager = rememberTabPagerState(3, initialPage = if (target == null && initial == null) 0 else 1)
     val history by remember(chat, branch) { derivedStateOf { chat.memory.history() } }
     val browser = remember(chat, branch, branch.memoryVersion) { MemoryBrowser() }
-    val up = if (pager.currentPage == 2 && browser.levelTitle != null) browser::goUp else null
+    val journal = remember(chat, branch, branch.memoryVersion, chat.historyPosition) { MemoryJournal() }
+    val detail = journal.title.takeIf { pager.currentPage == 2 }
+    val up = when {
+        detail != null -> journal::back
+        pager.currentPage == 2 && browser.levelTitle != null -> browser::goUp
+        else -> null
+    }
     if (up != null && LocalNavigationEventDispatcherOwner.current != null) {
         NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = true) { up() }
     }
@@ -61,7 +67,7 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
         go(null)
     }
     Column(Modifier.fillMaxSize()) {
-        PanelHeading("会话记忆", up ?: back, Modifier.padding(horizontal = PageInset))
+        PanelHeading(detail ?: "会话记忆", up ?: back, Modifier.padding(horizontal = PageInset))
         UnderlineTabs(listOf("概览", "阶段摘要", "长期记忆"), pager, edgePadding = PageInset, fixed = true)
         if (working || branch.compression?.error != null) Row(
             Modifier.fillMaxWidth().padding(horizontal = PageInset), verticalAlignment = Alignment.CenterVertically
@@ -81,7 +87,8 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
         }
         TabPager(pager, Modifier.fillMaxWidth().weight(1f)) { page ->
             if (page == 2) {
-                MemoryEntries(state, browser, ::visit)
+                if (journal.title == null) MemoryEntries(state, browser, journal, ::visit)
+                else MemoryHistoryPage(state, journal, ::visit)
                 return@TabPager
             }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())

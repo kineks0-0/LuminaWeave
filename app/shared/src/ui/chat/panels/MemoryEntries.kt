@@ -21,12 +21,12 @@ import kotlinx.coroutines.launch
 private data class MemoryForm(val entry: MemoryEntry?, val schema: MemorySchema?, val directory: String)
 
 @Composable
-internal fun MemoryEntries(state: AppState, browser: MemoryBrowser, visit: (Int) -> Unit) {
+internal fun MemoryEntries(state: AppState, browser: MemoryBrowser, journal: MemoryJournal, visit: (Int) -> Unit) {
     val chat = state.current
     val host = state.plugins.native
     val log = host.log(chat)
     val position = log.position(chat)
-    val mapped = chat.role.inventoryPath.isNotEmpty()
+    val mapped = position.mapped
     val provider = host.provider(chat)
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
@@ -44,7 +44,8 @@ internal fun MemoryEntries(state: AppState, browser: MemoryBrowser, visit: (Int)
     fun save(change: Change) {
         saving = true
         scope.launch {
-            if (log.append(position.path, listOf(change), mapped = mapped, version = position.version)) form = null else error = true
+            if (log.append(position.path, listOf(change), mapped = mapped, version = position.version,
+                    expectedSequence = position.sequence)) form = null else error = true
             saving = false
         }
     }
@@ -86,7 +87,8 @@ internal fun MemoryEntries(state: AppState, browser: MemoryBrowser, visit: (Int)
         }
     }
     @Composable fun versions() {
-        if (provider != null && position.path.isNotEmpty()) MemoryVersions(state, canOrganize)
+        if (position.path.isNotEmpty() && (provider != null || position.sequence > 0))
+            MemoryVersions(state, canOrganize, provider != null) { journal.changes = true }
     }
     val page = Modifier.fillMaxSize().padding(horizontal = PageInset)
     if (empty) {
@@ -114,7 +116,7 @@ internal fun MemoryEntries(state: AppState, browser: MemoryBrowser, visit: (Int)
         }
         update()
         chat.active.extractionStatus?.let { Text(it, style = NoteTextStyle) }
-        MemoryList(browser, position, mapped, { edit(it) }, visit)
+        MemoryList(browser, position, mapped, { edit(it) }, { journal.path = it }, visit)
     }
     if (adding) CardSheet("新增记忆", { adding = false }) {
         PanelRow(AppIcons.Document, "普通记忆") { edit(null) }
@@ -126,7 +128,7 @@ internal fun MemoryEntries(state: AppState, browser: MemoryBrowser, visit: (Int)
 }
 
 @Composable
-private fun MemoryVersions(state: AppState, enabled: Boolean) {
+private fun MemoryVersions(state: AppState, enabled: Boolean, canRebuild: Boolean, changes: () -> Unit) {
     val chat = state.current
     val branch = chat.active
     var menu by remember(branch) { mutableStateOf(false) }
@@ -134,9 +136,10 @@ private fun MemoryVersions(state: AppState, enabled: Boolean) {
     Box {
         MoreButton("长期记忆更多操作") { menu = true }
         PopupMenu(menu, { menu = false }, overIcon = true) {
+            ActionItem("变更记录") { menu = false; changes() }
             if (chat.inHistory) {
                 ActionItem("回到最新位置", enabled = enabled) { chat.select(branch) }
-            } else {
+            } else if (canRebuild) {
                 ActionItem("重建长期记忆", enabled = enabled) { confirmation = true }
                 if (branch.previousMemoryVersion != null) {
                     ActionItem("恢复上一版", enabled = enabled) { confirmation = false }
@@ -177,12 +180,14 @@ internal fun MemoryPosition.label(column: MemoryColumn, value: String): String {
 
 @Composable
 private fun MemoryEditor(
-    form: MemoryForm, position: MemoryPosition, mapped: Boolean, enabled: Boolean, error: Boolean,
+    form: MemoryForm, position: MemoryPosition, mapped: Boolean, canEdit: Boolean, error: Boolean,
     close: () -> Unit, save: (Change) -> Unit, visit: (Int) -> Unit
 ) {
     val entry = form.entry
     val fact = entry?.fact
     val schema = form.schema
+    val stale = schema == null && entry != null && entry !in position.entries
+    val enabled = canEdit && !stale
     var path by remember { mutableStateOf(entry?.directory ?: form.directory) }
     var content by remember { mutableStateOf(fact?.content.orEmpty()) }
     val values = remember { mutableStateMapOf<String, String>().apply { putAll(fact?.fields.orEmpty()) } }
@@ -193,8 +198,8 @@ private fun MemoryEditor(
     }.toMap()
     // 后续只改说明时，仍要继承用户在更早位置修正的目录，反之亦然。
     val directory = path.trim().trim('/').takeIf { it != entry?.directory }
-    val overwrite = schema == null && !directory.isNullOrBlank() &&
-        position.entries.any { it.fact.table == null && it.directory == directory }
+    val target = if (schema == null && !directory.isNullOrBlank())
+        position.entries.firstOrNull { it.fact.uniquePath == directory } else null
     val text = content.trim().takeIf { schema == null && it != fact?.content }
     val change = if (directory == null && text == null && changes.isEmpty()) null
         else Change(fact?.id, text, directory, schema?.id, changes)
@@ -203,7 +208,12 @@ private fun MemoryEditor(
     val valid = if (schema == null) content.isNotBlank() else
         columns.any { !values[it.id].isNullOrBlank() } && columns.none(::invalid)
     val title = (if (fact == null) "新增" else "修改") + (schema?.label ?: "记忆")
-    var forgetting by remember { mutableStateOf(false) }
+    var preview by remember(position.sequence) { mutableStateOf(false) }
+    if (preview && target != null && change != null) MemoryPreview(
+        position, target.directory, target.fact.content, content.trim(), entry, restoring = false,
+        enabled = enabled, close = { preview = false }, confirm = { preview = false; save(change) }
+    )
+    var forgetting by remember(stale) { mutableStateOf(false) }
     if (forgetting && fact != null) PanelDialog(
         onDismissRequest = { forgetting = false },
         title = { Text("遗忘这条记忆？") },
@@ -238,13 +248,14 @@ private fun MemoryEditor(
         AppTextField(path, { path = it }, Modifier.fillMaxWidth().padding(top = Spacing.Sm.size),
             label = { Text("目录") }, placeholder = { Text("我/背包") }, singleLine = true)
         if (position.references > 1) Text("此位置由 ${position.references} 个分支共用", Modifier.padding(top = RowPadding), style = NoteTextStyle)
-        if (error) Text("保存失败，请重试", color = MaterialTheme.colorScheme.error)
+        if (stale) Text("记忆已变化，请关闭后重新编辑", color = MaterialTheme.colorScheme.error)
+        else if (error) Text("保存失败，请重试", color = MaterialTheme.colorScheme.error)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (fact != null) TextButton({ forgetting = true }, enabled = enabled) { Text("遗忘") }
             Spacer(Modifier.weight(1f))
             TextButton(close) { Text("取消") }
-            TextButton({ change?.let(save) }, enabled = enabled && valid && change != null) {
-                Text(if (overwrite) "覆盖原记忆" else "保存")
+            TextButton({ if (target != null) preview = true else change?.let(save) }, enabled = enabled && valid && change != null) {
+                Text(if (target != null) "覆盖原记忆" else "保存")
             }
         }
     }
