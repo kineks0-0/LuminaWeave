@@ -1,13 +1,27 @@
 package io.github.kineks0_0.luminaweave.app
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.plugins.tavernPrompts
 import io.github.kineks0_0.luminaweave.data.local.*
@@ -26,6 +40,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.*
 import kotlinx.coroutines.*
 import io.github.kineks0_0.luminaweave.sdk.LocalBlockDiagnostics
 import io.github.kineks0_0.luminaweave.sdk.MarkdownBlockPlugin
+import io.github.kineks0_0.luminaweave.ui.chat.components.CardQueue
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalMessageBlocks
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageBlocks
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
@@ -117,9 +132,11 @@ class MarkdownBlockTest {
         }
     }
 
-    @Test fun flingDefersOnlyNewlyVisibleCardsWithMatchingSizes() = runBlocking {
+    @Test fun cachedCardsWaitForVisibilityAndMountOnePerFrameAcrossMessages() = runBlocking {
         var mounts = 0
-        var visible by mutableStateOf(true)
+        var center = IntOffset.Zero
+        var attached by mutableStateOf(true)
+        var top by mutableIntStateOf(0)
         val flinging = mutableStateOf(true)
         val plugin = object : MarkdownBlockPlugin by Card {
             @Composable
@@ -128,42 +145,70 @@ class MarkdownBlockTest {
                 choose: (String, JsonObject?) -> Unit, fallback: @Composable () -> Unit
             ) {
                 DisposableEffect(Unit) { mounts++; onDispose {} }
-                Text("药水")
+                Spacer(Modifier.size(32.dp).background(Color.Red).onGloballyPositioned {
+                    center = it.boundsInRoot().center.round()
+                })
             }
         }
         val chat = conversation()
-        val blocks = MessageBlocks(chat, chat.active, reply, plugin, false, flinging)
+        val queue = CardQueue(flinging)
+        val messages = listOf(reply, reply.copy(id = 3, text = reply.text + "\n\n" + reply.text))
         val cache = RenderCache()
         var size = IntSize.Zero
         ImageComposeScene(320, 640) {
-            if (visible) CompositionLocalProvider(LocalMessageBlocks provides blocks) {
-                val height = rememberMessageHeight(cache, chat.id, reply, reply.text, ReplyMessageStyle)
-                MarkdownBody(reply.text, Modifier.onSizeChanged { size = it }, ReplyMessageStyle, cache, height)
+            if (attached) Column(Modifier.offset { IntOffset(0, top) }.onSizeChanged { size = it }) {
+                for (message in messages) {
+                    val blocks = remember { MessageBlocks(chat, chat.active, message, plugin, false, queue) }
+                    CompositionLocalProvider(LocalMessageBlocks provides blocks) {
+                        val height = rememberMessageHeight(cache, chat.id, message, message.text, ReplyMessageStyle)
+                        MarkdownBody(message.text, Modifier, ReplyMessageStyle, cache, height)
+                    }
+                }
             }
         }.use { scene ->
             var frame = 0L
-            fun render() {
+            fun render(): Float {
                 Snapshot.sendApplyNotifications()
-                scene.render(frame++ * 16_666_667L).close()
+                return scene.render(frame++ * 16_666_667L).use {
+                    it.toComposeImageBitmap().toPixelMap()[center.x, center.y].green
+                }
             }
-            withTimeout(5000) { while (mounts == 0) { render(); delay(5) } }
+            withTimeout(5000) { while (mounts < 3) { render(); delay(5) } }
             val measured = size
-            visible = false
+            attached = false
             render()
             size = IntSize.Zero
-            visible = true
-            render()
+            attached = true
+            repeat(4) { render() }
             assertEquals(measured, size)
-            assertEquals(1, mounts)
+            assertEquals(3, mounts)
+            top = 700
+            render()
             flinging.value = false
-            repeat(3) { render() }
-            assertEquals(2, mounts)
+            repeat(5) { render() }
+            assertEquals(3, mounts)
+            top = 0
+            withTimeout(5000) { while (mounts == 3) { render(); delay(5) } }
             flinging.value = true
-            render()
+            val fade = List(14) { render().also { assertEquals(measured, size) } }
+            assertTrue(fade.any { it > 0f && it < fade.first() }, fade.toString())
+            assertEquals(0f, fade.last())
+            assertEquals(4, mounts)
             flinging.value = false
+            repeat(6) {
+                val before = mounts
+                render()
+                assertTrue(mounts - before <= 1)
+                assertEquals(measured, size)
+            }
+            assertEquals(6, mounts)
+            flinging.value = true
+            attached = false
             render()
-            assertEquals(2, mounts)
-            assertEquals(measured, size)
+            scene.constraints = Constraints(maxWidth = 280, maxHeight = 640)
+            attached = true
+            render()
+            assertEquals(9, mounts)
         }
     }
 

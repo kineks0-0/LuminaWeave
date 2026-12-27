@@ -1,13 +1,15 @@
 package io.github.kineks0_0.luminaweave.ui.components
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.SubcomposeLayoutState
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -17,6 +19,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.TextMeasurer
@@ -39,6 +43,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.matchesFence
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalMessageBlocks
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageBlockSize
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalParagraphGap
+import io.github.kineks0_0.luminaweave.ui.theme.FeedbackMillis
 import io.github.kineks0_0.luminaweave.ui.theme.Quiet
 import io.github.kineks0_0.luminaweave.ui.theme.Radius
 import io.github.kineks0_0.luminaweave.ui.theme.TouchTarget
@@ -180,19 +185,60 @@ private fun CardBlock(height: MessageHeight, offset: Int, spacing: Int, content:
             layout(constraints.constrainWidth(size.width), constraints.constrainHeight(size.height)) { child.place(0, 0) }
         }) { content() }
     }
-    // 只推迟惯性滚动期间新进入的卡片，已经显示的控件保持挂载。
-    val flinging = LocalMessageBlocks.current?.flinging
-    val defer = remember(height.cardLayout, offset) { height.available && flinging?.value == true }
-    if (!defer) return card()
-    BoxWithConstraints {
-        val cached = height.get(constraints.maxWidth)?.cards?.get(offset)
-        var pending by remember { mutableStateOf(true) }
-        if (pending && cached != null && flinging?.value == true) {
+    // 首次实测和已经显示的控件保持挂载，只有尺寸匹配的历史卡片才用占位。
+    val queue = LocalMessageBlocks.current?.cards
+    val defer = remember(height.cardLayout, offset) { height.available }
+    if (!defer || queue == null) return card()
+    val state = remember { SubcomposeLayoutState() }
+    var pending by remember { mutableStateOf(true) }
+    var fading by remember { mutableStateOf(false) }
+    val color = Quiet
+    fun Modifier.placeholder(opacity: () -> Float = { 1f }) = drawBehind {
+        drawRoundRect(color, cornerRadius = CornerRadius(Radius.Sm.toPx()), alpha = opacity())
+    }
+    val body: @Composable () -> Unit = {
+        SideEffect { pending = false }
+        card()
+    }
+    SubcomposeLayout(state) { constraints ->
+        val cached = if (pending) height.get(constraints.maxWidth)?.cards?.get(offset) else null
+        val slot = if (cached == null) subcompose(Unit, body) else subcompose("placeholder") {
+            var visible by remember { mutableStateOf(false) }
+            LaunchedEffect(queue, constraints) {
+                queue.awaitTurn { visible }
+                val composition = state.createPausedPrecomposition(Unit, body)
+                try {
+                    // 给 120 Hz 下的列表布局和绘制留出时间，复杂卡片可跨多帧组合。
+                    while (!composition.isComplete) {
+                        val start = TimeSource.Monotonic.markNow()
+                        if (composition.resume { start.elapsedNow().inWholeMilliseconds >= 5 }) break
+                        queue.awaitTurn { visible }
+                    }
+                    composition.apply().premeasure(0, constraints)
+                    fading = true
+                } finally {
+                    if (!composition.isComplete) composition.cancel()
+                }
+            }
             val size = with(LocalDensity.current) { Modifier.size(cached.width.toDp(), cached.height.toDp()) }
-            Spacer(size.background(Quiet, RoundedCornerShape(Radius.Sm)))
-        } else {
-            if (pending) SideEffect { pending = false }
-            card()
+            Spacer(size.placeholder().onGloballyPositioned {
+                visible = !it.boundsInWindow().isEmpty
+            })
+        }
+        val child = slot.single().measure(constraints)
+        // 只淡出占位层，卡片本身不参与逐帧重组和测量。
+        val cover = if (!fading) null else subcompose("fade") {
+            val opacity = remember { Animatable(1f) }
+            val spec = motionTween<Float>(FeedbackMillis)
+            LaunchedEffect(Unit) {
+                opacity.animateTo(0f, spec)
+                fading = false
+            }
+            Spacer(Modifier.placeholder { opacity.value })
+        }.single().measure(Constraints.fixed(child.width, child.height))
+        layout(child.width, child.height) {
+            child.place(0, 0)
+            cover?.placeWithLayer(0, 0)
         }
     }
 }

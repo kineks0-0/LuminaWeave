@@ -14,9 +14,25 @@ import io.github.kineks0_0.luminaweave.sdk.LocalBlockDiagnostics
 import io.github.kineks0_0.luminaweave.sdk.MarkdownBlockPlugin
 import io.github.kineks0_0.luminaweave.ui.components.LocalMarkdownImages
 import io.github.kineks0_0.luminaweave.ui.theme.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal val LocalMessageBlocks = compositionLocalOf<MessageBlocks?> { null }
 internal val LocalMessageSegment = compositionLocalOf { 0 }
+
+// 同一列表每帧只恢复一张可见卡片，离屏预加载不占用恢复顺序。
+internal class CardQueue(private val flinging: State<Boolean>) {
+    private val frame = Mutex()
+
+    suspend fun awaitTurn(visible: () -> Boolean) {
+        fun ready() = visible() && !flinging.value
+        do {
+            snapshotFlow { ready() }.first { it }
+            frame.withLock { if (ready()) withFrameNanos {} }
+        } while (!ready())
+    }
+}
 
 internal class MessageBlocks(
     private val chat: Conversation,
@@ -24,7 +40,7 @@ internal class MessageBlocks(
     private val message: ChatMessage,
     val plugin: MarkdownBlockPlugin,
     private val streaming: Boolean,
-    val flinging: State<Boolean>
+    val cards: CardQueue
 ) {
     val branchId get() = branch.id
 
