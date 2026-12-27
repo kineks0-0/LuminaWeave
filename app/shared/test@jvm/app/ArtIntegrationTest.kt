@@ -389,7 +389,9 @@ class ArtIntegrationTest {
                 val art = state.art
                 state.addImageService("http://localhost")
                 art.setRefs(chat.role.id, ArtReferences(listOf(LibraryImage.Bytes(byteArrayOf(1)))))
-                art.setRules(listOf(ArtGroup("A", interval = 1, style = "油画"),
+                art.rememberStyle(chat.role.id, ArtUse.Illustration, "油画")
+                art.rememberStyle(chat.role.id, ArtUse.Avatar, "素描")
+                art.setRules(listOf(ArtGroup("A", interval = 1),
                     ArtGroup("B", judge = true, ratio = ImageRatio.Tall, style = "水彩")))
                 val ratios = mutableListOf<ImageRatio>()
                 val jobs = ImageTasks(state, this, client, {}, ImageClient { endpoint, _, refs ->
@@ -421,6 +423,9 @@ class ArtIntegrationTest {
                 assertEquals(2, state.art.groups.size)
                 assertEquals(ImageRatio.Tall, state.art.groups.last().ratio)
                 assertEquals("水彩", state.art.groups.last().style)
+                assertEquals("", state.art.groups.first().style)
+                assertEquals("油画", state.art.lastStyle(chat.role.id, ArtUse.Illustration))
+                assertEquals("素描", state.art.lastStyle(chat.role.id, ArtUse.Avatar))
                 assertTrue(!state.imageTasks.busy)
             }
         }

@@ -48,7 +48,7 @@ internal class BackupFilter(private val selection: BackupSelection) {
         "chat" -> record.owner in selection[BackupGroup.Chats].orEmpty()
         "role" -> record.owner in selection[BackupGroup.Characters].orEmpty() || record.owner in (missing ?: roles)
         "service" -> "art" in selection[BackupGroup.Preferences].orEmpty()
-        "groups" -> ArtPluginId in selection[BackupGroup.Plugins].orEmpty()
+        "groups", "style" -> ArtPluginId in selection[BackupGroup.Plugins].orEmpty()
         else -> false
     }
 

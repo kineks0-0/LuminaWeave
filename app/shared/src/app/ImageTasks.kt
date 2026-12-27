@@ -113,13 +113,14 @@ internal class ImageTasks(
         prepare: (suspend () -> Pair<List<String>, String>)? = null
     ) {
         require(count in 1..MaxImageBatch)
-        require(!item.missingInputs(base, refs))
+        require(!item.missingInputs(base, refs + item.styleInputs))
         val target = Target()
         val inputs = listOfNotNull(base) + refs
-        target.endpoint(inputs.size)
+        val imageCount = inputs.size + item.styleInputs.size
+        target.endpoint(imageCount)
         val (prompts, detail) = if (prepare == null) List(count) { item.prompt } to item.detail else {
             val result = prepare()
-            target.endpoint(inputs.size)
+            target.endpoint(imageCount)
             result
         }
         prompts.forEachIndexed { index, prompt ->
@@ -132,9 +133,9 @@ internal class ImageTasks(
         val task = art.update(item.copy(error = "", image = "", inputs = refs, inputCount = refs.size))
         launch(task.id) {
             val result = try {
-                val bytes = this@enqueue.generate(task.drawingPrompt, refs, task.ratio)
+                val bytes = this@enqueue.generate(task.drawingPrompt, refs + task.styleInputs, task.ratio)
                 currentCoroutineContext().ensureActive()
-                art.update(task.copy(inputs = emptyList(), inputCount = 0, hasBase = false), bytes)
+                art.update(task.copy(inputs = emptyList(), styleInputs = emptyList(), inputCount = 0, hasBase = false), bytes)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -161,7 +162,10 @@ internal class ImageTasks(
         val path = branch.messages.toList()
         val role = chat.role
         val refs = art.refs(role.id).selected(role)
-        val groups = art.groups
+        val lastStyle = art.lastStyle(role.id, ArtUse.Illustration)
+        val groups = art.groups.map { group ->
+            if (group.style.isBlank() && lastStyle.isNotBlank()) group.copy(style = lastStyle) else group
+        }
         val instructions = groups.map { it.instruction(chat.library) }
         val text = chat.messageContext(path, branch).input.promptText(message, 0).takeIf(String::isNotBlank) ?: return
         val model = chat.library.fastModel(chat.id, chat.library.models[TaskModel.Art.slot])

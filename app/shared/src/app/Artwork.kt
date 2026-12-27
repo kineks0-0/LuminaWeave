@@ -22,6 +22,15 @@ internal const val DefaultArtPrompt = "根据剧情选取最有表现力的画�
 
 internal fun String.withArtStyle(style: String) = if (style.isBlank()) this else "$this\n画风：${style.trim()}"
 
+internal enum class ArtUse { Illustration, Avatar, Background }
+
+internal data class StylePreset(val name: String, val text: String, val id: String = artId()) {
+    fun record() = ArtRecord("style:$id", "style", id, payload = buildJsonObject {
+        put("name", name)
+        put("text", text)
+    }.toString())
+}
+
 internal fun Conversation.illustrationTarget(): ChatMessage? {
     if (generatingBranch === active) return null
     return messages.lastOrNull { !it.fromUser && !it.interrupted && !it.hiddenFromPrompt && StoppedReply !in it.extensions }
@@ -74,7 +83,8 @@ internal data class Illustration(
     val id: String = "chat:$chat:art:${artId()}", val image: String = "", val error: String = "",
     val detail: String = "", val plugin: String = "",
     val inputs: List<LibraryImage> = emptyList(), val inputCount: Int = 0, val hasBase: Boolean = false,
-    val ratio: ImageRatio = ImageRatio.Auto, val style: String = ""
+    val ratio: ImageRatio = ImageRatio.Auto, val style: String = "",
+    val styleInputs: List<LibraryImage> = emptyList()
 ) {
     val drawingPrompt get() = prompt.withArtStyle(style)
     val base get() = if (hasBase) inputs.firstOrNull() else null
@@ -85,7 +95,7 @@ internal data class Illustration(
     val pending get() = image.isEmpty() && error.isEmpty()
     fun record() = ArtRecord(id, "chat", chat.toString(), image, buildJsonObject {
         put("message", message); put("revision", revision); put("prompt", prompt); put("group", group)
-        put("inputCount", inputCount); put("hasBase", hasBase)
+        put("inputCount", inputCount + styleInputs.size); put("hasBase", hasBase)
         put("error", error); put("detail", detail); put("plugin", plugin)
         put("ratio", ratio.name)
         if (style.isNotBlank()) put("style", style)
@@ -148,6 +158,46 @@ internal class Artwork(private val store: ChatStore?) {
         put(ArtRecord("groups", "groups", "", payload = JsonArray(next.map { it.json() }).toString()))
     }
 
+    fun lastStyle(role: String, use: ArtUse) = records["role:$role:style:$use"]?.payload.orEmpty()
+
+    fun rememberStyle(role: String, use: ArtUse, text: String) {
+        if (text == lastStyle(role, use)) return
+        val id = "role:$role:style:$use"
+        if (text.isBlank()) remove(id) else put(ArtRecord(id, "role", role, payload = text))
+    }
+
+    val styles by derivedStateOf {
+        records.values.filter { it.kind == "style" && it.image.isEmpty() }.map { row ->
+            val data = Json.parseToJsonElement(row.payload).jsonObject
+            StylePreset(data.string("name"), data.string("text"), row.owner)
+        }.sortedBy { it.name }
+    }
+
+    private fun samples(id: String) = records.values.filter { it.kind == "style" && it.owner == id && it.image.isNotEmpty() }
+        .sortedBy { it.id.substringAfterLast(':').toInt() }
+
+    fun stylePictures(id: String) = samples(id).map { image(it.image) }
+
+    suspend fun saveStyle(preset: StylePreset, pictures: List<LibraryImage>) {
+        val bytes = mutableMapOf<String, ByteArray>()
+        val rows = pictures.mapIndexed { index, picture ->
+            // 角色头像由角色卡持有，预设需要独立保存图片内容。
+            val image = if (picture is LibraryImage.Stored && images[picture.id] === picture) picture.id else {
+                val data = checkNotNull(picture.read()) { "无法读取画风参考图" }
+                save(LibraryImage.Bytes(data)).also { bytes[it] = data }
+            }
+            ArtRecord("style:${preset.id}:ref:$index", "style", preset.id, image)
+        } + preset.record()
+        val removed = samples(preset.id).map { it.id } - rows.map { it.id }.toSet()
+        replaceRefs(rows, bytes, removed)
+    }
+
+    fun renameStyle(preset: StylePreset, name: String) = put(preset.copy(name = name).record())
+
+    fun deleteStyle(id: String) {
+        replaceRefs(emptyList(), emptyMap(), samples(id).map { it.id } + "style:$id")
+    }
+
     fun uses(preset: String, text: String? = null) = groups.filter {
         it.preset == preset && (text == null || it.text == text)
     }.joinToString("、") { it.name }
@@ -193,6 +243,10 @@ internal class Artwork(private val store: ChatStore?) {
             ArtRecord("role:$id:ref:$i", "role", id, image)
         } + ArtRecord("role:$id:refs", "role", id, payload = "${refs.pictures.size}:${refs.fallback}")
         val removed = (refs.pictures.size until old).map { "role:$id:ref:$it" }
+        replaceRefs(rows, bytes, removed)
+    }
+
+    private fun replaceRefs(rows: List<ArtRecord>, bytes: Map<String, ByteArray>, removed: List<String>) {
         rows.forEach { records[it.id] = it }
         removed.forEach { records.remove(it) }
         store?.replaceArtRefs(rows, bytes, removed)

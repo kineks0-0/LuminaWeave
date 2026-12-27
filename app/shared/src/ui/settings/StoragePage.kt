@@ -57,13 +57,19 @@ private fun entries(state: AppState, usage: StorageUsage): Map<Group, List<Entry
             Entry(item.id, item.kind.label + " · " + item.title, bytes, source)
         })
         val uses = state.art.imageUses()
+        val styles = state.art.styles.associate { it.id to it.name }
         val chats = state.chats.associate { it.id.toString() to it.title }
         put(Group.Artwork, usage.artwork.map { (id, bytes) ->
             val names = uses[id].orEmpty().map { row ->
-                val owner = if (row.kind == "chat") chats[row.owner] else library.name(row.owner)
+                val owner = when (row.kind) {
+                    "chat" -> chats[row.owner]
+                    "style" -> styles[row.owner]
+                    else -> library.name(row.owner)
+                }
                 val type = when {
                     row.id.endsWith(":wall") -> "背景"
                     row.kind == "role" -> "参考图"
+                    row.kind == "style" -> "画风预设"
                     else -> "插图"
                 }
                 "$type · ${owner ?: row.owner}"
@@ -181,7 +187,7 @@ internal fun StoragePage(state: AppState) {
         }
         if (confirm) {
             val roles = state.library.roles.filter { page == Group.Roles && it.id in selected }
-            StorageConfirmation(state, page, roles, chosen.size, { confirm = false }) { replacement ->
+            StorageConfirmation(state, page, roles, chosen, { confirm = false }) { replacement ->
                 confirm = false
                 busy = true
                 scope.launch {
@@ -217,8 +223,9 @@ internal fun StoragePage(state: AppState) {
 
 @Composable
 private fun StorageConfirmation(
-    state: AppState, page: Group?, roles: List<Role>, count: Int, dismiss: () -> Unit, apply: (Role?) -> Unit
+    state: AppState, page: Group?, roles: List<Role>, chosen: List<Entry>, dismiss: () -> Unit, apply: (Role?) -> Unit
 ) {
+    val count = chosen.size
     val related = state.chats.filter { it.role in roles }
     val sessions = related.count { it.status != ChatStatus.Draft }
     val drafts = related.count { it.status == ChatStatus.Draft && it.branches.any { b -> b.draft.isNotEmpty() } }
@@ -243,7 +250,10 @@ private fun StorageConfirmation(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when (page) {
                     null -> Text("整理数据库需要临时磁盘空间，完成前请保持应用打开。")
-                    Group.Artwork -> Text("所选图片会从所有使用它的插图、背景和角色参考图中移除。此操作无法撤销。")
+                    Group.Artwork -> {
+                        Text("所选图片会从以下位置移除，画风文字会保留。此操作无法撤销。")
+                        for (name in chosen.map { it.title }.distinct()) Text(name, style = NoteTextStyle)
+                    }
                     Group.Images -> Text("移除所选头像和封面，保留所属资料。此操作无法撤销。")
                     Group.Cache -> Text("将清理所选资源。已删除的分词器可重新下载。")
                     Group.Chats, Group.Hidden -> Text("所选会话的分支、消息和草稿将一并删除，无法撤销。")

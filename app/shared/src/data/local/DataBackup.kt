@@ -219,7 +219,8 @@ private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
 
 // 放在原有分组之后，旧备份仍用原来的分组顺序读取。多条记录共用的图片只写入一次。
 private suspend fun ZipOutputStream.writeArt(dao: ArtDao, filter: BackupFilter) {
-    val records = dao.records().filter { filter.includesArt(it) }
+    // 旧版备份没有画风库标记，恢复时保留本地预设。新版空库也写出标记。
+    val records = (listOf(ArtRecord("style", "style", "")) + dao.records()).filter { filter.includesArt(it) }
     // 空分区表示明确备份了空配置，旧备份没有此分区。
     putNextEntry(ZipEntry("art/records"))
     val writer = bufferedWriter()
@@ -279,12 +280,31 @@ private class BackupMerge(
         if (ArtPluginId in selected[BackupGroup.Plugins].orEmpty()) dao.remove("groups")
         val references = mutableMapOf<String, Int>()
         val pictures = mutableMapOf<String, MutableSet<Int>>()
+        val styles = mutableSetOf<String>()
+        val samples = mutableSetOf<String>()
         for (line in zip.bufferedReader().lineSequence()) {
             val fields = Json.parseToJsonElement(line).jsonObject
             val row = ArtRecord(fields.text("id"), fields.text("kind"), fields.text("owner"),
                 fields.text("image"), fields.text("payload"))
             if (!filter.includesArt(row, missing)) continue
             val record = when (row.kind) {
+                "style" -> {
+                    if (row.id == "style") {
+                        db.usePrepared("DELETE FROM art_record WHERE kind='style'") { it.step() }
+                        continue
+                    }
+                    require(row.owner.isNotBlank() && ':' !in row.owner)
+                    if (row.id == "style:${row.owner}") {
+                        val preset = Json.parseToJsonElement(row.payload).jsonObject
+                        require(row.image.isEmpty() && preset.text("name").isNotBlank() && preset.getValue("text").jsonPrimitive.isString)
+                        styles.add(row.owner)
+                    } else {
+                        val index = row.id.substringAfterLast(':').toInt()
+                        require(index >= 0 && row.id == "style:${row.owner}:ref:$index" && row.image.isNotEmpty())
+                        samples.add(row.owner)
+                    }
+                    row
+                }
                 "chat" -> {
                     val owner = chats.getValue(row.owner.toInt()).toString()
                     val prefix = "chat:${row.owner}:"
@@ -314,6 +334,7 @@ private class BackupMerge(
             val image = if (row.image.isEmpty()) "" else images.getOrPut(row.image) { Uuid.random().toString() }
             dao.put(record.copy(image = image))
         }
+        require(styles.containsAll(samples))
         for (owner in references.keys + pictures.keys) {
             val count = references.getValue(owner)
             val indices = pictures[owner].orEmpty()

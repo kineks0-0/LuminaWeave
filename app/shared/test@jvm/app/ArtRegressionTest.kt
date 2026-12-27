@@ -166,6 +166,30 @@ class ArtRegressionTest {
     }
 
     @Test
+    fun switchingStyleOnRetryDropsOnlyTheOldSamples() = runBlocking {
+        val state = sampleState()
+        state.addImageModel()
+        val base = LibraryImage.Bytes(byteArrayOf(1))
+        val ref = LibraryImage.Bytes(byteArrayOf(2))
+        val sample = LibraryImage.Bytes(byteArrayOf(3))
+        val calls = mutableListOf<List<Int>>()
+        val tasks = ImageTasks(state, this, ChatCompletions, {}, ImageClient { _, _, images ->
+            calls.add(images.map { it.single().toInt() })
+            if (calls.size == 1) error("请求失败")
+            byteArrayOf(4)
+        })
+        tasks.submit(Illustration(1, 2, 0, "海边", style = "水彩", styleInputs = listOf(sample)), listOf(ref), base)
+        withTimeout(5000) { while (tasks.busy) yield() }
+        val failed = state.art.list(1, 2).single()
+        assertEquals(listOf<LibraryImage>(sample), failed.styleInputs)
+        assertEquals(3, Illustration.read(failed.record()).inputCount)
+        tasks.submit(failed.copy(style = "油画", styleInputs = emptyList()), failed.references, failed.base)
+        withTimeout(5000) { while (tasks.busy) yield() }
+        assertEquals(listOf(listOf(1, 2, 3), listOf(1, 2)), calls)
+        assertTrue(state.art.list(1, 2).single().image.isNotEmpty())
+    }
+
+    @Test
     fun pendingAvatarCannotReadAReplacement() = runBlocking {
         val state = sampleState()
         state.addImageModel()

@@ -239,6 +239,7 @@ internal fun ArtGroups(state: AppState, plugin: PluginPackage, session: Boolean)
     }
     if (index < 0) return
     var group by remember(index) { mutableStateOf(groups.getOrNull(index) ?: ArtGroup()) }
+    var style by remember(index) { mutableStateOf(StyleChoice(group.style)) }
     var byFloor by remember(index) { mutableStateOf(group.interval > 0) }
     ArtDetail(if (index < groups.size) "编辑分组" else "添加分组", { index = -1 }) {
         AppTextField(group.name, { group = group.copy(name = it) }, Modifier.fillMaxWidth(),
@@ -256,11 +257,9 @@ internal fun ArtGroups(state: AppState, plugin: PluginPackage, session: Boolean)
         CountField(group.count, "生成数量") { group = group.copy(count = it) }
         RatioSetting(group.ratio) { group = group.copy(ratio = it) }
         ArtPromptPicker(state, group) { group = it }
-        if (state.library.imageModel?.modalities?.edit == false || group.style.isNotBlank()) {
-            val role = chat?.role
-            StyleSetting(state, group.style, emptyList(), role?.let { art.refs(it.id).available(it) }.orEmpty()) {
-                group = group.copy(style = it)
-            }
+        StyleSetting(state, style, emptyList(), chat?.role?.let { art.refs(it.id).available(it) }.orEmpty(), group = true) {
+            style = it
+            group = group.copy(style = it.text)
         }
         SwitchRow("复用主组合快照", group.snapshot) { group = group.copy(snapshot = it) }
         val valid = group.name.isNotBlank() && group.count in 1..MaxImageBatch && (!byFloor || group.interval > 0) &&
