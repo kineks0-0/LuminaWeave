@@ -80,11 +80,11 @@ internal actual fun rememberBackupPicker(read: (() -> java.io.InputStream) -> Un
 }
 
 @Composable
-internal actual fun rememberBackupSaver(write: (() -> java.io.OutputStream) -> Unit): () -> Unit {
+internal actual fun rememberBackupSaver(snapshot: Boolean, write: (() -> java.io.OutputStream) -> Unit): () -> Unit {
     val resolver = LocalContext.current.contentResolver
     val callback by rememberUpdatedState(write)
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) callback { checkNotNull(resolver.openOutputStream(uri, "wt")) }
     }
-    return { saver.launch("LuminaWeave.zip") }
+    return { saver.launch(backupName(snapshot)) }
 }

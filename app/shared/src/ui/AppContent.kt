@@ -95,7 +95,7 @@ internal val Transition<Tab>.chatSettled: Boolean
 
 @Composable
 internal fun AppContent(
-    state: AppState, dark: Boolean, recoveryActions: (@Composable () -> Unit)? = null,
+    state: AppState, dark: Boolean, recovery: (@Composable (StartupState.Failed) -> Unit)? = null,
     onStatusBarIconsChanged: (Boolean?) -> Unit = {}, onWelcomeClosed: () -> Unit
 ) {
     LuminaTheme(dark, state.styles) {
@@ -108,12 +108,7 @@ internal fun AppContent(
             return@LuminaTheme
         }
         if (startup is StartupState.Failed) {
-            Box(Modifier.fillMaxSize().background(PageSurface), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(startup.message, color = Ink)
-                    if (state.storageFailed) recoveryActions?.invoke()
-                }
-            }
+            if (recovery != null) recovery(startup) else Text(startup.message, color = Ink)
             return@LuminaTheme
         }
         val ready = startup == StartupState.Ready

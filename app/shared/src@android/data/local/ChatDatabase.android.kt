@@ -7,5 +7,5 @@ import androidx.compose.ui.platform.LocalContext
 @Composable
 internal actual fun chatStoreFactory(): (String) -> ChatStore {
     val context = LocalContext.current.applicationContext
-    return { path -> ChatStore(Room.databaseBuilder<ChatDatabase>(context, path)) }
+    return { path -> ChatStore(path, Room.databaseBuilder<ChatDatabase>(context, path)) }
 }

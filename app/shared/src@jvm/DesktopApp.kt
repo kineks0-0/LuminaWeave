@@ -4,9 +4,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
+import io.github.kineks0_0.luminaweave.data.local.withDatabaseAccess
 import io.github.kineks0_0.luminaweave.ui.theme.PanelSurface
 import java.io.File
-import java.io.IOException
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,7 +50,7 @@ private fun ClearDataButton(databasePath: String, onCleared: () -> Unit) {
                     try {
                         withContext(Dispatchers.IO) { clearDatabase(databasePath) }
                         onCleared()
-                    } catch (e: IOException) {
+                    } catch (e: Exception) {
                         e.printStackTrace()
                         failed = true
                         clearing = false
@@ -61,7 +61,7 @@ private fun ClearDataButton(databasePath: String, onCleared: () -> Unit) {
     )
 }
 
-internal fun clearDatabase(path: String) {
+internal fun clearDatabase(path: String) = File(path).withDatabaseAccess {
     for (suffix in listOf("-wal", "-shm", "-journal", "")) {
         Files.deleteIfExists(File(path + suffix).toPath())
     }

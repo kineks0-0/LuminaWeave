@@ -19,7 +19,7 @@ import kotlinx.serialization.json.*
 
 internal class ChatStore private constructor(internal val writer: StorageWriter) :
     ConversationStore by RoomConversationStore(writer) {
-    constructor(builder: RoomDatabase.Builder<ChatDatabase>) : this(StorageWriter(builder))
+    constructor(path: String, builder: RoomDatabase.Builder<ChatDatabase>) : this(StorageWriter(path, builder))
 
     val startup get() = writer.startup
     val display get() = writer.display

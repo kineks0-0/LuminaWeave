@@ -52,5 +52,7 @@ internal fun InputStream.readLimited(limit: Int): ByteArray {
 @Composable
 internal expect fun rememberBackupPicker(read: (() -> InputStream) -> Unit): () -> Unit
 
+internal fun backupName(snapshot: Boolean) = if (snapshot) "LuminaWeave-snapshot.zip" else "LuminaWeave.zip"
+
 @Composable
-internal expect fun rememberBackupSaver(write: (() -> java.io.OutputStream) -> Unit): () -> Unit
+internal expect fun rememberBackupSaver(snapshot: Boolean = false, write: (() -> java.io.OutputStream) -> Unit): () -> Unit

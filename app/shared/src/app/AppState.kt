@@ -382,7 +382,6 @@ internal class AppState(
                 return
             }
             restoreStartup(store)
-            if (startup is StartupState.Failed) return
             store.startup.mark("scripts-ready")
             tavern.start(viewModelScope)
             startup = StartupState.Ready
@@ -390,8 +389,11 @@ internal class AppState(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            e.printStackTrace()
-            startup = StartupState.Failed("应用初始化失败，请重启应用。")
+            // 安全模式只能读取已经关闭的数据库，避免快照和恢复与后台写入交错。
+            store?.close()?.join()
+            val storage = store?.writer?.startupError
+            if (storage == null) e.printStackTrace()
+            startup = StartupState.Failed(if (storage != null) "无法读取本地数据" else "应用初始化失败", storage ?: e)
         }
     }
 
@@ -413,11 +415,7 @@ internal class AppState(
             startup = StartupState.DisplayReady
             store.startup.mark("display-applied")
         }
-        val saved = store.loaded.await()
-        if (saved == null) {
-            startup = StartupState.Failed("无法读取本地数据，请重启应用。")
-            return@coroutineScope
-        }
+        val saved = store.loaded.await() ?: throw checkNotNull(store.writer.startupError)
         frontend.join()
         applySaved(saved, store)
         val chat = currentOrNull ?: return@coroutineScope

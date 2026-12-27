@@ -3,6 +3,8 @@ package io.github.kineks0_0.luminaweave.platform
 import androidx.compose.runtime.*
 import java.awt.FileDialog
 import java.awt.Frame
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption.CREATE_NEW
 import kotlinx.coroutines.*
 
 @Composable
@@ -60,10 +62,13 @@ internal actual fun rememberBackupPicker(read: (() -> java.io.InputStream) -> Un
 }
 
 @Composable
-internal actual fun rememberBackupSaver(write: (() -> java.io.OutputStream) -> Unit): () -> Unit = {
+internal actual fun rememberBackupSaver(snapshot: Boolean, write: (() -> java.io.OutputStream) -> Unit): () -> Unit = {
     val dialog = FileDialog(null as Frame?, "导出数据", FileDialog.SAVE)
-    dialog.file = "LuminaWeave.zip"
+    dialog.file = backupName(snapshot)
     dialog.isVisible = true
-    dialog.files.firstOrNull()?.let { write(it::outputStream) }
+    dialog.files.firstOrNull()?.let { file ->
+        // 选择已有数据库或备份时不能先截断原文件。
+        write { if (snapshot) Files.newOutputStream(file.toPath(), CREATE_NEW) else file.outputStream() }
+    }
     dialog.dispose()
 }

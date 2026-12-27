@@ -7,4 +7,4 @@ import androidx.room.Room
 internal actual fun chatStoreFactory(): (String) -> ChatStore = ::ChatStore
 
 internal fun ChatStore(path: String): ChatStore =
-    ChatStore(Room.databaseBuilder<ChatDatabase>(name = path))
+    ChatStore(path, Room.databaseBuilder<ChatDatabase>(name = path))

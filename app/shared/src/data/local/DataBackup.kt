@@ -50,7 +50,7 @@ private val libraryOnly = setOf("pinned_role", "editor_draft", "global_book", "r
 
 private fun BackupGroup.localOnly(table: String) = table in libraryOnly || this != BackupGroup.Chats && table in bindings
 
-internal class DataBackup(private val open: () -> InputStream) {
+internal class DataBackup(val open: () -> InputStream) {
     val options = ZipInputStream(open()).use { it.header() }
     val groups get() = options.keys
     var missingLinks: Set<Kind> = emptySet()

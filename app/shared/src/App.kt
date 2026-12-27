@@ -6,6 +6,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalDensity
@@ -16,6 +21,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.AppIcons
 import io.github.kineks0_0.luminaweave.ui.theme.StyleColors
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,6 +36,7 @@ import coil3.compose.LocalPlatformContext
 import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
 import io.github.kineks0_0.luminaweave.data.local.chatStoreFactory
 import io.github.kineks0_0.luminaweave.ui.AppContent
+import io.github.kineks0_0.luminaweave.ui.StartupRecoveryScreen
 import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import io.github.kineks0_0.luminaweave.ui.components.LocalMarkdownImages
@@ -56,7 +63,9 @@ fun LuminaApp(
 ) {
     val createStore = chatStoreFactory()
     val system = LocalDensity.current
-    val state = viewModel {
+    var generation by rememberSaveable { mutableIntStateOf(0) }
+    val owner = key(generation) { rememberViewModelStoreOwner() }
+    val state = viewModel(viewModelStoreOwner = owner) {
         val store = databasePath?.let(createStore)
         databasePath?.let { Tokenizers.configure(java.io.File(it).resolveSibling("tokenizers")) }
         AppState(showWelcome, store, requestDirectory = cacheDirectory?.resolve("model-requests")).also { app ->
@@ -100,6 +109,9 @@ fun LuminaApp(
         LocalMarkdownImages provides state.markdownImages, LocalRenderCache provides remember(state) { RenderCache(state.renderStore) },
         LocalLibraryImages providesComputed { images.value }, LocalStreamingAnimation provides state.streamingAnimation,
         LocalSmoothStreaming provides state.smoothStreaming, LocalStreamingFollow provides state.streamingFollow) {
-        AppContent(state, dark, recoveryActions, onStatusBarIconsChanged, onWelcomeClosed)
+        AppContent(state, dark, { failure ->
+            StartupRecoveryScreen(failure, databasePath, createStore, state.viewModelScope, { generation++ },
+                recoveryActions.takeIf { state.storageFailed })
+        }, onStatusBarIconsChanged, onWelcomeClosed)
     }
 }
