@@ -95,8 +95,10 @@ class NativeOutputTest {
         assertNotNull(Galgame.receive(options.field, blocks.getValue(options.id)))
         assertNotNull(LongTermMemory.receive(facts.field, blocks.getValue(facts.id)))
         val examples = LongTermMemory.changes(blocks.getValue(facts.id), emptySet())
-        val example = examples.single { it.table == null }
-        assertEquals("我与小林/约定", example.path)
+        val place = examples.single { it.table == "place" }
+        assertEquals("车站", place.fields["name"])
+        assertEquals(place.fields["name"], examples.single { it.path == "我/当前位置" }.content)
+        val example = examples.single { it.path == "我与小林/约定" }
         assertEquals("我和小林约好周五去看展", example.content)
         assertEquals(mapOf("name" to "展票", "owner" to "我"), examples.single { it.table == "item" }.fields)
         assertContains(prompt, "所有操作只能用 add")
@@ -125,16 +127,25 @@ class NativeOutputTest {
         assertNotEquals(summary.substringBefore("</lw-reply>"), sample(prompt).substringBefore("</lw-reply>"))
     }
 
-    @Test fun updateExamplesUseVisibleIdsInEveryWritingMode() {
+    @Test fun updateExamplesUsePlaceholdersInEveryWritingMode() {
         val memory = LongTermMemory
         val plain = Fact("M18", "周六去看展", 1, 0)
         val item = Fact("M34", "展票", 2, 0, table = "item")
-        val request = FieldRequest(memory, memory.fields().single(), OutputMode.Main, facts = listOf(plain, item))
+        val event = Fact("M51", "收到展票", 3, 0, table = "event")
+        val request = FieldRequest(memory, memory.fields().single(), OutputMode.Main, facts = listOf(event, plain, item))
         val hint = memory.writeHint(request.facts)
-        assertContains(hint, """"id":"M18","content":""")
-        assertContains(hint, """"id":"M34","fields":""")
-        assertContains(ReplyOutput(listOf(request)).format, hint)
-        assertContains(ReplyOutput(listOf(request.copy(timing = Timing.Summary))).format, hint)
+        assertContains(hint, """"op":"update","id":"M…","content":""")
+        assertContains(hint, """"op":"update","id":"M…","fields":""")
+        assertFalse("fields" in memory.writeHint(listOf(plain)))
+        assertFalse("content" in memory.writeHint(listOf(item)))
+        assertEquals(hint, memory.writeHint(request.facts.reversed()))
+        val main = ReplyOutput(listOf(request), recalled = request.facts)
+        val summary = ReplyOutput(listOf(request.copy(timing = Timing.Summary)))
+        for (fact in request.facts) assertContains(main.recall, "[${fact.id}]")
+        for (format in listOf(main.format, summary.format, listOf(request).instructions(false))) {
+            assertContains(format, hint)
+            assertFalse(Regex("""\bM\d+\b""").containsMatchIn(format))
+        }
         val judge = request.copy(decision = true)
         assertFalse(hint in ReplyOutput(listOf(judge)).format)
         assertContains(listOf(judge).instructions(false), hint)
@@ -458,7 +469,7 @@ class NativeOutputTest {
         assertEquals(listOf(key), partial.request.facts)
         assertEquals(one, size(partial))
         assertContains(listOf(partial).parts().first().text, "[M7]")
-        assertContains(listOf(partial).parts().last().text, """"id":"M7"""")
+        assertFalse("M7" in listOf(partial).parts().last().text)
         assertTrue(listOf(partial).parts().none { "M2" in it.text })
         val bare = size(request.copy(facts = emptyList()).task(path, 0..0))
         assertTrue(assertNotNull(batch(bare)).request.facts.isEmpty())

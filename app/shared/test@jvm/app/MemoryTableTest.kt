@@ -114,8 +114,10 @@ class MemoryTableTest {
         }
         val plain = rules()
         assertContains(plain, "item(name,owner,status,quantity,description)")
+        assertContains(plain, "实际转手同步更新 owner 和 status")
         assertContains(plain, "复述不重复扣减")
-        assertContains(plain, "我/当前位置")
+        assertContains(plain, "我/当前位置，content 与实际所在场所 name 完全一致")
+        assertContains(plain, "换地点另记")
         chat.role = chat.role.withInventoryPath(listOf("主角", "行囊"))
         val items = rules()
         assertContains(items, "item(name,description)")

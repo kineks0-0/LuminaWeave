@@ -97,9 +97,9 @@ internal fun List<FieldRequest>.instructions(body: Boolean) = buildString {
     appendLine("完整输出示例（保留标签和 ID，按本轮内容填写，勿复制示例情节或本行标题）")
     if (body) {
         val example = when {
-            summary -> "小林把展票给了我，我们约好周五去看展。"
+            summary -> "小林在车站把展票给了我，我们约好周五去看展。"
             this@instructions.any { it.decision } -> "她在门口停下脚步，轻声问：“要进去看看吗？”"
-            this@instructions.any { it.plugin is MemoryPlugin } -> "小林把展票递给我。“说好了，周五一起去看展。”"
+            this@instructions.any { it.plugin is MemoryPlugin } -> "小林在车站把展票递给我。“说好了，周五一起去看展。”"
             else -> "她在门口停下脚步。“说好了，周六一起看烟花。”"
         }
         appendLine("<lw-reply>$example</lw-reply>")
