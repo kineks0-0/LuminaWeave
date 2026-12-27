@@ -16,6 +16,7 @@ import kotlinx.coroutines.asExecutor
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
 import io.github.kineks0_0.luminaweave.app.plugins.TavernRequests
+import io.github.kineks0_0.luminaweave.app.plugins.prepareTavernMessages
 import io.github.kineks0_0.luminaweave.app.plugins.lodashLibrary
 import io.github.kineks0_0.luminaweave.app.plugins.yamlLibrary
 import io.github.kineks0_0.luminaweave.app.plugins.patchLibrary
@@ -627,8 +628,8 @@ private fun LiveWebPanel(
                 web.evaluateJavascript("""(async () => {
                     const request = ${data.toString().asScriptData()};
                     try {
-                        await window.__lwUpdate.emit('chat_completion_settings_ready', request);
-                        location.href = "lumina://prepared?id=$id&messages=" + encodeURIComponent(JSON.stringify(request.messages));
+                        const messages = await ($prepareTavernMessages)(request, window.__lwUpdate.emit);
+                        location.href = "lumina://prepared?id=$id&messages=" + encodeURIComponent(messages);
                     } catch (_) { location.href = "lumina://prepared?id=$id"; }
                 })()""", null)
                 try { result.await() }

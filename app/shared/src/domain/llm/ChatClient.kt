@@ -46,4 +46,6 @@ internal interface ChatClient {
     ): Int?
 }
 
-internal class ChatFailure(val hint: String, val transient: Boolean = false, val overLimit: Boolean = false) : Exception(hint)
+internal class ChatFailure(
+    val hint: String, val transient: Boolean = false, val overLimit: Boolean = false, val retryAfterSeconds: Long? = null
+) : Exception(hint)

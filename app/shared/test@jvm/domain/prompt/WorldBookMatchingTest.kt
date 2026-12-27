@@ -4,6 +4,8 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.worldbook.KeyCondition
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
+import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
+import io.github.kineks0_0.luminaweave.domain.worldbook.EntryRules
 import kotlin.test.*
 
 class WorldBookMatchingTest {
@@ -12,6 +14,33 @@ class WorldBookMatchingTest {
         val path = history.mapIndexed { i, text -> ChatMessage(i + 1, i, i % 2 == 0, text) }
         val input = PromptInput(turn, path, books = listOf(WorldBook("port", "港口", entries)), scanDepth = depth)
         return ChatComponents.worldBooks.evaluate(input, debug = true)
+    }
+
+    @Test
+    fun scanOnlyReadsTheRequiredWindowAndKeepsFilteredAiContext() {
+        val visited = mutableSetOf<Int>()
+        val history = object : AbstractList<ChatMessage>() {
+            override val size = 500
+            override fun get(index: Int): ChatMessage {
+                visited += index
+                return ChatMessage(index + 1, index, false, "码头秘密")
+            }
+        }
+        val entry = WorldEntry("仓库", "东岸", listOf("码头"), scanDepth = 2, rules = EntryRules(aiCondition = "在港口"))
+        val book = WorldBook("port", "港口", listOf(entry, entry.copy(constant = true, scanDepth = 500),
+            entry.copy(enabled = false, scanDepth = 400)))
+        val questions = BookQuestions()
+        val input = PromptInput("走吧", history, books = listOf(book), scripts = listOf(
+            RegexScript(find = "码头秘密", replace = "港口", promptOnly = true, minDepth = 1, maxDepth = 1)
+        ), scan = ScanOptions(questions = questions))
+        ChatComponents.worldBooks.evaluate(input)
+        assertEquals(setOf(499), visited)
+        assertEquals(listOf("本轮输入：走吧", "消息 500：港口"), questions.batches.keys.single())
+        val filtered = BookQuestions()
+        ChatComponents.worldBooks.evaluate(input.copy(scan = ScanOptions(afterRegex = true, questions = filtered)))
+        assertTrue(filtered.batches.isEmpty())
+        assertEquals(setOf(499), visited)
+        assertEquals("港口", input.promptHistory.last())
     }
 
     @Test

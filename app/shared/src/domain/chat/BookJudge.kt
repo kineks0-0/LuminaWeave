@@ -21,11 +21,12 @@ internal suspend fun ChatClient.decideBooks(
     val hits = input.scan.aiHits.toMutableSet()
     hits.addAll(answers.filterValues { it }.keys)
     val scan = input.scan.copy(aiHits = hits, questions = questions)
+    val judgeInput = input.copy(scan = scan)
     withTimeoutOrNull(6000) {
         // 从已确认的结果重放本轮扫描，直到没有新的候选条目。
         for (step in 0..scan.recursion) {
             questions.batches.clear()
-            books.evaluate(input.copy(scan = scan))
+            books.evaluate(judgeInput)
             if (questions.batches.isEmpty()) break
             for ((messages, entries) in questions.batches) {
                 val state = buildJsonObject { put("对话", messages.joinToString("\n")) }

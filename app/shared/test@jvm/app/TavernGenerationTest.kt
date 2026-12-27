@@ -9,6 +9,10 @@ import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
+import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
+import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
+import io.github.kineks0_0.luminaweave.domain.regex.Target
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
@@ -103,6 +107,23 @@ class TavernGenerationTest {
                 const last = request.messages.at(-1)
                 if (last.content === '航线') last.content += '图'
                 if (last.content === '超长') last.content = '港'.repeat(20000)
+                if (last.content === '移除') {
+                    request.messages.pop()
+                    request.messages.push({role:'user', content:'注入'})
+                }
+                if (last.content === '清空') last.content = ' '
+                if (last.content === '复制') {
+                    request.messages.unshift({...last, content:'注入'})
+                    last.content = ''
+                }
+                if (last.content === '包装') request.messages[request.messages.length - 1] = {role:'user',content:'[包装]'}
+                if (last.content === '重排') {
+                    if (Object.keys(last).join() !== 'role,content') throw Error('消息字段变化')
+                    request.messages.pop()
+                    request.messages.unshift({...last, content:'改写'})
+                    request.messages.push({role:'user', content:'注入'})
+                }
+                if (last.content === '重建') request.messages = JSON.parse(JSON.stringify(request.messages))
             })
             eventOn(iframe_events.STREAM_TOKEN_RECEIVED_FULLY, (text, id) => log.push(id + text))
             eventOnButton('出航', async () => {
@@ -132,6 +153,46 @@ class TavernGenerationTest {
                 withTimeout(6000) { state.check(client) }
             }
         }
+    }
+
+    @Test
+    fun removedTurnKeepsDraftAndNeverRestoresFilteredText() = scenario { model ->
+        coroutineScope {
+            val before = current.messages.toList()
+            suspend fun blocked(text: String, reason: String) {
+                current.draft = text
+                current.send(this@coroutineScope)
+                while (current.busy) yield()
+                assertContains(current.notice.orEmpty(), reason)
+                assertEquals(text, current.draft)
+                assertEquals(before, current.messages)
+                assertFalse(model.started.isCompleted)
+            }
+            blocked("移除", "角色卡脚本")
+            blocked("清空", "角色卡脚本")
+            blocked("复制", "角色卡脚本")
+            library.globalScripts = listOf(RegexScript(find = "隐藏", targets = listOf(Target.User.code), promptOnly = true))
+            blocked("隐藏", "过滤")
+            current.draft = "隐藏航线"
+            current.send(this)
+            val parts = model.started.await()
+            model.release.complete(Unit)
+            assertEquals("航线", parts.single { it.purpose == PromptPurpose.Turn }.text)
+            assertTrue(parts.none { "隐藏" in it.text })
+        }
+    }
+
+    @Test
+    fun scriptReorderingKeepsTurnAndHistorySourcesWithoutDuplicatingTags() = scenario {
+        val history = PromptPart("assistant", "码头", "消息 1", purpose = PromptPurpose.History)
+        val turn = PromptPart("user", "重排", "本轮输入", purpose = PromptPurpose.Turn)
+        val parts = tavern.prepareRequest(current, current.active, listOf(history, turn))
+        assertEquals(listOf(turn.copy(text = "改写"), history, PromptPart("user", "注入", "角色卡脚本")), parts)
+        assertEquals(listOf("改写", "<对话历史>", "码头", "</对话历史>", "注入"), parts.modelMessages().map { it.text })
+        val rebuilt = listOf(history, turn.copy(text = "重建"))
+        assertEquals(rebuilt, tavern.prepareRequest(current, current.active, rebuilt))
+        val wrapped = tavern.prepareRequest(current, current.active, listOf(history, turn.copy(text = "包装")))
+        assertEquals(listOf(history, turn.copy(text = "[包装]")), wrapped)
     }
 
     @Test

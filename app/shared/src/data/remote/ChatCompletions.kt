@@ -39,6 +39,7 @@ import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
 import io.github.kineks0_0.luminaweave.domain.llm.DecisionProvider
 import io.github.kineks0_0.luminaweave.domain.llm.DecisionTask
 import io.ktor.client.request.*
+import io.ktor.client.plugins.sse.SSEClientException
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import io.ktor.client.HttpClient
@@ -52,8 +53,12 @@ import okhttp3.EventListener
 import kotlin.io.encoding.Base64
 import kotlin.reflect.KClass
 
+private const val outputLimit = "输出已达上限，请调高模型的最大输出后重试"
+private const val filteredOutput = "模型服务拦截了本次输出"
+
 private class StreamingClient(
-    private val client: KoogHttpClient, private val responses: Boolean, private val diagnostics: ReplyDiagnostics?
+    private val client: KoogHttpClient, private val responses: Boolean, private val diagnostics: ReplyDiagnostics?,
+    private val key: String
 ) : KoogHttpClient by client {
     override fun <T : Any, R : Any, O : Any> sse(
         path: String, requestBody: T, requestBodyType: KClass<T>, dataFilter: (String?) -> Boolean,
@@ -62,8 +67,30 @@ private class StreamingClient(
     ): Flow<O> = client.sse(path, requestBody, requestBodyType, dataFilter,
         { data ->
             diagnostics?.record(data)
+            if ("\"error\"" in data || "\"response.incomplete\"" in data) checkEvent(data)
             decodeStreamingResponse(if (responses) withoutEcho(data) else normalizeReasoning(data))
         }, processStreamingChunk, parameters, headers)
+
+    // HTTP 200 的流也可能以错误事件结束，先读取错误再交给协议解码器。
+    private fun checkEvent(data: String) {
+        val event = Json.parseToJsonElement(data).jsonObject
+        val response = event["response"] as? JsonObject
+        if (event.text("type") == "response.incomplete") {
+            when ((response?.get("incomplete_details") as? JsonObject)?.text("reason")) {
+                "max_output_tokens" -> throw ChatFailure(outputLimit)
+                "content_filter" -> throw ChatFailure(filteredOutput)
+            }
+        }
+        val error = when (event.text("type")) {
+            "error" -> event["error"] ?: event
+            "response.failed" -> response?.get("error") ?: event
+            else -> event["error"]?.takeUnless { it is JsonNull } ?: return
+        }
+        val message = (error as? JsonObject)?.text("message") ?: (error as? JsonPrimitive)?.contentOrNull
+        if (message.isNullOrBlank()) throw ChatFailure("模型服务返回错误")
+        val detail = if (key.isEmpty()) message else message.replace(key, "[已隐藏]")
+        throw ChatFailure("模型服务返回错误：${detail.take(300)}")
+    }
 
     // 中转服务可能同时返回多种思考字段，优先保留 Koog 原生读取的 reasoning_content。
     private fun normalizeReasoning(data: String): String {
@@ -99,12 +126,26 @@ private class StreamingClient(
 private fun Exception.toChatFailure(preset: ServicePreset?): ChatFailure {
     if (this is ChatFailure) return this
     val causes = generateSequence<Throwable>(this) { it.cause }.toList()
+    causes.filterIsInstance<ChatFailure>().firstOrNull()?.let { return it }
     // Responses 的输出截断和流提前关闭都会缺少完成事件。
     if (causes.any { it is IncompleteStreamException }) {
         return ChatFailure("回复不完整，请检查模型的最大输出或网络连接后重试")
     }
     val http = causes.filterIsInstance<KoogHttpClientException>().firstOrNull()
     val body = http?.errorBody.orEmpty().lowercase()
+    // 只重试 OpenRouter 转发前的余额核实超时，其他 429 仍交给用户处理。
+    if (preset == ServicePreset.OpenRouter && http?.statusCode == 429) {
+        val source = runCatching {
+            Json.parseToJsonElement(body).jsonObject["error"]?.jsonObject
+                ?.get("metadata")?.jsonObject?.get("limit_source")?.jsonPrimitive?.content
+        }.getOrNull()
+        if (source == "openrouter_admission_control") {
+            val retry = causes.filterIsInstance<SSEClientException>().firstOrNull()
+                ?.response?.headers?.get(HttpHeaders.RetryAfter)?.toLongOrNull()
+            return ChatFailure("OpenRouter 余额核实超时，请稍后重试", transient = true,
+                retryAfterSeconds = (retry ?: 5L).coerceIn(1, 60))
+        }
+    }
     val limitErrors = listOf(
         "context_length_exceeded", "maximum context length", "context window", "prompt is too long", "input_too_long"
     )
@@ -462,10 +503,8 @@ internal class OpenAIChatClient(
                     }
                     transport(onSent, diagnostics).use { http ->
                         val transport = http.koogClient(service)
-                        val client = OpenAILLMClient(settings, StreamingClient(transport, responses, diagnostics))
-                        val inputTokens = client.use { it.executeStreaming(request, llm).collectReply(responses, ::deliver, onReasoning) }
-                        if (!receivedText) throw ChatFailure("模型未返回正文")
-                        inputTokens
+                        val client = OpenAILLMClient(settings, StreamingClient(transport, responses, diagnostics, service.key))
+                        client.use { it.executeStreaming(request, llm).collectReply(responses, ::deliver, onReasoning) }
                     }
                 }
             } catch (e: Exception) {
@@ -476,7 +515,7 @@ internal class OpenAIChatClient(
                 }
                 onReasoning?.invoke("")
                 retryCount++
-                delay(500L * retryCount)
+                delay(failure.retryAfterSeconds?.times(1000L) ?: (500L * retryCount))
             }
         }
     }
@@ -485,28 +524,42 @@ internal class OpenAIChatClient(
         responses: Boolean, onText: (String) -> Unit, onReasoning: ((String) -> Unit)?
     ): Int? {
         var finished = false
+        var hasText = false
+        var hasReasoning = false
+        val leading = StringBuilder()
         var inputTokens: Int? = null
         val thoughts = mutableMapOf<Int?, StringBuilder>()
         collect { frame ->
             currentCoroutineContext().ensureActive()
             when (frame) {
-                is StreamFrame.TextDelta -> if (frame.text.isNotEmpty()) onText(frame.text)
-                is StreamFrame.ReasoningDelta -> if (onReasoning != null) {
+                is StreamFrame.TextDelta -> if (frame.text.isNotEmpty()) {
+                    if (!hasText && frame.text.isBlank()) leading.append(frame.text)
+                    else {
+                        if (!hasText && leading.isNotEmpty()) onText(leading.toString())
+                        hasText = true
+                        onText(frame.text)
+                    }
+                }
+                is StreamFrame.ReasoningDelta -> {
                     val delta = frame.text ?: frame.summary
-                    if (!delta.isNullOrEmpty()) {
+                    if (!delta.isNullOrBlank()) hasReasoning = true
+                    if (onReasoning != null && !delta.isNullOrEmpty()) {
                         thoughts.getOrPut(frame.index) { StringBuilder() }.append(delta)
                         onReasoning(delta)
                     }
                 }
-                is StreamFrame.ReasoningComplete -> if (onReasoning != null) {
+                is StreamFrame.ReasoningComplete -> {
                     val full = frame.content.ifEmpty { frame.summary.orEmpty() }.joinToString("\n")
+                    if (full.isNotBlank()) hasReasoning = true
                     val sent = thoughts[frame.index] ?: ""
-                    if (full.length > sent.length && full.startsWith(sent)) onReasoning(full.substring(sent.length))
+                    if (full.length > sent.length && full.startsWith(sent)) onReasoning?.invoke(full.substring(sent.length))
                 }
                 is StreamFrame.End -> {
                     // 保留已经显示的聊天正文，但不能让半份摘要覆盖原文。
-                    if (frame.finishReason == "length") {
-                        throw ChatFailure("输出已达上限，请调高模型的最大输出后重试")
+                    when (frame.finishReason?.lowercase()) {
+                        "length", "max_tokens" -> throw ChatFailure(if (hasReasoning && !hasText)
+                            "仅收到思考内容，$outputLimit" else outputLimit)
+                        "content_filter", "safety" -> throw ChatFailure(filteredOutput)
                     }
                     // Koog 只在 response.completed 时产生 End，该事件没有 finish_reason。
                     finished = responses || !frame.finishReason.isNullOrBlank()
@@ -517,6 +570,7 @@ internal class OpenAIChatClient(
         }
         // 连接关闭也会结束收集，只有服务返回结束原因时才视作完整回复。
         if (!finished) throw ChatFailure("连接已中断", transient = true)
+        if (!hasText) throw ChatFailure(if (hasReasoning) "模型仅返回思考内容，未输出正文" else "模型未返回正文")
         return inputTokens
     }
 }

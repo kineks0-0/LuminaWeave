@@ -860,6 +860,11 @@ internal class Conversation(
                 fun canUsePreview() = branch == active && path == messages && input == draft.trim()
                 val usePreview = canUsePreview()
                 val initial = if (usePreview) draftPlan else promptPlan(path, input, branch, sender, turnData = data)
+                val checkTurn = !continuing && initial.input.turn.isNotBlank()
+                if (checkTurn && initial.input.promptTurn.isBlank()) {
+                    notice = "未发送，本轮输入经过滤后为空"
+                    return@launch
+                }
                 val useAgent = chatAgent
                 fun changed() = chatAgent != useAgent || experience(this@Conversation) !== selected || chatFeatures != features || preset.id != presetId ||
                     scripts != initial.input.scripts || separateMvu != initial.input.scan.plotOnly ||
@@ -982,6 +987,10 @@ internal class Conversation(
                 } catch (e: Exception) {
                     if (e is CancellationException && e !is TimeoutCancellationException) throw e
                     notice = "角色卡脚本未能完成请求处理"
+                    return@launch
+                }
+                if (checkTurn && finalParts.none { it.purpose == PromptPurpose.Turn && it.text.isNotBlank() }) {
+                    notice = "未发送，角色卡脚本移除了本轮输入"
                     return@launch
                 }
                 val tokens = if (finalParts === messagesToSend) budget.tokens else withContext(Dispatchers.Default) {

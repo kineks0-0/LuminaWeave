@@ -48,6 +48,13 @@ internal fun List<PromptPart>.modelMessages(): List<PromptPart> {
 private val historyStart = PromptPart("system", "<对话历史>", "聊天历史")
 private val historyEnd = PromptPart("system", "</对话历史>", "聊天历史")
 
+/** 脚本收到的是带历史标签的完整请求。只有标签能原样还原时，才交回宿主自动分段。 */
+internal fun List<PromptPart>.fromModelMessages(): List<PromptPart> {
+    val parts = filterNot { it === historyStart || it === historyEnd }
+    if (parts.modelMessages() == this) return parts
+    return map { if (it.purpose == PromptPurpose.History) it.copy(purpose = PromptPurpose.Fixed) else it }
+}
+
 internal data class PromptPrefix(
     val messages: List<PromptPart>, val previousSource: String?, val currentSource: String?, val position: Int
 )

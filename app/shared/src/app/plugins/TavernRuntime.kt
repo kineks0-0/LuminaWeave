@@ -14,6 +14,8 @@ import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
 import io.github.kineks0_0.luminaweave.domain.plugin.GlobalResults
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
+import io.github.kineks0_0.luminaweave.domain.prompt.fromModelMessages
 import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.flow.collectLatest
@@ -132,8 +134,13 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
     suspend fun prepareRequest(chat: Conversation, branch: Branch, parts: List<PromptPart>): List<PromptPart> {
         val current = session?.takeIf { it.chat === chat && it.branch === branch && it.active() } ?: return parts
         if (current.scripts.isEmpty()) return parts
+        val sent = parts.modelMessages()
         val original = buildJsonArray {
-            for (part in parts.modelMessages()) addJsonObject { put("role", part.role); put("content", part.text) }
+            for ((index, part) in sent.withIndex()) addJsonObject {
+                put("role", part.role)
+                put("content", part.text)
+                put("_lwOrigin", index)
+            }
         }
         fun request(messages: JsonArray) = buildJsonObject {
             put("messages", messages)
@@ -159,12 +166,31 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
             PluginLog.write("酒馆脚本", "消息受提示词过滤，已保留宿主生成的对话历史", "WARN")
             return parts
         }
-        return final.map {
-            val row = it.jsonObject
+        // 兼容重新构造消息对象的脚本。整组重建时只在角色序列不变时按位置匹配。
+        val rows = final.map { it.jsonObject }
+        val origins = rows.map { it["_lwOrigin"]?.jsonPrimitive?.int }
+        val reserved = origins.filterNotNull().toSet()
+        val aligned = reserved.isEmpty() && rows.size == sent.size &&
+            rows.indices.all { rows[it]["role"] == original[it].jsonObject["role"] }
+        val used = mutableSetOf<Int>()
+        return rows.mapIndexed { index, row ->
             val role = row.getValue("role").jsonPrimitive.content
             require(role in setOf("system", "user", "assistant"))
-            PromptPart(role, row.getValue("content").jsonPrimitive.content, "角色卡脚本")
-        }
+            val text = row.getValue("content").jsonPrimitive.contentOrNull.orEmpty()
+            val source = origins[index] ?: if (aligned) index else sent.indices.firstOrNull {
+                it !in reserved && it !in used && sent[it].role == role && sent[it].text == text
+            } ?: index.takeIf {
+                // 部分脚本仅用新对象给本轮正文加前后缀。只能认回已过滤且完整保留的本轮内容。
+                val old = sent.getOrNull(it)
+                it !in reserved && old?.purpose == PromptPurpose.Turn && old.role == role && old.text in text
+            }
+            val part = source?.takeIf { used.add(it) }?.let(sent::getOrNull)
+            when {
+                part == null -> PromptPart(role, text, "角色卡脚本")
+                part.role == role && part.text == text -> part
+                else -> part.copy(role = role, text = text, origins = emptyMap())
+            }
+        }.fromModelMessages()
     }
 
     private suspend fun dispose() {

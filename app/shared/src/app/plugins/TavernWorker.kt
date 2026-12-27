@@ -22,6 +22,27 @@ internal val yamlLibrary get() = MvuSyntax.library
 internal val patchLibrary by lazy { webLibrary("fast-json-patch/3.1.1/dist/fast-json-patch.min.js") }
 internal val tavernLibraries by lazy { listOf(lodashLibrary, yamlLibrary, patchLibrary) }
 
+// 来源只在宿主和脚本运行环境间传递。脚本枚举或序列化消息时仍只看到 role 和 content。
+internal const val prepareTavernMessages = """
+    async (request, emit) => {
+        const origin = Symbol()
+        const originals = new Map()
+        for (const row of request.messages) {
+            if (row._lwOrigin === undefined) continue
+            originals.set(row._lwOrigin, row)
+            row[origin] = row._lwOrigin
+            delete row._lwOrigin
+        }
+        await emit('chat_completion_settings_ready', request)
+        const kept = new Set(request.messages)
+        return JSON.stringify(request.messages.map(row => {
+            const original = originals.get(row[origin])
+            const copy = original !== row && kept.has(original)
+            return {...row, _lwOrigin: copy ? undefined : row[origin]}
+        }))
+    }
+"""
+
 /** 将 WebJar 中的 Zod CJS 模块装配为同步脚本，供离线 WebView 挂载 window.z / window.Zod。 */
 internal val zodWebLibrary by lazy {
     val req = Regex("""require\(["']([^"']+)["']\)""")
@@ -193,12 +214,7 @@ internal class TavernWorker(private val label: String, private val onError: (Str
     suspend fun prepareRequest(payload: JsonObject): JsonArray {
         input = payload.toString()
         return try {
-            val result = evaluate("""
-                await (async request => {
-                    await dispatchLocal('chat_completion_settings_ready', request);
-                    return JSON.stringify(request.messages);
-                })(JSON.parse(readSnapshot()))
-            """.trimIndent())
+            val result = evaluate("await ($prepareTavernMessages)(JSON.parse(readSnapshot()), dispatchLocal)")
             Json.parseToJsonElement(result as String).jsonArray
         } finally {
             input = ""

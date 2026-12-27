@@ -19,6 +19,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.RequestPart
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
+import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.Effort
@@ -99,15 +100,19 @@ class ChatCompletionsTest {
             val status = when {
                 isTitle && "标题失败" in prompt -> 503
                 prompt == "retry" && calls.size == 1 -> 503
+                prompt == "admission" && calls.size == 1 || prompt == "limited" -> 429
                 prompt == "auth" -> 401
                 prompt == "balance" -> 402
                 prompt == "overflow" -> 400
                 else -> 200
             }
             exchange.responseHeaders.add("Content-Type", if (status == 200) "text/event-stream" else "application/json")
+            if (status == 429) exchange.responseHeaders.add("Retry-After", "1")
             exchange.sendResponseHeaders(status, 0)
             exchange.responseBody.bufferedWriter().use { out ->
-                if (status != 200) {
+                if (status == 429 && prompt == "admission") {
+                    out.write("""{"error":{"metadata":{"limit_source":"openrouter_admission_control"}}}""")
+                } else if (status != 200) {
                     val code = if (status == 400) "context_length_exceeded" else "fixture-secret"
                     out.write("""{"error":{"code":"$code"}}""")
                 } else {
@@ -117,6 +122,21 @@ class ChatCompletionsTest {
                         out.write("""data: {"id":"1","created":1,"model":"$modelId","object":"chat.completion.chunk","choices":[$choice]$usage}""")
                         out.write("\n\n")
                         out.flush()
+                    }
+                    if (prompt == "流错误") {
+                        out.write("""data: {"error":{"message":"服务维护 fixture-secret"}}""" + "\n\n")
+                        return@use
+                    }
+                    if (prompt in listOf("仅思考", "思考截断", "拦截", "空白")) {
+                        if (prompt.startsWith("仅") || prompt == "思考截断") frame("""{"reasoning_content":"推理"}""")
+                        val reason = when (prompt) {
+                            "拦截" -> "content_filter"
+                            "思考截断" -> "length"
+                            else -> "stop"
+                        }
+                        frame("""{"content":"  "}""", JsonPrimitive(reason).toString())
+                        out.write("data: [DONE]\n\n")
+                        return@use
                     }
                     if (prompt == "deepseek") frame("""{"role":"assistant","reasoning_content":"思考"}""")
                     if (prompt == "reported") frame("{}", usage = ""","reasoning_effort":"low","usage":{"prompt_tokens":21,"prompt_tokens_details":{"cached_tokens":9},"completion_tokens":12,"completion_tokens_details":{"reasoning_tokens":6}}""")
@@ -161,6 +181,10 @@ class ChatCompletionsTest {
                 }
                 fun delta(n: Int, text: String) = event("response.output_text.delta",
                     """"sequence_number":$n,"output_index":0,"content_index":0,"item_id":"msg_1","delta":"$text"""")
+                if ("流错误" in input) {
+                    event("response.failed", """"response":{"error":{"message":"服务维护 fixture-secret"}}""")
+                    return@use
+                }
                 if ("流式摘要" in input) {
                     event("response.reasoning_summary_text.delta",
                         """"sequence_number":0,"item_id":"rs_1","output_index":0,"summary_index":0,"delta":"模型摘要"""")
@@ -195,6 +219,37 @@ class ChatCompletionsTest {
         draft = input
         send(scope)
         while (checkingBudget || generating) delay(10)
+    }
+
+    @Test
+    fun openRouterRetriesOnlyAdmissionTimeoutWithinConfiguredLimit() = localServer { local, config ->
+        val service = ChatService(local.id, local.name, local.url, local.key, preset = ServicePreset.OpenRouter)
+        suspend fun send(text: String) {
+            ChatCompletions.stream(service, config, listOf(PromptPart("user", text)), 1, {}, {})
+        }
+        send("admission")
+        assertEquals(2, calls.size)
+        assertContains(assertFailsWith<ChatFailure> { send("limited") }.hint, "频繁")
+        assertEquals(3, calls.size)
+    }
+
+    @Test
+    fun emptyRepliesAndStreamErrorsKeepTheirCauseWithoutEmittingBlankText() = localServer { local, config ->
+        suspend fun failure(prompt: String, service: ChatService = local): String {
+            return assertFailsWith<ChatFailure> {
+                ChatCompletions.stream(service, config, listOf(PromptPart("user", prompt)), 0, {}, { fail(it) })
+            }.hint
+        }
+        assertContains(failure("仅思考"), "仅返回思考")
+        assertContains(failure("思考截断"), "最大输出")
+        assertContains(failure("拦截"), "拦截")
+        assertContains(failure("空白"), "未返回正文")
+        for (protocol in ServiceProtocol.chatProtocols) {
+            val service = ChatService(local.id, local.name, local.url, local.key, protocol = protocol)
+            val hint = failure("流错误", service)
+            assertContains(hint, "服务维护")
+            assertFalse(local.key in hint)
+        }
     }
 
     @Test

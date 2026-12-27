@@ -137,13 +137,6 @@ internal fun worldBookComponent(
     val scripts = if (books == null) input.scripts else localScripts
     val scan = if (books == null) input.scan else ScanOptions()
     val defaultDepth = scanDepth ?: if (books == null) input.scanDepth else DefaultScanDepth
-    val messages = buildList {
-        if (input.turn.isNotBlank()) add(ScanMessage("本轮输入", if (scan.afterRegex) input.promptTurn else input.turn, input.promptTurn))
-        for (index in input.history.indices.reversed()) {
-            val message = input.history[index]
-            add(ScanMessage("消息 ${message.id}", if (scan.afterRegex) input.promptHistory[index] else message.text, input.promptHistory[index]))
-        }
-    }
     val disabledGroups = if (books != null) emptySet() else input.settings.blocks.filter { it.bookGroup && !it.enabled }
         .mapTo(mutableSetOf()) { (it.step() as BookGroup).position }
     val all = mutableListOf<Candidate>()
@@ -182,6 +175,23 @@ internal fun worldBookComponent(
             }
         }
         all.add(item)
+    }
+    // 深度包含本轮输入。原文匹配无需执行提示词正则，AI 条件始终只读取过滤后的正文。
+    val window = all.maxOfOrNull {
+        if (it.sticky || it.entry.constant) 0 else it.entry.scanDepth ?: defaultDepth
+    } ?: 0
+    val messages = buildList {
+        val filtered = scan.afterRegex || scan.questions != null
+        if (window > 0 && input.turn.isNotBlank()) {
+            val prompt = if (filtered) input.promptTurn else ""
+            add(ScanMessage("本轮输入", if (scan.afterRegex) prompt else input.turn, prompt))
+        }
+        for (index in input.history.indices.reversed()) {
+            if (size >= window) break
+            val message = input.history[index]
+            val prompt = if (filtered) input.promptHistory[index] else ""
+            add(ScanMessage("消息 ${message.id}", if (scan.afterRegex) prompt else message.text, prompt))
+        }
     }
     val pending = all.toMutableList()
     val extra = mutableListOf<ScanMessage>()

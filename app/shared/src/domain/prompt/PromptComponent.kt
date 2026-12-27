@@ -40,9 +40,17 @@ internal data class PromptInput(
     val promptTurn by lazy { scripts.applyScripts(story?.expand(turn) ?: turn, Target.User, 0, expand = ::expand) }
     val promptHistory by lazy {
         val offset = if (turn.isBlank()) 0 else 1
-        history.mapIndexed { index, message ->
-            val text = promptText(message, history.lastIndex - index + offset)
-            if (compactHistory) compactText(message, text, compactBlocks) else text
+        object : AbstractList<String>() {
+            private val cache = arrayOfNulls<String>(history.size)
+            override val size get() = cache.size
+
+            override fun get(index: Int): String = synchronized(cache) {
+                cache[index] ?: run {
+                    val message = history[index]
+                    val text = promptText(message, history.lastIndex - index + offset)
+                    if (compactHistory) compactText(message, text, compactBlocks) else text
+                }.also { cache[index] = it }
+            }
         }
     }
 
