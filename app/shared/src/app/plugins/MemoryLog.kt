@@ -84,6 +84,7 @@ internal class MemoryLog(
     private val operations = rows.toMutableStateList()
     private val lastSequence get() = operations.lastOrNull()?.sequence ?: offset
     fun draft() = MemoryDraft(MemoryLog(chat, null, offset = lastSequence))
+    fun copyTo(target: Int) = MemoryLog(target, writer, operations.map { it.copy(chat = target) })
 
     private val byNode by derivedStateOf { operations.groupBy { it.message } }
     private class Snapshot(val rows: List<MemoryRow>, val entries: List<MemoryEntry>, val schemas: Map<String, MemorySchema>) {

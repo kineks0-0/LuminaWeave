@@ -116,6 +116,14 @@ internal class Artwork(private val store: ChatStore?) {
         records.clear()
         drawings.clear()
         groups = listOf(ArtGroup(tag = true))
+        addRecords(data)
+    }
+
+    fun copyRecords(source: Int, target: Int) = records.values
+        .filter { it.kind == "chat" && it.owner == source.toString() }
+        .map { it.copy(id = "chat:$target:" + it.id.removePrefix("chat:$source:"), owner = target.toString()) }
+
+    fun addRecords(data: List<ArtRecord>) {
         for (row in data) {
             records[row.id] = row
             when (row.kind) {

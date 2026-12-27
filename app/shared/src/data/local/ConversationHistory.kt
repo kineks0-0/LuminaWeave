@@ -1,10 +1,13 @@
 package io.github.kineks0_0.luminaweave.data.local
 
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.CardSize
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
+import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
@@ -71,6 +74,44 @@ internal suspend fun ConversationDao.readChats(previews: List<ChatPreview>, libr
 internal suspend fun ChatStore.history(chatId: Int, role: Role, active: Int? = null, node: Int = 0): ConversationHistory? = writer.awaitResult {
     with(conversations()) {
         ConversationHistory(readBranches(chatId, branches(chatId), role, active = active, node = node), readLastRequest(chatId))
+    }
+}
+
+internal class CopiedChat(val chat: SavedChat, val settings: List<NativeRow>, val operations: List<MemoryRow>)
+
+internal suspend fun ChatStore.copyChat(
+    source: Conversation, id: Int, title: String, time: String, artwork: List<ArtRecord>
+): CopiedChat? {
+    val active = source.active.id
+    val node = source.historyPosition
+    val role = source.role
+    return writer.awaitResult {
+        useWriterConnection { db ->
+            db.immediateTransaction {
+                val dao = conversations()
+                dao.insertChat(id, role.id, title, time, active, ChatStatus.Saved.name)
+                if (node != 0) dao.updateChatActive(active, node, id)
+                // 会话内的分支和消息 ID 保持不变，只替换所属会话。正文留在数据库内按页读取。
+                for (table in BackupGroup.Chats.tables) {
+                    if (table == "chat") continue
+                    val fields = db.usePrepared("SELECT * FROM $table LIMIT 0") { rows ->
+                        (0 until rows.getColumnCount()).joinToString { index ->
+                            val name = rows.getColumnName(index)
+                            if (name == "chat") "?" else "`$name`"
+                        }
+                    }
+                    db.usePrepared("INSERT INTO $table SELECT $fields FROM $table WHERE chat=?") {
+                        it.bindLong(1, id.toLong())
+                        it.bindLong(2, source.id.toLong())
+                        it.step()
+                    }
+                }
+                for (row in artwork) art().put(row)
+                val paths = dao.readBranches(id, dao.branches(id), role, active = active, node = node)
+                val chat = SavedChat(id, role, title, time, paths, active, node, dao.readLastRequest(id), null, ChatStatus.Saved)
+                CopiedChat(chat, nativeData().settings(id), nativeData().operations(id))
+            }
+        }
     }
 }
 

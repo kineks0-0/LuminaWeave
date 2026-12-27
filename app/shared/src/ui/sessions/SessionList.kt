@@ -97,7 +97,7 @@ internal fun SessionList(state: AppState, scroll: LazyListState) {
             if (page.rows.isEmpty()) item { Text(if (state.sessions.isEmpty()) "暂无会话" else "没有找到会话", Modifier.padding(IconGap), color = Muted) }
             items(initialRows?.let { page.rows.take(it) } ?: page.rows, key = { it.first.id }) { (chat, preview) ->
                 val time = remember(chat.time, today) { recentTime(chat.time) }
-                ChatRow(state, chat, time = time, preview = preview) { state.requestOpen(chat) }
+                ChatRow(state, chat, time = time, preview = preview)
             }
             if (initialRows == null && page.more) item { LaunchedEffect(page.rows.size) { page.next() } }
         }
@@ -127,12 +127,12 @@ private fun RoleFilter(state: AppState, scroll: LazyListState, modifier: Modifie
 
 @Composable
 internal fun ChatRow(state: AppState, chat: Conversation, showPortrait: Boolean = true,
-                    time: String? = null, compact: Boolean = false, preview: String? = null, open: () -> Unit) {
+                    time: String? = null, compact: Boolean = false, preview: String? = null, close: () -> Unit = {}) {
     var expanded by remember(chat.id) { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(SessionRadius))
             .background(if (chat == state.currentOrNull) Soft else Color.Transparent)
-            .combinedClickable(onClick = open, onLongClick = { expanded = true })
+            .combinedClickable(onClick = { state.requestOpen(chat); close() }, onLongClick = { expanded = true })
             .padding(horizontal = IconGap, vertical = if (compact) 6.dp else RowPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -160,6 +160,10 @@ internal fun ChatRow(state: AppState, chat: Conversation, showPortrait: Boolean 
             MoreButton("管理${chat.title}") { expanded = true }
             PopupMenu(expanded, { expanded = false }, overIcon = true) {
                 ActionItem("重命名", AppIcons.Edit) { state.renamingChat = chat }
+                ActionItem("复制会话", AppIcons.Copy, enabled = !chat.busy && !state.saving && !state.storageFailed) {
+                    state.copyChat(chat)
+                    close()
+                }
                 ActionItem("导出聊天记录", AppIcons.Document, enabled = !chat.busy) { state.exportingChat = chat }
                 Divider()
                 ActionItem("删除会话", AppIcons.Delete, destructive = true) { state.deletingChat = chat }

@@ -65,8 +65,10 @@ import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -494,31 +496,31 @@ internal class AppState(
             store.insert(chats)
         } else {
             nextChatId = (saved.chats.maxOfOrNull { it.id } ?: 0) + 1
-            chats.addAll(saved.chats.map { chat ->
-                Conversation(
-                    id = chat.id,
-                    initialRole = chat.role,
-                    title = chat.title,
-                    time = chat.time,
-                    paths = chat.paths,
-                    selectedBranchId = chat.selectedBranchId,
-                    store = store,
-                    client = client,
-                    library = library,
-                    events = events,
-                    trackModelTask = ::trackModelTask,
-                    node = chat.node,
-                    lastRequest = chat.lastRequest,
-                    pendingPreview = chat.pendingPreview, status = chat.status, hasDraft = ::hasDraft,
-                    experience = plugins::prompt, replyExtensions = plugins.native,
-                    syncTavern = tavern::sync, prepareTavern = tavern::prepareRequest,
-                    requestLog = { requestLog }, features = plugins::features, onReplyCompleted = ::completed
-                )
-            })
+            chats.addAll(saved.chats.map(::restoreChat))
             if (panel != Panel.DataTransfer) panel = null
         }
         plugins.restore(saved)
     }
+
+    private fun restoreChat(chat: SavedChat) = Conversation(
+        id = chat.id,
+        initialRole = chat.role,
+        title = chat.title,
+        time = chat.time,
+        paths = chat.paths,
+        selectedBranchId = chat.selectedBranchId,
+        store = store,
+        client = client,
+        library = library,
+        events = events,
+        trackModelTask = ::trackModelTask,
+        node = chat.node,
+        lastRequest = chat.lastRequest,
+        pendingPreview = chat.pendingPreview, status = chat.status, hasDraft = ::hasDraft,
+        experience = plugins::prompt, replyExtensions = plugins.native,
+        syncTavern = tavern::sync, prepareTavern = tavern::prepareRequest,
+        requestLog = { requestLog }, features = plugins::features, onReplyCompleted = ::completed
+    )
 
     override fun onCleared() {
         requestLog?.close()
@@ -548,6 +550,55 @@ internal class AppState(
     fun requestOpen(chat: Conversation) {
         opening?.cancel()
         opening = viewModelScope.launch { open(chat) }
+    }
+
+    fun copyChat(chat: Conversation) = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        if (saving || chat.busy || chat !in sessions) return@launch
+        opening?.cancel()
+        opening = coroutineContext.job
+        saving = true
+        try {
+            val id = nextChatId++
+            val title = "${chat.title} 副本"
+            val time = Clock.System.now().toEpochMilliseconds().toString()
+            val artwork = art.copyRecords(chat.id, id)
+            library.presetIds[chat.id]?.let { library.presetIds[id] = it }
+            library.models[chat.id]?.let { library.models[id] = it }
+            library.chatBooks[chat.id]?.let { library.chatBooks[id] = it }
+            for ((use, persona) in library.personas.filterKeys { it.chat == chat.id }) {
+                library.personas[use.copy(chat = id)] = persona
+            }
+            plugins.copyChat(chat.id, id)
+            val saved = if (store != null) {
+                // 切换会话只取消自动打开，已入队的副本仍要同步到列表。
+                val result = withContext(NonCancellable) {
+                    store.copyChat(chat, id, title, time, artwork)
+                } ?: run {
+                    forgetReferences(id)
+                    return@launch
+                }
+                plugins.native.addSavedData(result.settings, result.operations)
+                result.chat
+            } else {
+                val paths = chat.branches.map { branch ->
+                    Branch(branch.id, branch.messages, branch.draft, branch.awaitingFirstChunk,
+                        branch.visited, branch.opening, branch.position).apply {
+                        draftData = branch.draftData
+                        memoryVersion = branch.memoryVersion
+                        previousMemoryVersion = branch.previousMemoryVersion
+                        summaries.addAll(branch.summaries)
+                    }
+                }
+                SavedChat(id, chat.role, title, time, paths, chat.active.id, chat.historyPosition,
+                    chat.lastRequest, null, ChatStatus.Saved)
+            }
+            art.addRecords(artwork)
+            val copy = restoreChat(saved)
+            chats.add(copy)
+            if (isActive) open(copy)
+        } finally {
+            saving = false
+        }
     }
 
     suspend fun loadHistory(chat: Conversation): Boolean {

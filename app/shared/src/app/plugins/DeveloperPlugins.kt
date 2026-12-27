@@ -183,6 +183,14 @@ internal class DeveloperPlugins(
         for (plugin in installed) if (active(plugin, chat)) runtime(plugin)?.session(chat.id, "open")
     }
 
+    fun copyChat(source: Int, target: Int) {
+        choices[source]?.let { choices[target] = it }
+        for ((key, enabled) in overrides.filterKeys { it.second == source }) {
+            overrides[key.first to target] = enabled
+        }
+        if (store == null) native.copyChat(source, target)
+    }
+
     fun forget(chatId: Int) {
         native.forget(chatId)
         choices.remove(chatId)

@@ -17,11 +17,17 @@ internal interface NativeDao {
     @Query("SELECT * FROM native_data")
     suspend fun settings(): List<NativeRow>
 
+    @Query("SELECT * FROM native_data WHERE chat=:chat")
+    suspend fun settings(chat: Int): List<NativeRow>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(row: NativeRow)
 
     @Query("SELECT * FROM memory_operation ORDER BY chat, sequence")
     suspend fun operations(): List<MemoryRow>
+
+    @Query("SELECT * FROM memory_operation WHERE chat=:chat ORDER BY sequence")
+    suspend fun operations(chat: Int): List<MemoryRow>
 
     @Insert
     suspend fun append(rows: List<MemoryRow>)

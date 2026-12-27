@@ -60,9 +60,20 @@ internal class NativeHost(
 
     fun restore(saved: ChatStore.Saved) {
         values.clear()
-        for (row in saved.nativeSettings) values[Triple(row.chat, row.plugin, row.name)] = row.value
         logs.clear()
-        for ((id, rows) in saved.operations.groupBy { it.chat }) logs[id] = MemoryLog(id, store?.writer, rows)
+        addSavedData(saved.nativeSettings, saved.operations)
+    }
+
+    fun addSavedData(settings: List<NativeRow>, operations: List<MemoryRow>) {
+        for (row in settings) values[Triple(row.chat, row.plugin, row.name)] = row.value
+        for ((id, rows) in operations.groupBy { it.chat }) logs[id] = MemoryLog(id, store?.writer, rows)
+    }
+
+    fun copyChat(source: Int, target: Int) {
+        for ((key, value) in values.filterKeys { it.first == source }) {
+            values[Triple(target, key.second, key.third)] = value
+        }
+        logs[source]?.let { logs[target] = it.copyTo(target) }
     }
 
     fun forget(chat: Int) {

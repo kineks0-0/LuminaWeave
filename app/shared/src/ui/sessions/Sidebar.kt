@@ -202,10 +202,7 @@ private fun SidebarSessions(
                     val animate = remember { drawer.isOpen || drawer.targetValue == DrawerValue.Open }
                     val modifier = if (animate) fadeInOnInsert() else Modifier
                     Box(modifier.padding(horizontal = 10.dp)) {
-                        ChatRow(state, chat, showPortrait = role == null, compact = true, preview = preview) {
-                            state.requestOpen(chat)
-                            close()
-                        }
+                        ChatRow(state, chat, showPortrait = role == null, compact = true, preview = preview, close = close)
                     }
                 }
                 if (page.more && !previewOnly) item { LaunchedEffect(page.rows.size) { page.next() } }
