@@ -259,7 +259,7 @@ internal class OpenAIChatClient(
             ListedModel(it, output = setOf(Modality.Decisions))
         }
         try {
-            val router = service.preset == ServicePreset.OpenRouter && service.protocol in ServiceProtocol.chatProtocols
+            val router = service.includesImageCatalog && service.preset == ServicePreset.OpenRouter
             suspend fun <T> fetch(path: String, parse: (String) -> T) = modelRequest(log(), service, "", "获取模型",
                 protocol = if (path == "images/models") ServiceProtocol.Images else service.protocol) { diagnostics ->
                 val body = transport(diagnostics = diagnostics).use { client ->
@@ -281,7 +281,7 @@ internal class OpenAIChatClient(
             suspend fun <T> catalog(path: String, empty: T, parse: (String) -> T): T = try {
                 fetch(path, parse)
             } catch (e: Exception) {
-                if (!router || e is CancellationException) throw e
+                if (!service.includesImageCatalog || e is CancellationException) throw e
                 ensureActive()
                 if (failure == null) failure = e
                 empty
@@ -298,8 +298,9 @@ internal class OpenAIChatClient(
                 }
             } else rows("models") to false
             val images = if (router) catalog("images/models", emptyMap(), ::openRouterImages) else emptyMap()
-            val listed = data.mapNotNull {
+            fun parse(data: JsonArray, imageList: Boolean) = data.mapNotNull {
                 val row = it.jsonObject
+                if (service.preset == ServicePreset.OpenUncensored && row["available"] == JsonPrimitive(false)) return@mapNotNull null
                 val id = row["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                 fun modalities(direction: String) = row["${direction}_modalities"].modelModalities()
                     ?: (row["architecture"] as? JsonObject)?.get("${direction}_modalities").modelModalities()
@@ -310,7 +311,8 @@ internal class OpenAIChatClient(
                         if (JsonPrimitive("generate") in operations) add(Modality.Text)
                         if (JsonPrimitive("edit") in operations) add(Modality.Image)
                     }.ifEmpty { return@mapNotNull null }
-                    return@mapNotNull ListedModel(id, input = input, output = modalities("output") ?: setOf(Modality.Image))
+                    return@mapNotNull ListedModel(id, input = input, output = modalities("output") ?: setOf(Modality.Image),
+                        maxReferences = (row["max_input_images"] as? JsonPrimitive)?.intOrNull)
                 }
                 val provider = row["top_provider"] as? JsonObject
                 fun limit(value: JsonElement?) = (value as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
@@ -337,8 +339,14 @@ internal class OpenAIChatClient(
                     input = image?.input ?: modalities("input"),
                     output = output, maxReferences = image?.maxReferences)
             }
-            if (listed.isEmpty() && images.isEmpty()) failure?.let { throw it }
-            (listed + images.values).distinctBy { it.id }.sortedBy { it.id }
+            val listed = parse(data, imageList)
+            val extra = if (service.includesImageCatalog && !router) {
+                catalog("images/models", emptyList<ListedModel>()) {
+                    parse(Json.parseToJsonElement(it).jsonObject.getValue("data").jsonArray, imageList = true)
+                }
+            } else images.values
+            if (listed.isEmpty() && extra.isEmpty()) failure?.let { throw it }
+            (listed + extra).distinctBy { it.id }.sortedBy { it.id }
         } catch (e: Exception) {
             ensureActive()
             throw e.toChatFailure(service.preset)

@@ -6,6 +6,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.ModelBatch
 import io.github.kineks0_0.luminaweave.app.ModelDraft
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
 import io.github.kineks0_0.luminaweave.data.remote.ModelCatalog
@@ -122,6 +123,81 @@ class ModelSelectionSheetTest {
             val types = assertNotNull(saved).model.modalities
             assertTrue(types.edit)
             assertEquals(setOf(Modality.Image), types.output)
+        }
+    }
+
+    @Test
+    fun partialRefreshPreservesSelectedImageCapabilitiesWhenApplying() = runBlocking {
+        val chat = ListedModel("chat")
+        val edit = ListedModel("edit", input = setOf(Modality.Image), output = setOf(Modality.Image), maxReferences = 3)
+        var models = listOf(chat, edit)
+        val state = AppState(false, client = object : ChatClient by ChatCompletions {
+            override suspend fun models(service: ChatService) = models
+        })
+        val service = ChatService("ou", "OpenUncensored", ServicePreset.OpenUncensored.baseUrl, "fixture")
+        val source = ModelSources(state, this).get(service, ModelCatalog("example\tA\t128000\t\t\t"))
+        source.load()
+        yield()
+        source.pending.value = setOf(edit.id)
+        models = listOf(chat)
+        source.load(refresh = true)
+        yield()
+        assertEquals("未获取到生图模型，可刷新重试", source.error)
+        assertEquals(listOf(chat.id), source.options.available.toList())
+        val batch = ModelBatch(service.id)
+        batch.applySelection(source.pending.value, emptySet(), source.options)
+        assertEquals(edit.modalities, batch.rows.single().model.modalities)
+        assertNull(batch.chatChoice)
+    }
+
+    @Test
+    fun outputFilterCombinesWithSearchAndKeepsSelectionsAcrossTabs() = runBlocking {
+        val state = AppState(false, client = object : ChatClient by ChatCompletions {
+            override suspend fun models(service: ChatService) = listOf(
+                ListedModel("vision", input = setOf(Modality.Text, Modality.Image)),
+                ListedModel("art", output = setOf(Modality.Image)),
+                ListedModel("both", output = setOf(Modality.Text, Modality.Image)),
+                ListedModel("judge", output = setOf(Modality.Decisions))
+            )
+        })
+        val service = ChatService("test", "Test", "https://example.com/v1", "")
+        val source = ModelSources(state, this).get(service, ModelCatalog("example\tA\t128000\t\t\t"))
+        source.load()
+        yield()
+        ImageComposeScene(320, 720) {
+            LuminaTheme(true) {
+                ChooseModels(source, emptySet(), emptyList(), false, state.library.tokenUnit, {}, source.pending) {}
+            }
+        }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(24) {
+                Snapshot.sendApplyNotifications()
+                scene.render(time++ * 16_666_667L).close()
+            }
+            fun click(label: String) {
+                scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }.single { node ->
+                    node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true
+                }.config[SemanticsActions.OnClick].action!!()
+                settle()
+            }
+            settle()
+            click("图像")
+            click("全选结果")
+            assertEquals(setOf("art", "both"), source.pending.value)
+            click("文本")
+            click("取消选中结果")
+            assertEquals(setOf("art"), source.pending.value)
+            click("全选结果")
+            assertEquals(setOf("art", "vision", "both"), source.pending.value)
+            click("判别")
+            click("全选结果")
+            assertTrue("judge" in source.pending.value)
+            click("全部")
+            click("只看已选")
+            source.batchList.query = "JUD"
+            settle()
+            click("取消选中结果")
+            assertEquals(setOf("art", "vision", "both"), source.pending.value)
         }
     }
 

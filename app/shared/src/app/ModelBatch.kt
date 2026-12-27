@@ -12,8 +12,13 @@ internal class ModelOptions(
     private val preset: ServicePreset?,
     private val catalog: Map<String, ListedModel>,
     private val listed: Map<String, ListedModel>,
-    val imagesOnly: Boolean = false, val decisionsOnly: Boolean = false
+    val imagesOnly: Boolean = false, val decisionsOnly: Boolean = false,
+    private val previous: Map<String, ListedModel> = emptyMap()
 ) {
+    // 刷新只展示本次返回的模型，已勾选但暂时缺失的 ID 仍沿用上次的能力。
+    fun refreshed(models: List<ListedModel>) = ModelOptions(preset, catalog, models.associateBy { it.id },
+        imagesOnly, decisionsOnly, previous + listed)
+
     val available get() = if (decisionsOnly) listed.keys.filter { id ->
         listed[id]?.output?.contains(Modality.Decisions) != false
     } else if (imagesOnly) listed.keys.filter { id ->
@@ -23,12 +28,13 @@ internal class ModelOptions(
     fun details(id: String, saved: Modalities? = null): ListedModel {
         if (decisionsOnly) return ListedModel(id, output = setOf(Modality.Decisions))
         val official = preset?.models?.find { it.id == id }?.copy(outputLimit = preset.maxOutput)
-        val info = (listed[id] ?: ListedModel(id)).withDefaults(catalog[id]).withDefaults(official)
+        val info = (listed[id] ?: previous[id] ?: ListedModel(id)).withDefaults(catalog[id]).withDefaults(official)
         if (imagesOnly) {
             val declared = listed[id]?.input ?: saved?.takeIf { it.supportsImage() }?.input ?: info.input
             val defaults = setOf(Modality.Text, Modality.Image)
             val input = declared?.intersect(defaults)?.ifEmpty { null } ?: defaults
-            return ListedModel(id, input = input, output = setOf(Modality.Image))
+            return ListedModel(id, input = input, output = setOf(Modality.Image),
+                maxReferences = info.maxReferences ?: saved?.maxReferences)
         }
         return if (info.capacity != null) info else info.copy(capacity = knownCapacity(id))
     }

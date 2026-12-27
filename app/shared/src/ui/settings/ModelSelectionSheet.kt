@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
 import io.github.kineks0_0.luminaweave.domain.llm.Modalities
+import io.github.kineks0_0.luminaweave.domain.llm.Modality
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
@@ -36,9 +37,22 @@ internal fun ManualModels(existing: Set<String>, close: () -> Unit, add: (List<S
     })
 }
 
+private val outputFilters = listOf(null, Modality.Text, Modality.Image, Modality.Decisions)
+
+@Composable
+internal fun ModelOutputFilter(output: Modality?, select: (Modality?) -> Unit) {
+    SegmentedTabs(outputFilters.indexOf(output), outputFilters.size.toFloat(), Modifier) {
+        for (type in outputFilters) {
+            val label = if (type == Modality.Image) "图像" else type?.label ?: "全部"
+            SegmentTab(label, output == type) { select(type) }
+        }
+    }
+}
+
 internal class ModelListState {
     val scroll = LazyListState()
     var query by mutableStateOf("")
+    var output by mutableStateOf<Modality?>(null)
     var onlySelected by mutableStateOf(false)
 }
 
@@ -60,9 +74,14 @@ internal fun ModelSelectionSheet(
     var manual by remember { mutableStateOf(false) }
     val ids = remember(options, initial, selected) { (options.available + initial + selected).distinct() }
     val term = query.trim()
-    val matches = remember(ids, term, onlySelected, selected) {
-        if (term.isEmpty() && !onlySelected) ids
-        else ids.filter { it.contains(term, ignoreCase = true) && (!onlySelected || it in selected) }
+    val output = list.output
+    val filtered = term.isNotEmpty() || output != null || onlySelected
+    val byOutput = remember(options, ids, output) {
+        if (output == null) ids else ids.filter { output in options.details(it).modalities.output }
+    }
+    val matches = remember(byOutput, term, onlySelected, selected) {
+        if (term.isEmpty() && !onlySelected) byOutput
+        else byOutput.filter { it.contains(term, ignoreCase = true) && (!onlySelected || it in selected) }
     }
     val selectable = remember(matches, existing) { matches.filterNot { it in existing } }
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
@@ -74,8 +93,15 @@ internal fun ModelSelectionSheet(
                 IconButton({ source.load(refresh = true) }, enabled = !loading) { Glyph(AppIcons.Retry, "刷新模型列表", 20) }
             }
             SearchRow("搜索模型", query, { list.query = it })
+            if (!options.imagesOnly && !options.decisionsOnly) {
+                ModelOutputFilter(output) {
+                    list.output = it
+                    list.scroll.requestScrollToItem(0)
+                }
+            }
             if (!single) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("已选 ${selected.size} / 共 ${ids.size}", Modifier.weight(1f), style = NoteTextStyle)
+                val count = if (filtered) "匹配 ${matches.size}" else "共 ${ids.size}"
+                Text("已选 ${selected.size} / $count", Modifier.weight(1f), style = NoteTextStyle)
                 Row(Modifier.toggleable(onlySelected, role = Role.Checkbox) { list.onlySelected = it }
                     .heightIn(min = TouchTarget), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(onlySelected, null)
@@ -123,10 +149,10 @@ internal fun ModelSelectionSheet(
             }
             if (!single) Row(horizontalArrangement = Arrangement.spacedBy(IconGap)) {
                 TextButton({ selected = selected + selectable }, enabled = selectable.any { it !in selected }) {
-                    Text(if (query.isBlank()) "全选" else "全选结果")
+                    Text(if (filtered) "全选结果" else "全选")
                 }
                 TextButton({ selected = selected - selectable.toSet() }, enabled = selectable.any { it in selected }) {
-                    Text(if (query.isBlank()) "全不选" else "取消选中结果")
+                    Text(if (filtered) "取消选中结果" else "全不选")
                 }
             }
             Row(Modifier.padding(top = RowPadding), horizontalArrangement = Arrangement.spacedBy(IconGap)) {
@@ -144,6 +170,7 @@ internal fun ModelSelectionSheet(
     if (manual) ManualModels(existing + selected, { manual = false }) {
         selected = selected + it
         list.query = ""
+        list.output = null
         manual = false
     }
 }

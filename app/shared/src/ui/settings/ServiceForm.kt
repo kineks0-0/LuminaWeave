@@ -217,13 +217,10 @@ internal class ModelSource(
     val pending = mutableStateOf(emptySet<String>())
     val singleList by lazy { ModelListState() }
     val batchList by lazy { ModelListState() }
-    private val details = service?.let { catalog.models(it.url) }.orEmpty()
     val enabled get() = service != null && !service.needsKey
-    private fun modelOptions(listed: Map<String, ListedModel>) =
-        ModelOptions(service?.preset, details, listed, imagesOnly = service?.protocol == ServiceProtocol.Images,
-            decisionsOnly = service?.protocol?.decisionOnly == true)
 
-    var options by mutableStateOf(modelOptions(emptyMap()))
+    var options by mutableStateOf(ModelOptions(service?.preset, service?.let { catalog.models(it.url) }.orEmpty(),
+        emptyMap(), imagesOnly = service?.protocol == ServiceProtocol.Images, decisionsOnly = service?.protocol?.decisionOnly == true))
         private set
     var loading by mutableStateOf(false)
         private set
@@ -243,12 +240,13 @@ internal class ModelSource(
     private suspend fun fetch(target: ChatService) {
         try {
             val models = state.listModels(target)
-            if (models.isNotEmpty() || options.imagesOnly) options = modelOptions(models.associateBy { it.id })
+            if (models.isNotEmpty() || options.imagesOnly) options = options.refreshed(models)
             if (options.imagesOnly && options.available.isEmpty()) error = "未识别到生图模型，可手动填写 ID"
             else if (models.isEmpty()) error = "没有可用模型，可手动填写 ID"
-            else if (target.preset == ServicePreset.OpenRouter && target.protocol in ServiceProtocol.chatProtocols) {
+            else if (target.includesImageCatalog) {
                 error = when {
                     models.none { it.modalities.supportsImage() } -> "未获取到生图模型，可刷新重试"
+                    target.preset == ServicePreset.OpenUncensored && models.none { it.modalities.chat } -> "未获取到聊天模型，可刷新重试"
                     models.none { it.modalities.chat || it.modalities.decisions } -> "未获取到聊天和判别模型，可刷新重试"
                     else -> null
                 }

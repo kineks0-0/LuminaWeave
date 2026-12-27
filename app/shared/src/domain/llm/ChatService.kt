@@ -76,6 +76,8 @@ internal class ChatService(
     val jsonOnlyModels = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     val imageSizes = java.util.Collections.synchronizedMap(mutableMapOf<Pair<String, Boolean>, Set<String>>())
     val needsKey get() = (requiresKey || preset != null) && key.isBlank()
+    val includesImageCatalog get() = protocol in ServiceProtocol.chatProtocols &&
+        (preset == ServicePreset.OpenRouter || preset == ServicePreset.OpenUncensored)
     val imageEndpoint get() = "${url.trimEnd('/').withoutImagePath()}/images"
     val endpoint get() = if (protocol == ServiceProtocol.Images) imageEndpoint else "$url/${protocol.path}"
 

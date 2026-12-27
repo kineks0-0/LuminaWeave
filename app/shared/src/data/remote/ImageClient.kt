@@ -29,6 +29,8 @@ internal fun interface ImageClient {
 }
 
 internal object ImageApi : ImageClient {
+    private val openUncensoredSizes = setOf("512x512", "1024x1024", "1024x1536", "1536x1024", "1024x1792", "1792x1024")
+
     override suspend fun generate(endpoint: ImageEndpoint, prompt: String, images: List<ByteArray>) =
         withContext(Dispatchers.IO) {
             val (service, model, log, ratio) = endpoint
@@ -37,7 +39,8 @@ internal object ImageApi : ImageClient {
             suspend fun request(size: String) = modelRequest(log, service, model, purpose, protocol = ServiceProtocol.Images) {
                 generate(endpoint, prompt, images, size, it)
             }
-            val size = ratio.requestSize(service.imageSizes[key])
+            val sizes = service.imageSizes[key] ?: openUncensoredSizes.takeIf { service.preset == ServicePreset.OpenUncensored }
+            val size = ratio.requestSize(sizes)
             try {
                 request(size)
             } catch (e: ImageFailure) {

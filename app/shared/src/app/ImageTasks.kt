@@ -69,8 +69,9 @@ internal class ImageTasks(
             check(model.modalities.supportsImage(withImages)) {
                 if (withImages) "生图模型不支持图片输入，请更换模型或移除图片" else "当前模型仅支持编辑，请添加图片或更换模型"
             }
-            if (service.preset == ServicePreset.OpenRouter) {
-                val limit = model.modalities.maxReferences?.coerceAtMost(16) ?: 16
+            val maxReferences = model.modalities.maxReferences
+            val limit = if (service.preset == ServicePreset.OpenRouter) maxReferences?.coerceAtMost(16) ?: 16 else maxReferences
+            if (limit != null) {
                 check(imageCount <= limit) { "当前模型最多支持 $limit 张参考图（含底图），已选 $imageCount 张" }
             }
             check(!service.needsKey) { "请在模型服务中填写密钥" }

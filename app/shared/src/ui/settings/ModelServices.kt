@@ -16,6 +16,7 @@ import io.github.kineks0_0.luminaweave.domain.library.demoModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.DecisionProvider
 import io.github.kineks0_0.luminaweave.domain.llm.Modalities
+import io.github.kineks0_0.luminaweave.domain.llm.Modality
 import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.ui.components.*
@@ -29,10 +30,13 @@ internal class ModelGroup(val service: ChatService?, val models: List<LibraryIte
 }
 
 // 首页计数和管理页使用同一份分组。匹配服务名时展示全组，否则只展示匹配的模型。
-internal fun LibraryData.modelGroups(query: String = ""): List<ModelGroup> {
+internal fun LibraryData.modelGroups(query: String = "", output: Modality? = null): List<ModelGroup> {
     val term = query.trim()
-    val grouped = items.filter { it.kind == Kind.Model }.groupBy { configs[it.id]?.serviceId }
-    return (grouped.keys + services.keys).mapNotNull { id ->
+    val grouped = items.filter {
+        it.kind == Kind.Model && (output == null || output in (configs[it.id]?.modalities ?: Modalities()).output)
+    }.groupBy { configs[it.id]?.serviceId }
+    val ids = if (output == null) grouped.keys + services.keys else grouped.keys
+    return ids.mapNotNull { id ->
         val items = grouped[id].orEmpty()
         val group = ModelGroup(services[id], items)
         if (group.name.contains(term, ignoreCase = true)) group else {
@@ -54,6 +58,7 @@ internal class ModelEditExit(val state: AppState, val close: () -> Unit) {
 @Composable
 internal fun ModelServicesPage(state: AppState) {
     var query by remember { mutableStateOf("") }
+    var output by remember { mutableStateOf<Modality?>(null) }
     val scroll = rememberScrollState()
     val sources = rememberModelSources(state)
     var choosing by remember { mutableStateOf(state.initialServiceId == null) }
@@ -71,9 +76,10 @@ internal fun ModelServicesPage(state: AppState) {
                 LaunchedEffect(service) { state.refreshBalance(service) }
             }
             SearchRow("搜索服务或模型", query, { query = it })
-            val groups = state.library.modelGroups(query).sortedByDescending { it.id == state.initialServiceId }
+            ModelOutputFilter(output) { output = it }
+            val groups = state.library.modelGroups(query, output).sortedByDescending { it.id == state.initialServiceId }
             Column(Modifier.verticalScroll(scroll)) {
-                if (groups.isEmpty()) Text(if (query.isBlank()) "尚未配置模型服务" else "没有找到服务或模型",
+                if (groups.isEmpty()) Text(if (query.isBlank() && output == null) "尚未配置模型服务" else "没有找到服务或模型",
                     style = SectionTextStyle)
                 groups.forEachIndexed { index, group ->
                     if (index > 0) GroupDivider()
@@ -112,6 +118,7 @@ internal fun ModelServicesPage(state: AppState) {
                 ServiceForm(state, current.service, model, current.mode, sources, editExit = exit.takeIf { autoSave }) {
                     if (choosing) {
                         query = ""
+                        output = null
                         choosing = false
                         if (state.initialServiceId == null) state.panel = null
                     }
@@ -235,7 +242,11 @@ private fun ProviderPicker(back: () -> Unit, choose: (ChatService?) -> Unit) {
         SearchRow("搜索服务商", query, { query = it })
         Column(Modifier.verticalScroll(rememberScrollState())) {
             val matches = ServicePreset.entries.filter {
-                val terms = if (it == ServicePreset.OpenRouter) "OpenRouter 聊天 生图 判别" else it.name
+                val terms = when (it) {
+                    ServicePreset.OpenRouter -> "OpenRouter 聊天 生图 判别"
+                    ServicePreset.OpenUncensored -> "OpenUncensored 聊天 生图"
+                    else -> it.name
+                }
                 terms.contains(query.trim(), ignoreCase = true)
             }
             for (preset in matches) SettingsLink(preset.name, icon = serviceIcon(preset.name, preset.baseUrl)) {

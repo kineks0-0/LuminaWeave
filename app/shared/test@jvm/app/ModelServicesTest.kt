@@ -9,6 +9,8 @@ import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.BalanceRule
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
+import io.github.kineks0_0.luminaweave.domain.llm.Modalities
+import io.github.kineks0_0.luminaweave.domain.llm.Modality
 import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.resources.*
@@ -127,6 +129,18 @@ class ModelServicesTest {
         assertEquals(chat.id, library.modelGroups("flash").single().models.single().id)
         assertEquals(demoModel, library.modelGroups("本地").single().models.single())
         assertTrue(library.modelGroups("missing").isEmpty())
+    }
+
+    @Test
+    fun outputFilterAppliesToServiceNamesAndModelSearch() {
+        val state = AppState(false)
+        state.add(chat.copy(modalities = Modalities(input = setOf(Modality.Text, Modality.Image))))
+        state.add(summary.copy(modalities = Modalities(output = setOf(Modality.Image))))
+        val library = state.library
+        assertEquals(summary.id, library.modelGroups("Example", Modality.Image).single().models.single().id)
+        assertEquals(chat.id, library.modelGroups("flash", Modality.Text).single().models.single().id)
+        assertTrue(library.modelGroups("flash", Modality.Image).isEmpty())
+        assertTrue(library.modelGroups(output = Modality.Decisions).isEmpty())
     }
 
     @Test
