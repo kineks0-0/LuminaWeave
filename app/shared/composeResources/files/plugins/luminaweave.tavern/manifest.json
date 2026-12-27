@@ -1,7 +1,7 @@
 {
   "id": "luminaweave.tavern",
   "name": "酒馆兼容",
-  "version": "1.21.0",
+  "version": "1.21.1",
   "sdk": 1,
   "hostApi": 4,
   "scope": "session",

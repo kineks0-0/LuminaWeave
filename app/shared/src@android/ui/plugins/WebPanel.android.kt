@@ -731,6 +731,7 @@ private fun LiveWebPanel(
         if (loaded && bridge != null && scripts && session != null) LaunchedEffect(page, session) {
             val events = if (bridge.background) session.branch.scriptEvents else session.branch.tavernEvents
             events.collect { event ->
+                if (!bridge.background && event.firstOrNull() == JsonPrimitive("__lwDisplayClick")) return@collect
                 web.evaluateJavascript("window.__lwUpdate && window.__lwUpdate.emit && window.__lwUpdate.emit(...${event.toString().asScriptData()})", null)
             }
         }

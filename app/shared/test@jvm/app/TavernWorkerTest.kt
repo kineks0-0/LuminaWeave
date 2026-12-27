@@ -300,6 +300,15 @@ class TavernWorkerTest {
                 assertNull(session.display.replacement(message))
                 assertEquals(html, session.display.panel(message, 0))
                 assertFalse(session.canRestorePanel(message))
+                state.panel = null
+                val click = async(start = CoroutineStart.UNDISPATCHED) { session.branch.scriptEvents.first() }
+                val fields = buildJsonObject { put("1", "东") }
+                val action = buildJsonObject { put("displayClick", 2); put("displayFields", fields) }
+                session.write(message, action)
+                assertFalse(click.isCompleted)
+                session.apply(message, action.toString())
+                assertEquals(listOf(JsonPrimitive("__lwDisplayClick"), JsonPrimitive(message.variableKey),
+                    JsonPrimitive(2), fields), withTimeout(1000) { click.await() }.toList())
                 assertSame(pages, entry.cached(frontend, entry.visibleText))
                 assertNull(session.display.panel(message.copy(contentRevision = message.contentRevision + 1), 0))
                 assertEquals(css, session.displayStyle)

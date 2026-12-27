@@ -107,16 +107,45 @@
       (action.display ?? (action.display = {}))[key] = value;
     }
     const rendered = /* @__PURE__ */ new WeakMap();
-    const controls = 'button, [role="button"]';
+    const controls = /* @__PURE__ */ new WeakMap();
+    const controlIds = /* @__PURE__ */ new WeakMap();
+    let nextControl = 0;
+    const fields = 'input:not([type]), input[type="text"], input[type="search"], select';
     if (rt.messageId == null) {
-      rt.onInternal("__lwDisplayClick", (key, index) => {
+      rt.onInternal("__lwDisplayClick", (key, controlId, values) => {
         const item = Array.from(chat()?.children ?? []).find((el) => el.getAttribute("data-key") === key);
-        item?.querySelectorAll(controls)[index]?.click();
+        const elements = item && controls.get(item);
+        const target = elements?.get(controlId);
+        if (!elements || !target || !item?.contains(target)) return;
+        for (const [id, value] of Object.entries(values ?? {})) {
+          const field = elements.get(Number(id));
+          if (typeof value === "string" && field?.matches(fields)) field.value = value;
+        }
+        if (target.tagName === "SELECT") target.dispatchEvent(new Event("change", { bubbles: true }));
+        else if (target.matches(fields)) target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        else target.click();
       });
     } else if (window.document) {
+      let forward2 = function(target) {
+        const action = rt.action();
+        action.displayClick = Number(target.getAttribute("data-lw-click"));
+        for (const field of document.querySelectorAll("[data-lw-field]")) {
+          ;
+          (action.displayFields ?? (action.displayFields = {}))[field.dataset.lwClick] = field.value;
+        }
+      };
+      var forward = forward2;
       document.addEventListener("click", (e) => {
-        const button = e.target?.closest("[data-lw-click]");
-        if (button && e.isTrusted) rt.action().displayClick = Number(button.getAttribute("data-lw-click"));
+        const target = e.target?.closest("[data-lw-click]");
+        if (e.isTrusted && target && !target.hasAttribute("data-lw-field")) forward2(target);
+      }, true);
+      document.addEventListener("change", (e) => {
+        const target = e.target;
+        if (e.isTrusted && target.matches("select[data-lw-field]")) forward2(target);
+      }, true);
+      document.addEventListener("keydown", (e) => {
+        const target = e.target;
+        if (e.isTrusted && !e.isComposing && e.key === "Enter" && target.matches("input[data-lw-field]")) forward2(target);
       }, true);
     }
     function patchDisplay(html, original) {
@@ -151,6 +180,10 @@
           else if (old.nodeName !== child.nodeName) old.replaceWith(child);
           else if (old.isEqualNode(child)) continue;
           else if (child instanceof Element && old instanceof Element) {
+            if (child.hasAttribute("data-lw-field") && child.getAttribute("data-lw-click") !== old.getAttribute("data-lw-click")) {
+              old.replaceWith(child);
+              continue;
+            }
             for (const name of /* @__PURE__ */ new Set([...old.getAttributeNames(), ...child.getAttributeNames()])) {
               if (name === "open" && old.tagName === "DETAILS") continue;
               const value = child.getAttribute(name);
@@ -238,7 +271,19 @@
           queued = false;
           if (item.parentElement !== root) return;
           const copy = body.cloneNode(true);
-          copy.querySelectorAll(controls).forEach((button, index) => button.setAttribute("data-lw-click", String(index)));
+          const targets = /* @__PURE__ */ new Map();
+          const clones = copy.querySelectorAll("*");
+          body.querySelectorAll("*").forEach((el, i2) => {
+            if (el instanceof HTMLOptionElement) clones[i2].toggleAttribute("selected", el.selected);
+            const field = el.matches(fields);
+            if (!field && !el.onclick && !el.matches('button, [role="button"]')) return;
+            if (field) clones[i2].setAttribute("data-lw-field", "");
+            const id = controlIds.get(el) ?? nextControl++;
+            controlIds.set(el, id);
+            clones[i2].setAttribute("data-lw-click", String(id));
+            targets.set(id, el);
+          });
+          controls.set(item, targets);
           const content = Array.from(copy.childNodes, (node2) => node2.nodeName === "BR" ? "\n" : node2 instanceof Element ? node2.outerHTML : node2.textContent ?? "").join("");
           if (content === previous) return;
           previous = content;
@@ -2536,7 +2581,7 @@
       builtin,
       getTavernHelperVersion: version,
       getFrontendVersion: version,
-      getTavernVersion: () => "1.21.0",
+      getTavernVersion: () => "1.21.1",
       getTavernHelperExtensionId: () => "JS-Slash-Runner",
       isAdmin: () => false,
       getExtensionType: extensionType,

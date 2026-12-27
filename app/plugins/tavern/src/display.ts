@@ -53,16 +53,44 @@ export function createDisplay(rt: Tavern, helper: Helper, profiles: ReturnType<t
         ;(action.display ??= {})[key] = value
     }
     const rendered = new WeakMap<Element,string>()
-    const controls = 'button, [role="button"]'
+    const controls = new WeakMap<Element, Map<number, HTMLElement>>()
+    const controlIds = new WeakMap<Element, number>()
+    let nextControl = 0
+    const fields = 'input:not([type]), input[type="text"], input[type="search"], select'
     if (rt.messageId == null) {
-        rt.onInternal('__lwDisplayClick', (key, index) => {
+        rt.onInternal('__lwDisplayClick', (key, controlId, values) => {
             const item = Array.from(chat()?.children ?? []).find(el => el.getAttribute('data-key') === key)
-            item?.querySelectorAll<HTMLElement>(controls)[index]?.click()
+            const elements = item && controls.get(item)
+            const target = elements?.get(controlId)
+            if (!elements || !target || !item?.contains(target)) return
+            for (const [id, value] of Object.entries(values ?? {})) {
+                const field = elements.get(Number(id))
+                if (typeof value === 'string' && field?.matches(fields)) (field as HTMLInputElement).value = value
+            }
+            if (target.tagName === 'SELECT') target.dispatchEvent(new Event('change', {bubbles:true}))
+            else if (target.matches(fields)) target.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}))
+            else target.click()
         })
     } else if (window.document) {
+        function forward(target: Element) {
+            const action = rt.action()
+            action.displayClick = Number(target.getAttribute('data-lw-click'))
+            // 点击时一并提交当前值，避免每次输入都跨 WebView 同步。
+            for (const field of document.querySelectorAll<HTMLInputElement>('[data-lw-field]')) {
+                ;(action.displayFields ??= {})[field.dataset.lwClick!] = field.value
+            }
+        }
         document.addEventListener('click', e => {
-            const button = (e.target as Element)?.closest('[data-lw-click]')
-            if (button && e.isTrusted) rt.action().displayClick = Number(button.getAttribute('data-lw-click'))
+            const target = (e.target as Element)?.closest('[data-lw-click]')
+            if (e.isTrusted && target && !target.hasAttribute('data-lw-field')) forward(target)
+        }, true)
+        document.addEventListener('change', e => {
+            const target = e.target as Element
+            if (e.isTrusted && target.matches('select[data-lw-field]')) forward(target)
+        }, true)
+        document.addEventListener('keydown', e => {
+            const target = e.target as Element
+            if (e.isTrusted && !e.isComposing && e.key === 'Enter' && target.matches('input[data-lw-field]')) forward(target)
         }, true)
     }
     function patchDisplay(html: string, original?: string | null) {
@@ -97,6 +125,11 @@ export function createDisplay(rt: Tavern, helper: Helper, profiles: ReturnType<t
                 else if (old.nodeName !== child.nodeName) old.replaceWith(child)
                 else if (old.isEqualNode(child)) continue
                 else if (child instanceof Element && old instanceof Element) {
+                    // 新控件不能继承同一位置上用户填过的值。
+                    if (child.hasAttribute('data-lw-field') && child.getAttribute('data-lw-click') !== old.getAttribute('data-lw-click')) {
+                        old.replaceWith(child)
+                        continue
+                    }
                     // 用户在消息页展开的详情不受后台刷新影响。
                     for (const name of new Set([...old.getAttributeNames(), ...child.getAttributeNames()])) {
                         if (name === 'open' && old.tagName === 'DETAILS') continue
@@ -189,7 +222,21 @@ export function createDisplay(rt: Tavern, helper: Helper, profiles: ReturnType<t
                 queued = false
                 if (item.parentElement !== root) return
                 const copy = body.cloneNode(true) as HTMLElement
-                copy.querySelectorAll(controls).forEach((button, index) => button.setAttribute('data-lw-click', String(index)))
+                // cloneNode 不保留 onclick。按原节点记录可交互项，列表和卡片也能回到脚本处理。
+                const targets = new Map<number, HTMLElement>()
+                const clones = copy.querySelectorAll('*')
+                body.querySelectorAll<HTMLElement>('*').forEach((el, i) => {
+                    if (el instanceof HTMLOptionElement) clones[i].toggleAttribute('selected', el.selected)
+                    const field = el.matches(fields)
+                    if (!field && !el.onclick && !el.matches('button, [role="button"]')) return
+                    if (field) clones[i].setAttribute('data-lw-field', '')
+                    // 点击跨 WebView 到达时列表可能已重排，不能复用旧位置。
+                    const id = controlIds.get(el) ?? nextControl++
+                    controlIds.set(el, id)
+                    clones[i].setAttribute('data-lw-click', String(id))
+                    targets.set(id, el)
+                })
+                controls.set(item, targets)
                 const content = Array.from(copy.childNodes, node => node.nodeName === 'BR' ? '\n' :
                     node instanceof Element ? node.outerHTML : node.textContent ?? '').join('')
                 if (content === previous) return

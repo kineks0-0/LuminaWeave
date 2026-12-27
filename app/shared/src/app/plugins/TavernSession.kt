@@ -480,7 +480,8 @@ internal class TavernSession(
         if (!current()) return false
         action["displayClick"]?.jsonPrimitive?.intOrNull?.let { index ->
             if (source != null && interactive && scriptsAuthorized && display.hasDisplay(source)) {
-                branch.tavernEvent("__lwDisplayClick", JsonPrimitive(source.variableKey), JsonPrimitive(index))
+                val fields = action["displayFields"] as? JsonObject ?: JsonNull
+                branch.tavernEvent("__lwDisplayClick", JsonPrimitive(source.variableKey), JsonPrimitive(index), fields)
             }
             return false
         }

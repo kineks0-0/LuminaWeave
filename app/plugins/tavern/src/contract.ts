@@ -56,7 +56,7 @@ export interface Tavern extends Runtime {
     readonly messageRevision: number
     clone<T>(value: T): T
     action(): ReturnType<Runtime['action']> & {
-        renderNode?: string, displayStyle?: string, displayClick?: number, chatBook?: {name:string|null, create:boolean}, display?: Record<string, string|string[]|null>, characterRegexes?: Rule[], scriptTrees?: ScriptNode[], presetScriptTrees?: ScriptNode[], draft?: string, buttons?: Record<string, Button[]>, metadata?: Fields, messages?: Record<number, Fields>, send?: Edit[] | string, trigger?: boolean,
+        renderNode?: string, displayStyle?: string, displayClick?: number, displayFields?: Record<string,string>, chatBook?: {name:string|null, create:boolean}, display?: Record<string, string|string[]|null>, characterRegexes?: Rule[], scriptTrees?: ScriptNode[], presetScriptTrees?: ScriptNode[], draft?: string, buttons?: Record<string, Button[]>, metadata?: Fields, messages?: Record<number, Fields>, send?: Edit[] | string, trigger?: boolean,
         opening?: number, chat?: Fields, scopes?: Record<string, Fields>, books?: Record<string, Entry[]>
     }
     messageId: number | null
@@ -70,7 +70,7 @@ export interface Tavern extends Runtime {
     splice(at: number, remove: number, rows: Message[]): void
     duringGenerating(): boolean
     events: Record<string, string>
-    onInternal(name: '__lwDisplayClick', fn: (key: string, index: number) => void): void
+    onInternal(name: '__lwDisplayClick', fn: (key: string, controlId: number, values?: Record<string,string>) => void): void
     onInternal(name: string, fn: (request: {messages: {role: Role, content: string}[]}) => Promise<void>): void
 }
 export type Helper = ReturnType<typeof createTavernHelper>
