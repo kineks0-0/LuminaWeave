@@ -29,8 +29,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.Artwork
 import io.github.kineks0_0.luminaweave.app.Wallpaper
+import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.library.*
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.settings.ColorRow
@@ -220,21 +221,45 @@ internal fun WallpaperPreview(wall: Wallpaper, content: @Composable () -> Unit =
     }
 }
 
+internal class WallpaperEdit(private val art: Artwork, private val chat: Conversation) {
+    private val current = art.wallpaper(chat)
+    private val inherited = art.wallpaper(chat, role = true)
+    private val initial = current ?: inherited ?: Wallpaper(null)
+    var wall by mutableStateOf(initial)
+    var chatOnly by mutableStateOf(current != null)
+    var previewing by mutableStateOf(false)
+    private var reset = false
+
+    private val resetRole get() = current == null && !chatOnly && inherited != null
+    val canReset get() = current != null || resetRole || wall != Wallpaper(null)
+
+    fun reset() {
+        reset = true
+    }
+
+    fun save() {
+        if (reset) {
+            if (current != null || resetRole) art.setWall(chat, null, role = resetRole)
+        } else if (wall != initial || chatOnly != (current != null)) {
+            art.setWall(chat, wall, role = !chatOnly)
+        }
+    }
+}
+
 @Composable
-internal fun WallpaperActions(state: AppState, wall: Wallpaper, update: (Wallpaper) -> Unit, close: () -> Unit) {
-    val chat = state.current
-    val art = state.art
+internal fun WallpaperActions(edit: WallpaperEdit, close: () -> Unit) {
+    val wall = edit.wall
+    fun update(value: Wallpaper) { edit.wall = value }
     var expanded by rememberSaveable { mutableStateOf(false) }
-    var chatOnly by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }
         .semantics { stateDescription = if (expanded) "已展开" else "已收起" }.heightIn(min = ItemHeight),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("渐变与应用范围", Modifier.weight(1f), style = RowTextStyle)
-        Text(if (chatOnly) "仅当前会话" else "角色", style = NoteTextStyle)
+        Text(if (edit.chatOnly) "仅当前会话" else "角色", style = NoteTextStyle)
         DisclosureArrow(expanded)
     }
     Expandable(expanded) {
-        SwitchRow("仅设置当前会话背景", chatOnly) { chatOnly = it }
+        SwitchRow("仅设置当前会话背景", edit.chatOnly) { edit.chatOnly = it }
         val dark = wall.style.dark
         val mode = when (dark) { null -> 0; false -> 1; true -> 2 }
         fun theme(value: Boolean?) = update(wall.copy(style = wall.style.copy(dark = value)))
@@ -261,15 +286,13 @@ internal fun WallpaperActions(state: AppState, wall: Wallpaper, update: (Wallpap
         GradientSettings(wall) { update(wall.copy(style = it)) }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        val current = art.wallpaper(chat)
-        val resetRole = current == null && !chatOnly && art.wallpaper(chat, true) != null
-        if (current != null || resetRole || wall != Wallpaper(null)) {
+        if (edit.canReset) {
             OutlinedButton({
-                if (current != null || resetRole) art.setWall(chat, null, role = resetRole)
+                edit.reset()
                 close()
             }) { Text("重置") }
         }
-        Button({ art.setWall(chat, wall, role = !chatOnly); close() }, Modifier.weight(1f)) { Text("应用") }
+        Button({ edit.previewing = true }, Modifier.weight(1f)) { Text("预览") }
     }
 }
 

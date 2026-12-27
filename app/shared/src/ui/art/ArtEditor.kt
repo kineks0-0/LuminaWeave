@@ -361,35 +361,35 @@ private fun RowScope.BackgroundAction(
 }
 
 @Composable
-internal fun WallpaperPanel(state: AppState, generate: Boolean, setGenerate: (Boolean) -> Unit, back: () -> Unit) {
+internal fun WallpaperPanel(
+    state: AppState, edit: WallpaperEdit, generate: Boolean, setGenerate: (Boolean) -> Unit, back: () -> Unit
+) {
     val art = state.art
     val chat = state.current
-    val current = art.wallpaper(chat)
-    val inherited = art.wallpaper(chat, true)
     val role = chat.role
     val refs = art.refs(role.id)
     val pictures = refs.available(role)
     val scope = rememberCoroutineScope()
     var choosePicture by remember { mutableStateOf(false) }
-    var wall by remember { mutableStateOf(current ?: inherited ?: Wallpaper(null)) }
+    val wall = edit.wall
     var failed by remember { mutableStateOf(false) }
     fun selectPicture(image: LibraryImage) {
         choosePicture = false
         scope.launch {
             val selected = wall.withRolePicture(role, image)
             failed = selected == null
-            if (selected != null) wall = selected
+            if (selected != null) edit.wall = selected
         }
     }
     val pick = rememberCoverPicker {
         failed = it == null
-        if (it != null) wall = wall.withPicture(it)
+        if (it != null) edit.wall = wall.withPicture(it)
     }
     val actions = rememberSaveableStateHolder()
     if (generate) {
         ArtEditor(state, role, "生成背景", refs.selected(role), close = { setGenerate(false) }) {
             failed = false
-            wall = wall.withPicture(it)
+            edit.wall = wall.withPicture(it)
         }
         return
     }
@@ -416,22 +416,22 @@ internal fun WallpaperPanel(state: AppState, generate: Boolean, setGenerate: (Bo
             BackgroundAction("本地", AppIcons.Upload, click = pick)
             BackgroundAction("生成", AppIcons.Sparkle) { setGenerate(true) }
             BackgroundAction("无背景", AppIcons.NoBackground, selected = wall.picture == null) {
-                wall = wall.withPicture(null)
+                edit.wall = wall.withPicture(null)
                 failed = false
             }
         }
         if (wall.picture != null) {
             WallpaperSlider("遮罩", "遮罩深浅", wall.style.shade) {
-                wall = wall.copy(style = wall.style.copy(shade = it))
+                edit.wall = wall.copy(style = wall.style.copy(shade = it))
             }
             if (supportsWallpaperBlur) {
                 WallpaperSlider("模糊", "背景模糊", wall.style.blur) {
-                    wall = wall.copy(style = wall.style.copy(blur = it))
+                    edit.wall = wall.copy(style = wall.style.copy(blur = it))
                 }
             }
         }
         if (failed) Text("无法读取图片", color = MaterialTheme.colorScheme.error)
-        actions.SaveableStateProvider("wallpaper") { WallpaperActions(state, wall, { wall = it }, back) }
+        actions.SaveableStateProvider("wallpaper") { WallpaperActions(edit, back) }
     }
     if (choosePicture) RolePictures(pictures, { choosePicture = false }, ::selectPicture)
 }

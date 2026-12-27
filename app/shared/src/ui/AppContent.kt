@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.RectangleShape
 import io.github.kineks0_0.luminaweave.ui.art.ImageErrorDialog
 import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
+import io.github.kineks0_0.luminaweave.ui.art.WallpaperEdit
 import io.github.kineks0_0.luminaweave.ui.art.WallpaperLayer
 import io.github.kineks0_0.luminaweave.ui.art.wallpaperColors
 import io.github.kineks0_0.luminaweave.ui.art.chatBarColors
@@ -54,6 +55,7 @@ import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.rememberTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.WebMonitor
 import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPanel
+import io.github.kineks0_0.luminaweave.ui.chat.panels.HandleHeight
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
 import io.github.kineks0_0.luminaweave.ui.components.TabPages
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
@@ -165,7 +167,12 @@ internal fun AppContent(
             else state.tab = Tab.Chat
         }
         val chat = state.currentOrNull?.takeIf { ready && root == Tab.Chat && conversation }
-        val wall = chat?.let { state.art.wallpaper(it) ?: state.art.wallpaper(it, true) }
+        val panel = state.panel
+        val wallpaperEdit = if (panel == Panel.Wallpaper && chat != null) {
+            remember(chat) { WallpaperEdit(state.art, chat) }
+        } else null
+        val previewing = wallpaperEdit?.previewing == true
+        val wall = wallpaperEdit?.wall ?: chat?.let { state.art.wallpaper(it) ?: state.art.wallpaper(it, true) }
         var samples by remember(wall?.picture) { mutableStateOf<Pair<Color, Color>?>(null) }
         val chatColors = wallpaperColors(wall?.style)
         val bars = chatBarColors(wall?.style, samples, chatColors.page).withWallpaper(wall)
@@ -236,7 +243,7 @@ internal fun AppContent(
                                 TextButton(state::dismissStorageError) { Text("关闭") }
                             }
                         }
-                        val showBottomBar = state.showNav && !softKeyboardVisible()
+                        val showBottomBar = state.showNav && !softKeyboardVisible() && !previewing
                         Scaffold(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             containerColor = Color.Transparent,
@@ -264,7 +271,8 @@ internal fun AppContent(
                                 }
                                 // 聊天页只给输入控件留位，让消息和模糊背景延伸到导航栏下方。
                                 if (tab == Tab.Chat && edgeChat) {
-                                    CompositionLocalProvider(LocalChatNavigationPadding provides navigation) { tabContent(tab) }
+                                    val padding = if (previewing) PaddingValues(bottom = HandleHeight) else navigation
+                                    CompositionLocalProvider(LocalChatNavigationPadding provides padding) { tabContent(tab) }
                                 } else {
                                     Box(Modifier.fillMaxSize().padding(navigation).safeDrawingPadding()) { tabContent(tab) }
                                 }
@@ -284,7 +292,6 @@ internal fun AppContent(
                 }
             }
         }
-        val panel = state.panel
         val detail = when (panel) {
             Panel.Role, Panel.Services, Panel.Overview, Panel.SendPreview, Panel.StreamingPreview,
             Panel.Display, Panel.Colors, Panel.ChatStyle, Panel.Storage, Panel.DataTransfer, Panel.DeveloperOptions, Panel.About, Panel.DesignSystem, Panel.PluginLog, Panel.ModelRequests -> panel
@@ -292,7 +299,7 @@ internal fun AppContent(
             else -> null
         }
         val lightIcons = if (wall != null && (wall.style.top != null || wall.style.dark != null) && subpage == null && detail == null && !editing &&
-            panel == null && !drawer.isOpen && !state.storageFailed && !state.operationFailed) {
+            (panel == null || previewing) && !drawer.isOpen && !state.storageFailed && !state.operationFailed) {
             lightStatusIcons(bars.top, samples?.first, wall.style.shade, chatColors.page)
         } else null
         LaunchedEffect(lightIcons) { onStatusBarIconsChanged(lightIcons) }
@@ -320,7 +327,8 @@ internal fun AppContent(
                 else -> Unit
             }
         }
-        ChatPanel(state, panel.takeIf { detail == null }) { next ->
+        ChatPanel(state, panel.takeIf { detail == null }, wallpaperEdit) { next ->
+            if (next != Panel.Wallpaper) wallpaperEdit?.save()
             if (panel == Panel.Welcome) onWelcomeClosed()
             state.panel = next
         }

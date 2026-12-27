@@ -7,8 +7,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.use
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.*
@@ -21,6 +24,7 @@ import androidx.compose.ui.platform.*
 import coil3.PlatformContext
 import coil3.request.ImageRequest
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
 import io.github.kineks0_0.luminaweave.ui.AppContent
@@ -246,11 +250,12 @@ class WallpaperTest {
         val state = AppState(false)
         val loader = libraryImageLoader(PlatformContext.INSTANCE)
         val generating = mutableStateOf(false)
+        val edit = WallpaperEdit(state.art, state.current)
         ImageComposeScene(360, 780) {
             CompositionLocalProvider(LocalLibraryImages provides loader) {
                 LuminaTheme(false) {
                     Column(Modifier.fillMaxSize().background(Color.White).padding(18.dp)) {
-                        WallpaperPanel(state, generating.value, { generating.value = it }) {}
+                        WallpaperPanel(state, edit, generating.value, { generating.value = it }) {}
                     }
                 }
             }
@@ -278,13 +283,76 @@ class WallpaperTest {
     }
 
     @Test
+    fun previewKeepsTheDraftUntilLeavingWallpaperSettings() {
+        val state = AppState(false)
+        val chat = state.current
+        val loader = libraryImageLoader(PlatformContext.INSTANCE)
+        state.showNav = true
+        state.panel = Panel.Options
+        ImageComposeScene(360, 780) {
+            CompositionLocalProvider(LocalLibraryImages provides loader) { AppContent(state, false) {} }
+        }.use { scene ->
+            var time = 0L
+            fun settle() = repeat(30) { scene.render(time).close(); time += 16_666_667L }
+            fun navigationVisible() = scene.semanticsOwners.first().getAllSemanticsNodes(mergingEnabled = true).any {
+                it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(Tab.Sessions.label) == true
+            }
+            fun find(label: String) = scene.semanticsOwners
+                .flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }.last {
+                    it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true ||
+                        it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true ||
+                        it.config.getOrNull(SemanticsActions.OnClick)?.label == label
+                }
+            fun click(label: String) {
+                find(label).config[SemanticsActions.OnClick].action!!.invoke()
+                settle()
+            }
+            settle()
+            click("对话背景")
+            click("渐变与应用范围")
+            click("黑暗")
+            click("预览")
+            assertNull(state.art.wallpaper(chat, role = true))
+            assertEquals(Panel.Wallpaper, state.panel)
+            assertFalse(navigationVisible())
+            click("返回背景设置")
+            assertTrue(navigationVisible())
+            click("仅设置当前会话背景")
+            assertNull(state.art.wallpaper(chat))
+            click("返回")
+            assertEquals(Panel.Options, state.panel)
+            assertEquals(true, state.art.wallpaper(chat)?.style?.dark)
+            assertNull(state.art.wallpaper(chat, role = true))
+
+            click("对话背景")
+            click("渐变与应用范围")
+            click("明亮")
+            fun touch(type: PointerEventType, y: Float) {
+                scene.sendPointerEvent(type, Offset(180f, y), timeMillis = time / 1_000_000, type = PointerType.Touch)
+                scene.render(time).close()
+                time += 16_666_667L
+            }
+            val title = find("对话背景").boundsInWindow.center.y
+            touch(PointerEventType.Press, title)
+            touch(PointerEventType.Move, title + 50f)
+            touch(PointerEventType.Move, 750f)
+            touch(PointerEventType.Release, 750f)
+            settle()
+            assertNull(state.panel)
+            assertEquals(false, state.art.wallpaper(chat)?.style?.dark)
+            assertNull(state.art.wallpaper(chat, role = true))
+        }
+        loader.shutdown()
+    }
+
+    @Test
     fun wallpaperDefaultsToRoleAndCanOverrideAndResetOneChat() {
         val state = AppState(false)
         val chat = state.current
         val style = WallpaperStyle(top = EdgeGradient(Color.Black.toArgb()), bottom = EdgeGradient(), blur = .6f)
-        val draft = mutableStateOf(Wallpaper(null, style))
+        val draft = mutableStateOf(WallpaperEdit(state.art, chat).apply { wall = Wallpaper(null, style) })
         ImageComposeScene(360, 640) {
-            Column { WallpaperActions(state, draft.value, { draft.value = it }, {}) }
+            Column { WallpaperActions(draft.value) { draft.value.save() } }
         }.use { scene ->
             var time = 0L
             fun settle() = repeat(24) { scene.render(time).close(); time += 16_666_667L }
@@ -298,24 +366,29 @@ class WallpaperTest {
             assertEquals(1, nodes("重置").size)
             assertTrue(nodes("顶栏渐变").isEmpty())
             assertTrue(nodes("仅设置当前会话背景").isEmpty())
-            toggle("应用")
+            toggle("预览")
+            assertTrue(draft.value.previewing)
+            assertNull(state.art.wallpaper(chat, true))
+            draft.value.save()
+            draft.value = WallpaperEdit(state.art, chat)
+            settle()
             assertEquals(style, state.art.wallpaper(chat, true)?.style)
             assertNull(state.art.wallpaper(chat))
             toggle("渐变与应用范围")
             assertEquals(2, nodes("100%").size)
             assertTrue(nodes("提示样式").isEmpty())
-            draft.value = draft.value.withPicture(LibraryImage.Bytes(byteArrayOf(1)))
+            draft.value.wall = draft.value.wall.withPicture(LibraryImage.Bytes(byteArrayOf(1)))
             settle()
             assertTrue(nodes("深色毛玻璃").single().config[SemanticsProperties.Selected])
             toggle("浅色毛玻璃")
-            assertEquals(HintStyle.Light, draft.value.style.hintStyle)
+            assertEquals(HintStyle.Light, draft.value.wall.style.hintStyle)
             toggle("白字阴影")
-            assertEquals(HintStyle.Shadow, draft.value.style.hintStyle)
+            assertEquals(HintStyle.Shadow, draft.value.wall.style.hintStyle)
             nodes("默认").last().config[SemanticsActions.OnClick].action!!.invoke()
             settle()
-            assertEquals(HintStyle.Default, draft.value.style.hintStyle)
-            assertEquals(.6f, draft.value.style.blur)
-            draft.value = Wallpaper(null, style)
+            assertEquals(HintStyle.Default, draft.value.wall.style.hintStyle)
+            assertEquals(.6f, draft.value.wall.style.blur)
+            draft.value.wall = Wallpaper(null, style)
             settle()
             assertTrue(nodes("提示样式").isEmpty())
             toggle("顶栏渐变")
@@ -327,20 +400,24 @@ class WallpaperTest {
             toggle("输入框渐变")
             assertTrue(nodes("手动").isEmpty())
             toggle("明亮")
-            assertEquals(false, draft.value.style.dark)
+            assertEquals(false, draft.value.wall.style.dark)
             toggle("默认")
-            assertEquals(style, draft.value.style)
+            assertEquals(style, draft.value.wall.style)
             toggle("黑暗")
             toggle("仅设置当前会话背景")
             toggle("渐变与应用范围")
             assertEquals(1, nodes("仅当前会话").size)
-            toggle("应用")
+            draft.value.save()
+            draft.value = WallpaperEdit(state.art, chat)
+            settle()
+            assertTrue(draft.value.chatOnly)
             assertEquals(style.copy(dark = true), state.art.wallpaper(chat)?.style)
             toggle("重置")
             assertNull(state.art.wallpaper(chat))
             assertEquals(style, state.art.wallpaper(chat, true)?.style)
-            toggle("渐变与应用范围")
-            toggle("仅设置当前会话背景")
+            draft.value = WallpaperEdit(state.art, chat)
+            settle()
+            assertFalse(draft.value.chatOnly)
             toggle("重置")
             assertNull(state.art.wallpaper(chat, true))
         }
