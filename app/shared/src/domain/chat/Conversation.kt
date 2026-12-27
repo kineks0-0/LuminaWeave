@@ -18,6 +18,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.countInput
 import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
 import io.github.kineks0_0.luminaweave.domain.plugin.ChatFeatures
 import io.github.kineks0_0.luminaweave.domain.plugin.OpenUILevel
+import io.github.kineks0_0.luminaweave.domain.plugin.RecallTrace
 import io.github.kineks0_0.luminaweave.domain.plugin.ReplyExtensions
 import io.github.kineks0_0.luminaweave.domain.plugin.ReplyOutput
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
@@ -719,7 +720,7 @@ internal class Conversation(
         path: List<ChatMessage> = messages, input: String = draft.trim(), branch: Branch = active,
         personaId: String? = library.persona(this, path, branch),
         includeUI: Boolean = chatFeatures.uiLevel == OpenUILevel.Always, aiHits: Set<String> = emptySet(),
-        turnData: String? = null, assistance: ChatAssistance? = null
+        turnData: String? = null, assistance: ChatAssistance? = null, recallTrace: RecallTrace? = null
     ): PromptPlan {
         val settings = library.settingsFor(preset)
         val persona = personaId?.let { library.profiles[it] }
@@ -727,6 +728,7 @@ internal class Conversation(
         val history = memory.history(branch, path, input)
         val visible = path.filterNot { it.hiddenFromPrompt }
         val recent = if (history.covered == 0) visible else path.subList(history.covered, path.size).filterNot { it.hiddenFromPrompt }
+        recallTrace?.uncovered = recent.size
         val snapshot = history.context.input.story
         val books = uses.mapNotNull { library.worldBooks[it.id]?.withTavernEntries(snapshot?.books?.get(it.id)) }
         val selected = experience(this) ?: localPrompt
@@ -744,7 +746,7 @@ internal class Conversation(
                 agentQueries = if (library.allowAgentBooks) assistance?.books.orEmpty() else emptySet(),
                 agentBudget = assistance?.bookLimit, hidden = visible.size != path.size))
         val output = replyExtensions?.plan(this, branch, path, plan.input.promptTurn, preset.id, assistance = assistance,
-            includeUI = includeUI && blockInstruction != null, history = history)
+            includeUI = includeUI && blockInstruction != null, history = history, trace = recallTrace)
             ?: return plan
         if (output.listeners.isEmpty() && output.recall.isEmpty() && output.fields.isEmpty()) return plan
         val prompt = (local ?: LocalPrompt("插件")).copy(output = output)

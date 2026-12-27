@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.app.plugins
 
 import io.github.kineks0_0.luminaweave.domain.chat.*
+import io.github.kineks0_0.luminaweave.domain.plugin.RecallItem
 import io.github.kineks0_0.luminaweave.domain.summary.SummaryHistory
 import io.github.kineks0_0.luminaweave.domain.summary.SummaryKind
 import io.github.kineks0_0.luminaweave.sdk.Fact
@@ -71,14 +72,16 @@ private fun SummaryHistory.recentText(): Sequence<String> {
     return context.visible.asReversed().asSequence().take(limit).takeWhile { it >= covered }.map(context::prompt)
 }
 
-internal fun SummaryHistory.includes(event: SceneEvent) =
-    selected.any { event.mentionedIn(it.text, it.range) } || recentText().any { event.text in it }
+internal fun SummaryHistory.includedIn(event: SceneEvent): String? =
+    selected.firstOrNull { event.mentionedIn(it.text, it.range) }?.label
+        ?: "近期原文".takeIf { recentText().any { event.text in it } }
 
 private val askingForWords = Regex("原话|怎么回答|怎么说的|说过什么|当时说了什么")
 
 /** 只从被合并的旧阶段补充情节。摘录没有可写入的记忆 ID。 */
 internal fun SummaryHistory.excerpts(
-    query: String, place: Fact?, facts: List<Fact>, events: Collection<SceneEvent>, terms: Set<String>
+    query: String, place: Fact?, facts: List<Fact>, events: Collection<SceneEvent>, terms: Set<String>,
+    sources: MutableMap<String, RecallItem>? = null
 ): List<String> {
     if (stages.isEmpty()) return emptyList()
     val names = buildSet {
@@ -90,8 +93,13 @@ internal fun SummaryHistory.excerpts(
             .flatMap { it.split('、', '，', ',', ' ') }.filterTo(this) { it.length > 1 && it in query }
     }
     val keywords = query.windowed(2).filter { it.all(Char::isLetterOrDigit) }.distinct()
-    fun matches(text: String) = names.any { text.contains(it, ignoreCase = true) } ||
+    fun nameIn(text: String) = names.firstOrNull { text.contains(it, ignoreCase = true) }
+    fun matches(text: String) = nameIn(text) != null ||
         keywords.count { it in text } >= minOf(2, keywords.size.coerceAtLeast(1))
+    fun basis(text: String): String {
+        val hit = nameIn(text) ?: keywords.first { it in text }
+        return if (hit in query) "本轮「$hit」" else "当前地点「$hit」"
+    }
     val quote = askingForWords.containsMatchIn(query)
     val candidates = stages.asReversed().filter { stage ->
         (quote || selected.any { it.kind == SummaryKind.Merge && stage.covered <= it.covered }) &&
@@ -109,7 +117,10 @@ internal fun SummaryHistory.excerpts(
                     val text = context.compact(i)
                     if (text.isBlank() || text.length > 480 || text in sent) continue
                     val who = if (context.path[i].fromUser) "用户" else "角色"
-                    found[text] = "第 ${i + 1} 条 · $who\n$text"
+                    val excerpt = "第 ${i + 1} 条 · $who\n$text"
+                    found[text] = excerpt
+                    sources?.put(excerpt, RecallItem("原文摘录 · $who", text,
+                        if (i == index) "追问原话 · 只读" else "相邻原文 · 只读", "第 ${i + 1} 条", i))
                 }
                 if (found.isNotEmpty()) break
             }
@@ -121,7 +132,10 @@ internal fun SummaryHistory.excerpts(
                 clause.isBlank() || clause in sent || events.any { it.mentionedIn(clause, stage.range) || clause in it.text }
             }.joinToString("，").trim()
             if (text.isEmpty() || !matches(text)) continue
-            found[text] = "${stage.label} · $text"
+            val excerpt = "${stage.label} · $text"
+            found[text] = excerpt
+            sources?.put(excerpt, RecallItem("摘要摘录", text, "${basis(text)} · 只读", stage.label,
+                stage.source?.firstIncluded ?: stage.range.first))
             if (found.size == 2) return found.values.toList()
         }
     }

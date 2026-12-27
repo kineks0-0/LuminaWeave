@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.MemoryView
 import io.github.kineks0_0.luminaweave.app.plugins.*
+import io.github.kineks0_0.luminaweave.plugins.LongTermMemory
 import io.github.kineks0_0.luminaweave.sdk.Change
 import io.github.kineks0_0.luminaweave.sdk.MemoryColumn
 import io.github.kineks0_0.luminaweave.ui.components.*
@@ -22,7 +23,9 @@ import kotlinx.coroutines.launch
 private data class MemoryForm(val entry: MemoryEntry?, val schema: MemorySchema?, val directory: String)
 
 @Composable
-internal fun MemoryEntries(state: AppState, browser: MemoryBrowser, journal: MemoryJournal, visit: (Int) -> Unit) {
+internal fun MemoryEntries(
+    state: AppState, browser: MemoryBrowser, journal: MemoryJournal, trial: () -> Unit, visit: (Int) -> Unit
+) {
     val chat = state.current
     val host = state.plugins.native
     val log = host.log(chat)
@@ -89,7 +92,9 @@ internal fun MemoryEntries(state: AppState, browser: MemoryBrowser, journal: Mem
     }
     @Composable fun versions() {
         if (position.path.isNotEmpty() && (provider != null || position.sequence > 0))
-            MemoryVersions(state, canOrganize, provider != null) { journal.changes = true }
+            MemoryVersions(state, canOrganize, provider != null, trial.takeIf { provider === LongTermMemory }) {
+                journal.changes = true
+            }
     }
     val page = Modifier.fillMaxSize().padding(horizontal = PageInset)
     if (empty) {
@@ -129,7 +134,9 @@ internal fun MemoryEntries(state: AppState, browser: MemoryBrowser, journal: Mem
 }
 
 @Composable
-private fun MemoryVersions(state: AppState, enabled: Boolean, canRebuild: Boolean, changes: () -> Unit) {
+private fun MemoryVersions(
+    state: AppState, enabled: Boolean, canRebuild: Boolean, trial: (() -> Unit)?, changes: () -> Unit
+) {
     val chat = state.current
     val branch = chat.active
     var menu by remember(branch) { mutableStateOf(false) }
@@ -138,6 +145,7 @@ private fun MemoryVersions(state: AppState, enabled: Boolean, canRebuild: Boolea
         MoreButton("长期记忆更多操作") { menu = true }
         PopupMenu(menu, { menu = false }, overIcon = true) {
             ActionItem("变更记录") { menu = false; changes() }
+            if (trial != null) ActionItem("试问一句") { menu = false; trial() }
             if (chat.inHistory) {
                 ActionItem("回到最新位置", enabled = enabled) { chat.select(branch) }
             } else if (canRebuild) {

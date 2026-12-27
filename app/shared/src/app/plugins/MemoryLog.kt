@@ -13,7 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-private val MemorySource.firstIncluded get() = range.firstOrNull { filtered[it]?.isBlank() != true }
+internal val MemorySource.firstIncluded get() = range.firstOrNull { filtered[it]?.isBlank() != true }
 
 internal fun String.memoryPath() = trim().trim('/').takeIf { it.isNotBlank() }
 internal val Fact.uniquePath get() = if (table == null) path.memoryPath() else null

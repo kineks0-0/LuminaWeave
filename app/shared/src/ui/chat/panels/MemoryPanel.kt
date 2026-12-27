@@ -46,8 +46,10 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
     val history by remember(chat, branch) { derivedStateOf { chat.memory.history() } }
     val browser = remember(chat, branch, branch.memoryVersion) { MemoryBrowser(state) }
     val journal = remember(chat, branch, branch.memoryVersion, chat.historyPosition) { MemoryJournal() }
-    val detail = journal.title.takeIf { pager.currentPage == 2 }
-    val up = when {
+    var trial by remember(journal) { mutableStateOf(false) }
+    val detail = (if (trial) "试问一句" else journal.title).takeIf { pager.currentPage == 2 }
+    val up: (() -> Unit)? = when {
+        pager.currentPage == 2 && trial -> { { trial = false } }
         detail != null -> journal::back
         pager.currentPage == 2 && browser.levelTitle != null -> browser::goUp
         else -> null
@@ -87,8 +89,11 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
         }
         TabPager(pager, Modifier.fillMaxWidth().weight(1f)) { page ->
             if (page == 2) {
-                if (journal.title == null) MemoryEntries(state, browser, journal, ::visit)
-                else MemoryHistoryPage(state, journal, ::visit)
+                when {
+                    trial -> RecallPreviewPage(state, ::visit)
+                    journal.title != null -> MemoryHistoryPage(state, journal, ::visit)
+                    else -> MemoryEntries(state, browser, journal, { trial = true }, ::visit)
+                }
                 return@TabPager
             }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())

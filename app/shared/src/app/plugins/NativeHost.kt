@@ -117,21 +117,30 @@ internal class NativeHost(
     }
 
     override fun plan(chat: Conversation, branch: Branch, path: List<ChatMessage>, query: String, preset: String,
-                      summary: Boolean, assistance: ChatAssistance?, includeUI: Boolean, history: SummaryHistory?): ReplyOutput {
+                      summary: Boolean, assistance: ChatAssistance?, includeUI: Boolean, history: SummaryHistory?,
+                      trace: RecallTrace?): ReplyOutput {
         val memory = provider(chat)
         val context = history?.context ?: chat.messageContext(path, branch, query)
         val entries = if (memory == null) emptyList() else log(chat).availableEntries(context, path)
         val available = entries.map { it.fact }
         val here = if (summary) null else chat.currentPlace(branch, context, available, query)
         val recent = if (available.isEmpty()) "" else ((path.size - 3).coerceAtLeast(0) until path.size).joinToString("\n", transform = context::compact)
-        val topic = listOfNotNull(query, here?.fields?.get("name"), recent.takeLast(320)).joinToString("\n")
-        val recalled = memory?.recall(session(memory, chat, branch, path), available, topic).orEmpty()
+        val location = here?.fields?.get("name")
+        val topic = listOfNotNull(query, location, recent.takeLast(320)).joinToString("\n")
+        val recalled = if (trace != null && memory === LongTermMemory)
+            trace.select(entries, available, topic, query, location)
+        else memory?.recall(session(memory, chat, branch, path), available, topic).orEmpty()
         val additions = assistance?.facts.orEmpty().filter { it in available }
         val matches = (recalled + additions).distinctBy { it.id }
         val story = history?.takeIf { !summary && memory != null && context.input.settings.history }
         val events = if (story == null) emptyMap() else entries.sceneEvents(matches)
-        val facts = matches.filterNot { fact -> events[fact.id]?.let { story?.includes(it) } == true }
-        val excerpts = story?.excerpts(query, here, matches, events.values, assistance?.memoryTerms.orEmpty()).orEmpty()
+        val facts = matches.filterNot { fact ->
+            val reason = events[fact.id]?.let { story?.includedIn(it) } ?: return@filterNot false
+            trace?.inHistory?.put(fact.id, reason)
+            true
+        }
+        val excerpts = story?.excerpts(query, here, matches, events.values, assistance?.memoryTerms.orEmpty(),
+            trace?.excerpts).orEmpty()
         val presetSettings = chat.library.presets.find { it.id == preset }?.let { chat.library.settingsFor(it) }
         val enabled = presetSettings?.blocks?.none { it.type == BlockType.Format && !it.enabled } != false
         val listeners = nativePlugins.values.filterIsInstance<OutputPlugin>().filter { active(it, chat) }

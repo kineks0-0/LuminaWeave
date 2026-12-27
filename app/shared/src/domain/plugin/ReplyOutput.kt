@@ -41,11 +41,24 @@ internal data class ReplyOutput(
     val format = main.takeIf { it.isNotEmpty() }?.instructions(true).orEmpty()
 }
 
+internal data class RecallItem(
+    val title: String, val content: String, val reason: String, val origin: String, val source: Int,
+    val id: String? = null
+)
+
+/** 仅供本地试问收集。未通过来源过滤的条目不会进入这份记录。 */
+internal class RecallTrace {
+    val candidates = mutableMapOf<String, RecallItem>()
+    val inHistory = mutableMapOf<String, String>()
+    val excerpts = mutableMapOf<String, RecallItem>()
+    var uncovered = 0
+}
+
 internal interface ReplyExtensions {
     fun lookup(chat: Conversation, branch: Branch, path: List<ChatMessage>, terms: Set<String>, turn: String = ""): List<Fact>
     fun plan(chat: Conversation, branch: Branch, path: List<ChatMessage>, query: String, preset: String,
              summary: Boolean = false, assistance: ChatAssistance? = null, includeUI: Boolean = false,
-             history: SummaryHistory? = null): ReplyOutput
+             history: SummaryHistory? = null, trace: RecallTrace? = null): ReplyOutput
     fun extensions(chat: Conversation, plan: ReplyOutput, blocks: Map<String, JsonObject>, revision: Int): Map<String, MessageExtension>
     fun completed(chat: Conversation, branch: Branch, path: List<ChatMessage>, plan: ReplyOutput,
                   blocks: Map<String, JsonObject>, client: ChatClient)

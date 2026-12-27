@@ -1110,6 +1110,63 @@ class SessionMemoryTest {
         assertTrue(requests.isEmpty())
     }
 
+    @Test fun trialAtTheReadingPositionKeepsTheDraftAndOpensOnlyTheSelectedSource() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val log = state.plugins.native.log(chat)
+        chat.select(chat.active, 10)
+        chat.draft = "原有草稿"
+        log.append(chat.messages.take(8), listOf(
+            Change(null, "白帆", "我/暗号"), Change(null, "蓝伞", "我/行李"),
+            Change(null, "红灯"), Change(null, "小船"), Change(null, "飞鸟"), Change(null, "月色"),
+            Change(null, "对话 5", table = "event")
+        ), evidence = MemorySource(6..7))
+        val before = log.lastSequence
+        for ((width, dark, theme) in listOf(Triple(320, false, AppearanceSettings()),
+            Triple(360, true, AppearanceSettings(seed = 0xff236b58.toInt())))) {
+            chat.select(chat.active, 10)
+            ImageComposeScene(width, 700) {
+                LuminaTheme(dark, theme) { Surface { MemoryPanel(state, {}) } }
+            }.use { scene ->
+                scene.settle()
+                scene.click("长期记忆")
+                scene.click("长期记忆更多操作")
+                scene.click("试问一句")
+                val field = assertNotNull(scene.find("试问内容"))
+                assertEquals("原有草稿", field.config[SemanticsProperties.EditableText].text)
+                scene.fill("试问内容", "还记得暗号吗")
+                assertNull(scene.find("会带入"))
+                scene.click("试问")
+                scene.awaitLabel("会带入 5")
+                assertNotNull(scene.find("本轮「暗号」"))
+                assertNull(scene.find("周日"))
+                val source = chat.active.messages[6]
+                chat.active.messages[6] = source.copy(extensions = hiddenExtension(0))
+                scene.awaitLabel("当前没有可用依据")
+                assertNull(scene.find("白帆"))
+                assertNull(scene.find("未带入"))
+                chat.active.messages[6] = source
+                scene.awaitLabel("会带入 5")
+                scene.click("已在前文 1")
+                assertNotNull(scene.find("近期原文"))
+                scene.click("未带入 1")
+                assertNotNull(scene.find("蓝伞"))
+                assertNotNull(scene.find("未匹配"))
+                scene.fill("试问内容", "行李")
+                assertNull(scene.find("未匹配"))
+                scene.click("试问")
+                scene.awaitLabel("本轮「行李」")
+                assertEquals(10, chat.historyPosition)
+                scene.click("来源 · 第 7–8 条")
+                assertEquals(7, chat.historyPosition)
+                assertNull(scene.find("试问内容"))
+                assertEquals("原有草稿", chat.draft)
+            }
+        }
+        assertEquals(before, log.lastSequence)
+        assertTrue(requests.isEmpty())
+    }
+
     @Test fun pathHistoryPreviewsAndRestoresWithoutChangingOtherPaths() = runBlocking {
         val state = sample()
         val chat = state.current

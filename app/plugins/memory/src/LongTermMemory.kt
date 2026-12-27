@@ -77,18 +77,29 @@ object LongTermMemory : MemoryPlugin {
         return "按类型和对象选原 id（M 加数字，不带括号）。${examples.joinToString("，")}。新场所、新事件用 add。$quantity"
     }
 
-    override fun recall(session: PluginSession, facts: List<Fact>, query: String): List<Fact> {
+    const val recallLimit = 24
+
+    override fun recall(session: PluginSession, facts: List<Fact>, query: String) = select(facts, query)
+
+    /** 演练沿用实际排序，只在需要解释时收集命中的词、关联场所和最近候选。 */
+    fun select(facts: List<Fact>, query: String,
+               explain: ((Fact, List<String>, String?, Boolean) -> Unit)? = null): List<Fact> {
         val terms = query.windowed(2).filter { it.all(Char::isLetterOrDigit) }.distinct()
         val places = facts.filter { it.table == "place" && it.fields["name"]?.let(query::contains) == true }
             .mapTo(mutableSetOf()) { it.id }
+        val recent = facts.asReversed().filter { it.table != "event" }.take(4)
         val scored = facts.asReversed().map { fact ->
-            val matches = terms.count { it in fact.path || it in fact.content }
-            val local = fact.table == "event" && fact.fields["place"] in places
-            fact to (matches + if (local) 1 else 0)
+            fun matches(term: String) = term in fact.path || term in fact.content
+            val place = fact.fields["place"]?.takeIf { fact.table == "event" && it in places }
+            val count = if (explain == null) terms.count(::matches) else {
+                val words = terms.filter(::matches)
+                explain(fact, words, place, fact in recent)
+                words.size
+            }
+            fact to (count + if (place == null) 0 else 1)
         }
         val related = scored.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
-        val recent = facts.asReversed().filter { it.table != "event" }.take(4)
-        return (related + recent).distinctBy { it.id }.take(24)
+        return (related + recent).distinctBy { it.id }.take(recallLimit)
     }
 
     override fun receive(field: OutputField, data: JsonObject) = data.takeIf { it["operations"] is JsonArray }
