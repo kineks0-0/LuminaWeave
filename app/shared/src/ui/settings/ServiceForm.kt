@@ -49,6 +49,7 @@ internal fun ServiceForm(
     done: () -> Unit
 ) {
     val showConnection = mode != ServiceMode.Model || service?.needsKey == true
+    val router = service?.preset == ServicePreset.OpenRouter && service.protocol in ServiceProtocol.chatProtocols
     var name by remember { mutableStateOf(service?.name.orEmpty()) }
     var protocol by remember { mutableStateOf(service?.protocol ?: ServiceProtocol.ChatCompletions) }
     var address by remember {
@@ -79,14 +80,14 @@ internal fun ServiceForm(
     Column(verticalArrangement = Arrangement.spacedBy(RowPadding)) {
         if (mode == ServiceMode.Picker) PanelTitle(if (model == null) "添加模型服务" else "编辑模型", back)
         if (showConnection) {
-            val router = service?.preset == ServicePreset.OpenRouter && service.protocol == ServiceProtocol.ChatCompletions
-            if (!router) {
-                MenuSetting("接口协议", protocol.label) {
-                    for (option in ServiceProtocol.entries) {
-                        if (option == ServiceProtocol.Images && !canUseImages || option.decisionOnly && !canUseDecisions) continue
-                        Option(option.label, option == protocol) { protocol = option }
-                    }
+            MenuSetting(if (router) "文本协议" else "接口协议", protocol.label) {
+                val protocols = if (router) ServiceProtocol.chatProtocols else ServiceProtocol.entries
+                for (option in protocols) {
+                    if (option == ServiceProtocol.Images && !canUseImages || option.decisionOnly && !canUseDecisions) continue
+                    Option(option.label, option == protocol) { protocol = option }
                 }
+            }
+            if (!router) {
                 AppTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
                     leadingIcon = { Glyph(provider, tint = Color.Unspecified) },
                     label = { Text("服务名称") }, placeholder = { Text("默认使用主机名") })
@@ -131,7 +132,7 @@ internal fun ServiceForm(
             .mapTo(mutableSetOf()) { it.modelId }
         val source = remember(url, key, protocol, requiresKey, target != null, catalog) { sources.get(target, catalog) }
         if (model == null) {
-            val batch = remember(url, protocol) { ModelBatch(serviceId) }
+            val batch = remember(url, protocol.takeUnless { router }) { ModelBatch(serviceId) }
             if (!showConnection && target != null) Text(target.name, style = SectionTextStyle)
             ModelBatchFields(state, target, source, batch, existing, mode == ServiceMode.NewService, done)
         } else {
@@ -199,27 +200,35 @@ internal class ModelSources(private val state: AppState, private val scope: Coro
     private val sources = mutableMapOf<String, ModelSource>()
 
     fun get(service: ChatService?, catalog: ModelCatalog): ModelSource {
+        var previousOptions: ModelOptions? = null
         if (service != null) {
             val cached = sources[service.id]
             val previous = cached?.service
-            if (previous != null && previous.protocol == service.protocol && previous.endpoint == service.endpoint && previous.key == service.key &&
-                previous.needsKey == service.needsKey && cached.catalog === catalog) return cached
+            if (previous != null && previous.url == service.url && previous.key == service.key &&
+                previous.needsKey == service.needsKey && cached.catalog === catalog) {
+                if (previous.protocol == service.protocol) return cached
+                if (service.preset == ServicePreset.OpenRouter && previous.includesImageCatalog && service.includesImageCatalog) {
+                    // 按新协议重新获取列表，已选模型仍可查到原有能力。
+                    previousOptions = cached.options.refreshed(emptyList())
+                }
+            }
         }
-        return ModelSource(state, scope, service, catalog).also {
+        return ModelSource(state, scope, service, catalog, previousOptions).also {
             if (service != null) sources[service.id] = it
         }
     }
 }
 
 internal class ModelSource(
-    private val state: AppState, private val scope: CoroutineScope, val service: ChatService?, val catalog: ModelCatalog
+    private val state: AppState, private val scope: CoroutineScope, val service: ChatService?, val catalog: ModelCatalog,
+    previousOptions: ModelOptions?
 ) {
     val pending = mutableStateOf(emptySet<String>())
     val singleList by lazy { ModelListState() }
     val batchList by lazy { ModelListState() }
     val enabled get() = service != null && !service.needsKey
 
-    var options by mutableStateOf(ModelOptions(service?.preset, service?.let { catalog.models(it.url) }.orEmpty(),
+    var options by mutableStateOf(previousOptions ?: ModelOptions(service?.preset, service?.let { catalog.models(it.url) }.orEmpty(),
         emptyMap(), imagesOnly = service?.protocol == ServiceProtocol.Images, decisionsOnly = service?.protocol?.decisionOnly == true))
         private set
     var loading by mutableStateOf(false)

@@ -4,6 +4,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.ModelBatch
@@ -53,8 +54,9 @@ class ModelSelectionSheetTest {
     }
 
     @Test
-    fun openRouterOnlyRequiresOneKey() {
+    fun openRouterOnlyRequiresOneKeyAndSavesTextProtocol() = runBlocking {
         val state = AppState(false)
+        state.loadCatalog()
         state.openServices()
         ImageComposeScene(360, 780) { LuminaTheme(false) { ModelServicesPage(state) } }.use { scene ->
             var time = 0L
@@ -73,6 +75,26 @@ class ModelSelectionSheetTest {
             val fields = nodes().filter { it.id != search && SemanticsProperties.EditableText in it.config }
             assertEquals(1, fields.size)
             assertTrue(SemanticsProperties.Password in fields.single().config)
+            val menu = nodes().single { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "文本协议" } == true
+            }
+            assertEquals(listOf("文本协议", "OpenAI Chat Completions"), menu.config[SemanticsProperties.Text].map { it.text })
+            menu.config[SemanticsActions.OnClick].action!!()
+            settle()
+            val options = nodes().filter { it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton }
+            assertEquals(listOf("OpenAI Chat Completions", "OpenAI Responses"),
+                options.map { it.config[SemanticsProperties.Text].single().text })
+            options.last().config[SemanticsActions.OnClick].action!!()
+            settle()
+            nodes().single { SemanticsProperties.Password in it.config }
+                .config[SemanticsActions.SetText].action!!(AnnotatedString("fixture"))
+            settle()
+            nodes().single { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "保存" } == true
+            }.config[SemanticsActions.OnClick].action!!()
+            val saved = state.library.services.values.single { it.preset == ServicePreset.OpenRouter }
+            assertEquals(ServiceProtocol.Responses, saved.protocol)
+            assertEquals("fixture", saved.key)
         }
     }
 
@@ -124,6 +146,28 @@ class ModelSelectionSheetTest {
             assertTrue(types.edit)
             assertEquals(setOf(Modality.Image), types.output)
         }
+    }
+
+    @Test
+    fun switchingRouterProtocolPreservesSelectedModelsBeforeReload() = runBlocking {
+        val art = ListedModel("art", output = setOf(Modality.Image), maxReferences = 3)
+        val judge = ListedModel("judge", output = setOf(Modality.Decisions))
+        val state = AppState(false, client = object : ChatClient by ChatCompletions {
+            override suspend fun models(service: ChatService) = listOf(art, judge)
+        })
+        val sources = ModelSources(state, this)
+        val catalog = ModelCatalog("example\tA\t128000\t\t\t")
+        fun source(protocol: ServiceProtocol) = sources.get(
+            ChatService("router", "OpenRouter", ServicePreset.OpenRouter.baseUrl, "fixture", protocol = protocol), catalog)
+        val chat = source(ServiceProtocol.ChatCompletions)
+        chat.load()
+        yield()
+        val batch = ModelBatch("router")
+        batch.applySelection(chat.options.available, emptySet(), chat.options)
+        val responses = source(ServiceProtocol.Responses)
+        assertFalse(responses.fetched)
+        batch.applySelection(batch.rows.map { it.model.modelId } + "text", emptySet(), responses.options)
+        assertEquals(listOf(art.modalities, judge.modalities, Modalities()), batch.rows.map { it.model.modalities })
     }
 
     @Test

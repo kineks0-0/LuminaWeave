@@ -99,13 +99,18 @@ class OpenRouterTest {
         }
     }
 
-    @Test fun oneServiceListsAndRoutesAllThreeKinds() = runBlocking {
+    @Test fun oneServiceListsAndRoutesAllThreeKinds() = checkRoutes(ServicePreset.OpenRouter.newService().protocol)
+
+    @Test fun responsesOnlyChangesTextRouting() = checkRoutes(ServiceProtocol.Responses)
+
+    private fun checkRoutes(protocol: ServiceProtocol) = runBlocking {
         val preset = ServicePreset.OpenRouter
         assertTrue(preset.newService().needsKey)
         assertEquals(preset, ServicePreset.forUrl("https://openrouter.ai/api/v1"))
         assertNull(ServicePreset.forUrl("https://openrouter.ai.example.org/api/v1"))
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        val service = ChatService("router", preset.name, "http://127.0.0.1:${server.address.port}/api/v1", "key", preset = preset)
+        val service = ChatService("router", preset.name, "http://127.0.0.1:${server.address.port}/api/v1", "key",
+            preset = preset, protocol = protocol)
         val requests = CopyOnWriteArrayList<Pair<String, String>>()
         val png = portraitPng(null, "示例")
         server.createContext("/api/v1/") { call ->
@@ -131,6 +136,16 @@ data: [DONE]
 
 """
                 }
+                path == "responses" -> {
+                    call.responseHeaders.add("Content-Type", "text/event-stream")
+                    """event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":1,"output_index":0,"content_index":0,"item_id":"msg_1","delta":"好"}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":2,"response":{"id":"resp_1","model":"chat","created_at":1,"status":"completed","output":[],"parallel_tool_calls":false,"text":{}}}
+
+"""
+                }
                 path == "decisions" -> """{"answers":{"show":{"noul":0.8}}}"""
                 path == "images/generations" -> """{"data":[{"b64_json":"${Base64.encode(png)}"}]}"""
                 else -> "{}"
@@ -153,6 +168,7 @@ data: [DONE]
             val text = StringBuilder()
             client.stream(service, saved.getValue("chat"), listOf(PromptPart("user", "你好")), 0, {}, { text.append(it) })
             assertEquals("好", text.toString())
+            assertEquals(protocol.path, requests.last().first)
             val mixed = saved.getValue("both")
             assertEquals(32000, mixed.capacity)
             assertTrue(mixed.modalities.chat && mixed.modalities.edit && mixed.modalities.draw)
@@ -169,7 +185,7 @@ data: [DONE]
             val protocols = log.records.value.asReversed().map {
                 Json.parseToJsonElement(it.trace!!.overview).jsonObject.getValue("protocol").jsonPrimitive.content
             }
-            assertEquals(listOf("OpenAI Chat Completions", "OpenAI Images", "OpenAI Chat Completions",
+            assertEquals(listOf(protocol.label, "OpenAI Images", protocol.label,
                 "Decisions", "OpenAI Images", "OpenAI Images"), protocols)
             val body = Json.parseToJsonElement(requests.last().second).jsonObject
             assertEquals("9:16", body.getValue("aspect_ratio").jsonPrimitive.content)
