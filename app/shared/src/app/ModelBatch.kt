@@ -19,13 +19,21 @@ internal class ModelOptions(
     fun refreshed(models: List<ListedModel>) = ModelOptions(preset, catalog, models.associateBy { it.id },
         imagesOnly, decisionsOnly, previous + listed)
 
+    fun missing(id: String) = id !in listed && (listed.isNotEmpty() || id in previous)
+
     val available get() = if (decisionsOnly) listed.keys.filter { id ->
         listed[id]?.output?.contains(Modality.Decisions) != false
     } else if (imagesOnly) listed.keys.filter { id ->
         Modality.Image in (listed[id]?.output ?: catalog[id]?.output).orEmpty()
-    } else listed.keys.ifEmpty {
-        if (preset?.isSiliconFlow == true) catalog.values.filter { it.modalities.chat }.map { it.id }
-        else preset?.models?.map { it.id } ?: catalog.keys
+    } else listed.keys
+
+    val local by lazy {
+        when {
+            imagesOnly -> catalog.values.filter { it.modalities.supportsImage() }.map { it.id }
+            decisionsOnly -> catalog.values.filter { it.modalities.decisions }.map { it.id }
+            preset?.isSiliconFlow == true -> catalog.values.filter { it.modalities.chat }.map { it.id }
+            else -> (preset?.models.orEmpty().map { it.id } + catalog.keys).distinct()
+        }
     }
 
     fun details(id: String, saved: Modalities? = null): ListedModel {

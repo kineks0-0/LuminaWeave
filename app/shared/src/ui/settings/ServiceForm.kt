@@ -1,9 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -14,8 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.kineks0_0.luminaweave.app.AppState
@@ -134,7 +129,6 @@ internal fun ServiceForm(
         val source = remember(url, key, protocol, requiresKey, target != null, catalog) { sources.get(target, catalog) }
         if (model == null) {
             val batch = remember(url, protocol.takeUnless { router }) { ModelBatch(serviceId) }
-            if (!showConnection && target != null) Text(target.name, style = SectionTextStyle)
             ModelBatchFields(state, target, source, batch, existing, mode == ServiceMode.NewService, done)
         } else {
             val title = state.library.item(model.id)?.title?.takeUnless { it == model.modelId }
@@ -250,20 +244,20 @@ internal class ModelSource(
     private suspend fun fetch(target: ChatService) {
         try {
             val models = state.listModels(target)
-            if (models.isNotEmpty() || options.imagesOnly) options = options.refreshed(models)
-            if (options.imagesOnly && options.available.isEmpty()) error = "未识别到生图模型，可手动填写 ID"
-            else if (models.isEmpty()) error = "没有可用模型，可手动填写 ID"
-            else if (target.includesImageCatalog) {
-                error = when {
-                    models.none { it.modalities.supportsImage() } -> "未获取到生图模型，可刷新重试"
-                    target.preset == ServicePreset.OpenUncensored && models.none { it.modalities.chat } -> "未获取到聊天模型，可刷新重试"
-                    models.none { it.modalities.chat || it.modalities.decisions } -> "未获取到聊天和判别模型，可刷新重试"
-                    else -> null
-                }
-                fetched = error == null
-            } else fetched = true
+            options = options.refreshed(models)
+            error = when {
+                options.available.isEmpty() -> if (options.imagesOnly) "未识别到生图模型" else "没有可用模型"
+                !target.includesImageCatalog -> null
+                models.none { it.modalities.supportsImage() } -> "未获取到生图模型"
+                target.preset == ServicePreset.OpenUncensored && models.none { it.modalities.chat } -> "未获取到聊天模型"
+                models.none { it.modalities.chat || it.modalities.decisions } -> "未获取到聊天和判别模型"
+                else -> null
+            }
+            fetched = error == null
         } catch (e: ChatFailure) {
-            error = e.hint + "，可手动填写 ID"
+            fetched = false
+            options = options.refreshed(emptyList())
+            error = e.hint
         } finally {
             loading = false
         }
@@ -294,62 +288,59 @@ private fun ModelBatchFields(
     newService: Boolean, done: () -> Unit
 ) {
     var choosing by remember { mutableStateOf(false) }
+    PrimaryButton({ choosing = true }, Modifier.fillMaxWidth().heightIn(min = ItemHeight), enabled = source.enabled) {
+        Text("获取模型列表", style = RowTextStyle, fontWeight = Title)
+    }
+    if (newService) TextButton({
+        state.updateService(target ?: return@TextButton)
+        done()
+    }, Modifier.fillMaxWidth().heightIn(min = TouchTarget), enabled = source.enabled) {
+        Text("仅保存连接")
+    }
+    if (!choosing || target == null) return
+    val back = { choosing = false }
+    Dialog(back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        ModelSelectionPage(state, source, existing, batch, back) {
+            batch.save(state, target)
+            done()
+        }
+    }
+}
+
+@Composable
+private fun ModelSelectionPage(
+    state: AppState, source: ModelSource, existing: Set<String>, batch: ModelBatch, back: () -> Unit, done: () -> Unit
+) {
+    val unit = state.library.tokenUnit
     var manual by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ModelDraft?>(null) }
-    val rows = batch.rows
-    val ids = rows.map { it.model.modelId }
-    val selection = remember(batch, ids) { mutableStateOf(ids.toSet()) }
-    val unit = state.library.tokenUnit
-    val provider = target?.icon ?: chatCompletionsIcon
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(if (rows.isEmpty()) "模型列表" else "模型列表 ${rows.size}", Modifier.weight(1f), style = SectionTextStyle)
-        TextButton({ choosing = true }, enabled = source.enabled) { Text("选择模型") }
-        TextButton({ manual = true }, enabled = target != null) { Text("手动添加") }
+    val drafts = remember(batch.rows) { batch.rows.associateBy { it.model.modelId } }
+    val ids = drafts.keys
+    fun select(chosen: Set<String>) = batch.applySelection(chosen, existing, source.options)
+    LaunchedEffect(source) { source.load() }
+    LaunchedEffect(source.options) {
+        if (ids.isNotEmpty() && source.options.available.isNotEmpty()) select(ids)
     }
-    if (rows.isNotEmpty()) LazyColumn(Modifier.fillMaxWidth().heightIn(max = ItemHeight * 6)) {
-        items(rows, key = { it.model.id }) { row ->
-            val model = row.model
-            HorizontalDivider()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clickable { editing = row }.heightIn(min = ItemHeight).padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(IconGap), verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(modelIcon(model.modelId, provider), tint = Color.Unspecified)
-                    Column(Modifier.weight(1f)) {
-                        Text(row.title, style = RowTextStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        val detail = if (model.modalities == Modalities())
-                            unit.contextSummary(model.capacity, model.maxOutput, model.estimated) else model.modalities.label
-                        Text(detail, style = NoteTextStyle)
-                    }
-                    Glyph(AppIcons.ChevronRight, size = 18, tint = Muted)
+    Box(Modifier.fillMaxSize()) {
+        DetailPage("选择模型", back, {
+            TextButton({ manual = true }) { Text("手动添加") }
+        }) {
+            ModelChoices(source, unit, existing, ids, drafts = drafts, edit = { editing = it }, change = ::select)
+            val choice = batch.chatChoice
+            val chats = batch.rows.filter { it.model.modalities.chat }
+            if (choice != null && chats.size > 1 && (state.tab != Tab.Settings || state.setsDefaultModel)) {
+                MenuSetting(if (state.setsDefaultModel) "默认聊天模型" else "本次选用", choice.title) {
+                    for (row in chats) Option(row.title, row == choice) { batch.select(row) }
                 }
-                IconButton({ batch.remove(row) }) { Glyph(AppIcons.Close, "移除${row.title}", 18, Muted) }
+            }
+            PrimaryButton(done, Modifier.padding(vertical = RowPadding).fillMaxWidth().heightIn(min = ItemHeight),
+                enabled = ids.isNotEmpty()) {
+                Text("完成添加（${ids.size}）", style = RowTextStyle, fontWeight = Title)
             }
         }
-    }
-    val selected = batch.chatChoice
-    val select = selected != null && (state.tab != Tab.Settings || state.setsDefaultModel)
-    if (select && rows.size > 1) {
-        MenuSetting(if (state.setsDefaultModel) "默认聊天模型" else "本次选用", selected.title) {
-            for (row in rows.filter { it.model.modalities.chat }) Option(row.title, row == selected) { batch.select(row) }
-        }
-    }
-    PrimaryButton({
-        if (target == null) return@PrimaryButton
-        if (rows.isEmpty()) state.updateService(target) else batch.save(state, target)
-        done()
-    }, Modifier.fillMaxWidth().heightIn(min = ItemHeight), enabled = source.enabled && (newService || rows.isNotEmpty())) {
-        Text(if (select) "保存并选用" else "保存", fontSize = RowTextStyle.fontSize, fontWeight = Title)
-    }
-    if (manual) ManualModels(existing + ids, { manual = false }) {
-        batch.applySelection(ids + it, existing, source.options)
-        manual = false
-    }
-    editing?.let { draft ->
-        val close = { editing = null }
-        Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            DetailPage("编辑模型", close, {
-                IconButton({ choosing = true }, enabled = source.enabled) { Glyph(AppIcons.ListChecks, "批量添加模型") }
-            }) {
+        DetailOverlay(editing) { draft ->
+            val close = { editing = null }
+            DetailPage("编辑模型", close) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = RowPadding),
                     verticalArrangement = Arrangement.spacedBy(RowPadding)) {
                     ModelEditor(draft, source, existing + (ids - draft.model.modelId), unit, "完成") {
@@ -360,9 +351,11 @@ private fun ModelBatchFields(
             }
         }
     }
-    if (choosing) ChooseModels(source, existing, ids, false, unit, { choosing = false }, selection) { chosen ->
-        batch.applySelection(chosen, existing, source.options)
-        if (editing?.model?.modelId !in chosen) editing = null
-        choosing = false
+    if (manual) ManualModels(existing + ids, { manual = false }) {
+        select(ids + it)
+        source.batchList.query = ""
+        source.batchList.output = null
+        source.batchList.onlySelected = true
+        manual = false
     }
 }

@@ -133,11 +133,12 @@ class ModelBatchTest {
     }
 
     @Test
-    fun siliconFlowFallsBackToLocalChatModelsUntilFetched() {
+    fun siliconFlowLocalChatModelsStaySeparateFromRemoteResults() {
         val catalog = listOf(ListedModel("chat"), ListedModel("paint", output = setOf(Modality.Image))).associateBy { it.id }
         for (preset in listOf(ServicePreset.SiliconFlowCN, ServicePreset.SiliconFlowGlobal)) {
             val options = ModelOptions(preset, catalog, emptyMap())
-            assertEquals(listOf("chat"), options.available.toList())
+            assertTrue(options.available.isEmpty())
+            assertEquals(listOf("chat"), options.local)
             assertEquals(listOf("remote"), options.refreshed(listOf(ListedModel("remote"))).available.toList())
         }
     }

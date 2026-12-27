@@ -207,7 +207,7 @@ private fun ControlPreview(control: SampleControl, samples: ControlSamples) {
                 }
             }
         }
-        SampleControl.Check -> Checkbox(samples.check, onCheckedChange = null)
+        SampleControl.Check -> CheckIndicator(samples.check)
         SampleControl.Expand -> DisclosureArrow(samples.expanded, size = 24)
         SampleControl.Number -> Text("${samples.count} 条", style = RowTextStyle)
         SampleControl.Slider -> StepTrack(sliderOptions.size, samples.level,

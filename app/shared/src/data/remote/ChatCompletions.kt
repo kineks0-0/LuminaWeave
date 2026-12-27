@@ -37,7 +37,6 @@ import io.github.kineks0_0.luminaweave.domain.llm.putGeneration
 import io.github.kineks0_0.luminaweave.domain.llm.withoutImagePath
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
-import io.github.kineks0_0.luminaweave.domain.llm.DecisionProvider
 import io.github.kineks0_0.luminaweave.domain.llm.DecisionTask
 import io.ktor.client.request.*
 import io.ktor.client.plugins.sse.SSEClientException
@@ -254,7 +253,7 @@ internal class OpenAIChatClient(
     }
 
     override suspend fun models(service: ChatService): List<ListedModel> = withContext(Dispatchers.IO) {
-        val provider = DecisionProvider.entries.find { it.url == service.url && it.protocol == service.protocol }
+        val provider = service.decisionProvider
         if (provider != null) return@withContext provider.ids.map {
             ListedModel(it, output = setOf(Modality.Decisions))
         }

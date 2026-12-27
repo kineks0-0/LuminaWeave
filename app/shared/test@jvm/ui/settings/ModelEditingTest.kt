@@ -51,6 +51,101 @@ class ModelEditingTest {
     }
 
     @Test
+    fun addServiceKeepsEditedSelectionThroughPartialRefreshUntilFinish() = runBlocking {
+        var models = listOf(ListedModel("chat-a"), ListedModel("chat-b", 16000),
+            ListedModel("paint", output = setOf(Modality.Image)))
+        val state = AppState(false, client = object : ChatClient by ChatCompletions {
+            override suspend fun models(service: ChatService) = models
+        })
+        val service = ChatService("router", "OpenRouter", ServicePreset.OpenRouter.baseUrl, "fixture")
+        state.loadCatalog()
+        ImageComposeScene(320, 720) {
+            LuminaTheme(true, AppearanceSettings(seed = 0xff456abc.toInt())) {
+                ServiceForm(state, service, mode = ServiceMode.NewService) {}
+            }
+        }.use { scene ->
+            scene.settle()
+            scene.click("获取模型列表")
+            scene.click("chat-a")
+            scene.click("chat-b")
+            scene.click("paint")
+            scene.click("编辑Chat A")
+            scene.replace("Chat A", "写作")
+            scene.click("完成")
+            models = listOf(ListedModel("chat-a"), ListedModel("chat-b", 32000))
+            scene.click("刷新模型列表")
+            assertNotNull(scene.find("未获取到生图模型"))
+            assertNotNull(scene.find("写作"))
+            assertNotNull(scene.find("本次未返回"))
+            assertTrue(state.library.services.isEmpty())
+            scene.click("完成添加（3）")
+            val saved = state.library.configs.values.associateBy { it.modelId }
+            assertEquals(setOf("chat-a", "chat-b", "paint"), saved.keys)
+            assertEquals("写作", state.library.name(saved.getValue("chat-a").id))
+            assertEquals(32000, saved.getValue("chat-b").capacity)
+            assertTrue(saved.getValue("paint").modalities.supportsImage())
+        }
+    }
+
+    @Test
+    fun builtInModelsAreLabeledAndManualIdsAreDeduplicated() = runBlocking {
+        val state = AppState(false)
+        val preset = DecisionProvider.TypeSafe
+        val service = ChatService("judge", preset.name, preset.url, "fixture", protocol = preset.protocol)
+        state.loadCatalog()
+        ImageComposeScene(320, 720) { LuminaTheme(false) { ServiceForm(state, service) {} } }.use { scene ->
+            scene.settle()
+            scene.click("获取模型列表")
+            assertNotNull(scene.find("内置模型"))
+            assertNull(scene.find("刷新模型列表"))
+            assertTrue(SemanticsProperties.Disabled in assertNotNull(scene.find("完成添加（0）")).config)
+            scene.click(preset.ids.first())
+            scene.click("手动添加")
+            scene.replace("", "${preset.ids.first()}\ncustom\ncustom")
+            scene.click("添加（1）")
+            scene.click("完成添加（2）")
+            assertEquals(setOf(preset.ids.first(), "custom"), state.library.configs.values.map { it.modelId }.toSet())
+        }
+    }
+
+    @Test
+    fun pickerShowsLocalModelsOnlyOnRequestAndCanRetry() = runBlocking {
+        var calls = 0
+        val state = AppState(false, client = object : ChatClient by ChatCompletions {
+            override suspend fun models(service: ChatService) = when (++calls) {
+                1 -> throw ChatFailure("连接失败")
+                2 -> emptyList()
+                else -> listOf(ListedModel("remote"))
+            }
+        })
+        val service = ChatService("deep", "DeepSeek", ServicePreset.DeepSeek.baseUrl, "fixture")
+        state.loadCatalog()
+        ImageComposeScene(360, 780) { LuminaTheme(false) { ServiceForm(state, service) {} } }.use { scene ->
+            scene.settle()
+            assertNull(scene.find("仅保存连接"))
+            scene.click("获取模型列表")
+            assertNotNull(scene.find("连接失败"))
+            assertNull(scene.find("deepseek-flash"))
+            scene.click("从本地模型库选择")
+            assertNotNull(scene.find("deepseek-flash"))
+            scene.click("重新获取")
+            assertNull(scene.find("deepseek-flash"))
+            assertNotNull(scene.find("没有可用模型"))
+            scene.click("从本地模型库选择")
+            scene.click("deepseek-flash")
+            scene.click("重新获取")
+            assertNotNull(scene.find("本次未返回"))
+            scene.click("deepseek-flash")
+            scene.click("remote")
+            scene.click("返回")
+            assertTrue(state.library.services.isEmpty())
+            scene.click("获取模型列表")
+            scene.click("完成添加（1）")
+            assertEquals("remote", state.library.configs.values.single().modelId)
+        }
+    }
+
+    @Test
     fun openUncensoredIsListedWithItsOfficialEndpoint() = runBlocking {
         val state = AppState(false)
         state.loadCatalog()

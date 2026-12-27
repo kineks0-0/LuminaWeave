@@ -90,7 +90,7 @@ class ModelSelectionSheetTest {
                 .config[SemanticsActions.SetText].action!!(AnnotatedString("fixture"))
             settle()
             nodes().single { node ->
-                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "保存" } == true
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "仅保存连接" } == true
             }.config[SemanticsActions.OnClick].action!!()
             val saved = state.library.services.values.single { it.preset == ServicePreset.OpenRouter }
             assertEquals(ServiceProtocol.Responses, saved.protocol)
@@ -186,7 +186,7 @@ class ModelSelectionSheetTest {
         models = listOf(chat)
         source.load(refresh = true)
         yield()
-        assertEquals("未获取到生图模型，可刷新重试", source.error)
+        assertEquals("未获取到生图模型", source.error)
         assertEquals(listOf(chat.id), source.options.available.toList())
         val batch = ModelBatch(service.id)
         batch.applySelection(source.pending.value, emptySet(), source.options)

@@ -15,7 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import io.github.kineks0_0.luminaweave.app.ModelDraft
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
 import io.github.kineks0_0.luminaweave.domain.llm.Modalities
 import io.github.kineks0_0.luminaweave.domain.llm.Modality
@@ -62,98 +62,17 @@ internal fun ModelSelectionSheet(
     source: ModelSource, unit: TokenUnit, existing: Set<String>, initial: List<String>, single: Boolean,
     close: () -> Unit, selection: MutableState<Set<String>>, direct: Boolean, apply: (Set<String>) -> Unit
 ) {
-    val list = if (single) source.singleList else source.batchList
-    val query = list.query
-    val onlySelected = list.onlySelected
-    val options = source.options
-    val provider = source.service?.icon ?: chatCompletionsIcon
-    val error = source.error
-    val ready = source.fetched || error != null
-    val loading = !ready || source.loading
     var selected by selection
     var manual by remember { mutableStateOf(false) }
-    val ids = remember(options, initial, selected) { (options.available + initial + selected).distinct() }
-    val term = query.trim()
-    val output = list.output
-    val filtered = term.isNotEmpty() || output != null || onlySelected
-    val byOutput = remember(options, ids, output) {
-        if (output == null) ids else ids.filter { output in options.details(it).modalities.output }
-    }
-    val matches = remember(byOutput, term, onlySelected, selected) {
-        if (term.isEmpty() && !onlySelected) byOutput
-        else byOutput.filter { it.contains(term, ignoreCase = true) && (!onlySelected || it in selected) }
-    }
-    val selectable = remember(matches, existing) { matches.filterNot { it in existing } }
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     PanelSheet(onDismissRequest = close, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().padding(horizontal = SheetInset).padding(bottom = RowPadding)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("选择模型", Modifier.weight(1f), style = SheetTitleStyle)
                 if (direct) TextButton({ manual = true }) { Text("手动添加") }
-                IconButton({ source.load(refresh = true) }, enabled = !loading) { Glyph(AppIcons.Retry, "刷新模型列表", 20) }
             }
-            SearchRow("搜索模型", query, { list.query = it })
-            if (!options.imagesOnly && !options.decisionsOnly) {
-                ModelOutputFilter(output) {
-                    list.output = it
-                    list.scroll.requestScrollToItem(0)
-                }
-            }
-            if (!single) Row(verticalAlignment = Alignment.CenterVertically) {
-                val count = if (filtered) "匹配 ${matches.size}" else "共 ${ids.size}"
-                Text("已选 ${selected.size} / $count", Modifier.weight(1f), style = NoteTextStyle)
-                Row(Modifier.toggleable(onlySelected, role = Role.Checkbox) { list.onlySelected = it }
-                    .heightIn(min = TouchTarget), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(onlySelected, null)
-                    Text("只看已选", Modifier.padding(start = IconGap))
-                }
-            }
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (error != null) Text(error, style = NoteTextStyle)
-            if (matches.isEmpty() && !loading && error == null) Text("未找到模型", style = NoteTextStyle)
-            AnimatedVisibility(
-                visible = ready, modifier = Modifier.weight(1f, fill = false),
-                enter = expandVertically(motionTween(TransitionMillis), expandFrom = Alignment.Top) +
-                    fadeIn(motionTween(TransitionMillis))
-            ) {
-                LazyColumn(state = list.scroll) {
-                    items(matches, key = { it }) { id ->
-                        val info = remember(options, id) { options.details(id) }
-                        val checked = id in selected
-                        val added = id in existing
-                        val detail = buildList {
-                            if (info.modalities.chat) {
-                                info.capacity?.let { add(unit.format(it)) }
-                                if (info.reasoning || info.effort != null) add("推理")
-                            }
-                            if (info.modalities != Modalities()) add(info.modalities.label)
-                        }.joinToString(" · ")
-                        HorizontalDivider()
-                        Row(Modifier.fillMaxWidth().toggleable(checked, enabled = !added,
-                            role = if (single) Role.RadioButton else Role.Checkbox) {
-                            if (single) apply(setOf(id))
-                            else selected = if (it) selected + id else selected - id
-                        }.heightIn(min = ItemHeight).padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(IconGap)) {
-                            if (single) RadioButton(checked, null, enabled = !added) else Checkbox(checked, null, enabled = !added)
-                            Glyph(modelIcon(id, provider), size = 20, tint = Color.Unspecified)
-                            Column(Modifier.weight(1f)) {
-                                Text(id, style = RowTextStyle, color = if (added) Muted else Ink,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (detail.isNotEmpty()) Text(detail, style = NoteTextStyle)
-                            }
-                            if (added) Text("已添加", style = NoteTextStyle)
-                        }
-                    }
-                }
-            }
-            if (!single) Row(horizontalArrangement = Arrangement.spacedBy(IconGap)) {
-                TextButton({ selected = selected + selectable }, enabled = selectable.any { it !in selected }) {
-                    Text(if (filtered) "全选结果" else "全选")
-                }
-                TextButton({ selected = selected - selectable.toSet() }, enabled = selectable.any { it in selected }) {
-                    Text(if (filtered) "取消选中结果" else "全不选")
-                }
+            ModelChoices(source, unit, existing, selected, single, initial) {
+                if (single) apply(it) else selected = it
             }
             Row(Modifier.padding(top = RowPadding), horizontalArrangement = Arrangement.spacedBy(IconGap)) {
                 TextButton({
@@ -161,7 +80,7 @@ internal fun ModelSelectionSheet(
                     close()
                 }, Modifier.weight(1f).heightIn(min = TouchTarget)) { Text("取消") }
                 if (!single) PrimaryButton({ apply(selected) }, Modifier.weight(2f).heightIn(min = TouchTarget),
-                    enabled = !loading && (!direct || selected.isNotEmpty())) {
+                    enabled = !source.loading && (!direct || selected.isNotEmpty())) {
                     Text("应用（${selected.size}）")
                 }
             }
@@ -169,8 +88,147 @@ internal fun ModelSelectionSheet(
     }
     if (manual) ManualModels(existing + selected, { manual = false }) {
         selected = selected + it
+        source.batchList.query = ""
+        source.batchList.output = null
+        manual = false
+    }
+}
+
+@Composable
+internal fun ColumnScope.ModelChoices(
+    source: ModelSource, unit: TokenUnit, existing: Set<String>, selected: Set<String>,
+    single: Boolean = false, initial: List<String> = emptyList(), drafts: Map<String, ModelDraft> = emptyMap(),
+    edit: ((ModelDraft) -> Unit)? = null, change: (Set<String>) -> Unit
+) {
+    val list = if (single) source.singleList else source.batchList
+    val query = list.query
+    val onlySelected = list.onlySelected
+    val options = source.options
+    val provider = source.service?.icon ?: chatCompletionsIcon
+    val builtIn = source.service?.decisionProvider != null
+    val error = source.error
+    val ready = source.fetched || error != null || selected.isNotEmpty()
+    val loading = !ready || source.loading
+    val fullPage = edit != null
+    var local by remember(options) { mutableStateOf(false) }
+    val available = remember(options, local) { if (local) options.local else options.available }
+    val ids = remember(available, initial, selected) { (available + initial + selected).distinct() }
+    fun showLocal() {
+        local = true
+        list.onlySelected = false
         list.query = ""
         list.output = null
-        manual = false
+    }
+    if (fullPage && ids.isEmpty()) {
+        Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) {
+            if (loading) CircularProgressIndicator()
+            if (error != null) ModelListError(source, error, local, ::showLocal)
+        }
+        return
+    }
+    val term = query.trim()
+    val output = list.output
+    val filtered = term.isNotEmpty() || output != null || onlySelected
+    val matches = remember(options, ids, output, term, onlySelected, selected, drafts) {
+        ids.filter { id ->
+            val draft = drafts[id]
+            (!onlySelected || id in selected) &&
+                (term.isEmpty() || id.contains(term, true) || draft?.displayName?.contains(term, true) == true) &&
+                (output == null || output in (draft?.model?.modalities ?: options.details(id).modalities).output)
+        }
+    }
+    val selectable = remember(matches, existing) { matches.filterNot { it in existing } }
+    SearchRow("搜索模型", query, { list.query = it }) {
+        if (!builtIn && error == null) IconButton({ source.load(refresh = true) }, enabled = !loading) {
+            Glyph(AppIcons.Retry, "刷新模型列表", IconSizes.Medium)
+        }
+    }
+    if (!options.imagesOnly && !options.decisionsOnly) {
+        ModelOutputFilter(output) {
+            list.output = it
+            list.scroll.requestScrollToItem(0)
+        }
+    }
+    if (!single) Row(verticalAlignment = Alignment.CenterVertically) {
+        val count = if (filtered) "匹配 ${matches.size}" else "共 ${ids.size}"
+        Text("已选 ${selected.size} / $count", Modifier.weight(1f), style = NoteTextStyle)
+        if (fullPage && selectable.isNotEmpty()) {
+            val all = selectable.all { it in selected }
+            TextButton({ change(if (all) selected - selectable.toSet() else selected + selectable) }) {
+                Text(if (all) "取消全选" else if (filtered) "全选结果" else "全选")
+            }
+        }
+        Row(Modifier.toggleable(onlySelected, role = Role.Checkbox) { list.onlySelected = it }
+            .heightIn(min = TouchTarget), verticalAlignment = Alignment.CenterVertically) {
+            CheckIndicator(onlySelected)
+            Text("只看已选", Modifier.padding(start = IconGap))
+        }
+    }
+    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (builtIn) Text("内置模型", style = NoteTextStyle)
+    if (error != null) ModelListError(source, error, local, ::showLocal)
+    if (matches.isEmpty() && !loading && (error == null || filtered)) Text("未找到模型", style = NoteTextStyle)
+    AnimatedVisibility(
+        visible = ready, modifier = Modifier.weight(1f, fill = fullPage),
+        enter = expandVertically(motionTween(TransitionMillis), expandFrom = Alignment.Top) +
+            fadeIn(motionTween(TransitionMillis))
+    ) {
+        LazyColumn(state = list.scroll) {
+            items(matches, key = { it }) { id ->
+                val info = remember(options, id) { options.details(id) }
+                val checked = id in selected
+                val added = id in existing
+                val draft = drafts[id]
+                val types = draft?.model?.modalities ?: info.modalities
+                val detail = if (!local && options.missing(id)) "本次未返回" else buildList {
+                    if (types.chat) {
+                        (draft?.model?.takeUnless { it.estimated }?.capacity ?: info.capacity)?.let { add(unit.format(it)) }
+                        if (info.reasoning || info.effort != null) add("推理")
+                    }
+                    if (types != Modalities()) add(types.label)
+                }.joinToString(" · ")
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth().toggleable(checked, enabled = !added,
+                    role = if (single) Role.RadioButton else Role.Checkbox) {
+                    change(if (single) setOf(id) else if (it) selected + id else selected - id)
+                }.heightIn(min = ItemHeight).padding(vertical = Spacing.Xs.size),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(IconGap)) {
+                    if (single) RadioButton(checked, null, enabled = !added) else CheckIndicator(checked, !added)
+                    Glyph(modelIcon(id, provider), size = IconSizes.Medium, tint = Color.Unspecified)
+                    Column(Modifier.weight(1f)) {
+                        Text(draft?.displayName?.ifBlank { id } ?: id, style = RowTextStyle, color = if (added) Muted else Ink,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (detail.isNotEmpty()) Text(detail, style = NoteTextStyle)
+                    }
+                    if (added) Text("已添加", style = NoteTextStyle)
+                    else if (draft != null && edit != null) IconButton({ edit(draft) }) {
+                        Glyph(AppIcons.Sliders, "编辑${draft.title}", IconSizes.Medium, Muted)
+                    }
+                }
+            }
+        }
+    }
+    if (!single && !fullPage && selectable.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(IconGap)) {
+        TextButton({ change(selected + selectable) }, enabled = selectable.any { it !in selected }) {
+            Text(if (filtered) "全选结果" else "全选")
+        }
+        TextButton({ change(selected - selectable.toSet()) }, enabled = selectable.any { it in selected }) {
+            Text(if (filtered) "取消选中结果" else "全不选")
+        }
+    }
+}
+
+@Composable
+private fun ModelListError(source: ModelSource, message: String, local: Boolean, showLocal: () -> Unit) {
+    val partial = source.options.available.isNotEmpty()
+    if (!partial && !local) Text(message, style = NoteTextStyle, color = WarningInk)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (partial || local) Text(if (local) "本地模型库" else message, Modifier.weight(1f),
+            style = NoteTextStyle, color = if (local) Muted else WarningInk)
+        TextButton({ source.load(refresh = true) }) { Text("重新获取") }
+        if (!partial && !local && source.options.local.isNotEmpty()) {
+            TextButton(showLocal) { Text("从本地模型库选择") }
+        }
     }
 }

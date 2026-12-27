@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -12,6 +13,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -20,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
@@ -142,9 +145,21 @@ internal fun CheckRow(label: String, checked: Boolean, change: (Boolean) -> Unit
     Row(Modifier.fillMaxWidth().heightIn(min = TouchTarget)
         .toggleable(checked, role = Role.Checkbox, onValueChange = change), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(TouchTarget), contentAlignment = Alignment.Center) {
-            Checkbox(checked, onCheckedChange = null)
+            CheckIndicator(checked)
         }
         Text(label, fontSize = ValueTextSize)
+    }
+}
+
+@Composable
+internal fun CheckIndicator(checked: Boolean, enabled: Boolean = true) {
+    val shape = RoundedCornerShape(28)
+    val fill = MaterialTheme.colorScheme.primary
+    val color by animateColorAsState(if (checked) fill else Color.Transparent, motionTween(FeedbackMillis))
+    Box(Modifier.size(IconSizes.Medium.dp).alpha(if (enabled) 1f else Opacity.DisabledIcon)
+        .background(color, shape).border(StrokeWidth.Strong, if (checked) fill else Muted, shape),
+        contentAlignment = Alignment.Center) {
+        if (checked) Glyph(AppIcons.Check, size = IconSizes.Small, tint = MaterialTheme.colorScheme.onPrimary)
     }
 }
 
