@@ -3,34 +3,48 @@ import type { Tavern, Helper } from './contract'
 import type { createProfiles } from './profiles'
 
 // 静态面板内的变化不改变正文分段，不需要宿主重新识别和加载整条消息。
-export function renderPanel(before: string, context: {original?: ReturnType<typeof extractTavernPages>, after?: string}) {
-    const {original, after} = context
+export function renderPanel(before: string, context: {original?: ReturnType<typeof extractTavernPages>, after?: string, isolated?: Map<number, string>}) {
+    const {original, after, isolated} = context
     if (!original || after == null) return null
-    if (!original.length) return after
+    // 只有正文或分段变化时才拼回独立网页，面板刷新无需传递整页脚本。
+    const fullText = () => {
+        if (!isolated?.size) return after
+        return after.replace(/<!--lw-page:(\d+)-->/g, (marker, index, offset) => {
+            const page = isolated.get(Number(index))
+            if (!page) return marker
+            // 末页后追加的正文不能与结束围栏同一行。
+            const next = after[offset + marker.length]
+            return next && next !== '\n' && next !== '\r' && /`[ \t]*$/.test(page) ? page + '\n' : page
+        })
+    }
+    if (!original.length) return fullText()
     const pages = extractTavernPages(after, '')
-    if (pages.length !== original.length) return after
+    if (pages.length !== original.length) return fullText()
     let a = 0, b = 0
     for (const [i, page] of pages.entries()) {
-        if (before.slice(a, original[i].start) !== after.slice(b, page.start)) return after
+        if (before.slice(a, original[i].start) !== after.slice(b, page.start)) return fullText()
         a = original[i].end
         b = page.end
     }
-    return before.slice(a) === after.slice(b) ? pages.map(page => page.html) : after
+    if (before.slice(a) !== after.slice(b)) return fullText()
+    const panels: (string|null)[] = pages.map(page => page.html)
+    isolated?.forEach((_, index) => panels.splice(index, 0, null))
+    return panels
 }
 
 // 角色脚本只操作显示副本。修改正文仍须通过消息 API。
 export function createDisplay(rt: Tavern, helper: Helper, profiles: ReturnType<typeof createProfiles>, node: {id:string, render: typeof renderPanel}) {
-    function formattedHtml(text: string) {
+    function formattedHtml(text: string, pages = extractTavernPages(text, '')) {
         const escape = (part: string) => part.replaceAll('&','&amp;').replaceAll('<','&lt;')
             .replaceAll('>','&gt;').replace(/\r?\n/g,'<br>')
         let html = '', offset = 0
-        for (const page of extractTavernPages(text, '')) {
+        for (const page of pages) {
             html += escape(text.slice(offset, page.start)) + page.html
             offset = page.end
         }
         return html + escape(text.slice(offset))
     }
-    function formatAsDisplayedMessage(text: string, {message_id = 'last'}: {message_id?: number|'last'|'last_user'|'last_char'} = {}) {
+    function formatText(text: string, {message_id = 'last'}: {message_id?: number|'last'|'last_user'|'last_char'} = {}) {
         const rows = rt.state.messages
         let index = typeof message_id === 'number' ? message_id : rows.length - 1
         if (message_id === 'last_user' || message_id === 'last_char') {
@@ -39,7 +53,10 @@ export function createDisplay(rt: Tavern, helper: Helper, profiles: ReturnType<t
         if (!rows[index]) throw RangeError('楼层不存在')
         const source = rows[index].user ? 'user_input' : 'ai_output'
         const formatted = profiles.api.formatAsTavernRegexedString(text, source, 'display', {depth:rows.length-index-1})
-        return formattedHtml(helper.api.substitudeMacros(formatted))
+        return helper.api.substitudeMacros(formatted)
+    }
+    function formatAsDisplayedMessage(text: string, options?: Parameters<typeof formatText>[1]) {
+        return formattedHtml(formatText(text, options))
     }
     const chat = () => typeof document === 'undefined' || rt.messageId != null ? null : document.getElementById('chat')
     function retrieveDisplayedMessage(index: number) {
@@ -47,7 +64,7 @@ export function createDisplay(rt: Tavern, helper: Helper, profiles: ReturnType<t
         if (!jquery) throw Error('读取显示消息需要 jQuery')
         return jquery(chat()?.querySelector('.mes[mesid="' + Number(index) + '"] .mes_text') ?? undefined)
     }
-    function display(key:string, value:string|string[]|null) {
+    function display(key:string, value:string|(string|null)[]|null) {
         const action = rt.action()
         action.renderNode = node.id
         ;(action.display ??= {})[key] = value
@@ -200,11 +217,23 @@ export function createDisplay(rt: Tavern, helper: Helper, profiles: ReturnType<t
             const body = document.createElement('div')
             body.className = 'mes_text'
             // 镜像只承载静态控件。带脚本的页面继续由独立网页执行。
+            const source = row.display ?? formatText(row.text, {message_id:i})
+            const pages = extractTavernPages(source, '')
+            const isolated = new Map<number, string>()
+            let before = '', offset = 0
+            for (const [index, page] of pages.entries()) {
+                if (!/<(?:!doctype|html|head|body|script|iframe|object|embed|link|meta|base|style|svg|form)\b/i.test(page.html)) continue
+                isolated.set(index, source.slice(page.start, page.end))
+                before += source.slice(offset, page.start) + '<!--lw-page:' + index + '-->'
+                offset = page.end
+            }
+            before += source.slice(offset)
+            const original = isolated.size ? extractTavernPages(before, '') : pages
             const template = document.createElement('template')
-            template.innerHTML = row.display == null ? formatAsDisplayedMessage(row.text,{message_id:i}) : formattedHtml(row.display)
+            template.innerHTML = formattedHtml(before, original)
             const fragment = template.content
             const interactive = fragment.querySelector('script,iframe,object,embed,link,meta,base,style,svg,form')
-            if (interactive) body.textContent = row.text
+            if (interactive || (isolated.size && !original.length)) body.textContent = row.text
             else {
                 for (const el of fragment.querySelectorAll('*')) {
                     for (const attr of el.getAttributeNames()) {
@@ -216,7 +245,6 @@ export function createDisplay(rt: Tavern, helper: Helper, profiles: ReturnType<t
             item.appendChild(body)
             if (old) old.replaceWith(item)
             else root.appendChild(item)
-            let original: ReturnType<typeof extractTavernPages> | undefined
             let queued = false, previous: string | undefined
             function publish() {
                 queued = false
@@ -241,8 +269,7 @@ export function createDisplay(rt: Tavern, helper: Helper, profiles: ReturnType<t
                     node instanceof Element ? node.outerHTML : node.textContent ?? '').join('')
                 if (content === previous) return
                 previous = content
-                original ??= extractTavernPages(text, '')
-                display(item.dataset.key!, node.render(text, {original, after:content}))
+                display(item.dataset.key!, node.render(before, {original, after:content, isolated}))
             }
             new MutationObserver(() => {
                 if (queued) return

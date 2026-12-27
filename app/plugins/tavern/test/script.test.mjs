@@ -14,6 +14,27 @@ test('面板节点按清单注册，正文变化时回到整条消息解析', ()
     assert.equal(render('<div>x</div>', {original, after: after + '。'}), after + '。')
 })
 
+test('两个独立网页之间的静态面板保留页码，正文变化时保留原网页', () => {
+    const render = page().nodes.get('script-panel')
+    const left = '```html\n<html><script>void 0</script></html>\n```'
+    const right = '<div>尾页</div><script>void 1</script>'
+    const prefix = '<!--lw-page:0-->\n正文\n'
+    const suffix = '\n<!--lw-page:2-->'
+    const panel = '<div>出发</div>'
+    const changed = '<div><button>靠岸</button></div>'
+    const before = prefix + panel + suffix
+    const original = [{start:prefix.length, end:prefix.length + panel.length}]
+    const isolated = new Map([[0, left], [2, right]])
+    const after = prefix + changed + suffix
+    assert.deepEqual(plain(render(before, {original, after, isolated})), [null, changed, null])
+    assert.equal(render(before, {original, after:after.replace('正文', '新正文'), isolated}),
+        left + '\n新正文\n' + changed + '\n' + right)
+    const end = panel + '<!--lw-page:1-->'
+    const last = {original:[{start:0, end:panel.length}], isolated:new Map([[1, left]])}
+    assert.equal(render(end, {...last, after:end + '续文'}), panel + left + '\n续文')
+    assert.equal(render(end, {...last, after:end + '\n续文'}), panel + left + '\n续文')
+})
+
 test('管道保留引号、转义与消息原文，不执行插入的命令或宏', async () => {
     const messages = [{id:1, name:'甲', text:'/send | {{incvar::n}}', data:{}}]
     const {api, actions} = page(3, {messages})

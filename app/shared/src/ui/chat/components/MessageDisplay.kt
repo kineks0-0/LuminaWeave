@@ -36,9 +36,9 @@ internal class MessageDisplay(
 
     // 显示替换只在当前分支生效。面板独立更新，不改变网页识别和布局缓存的键。
     private val replacements = mutableStateMapOf<String, String>()
-    private val panels = mutableStateMapOf<String, List<String>>()
+    private val panels = mutableStateMapOf<String, List<String?>>()
 
-    fun replace(key: String, text: String?, pages: List<String>?) {
+    fun replace(key: String, text: String?, pages: List<String?>?) {
         if (text == null) replacements.remove(key) else replacements[key] = text
         // 空列表表示脚本已明确撤销面板，不能再用上次的缓存补齐。
         panels[key] = pages.orEmpty()

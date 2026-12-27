@@ -469,7 +469,7 @@ internal class TavernSession(
         if (!scriptsAuthorized || panelNode == null) return
         for ((key, value) in values) {
             val text = (value as? JsonPrimitive)?.takeIf { it.isString }?.content
-            display.replace(key, text, (value as? JsonArray)?.map { it.jsonPrimitive.content })
+            display.replace(key, text, (value as? JsonArray)?.map { it.jsonPrimitive.contentOrNull })
         }
     }
 

@@ -61,30 +61,42 @@
 
   // src/display.ts
   function renderPanel(before, context) {
-    const { original, after } = context;
+    const { original, after, isolated } = context;
     if (!original || after == null) return null;
-    if (!original.length) return after;
+    const fullText = () => {
+      if (!isolated?.size) return after;
+      return after.replace(/<!--lw-page:(\d+)-->/g, (marker, index, offset) => {
+        const page = isolated.get(Number(index));
+        if (!page) return marker;
+        const next = after[offset + marker.length];
+        return next && next !== "\n" && next !== "\r" && /`[ \t]*$/.test(page) ? page + "\n" : page;
+      });
+    };
+    if (!original.length) return fullText();
     const pages = extractTavernPages(after, "");
-    if (pages.length !== original.length) return after;
+    if (pages.length !== original.length) return fullText();
     let a = 0, b = 0;
     for (const [i, page] of pages.entries()) {
-      if (before.slice(a, original[i].start) !== after.slice(b, page.start)) return after;
+      if (before.slice(a, original[i].start) !== after.slice(b, page.start)) return fullText();
       a = original[i].end;
       b = page.end;
     }
-    return before.slice(a) === after.slice(b) ? pages.map((page) => page.html) : after;
+    if (before.slice(a) !== after.slice(b)) return fullText();
+    const panels = pages.map((page) => page.html);
+    isolated?.forEach((_, index) => panels.splice(index, 0, null));
+    return panels;
   }
   function createDisplay(rt, helper, profiles, node) {
-    function formattedHtml(text) {
+    function formattedHtml(text, pages = extractTavernPages(text, "")) {
       const escape = (part) => part.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replace(/\r?\n/g, "<br>");
       let html = "", offset = 0;
-      for (const page of extractTavernPages(text, "")) {
+      for (const page of pages) {
         html += escape(text.slice(offset, page.start)) + page.html;
         offset = page.end;
       }
       return html + escape(text.slice(offset));
     }
-    function formatAsDisplayedMessage(text, { message_id = "last" } = {}) {
+    function formatText(text, { message_id = "last" } = {}) {
       const rows = rt.state.messages;
       let index = typeof message_id === "number" ? message_id : rows.length - 1;
       if (message_id === "last_user" || message_id === "last_char") {
@@ -93,7 +105,10 @@
       if (!rows[index]) throw RangeError("\u697C\u5C42\u4E0D\u5B58\u5728");
       const source = rows[index].user ? "user_input" : "ai_output";
       const formatted = profiles.api.formatAsTavernRegexedString(text, source, "display", { depth: rows.length - index - 1 });
-      return formattedHtml(helper.api.substitudeMacros(formatted));
+      return helper.api.substitudeMacros(formatted);
+    }
+    function formatAsDisplayedMessage(text, options) {
+      return formattedHtml(formatText(text, options));
     }
     const chat = () => typeof document === "undefined" || rt.messageId != null ? null : document.getElementById("chat");
     function retrieveDisplayedMessage(index) {
@@ -249,11 +264,23 @@
         item.setAttribute("swipeid", String(row.swipe_id ?? 0));
         const body = document.createElement("div");
         body.className = "mes_text";
+        const source = row.display ?? formatText(row.text, { message_id: i });
+        const pages = extractTavernPages(source, "");
+        const isolated = /* @__PURE__ */ new Map();
+        let before = "", offset = 0;
+        for (const [index, page] of pages.entries()) {
+          if (!/<(?:!doctype|html|head|body|script|iframe|object|embed|link|meta|base|style|svg|form)\b/i.test(page.html)) continue;
+          isolated.set(index, source.slice(page.start, page.end));
+          before += source.slice(offset, page.start) + "<!--lw-page:" + index + "-->";
+          offset = page.end;
+        }
+        before += source.slice(offset);
+        const original = isolated.size ? extractTavernPages(before, "") : pages;
         const template = document.createElement("template");
-        template.innerHTML = row.display == null ? formatAsDisplayedMessage(row.text, { message_id: i }) : formattedHtml(row.display);
+        template.innerHTML = formattedHtml(before, original);
         const fragment = template.content;
         const interactive = fragment.querySelector("script,iframe,object,embed,link,meta,base,style,svg,form");
-        if (interactive) body.textContent = row.text;
+        if (interactive || isolated.size && !original.length) body.textContent = row.text;
         else {
           for (const el of fragment.querySelectorAll("*")) {
             for (const attr of el.getAttributeNames()) {
@@ -265,7 +292,6 @@
         item.appendChild(body);
         if (old) old.replaceWith(item);
         else root.appendChild(item);
-        let original;
         let queued = false, previous;
         function publish() {
           queued = false;
@@ -287,8 +313,7 @@
           const content = Array.from(copy.childNodes, (node2) => node2.nodeName === "BR" ? "\n" : node2 instanceof Element ? node2.outerHTML : node2.textContent ?? "").join("");
           if (content === previous) return;
           previous = content;
-          original ?? (original = extractTavernPages(text, ""));
-          display(item.dataset.key, node.render(text, { original, after: content }));
+          display(item.dataset.key, node.render(before, { original, after: content, isolated }));
         }
         new MutationObserver(() => {
           if (queued) return;
@@ -2581,7 +2606,7 @@
       builtin,
       getTavernHelperVersion: version,
       getFrontendVersion: version,
-      getTavernVersion: () => "1.21.1",
+      getTavernVersion: () => "1.21.2",
       getTavernHelperExtensionId: () => "JS-Slash-Runner",
       isAdmin: () => false,
       getExtensionType: extensionType,

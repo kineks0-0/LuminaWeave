@@ -214,7 +214,7 @@ export function createContext(rt: Tavern, helper: Helper, generation: ReturnType
             return Number(match[1])
         },
         builtin, getTavernHelperVersion: version, getFrontendVersion: version,
-        getTavernVersion: () => '1.21.1', getTavernHelperExtensionId: () => 'JS-Slash-Runner',
+        getTavernVersion: () => '1.21.2', getTavernHelperExtensionId: () => 'JS-Slash-Runner',
         isAdmin: () => false, getExtensionType: extensionType, isInstalledExtension: (id: string) => extensionType(id) !== null,
         injectPrompts: prompts.injectPrompts, uninjectPrompts: prompts.uninjectPrompts
     })

@@ -312,6 +312,12 @@ class TavernWorkerTest {
                 assertSame(pages, entry.cached(frontend, entry.visibleText))
                 assertNull(session.display.panel(message.copy(contentRevision = message.contentRevision + 1), 0))
                 assertEquals(css, session.displayStyle)
+                session.updateDisplay(buildJsonObject {
+                    putJsonArray(message.variableKey) { add(JsonNull); add(html); add(JsonNull) }
+                })
+                assertNull(session.display.panel(message, 0))
+                assertEquals(html, session.display.panel(message, 1))
+                assertNull(session.display.panel(message, 2))
                 val direct = buildJsonObject { putJsonArray(message.variableKey) { add("<div>航向</div>") } }
                 session.updateDisplay(direct)
                 assertEquals("<div>航向</div>", session.display.panel(message, 0))

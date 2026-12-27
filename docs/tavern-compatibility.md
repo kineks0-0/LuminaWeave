@@ -1,6 +1,6 @@
 # 酒馆兼容性矩阵
 
-适用于内置酒馆适配包 `1.21.1`、宿主接口 `4`。使用旧版自定义包时，可在「资料库 → 我的插件 → 酒馆兼容」恢复内置版。先按[使用指南](guide/tavern.md)检查网页依赖和对话权限，再按卡片用到的接口查表。
+适用于内置酒馆适配包 `1.21.2`、宿主接口 `4`。使用旧版自定义包时，可在「资料库 → 我的插件 → 酒馆兼容」恢复内置版。先按[使用指南](guide/tavern.md)检查网页依赖和对话权限，再按卡片用到的接口查表。
 
 ## 按功能判断
 
@@ -48,6 +48,8 @@ Android 上，使用 `initializeGlobal` 和 `waitGlobalInitialized` 共享对象
 
 内置适配包注册 `afterParse` 节点 `script-panel`，优先级为 100。Android 角色脚本修改静态面板时，适配包按页发布 HTML 和样式。正文或分段变化会触发整条消息重新解析。脚本替换不写回对话原文。
 
+同一条消息可以同时包含独立网页和静态面板。角色脚本可操作其中的静态面板，独立网页仍在各自的 WebView 中运行。更新面板时保留原页码，跳过独立网页。
+
 其他会话插件可通过 [Kotlin SDK](../app/plugin-sdk/README.md#消息渲染节点) 或 [JS SDK](../app/samples/README.md#消息渲染节点) 注册节点。要继续处理面板更新，使用大于 100 的优先级并开启增量更新。面板中新增的内容只支持静态标记，原样保留的控件可继续向角色脚本转发点击。
 
 ## 接口对照
@@ -72,7 +74,7 @@ Android 上，使用 `initializeGlobal` 和 `waitGlobalInitialized` 共享对象
 | 提示词 | `injectPrompts`、`uninjectPrompts` | 支持深度、角色、异步过滤和单次注入，注入文本不参与世界书扫描 |
 | 独立生成 | `generate`、`generateRaw`、`stopGenerationById`、`stopAllGeneration`、`placeholder_prompt_default_order`、`builtin_prompt_default_order` | 见[消息与生成](#消息与生成)，不提供代理预设或模型列表 |
 | 环境与工具 | `initializeGlobal`、`waitGlobalInitialized`、`getLastMessageId`、`getMessageId`、`errorCatched`、`builtin` | `getMessageId` 解析消息 iframe 名称，`builtin.copyText` 依赖浏览器剪贴板 |
-| 版本 | `getTavernHelperVersion`、`getTavernVersion` | 分别返回 `4.13.1` 和 `1.21.1` |
+| 版本 | `getTavernHelperVersion`、`getTavernVersion` | 分别返回 `4.13.1` 和 `1.21.2` |
 | 显示与输入 | `retrieveDisplayedMessage`、`formatAsDisplayedMessage`、`refreshOneMessage` | Android 角色脚本可在 `#chat > .mes .mes_text` 中访问显示正则生成的静态 HTML，脚本与聊天列表共用正则缓存，正文替换沿用消息的网页识别和排版流程。父页面 `head` 中动态增删或修改的 `<style>` 会同步到静态面板。仅面板内容变化时就地更新，保留折叠区的展开状态和消息原文。可转发按钮及绑定了 `onclick` 的列表项、卡片点击。点击时同步单行文本框和下拉框的值，也支持文本框回车和下拉选择。含脚本的独立网页使用自己的样式。输入框映射到草稿，角色脚本提交表单可发送并触发回复 |
 | 音频 | `playAudio`、`pauseAudio`、`getCurrentAudio` 及列表和设置接口 | 背景音和环境音独立。播放受 WebView 手势和联网设置限制，设置仅在当前页面生效 |
 | 扩展与服务器 | `getExtensionType`、`isInstalledExtension`、`getTavernHelperExtensionId`、`isAdmin` | 识别内置助手和正则。无服务器管理权限，不支持安装扩展、文件托管和批量导入资料 |
