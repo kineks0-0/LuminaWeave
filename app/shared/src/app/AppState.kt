@@ -32,6 +32,7 @@ import io.github.kineks0_0.luminaweave.domain.regex.ScriptOwner
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
+import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.domain.summary.RecompressionPlan
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryPageSize
@@ -1242,9 +1243,12 @@ internal class AppState(
 
     var memoryMessage: Int? = null
         private set
+    var memorySummary: MemorySummary? = null
+        private set
 
-    fun showMemory(message: Int? = null) {
+    fun showMemory(message: Int? = null, summary: MemorySummary? = null) {
         memoryMessage = message
+        memorySummary = summary
         panel = Panel.Memory
     }
 

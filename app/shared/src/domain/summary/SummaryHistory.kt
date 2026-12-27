@@ -10,12 +10,35 @@ internal data class SummaryTrace(
     val references: List<MemorySummary>, val first: MemorySummary?, val skipped: Boolean
 )
 
-internal data class RecompressionStep(val record: MemorySummary, val read: IntRange, val reference: IntRange?)
+internal data class RecompressionStep(
+    val record: MemorySummary, val read: IntRange, val reference: IntRange?, val inputs: List<MemorySummary>
+)
 
 internal data class RecompressionPlan(
-    val branch: Branch, val at: Int, val steps: List<RecompressionStep>, val retained: List<MemorySummary>
+    val branch: Branch, private val path: List<ChatMessage>, val steps: List<RecompressionStep>, val retained: List<MemorySummary>
 ) {
+    val at get() = path.size
+    val versions = steps.mapTo(mutableSetOf()) { it.record.version }
+    val complete = steps.isNotEmpty() && steps.all {
+        it.inputs.size == it.record.dependencies.size &&
+            (if (it.record.kind == SummaryKind.Merge) it.inputs.size >= 2 else !it.read.isEmpty())
+    }
     val rawRanges get() = steps.map { it.read }.filterNot { it.isEmpty() }
+    val retainedRanges get() = buildList {
+        var end = 0
+        for (record in (retained + steps.map { it.record }).sortedBy { it.start }) {
+            if (end < record.start) add(end until record.start)
+            end = maxOf(end, record.covered)
+        }
+        if (end < at) add(end until at)
+    }
+}
+
+internal sealed interface RecompressionStatus {
+    data class Running(val step: RecompressionStep, val number: Int, val total: Int) : RecompressionStatus
+    data class Done(val previous: List<MemorySummary>, val updated: List<MemorySummary>) : RecompressionStatus
+    data object Cancelled : RecompressionStatus
+    data class Failed(val reason: String) : RecompressionStatus
 }
 
 internal fun List<MemorySummary>.affectedBy(index: Int): List<Int> {
@@ -37,13 +60,16 @@ internal class SummaryHistory(
 ) {
     val at = context.path.size
     val versions = records.filter { it.at <= at }
+    private val byVersion = versions.associateBy { it.version }
     private val slots = versions.associateBy { it.slot }
     val current = slots.values.sortedBy { it.version }.filterNot { row ->
+        // 继续压缩可能重划阶段。旧分段及其概述只留作溯源，未重新覆盖的部分仍用原文。
         row.stale && versions.any { newer ->
-            newer.version > row.version && newer.kind == SummaryKind.Stage && newer.start <= row.start && newer.covered >= row.covered
+            if (newer.version <= row.version || newer.manual) return@any false
+            val read = originals(newer) ?: return@any false
+            read.first < row.covered && read.last >= row.start
         }
     }
-    private val byVersion = versions.associateBy { it.version }
 
     // 来源的正文或依赖版本失效时保留本地记录，避免旧内容经由概述重新进入请求。
     val valid = buildList<MemorySummary> {
@@ -80,7 +106,7 @@ internal class SummaryHistory(
         }
     }
 
-    // 溯源沿生成时的版本回查。重压才会用 latest 替换为同一阶段的现行版本。
+    // 溯源沿生成时的版本回查。重压时才换成同一阶段的现行版本。
     fun inputs(record: MemorySummary) = record.dependencies.mapNotNull(byVersion::get)
 
     fun previous(record: MemorySummary) =
@@ -90,9 +116,11 @@ internal class SummaryHistory(
         val range = when (record.kind) {
             SummaryKind.Merge, SummaryKind.Overview -> return null
             SummaryKind.Stage -> record.source?.range ?: return null
-            SummaryKind.Cumulative -> record.source?.range ?: run {
+            SummaryKind.Cumulative -> {
+                // 旧存档可能记录整段累计范围，基底已概括的前文不再重读。
+                val saved = record.source?.range ?: record.range
                 val start = if (record.baseVersion == null) 0 else byVersion[record.baseVersion]?.covered ?: return null
-                start until record.covered
+                maxOf(start, saved.first)..saved.last
             }
         }
         return range.takeIf { !it.isEmpty() && it.first >= 0 && it.last < at }
@@ -114,34 +142,45 @@ internal class SummaryHistory(
 
     fun plan(index: Int): RecompressionPlan? {
         val trace = trace(index)
-        if (trace.hidden) return null
+        if (trace.hidden || trace.skipped) return null
         val stage = trace.stage ?: return null
-        return plan(setOf(stage.version))
+        if (originals(stage)?.contains(index) != true) return null
+        val replace = mutableSetOf(stage.version)
+        // 只有相邻原文本身改过，才需要重做借用这条原文的独立阶段。
+        for (row in trace.references) {
+            if (trace.message.contentRevision != (row.reference?.revisions?.get(index) ?: 0)) replace.add(row.version)
+        }
+        return plan(replace)
     }
 
-    fun latest(version: Int): MemorySummary? = byVersion[version]?.let { slots[it.slot] }
+    fun plan(record: MemorySummary) = slots[record.slot]?.takeIf { it in current }?.let { plan(setOf(it.version)) }
 
     fun plan(replace: Set<Int>): RecompressionPlan {
-        val affected = replace.toMutableSet()
         val records = current.filterNot { it.kind == SummaryKind.Overview }
-        // 手动修正可能比依赖它的概述更新。按引用关系排序，使用同一阶段的现行版本。
-        fun MemorySummary.dependsOn() = dependencies.mapNotNull { latest(it)?.version }
+        val available = valid.mapTo(mutableSetOf()) { it.version }
+        val sourcesByVersion = records.associate { row -> row.version to inputs(row).mapNotNull { slots[it.slot] } }
+        val affected = replace.toMutableSet()
+        // 向前补齐已停用的来源，向后只更新实际引用了替换版本的摘要。
         do {
-            val changed = records.filter { it.version !in affected && it.dependsOn().any(affected::contains) }
-            affected.addAll(changed.map { it.version })
-        } while (changed.isNotEmpty())
-        val steps = mutableListOf<RecompressionStep>()
-        val remaining = records.filter { it.version in affected }.toMutableList()
-        while (remaining.isNotEmpty()) {
-            val record = remaining.first { row -> remaining.none { it.version in row.dependsOn() } }
-            val read = when (record.kind) {
-                SummaryKind.Merge -> IntRange.EMPTY
-                SummaryKind.Cumulative -> (byVersion[record.baseVersion]?.covered ?: 0) until record.covered
-                else -> record.range
+            val before = affected.size
+            for ((version, sources) in sourcesByVersion) {
+                if (sources.any { it.version in affected }) affected.add(version)
+                if (version in affected) for (source in sources) {
+                    if (source.version !in available) affected.add(source.version)
+                }
             }
-            steps.add(RecompressionStep(record, read, record.reference?.range))
-            remaining.remove(record)
+        } while (affected.size != before)
+        val steps = mutableListOf<RecompressionStep>()
+        val remaining = records.filter { it.version in affected }.associateBy { it.version }.toMutableMap()
+        while (remaining.isNotEmpty()) {
+            val record = remaining.values.first { row -> sourcesByVersion.getValue(row.version).none { it.version in remaining } }
+            steps.add(RecompressionStep(record, originals(record) ?: IntRange.EMPTY, record.reference?.range,
+                sourcesByVersion.getValue(record.version)))
+            remaining.remove(record.version)
         }
-        return RecompressionPlan(branch, at, steps, records.filter { it.version !in affected })
+        return RecompressionPlan(branch, context.path.toList(), steps,
+            records.filter { it.version in available && it.version !in affected })
     }
+
+    fun planAll() = plan(current.filterNot { it.kind == SummaryKind.Overview }.mapTo(mutableSetOf()) { it.version })
 }

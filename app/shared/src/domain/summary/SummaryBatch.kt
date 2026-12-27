@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.domain.summary
 
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import kotlinx.coroutines.*
 
@@ -42,11 +43,13 @@ internal class SummaryBatch(
         if (branch !in chat.branches || branch.summaries.toList() != original || context.input.scripts != chat.scripts ||
             context.path.indices.any { i ->
                 val current = branch.messages.getOrNull(i)
-                current?.id != context.path[i].id || current.contentRevision != context.path[i].contentRevision
+                val saved = context.path[i]
+                current !== saved && (current?.id != saved.id || current.contentRevision != saved.contentRevision ||
+                    current.hiddenFromPrompt != saved.hiddenFromPrompt)
             }) throw ChatFailure("原文或记忆已变化，请重新查看")
     }
 
-    suspend fun save() {
+    suspend fun save(): List<MemorySummary> {
         currentCoroutineContext().ensureActive()
         checkCurrent()
         if (results.isEmpty()) throw ChatFailure("没有可整理的内容")
@@ -54,6 +57,7 @@ internal class SummaryBatch(
             if (store?.saveSummaries(chat.id, branch.id, results) == false) throw ChatFailure("摘要保存失败，请检查本地存储")
             branch.summaries.addAll(results)
         }
+        return results
     }
 
     private suspend fun generate(task: SummaryTask): String {
@@ -67,12 +71,16 @@ internal class SummaryBatch(
     private suspend fun summarize(messages: List<ChatMessage>, instruction: String) =
         generate(SummaryTask(SummaryInput("", messages, listOf(PromptPart("user", instruction, "压缩指令"))), model))
 
-    suspend fun rebuild(plan: RecompressionPlan, instructions: List<PromptPart>) {
+    suspend fun rebuild(
+        plan: RecompressionPlan, instructions: List<PromptPart>, progress: (RecompressionStatus.Running) -> Unit = {}
+    ) {
+        if (!plan.complete) throw ChatFailure("摘要来源不完整，无法确认重压范围")
         val replaced = mutableMapOf<Int, MemorySummary>()
-        for ((record, read, reference) in plan.steps) {
-            val inputs = record.dependencies.map { version ->
-                val latest = history.latest(version)
-                replaced[latest?.version] ?: latest?.takeIf { it in history.valid }
+        for ((index, step) in plan.steps.withIndex()) {
+            val (record, read, reference) = step
+            progress(RecompressionStatus.Running(step, index + 1, plan.steps.size))
+            val inputs = step.inputs.map { source ->
+                replaced[source.version] ?: source.takeIf { it in history.valid }
                     ?: throw ChatFailure("引用的阶段已变化，请先整理相关阶段")
             }
             val updated = if (record.kind == SummaryKind.Merge) merge(inputs) else {

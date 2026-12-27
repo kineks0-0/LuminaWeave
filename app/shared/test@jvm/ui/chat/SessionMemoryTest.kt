@@ -26,12 +26,16 @@ import kotlinx.coroutines.*
 
 class SessionMemoryTest {
     private val requests = mutableListOf<List<PromptPart>>()
+    private val pauses = mutableMapOf<Int, CompletableDeferred<Unit>>()
+    private var failAt = -1
     private val client = object : ChatClient {
         override suspend fun models(service: ChatService) = emptyList<ListedModel>()
         override suspend fun stream(service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
             onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?, onReasoning: ((String) -> Unit)?): Int? {
             requests.add(parts)
             onSent()
+            pauses[requests.size]?.await()
+            if (requests.size == failAt) throw ChatFailure("连接中断")
             if (parts.last().text.startsWith("仅分析")) {
                 onText("""<lw-plugin id="luminaweave.memory">{"operations":[{"op":"add","content":"在钟楼碰面"}]}</lw-plugin>""")
             } else onText("修订后的东码头记忆 ${requests.size}")
@@ -126,6 +130,15 @@ class SessionMemoryTest {
 
     @Test fun messageLinkOpensTheRightStageAndConfirmsThePreviewBeforeRebuilding() = runBlocking {
         val state = sample()
+        val chat = state.current
+        val config = state.plugins.native.storage(LongTermMemory.id)
+        config.put("timing:${chat.preset.id}", Timing.Summary.name)
+        config.put("mode:${chat.preset.id}", OutputMode.Independent.name)
+        val log = state.plugins.native.log(chat)
+        val entries = log.at(chat.messages)
+        chat.draft = "晚点再回"
+        pauses[1] = CompletableDeferred()
+        pauses[2] = CompletableDeferred()
         state.showMemory(63)
         assertEquals(Panel.Memory, state.panel)
         ImageComposeScene(360, 780) {
@@ -134,24 +147,125 @@ class SessionMemoryTest {
             scene.settle()
             assertNotNull(scene.find("阶段摘要 · 第 41–80 条"))
             assertNull(scene.find("会面改到周日"))
-            scene.click("预览重压")
+            scene.click("重新压缩")
             assertNotNull(scene.find("重读 · 第 41–80 条"))
             assertNotNull(scene.find("重建 · 阶段概述 · 第 1–80 条"))
+            assertNotNull(scene.find("沿用 · 阶段摘要 · 第 1–40 条"))
             assertNotNull(scene.find("保留 · 阶段摘要 · 第 81–120 条"))
             assertNotNull(scene.find("原文保留 · 第 121–140 条"))
             assertTrue(requests.isEmpty())
             scene.click("确认重压")
-            withTimeout(5000) { while (state.current.active.summaries.size < 6) delay(10) }
+            scene.awaitLabel("1/2 · 正在重读第 41–80 条")
+            pauses.getValue(1).complete(Unit)
+            scene.awaitLabel("2/2 · 正在重建阶段概述 · 第 1–80 条")
+            assertEquals(listOf(4, 3), chat.memory.history().selected.map { it.version })
+            pauses.getValue(2).complete(Unit)
+            scene.awaitLabel("已更新 2 份摘要")
             scene.settle()
             assertNotNull(scene.find("修订后的东码头记忆 1"))
             assertNotNull(scene.find("首次覆盖 · 阶段摘要 · 第 41–80 条 · 版本 2"))
-            scene.click("旧版")
+            assertNotNull(scene.find("旧版"))
+            scene.click("查看旧版")
             assertNotNull(scene.find("阿遥在东码头告白"))
+            assertNotNull(scene.find("约好在海边见面。"))
+            assertEquals(entries, log.at(chat.messages))
+            assertEquals("晚点再回", chat.draft)
+            assertEquals(2, requests.size)
+        }
+        ImageComposeScene(360, 780) {
+            LuminaTheme(false) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            scene.click("旧版")
             scene.click("查看来源")
             assertNotNull(scene.find("版本 2 · 第 100 条后生效 · 旧版"))
             assertNotNull(scene.find("第 63 条 ·"))
             assertEquals(2, requests.size)
         }
+    }
+
+    @Test fun previewExplainsTheDependencyAndSwitchesScopeWithoutCallingTheModel() = runBlocking {
+        val state = sample()
+        val branch = state.current.active
+        branch.summaries.add(branch.summaries[2].copy(version = 5, dependencies = listOf(4)))
+        branch.summaries[1] = branch.summaries[1].copy(manual = true)
+        state.showMemory(summary = branch.summaries[1])
+        ImageComposeScene(320, 640) {
+            LuminaTheme(true) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            assertNotNull(scene.find("重读 · 第 41–80 条"))
+            assertNotNull(scene.find("重读 · 第 81–120 条"))
+            assertNotNull(scene.find("引用了第 1–80 条的概述"))
+            assertNotNull(scene.find("手动补充的内容可能丢失"))
+            scene.click("全部已压缩内容")
+            assertNotNull(scene.find("重读 · 第 1–40 条"))
+            assertNotNull(scene.find("原文保留 · 第 121–140 条"))
+            assertNull(scene.find("沿用 · 阶段摘要"))
+            scene.click("受影响部分")
+            assertNull(scene.find("重读 · 第 1–40 条"))
+            scene.click("取消")
+            assertNull(scene.find("确认重压"))
+        }
+        assertTrue(requests.isEmpty())
+        assertEquals(5, branch.summaries.size)
+    }
+
+    @Test fun choosingOnlyTheMergeUsesItsStagesAndLeavesTheRawMessagesAlone() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val branch = chat.active
+        state.showMemory(summary = branch.summaries.last())
+        ImageComposeScene(320, 680) {
+            LuminaTheme(false) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            assertNotNull(scene.find("沿用已有阶段摘要"))
+            assertNull(scene.find("重读 ·"))
+            assertTrue(requests.isEmpty())
+            scene.click("确认重压")
+            scene.awaitLabel("已更新 1 份摘要")
+            assertEquals(listOf(1, 2), branch.summaries.last().dependencies)
+            assertEquals(listOf(5, 3), chat.memory.history().selected.map { it.version })
+        }
+        val parts = requests.single()
+        assertTrue(parts.any { "阿遥在东码头告白" in it.text })
+        assertTrue(parts.none { "银钥匙还给" in it.text })
+    }
+
+    @Test fun changedPreviewRequiresRefreshAndStoppingOrFailingKeepsBothVersions() = runBlocking {
+        val state = sample()
+        val chat = state.current
+        val branch = chat.active
+        val before = branch.summaries.toList()
+        state.showMemory(63)
+        pauses[2] = CompletableDeferred()
+        ImageComposeScene(360, 760) {
+            LuminaTheme(false, AppearanceSettings(seed = 0xff236b58.toInt())) { Surface { MemoryPanel(state, {}) } }
+        }.use { scene ->
+            scene.settle()
+            scene.click("重新压缩")
+            assertTrue(chat.editMessage(branch.messages[62], "改在钟楼见面"))
+            scene.settle()
+            assertNotNull(scene.find("原文或摘要已变化"))
+            assertNull(scene.find("确认重压")?.config?.getOrNull(SemanticsActions.OnClick))
+            scene.click("刷新范围")
+            assertTrue(requests.isEmpty())
+            scene.click("确认重压")
+            scene.awaitLabel("2/2 · 正在重建")
+            withTimeout(5000) { while (requests.size < 2) delay(10) }
+            assertTrue(requests.first().any { "改在钟楼见面" in it.text })
+            scene.click("停止")
+            scene.awaitLabel("已取消重压，原摘要未变")
+            assertEquals(before, branch.summaries.toList())
+            failAt = 4
+            scene.click("重新压缩")
+            scene.click("确认重压")
+            scene.awaitLabel("重压失败，原摘要未变。连接中断")
+            assertNull(scene.find("查看旧版"))
+        }
+        assertEquals(before, branch.summaries.toList())
+        assertEquals(4, requests.size)
     }
 
     @Test fun messageSourcesOpenAtTheOriginalWithoutMovingTheChat() = runBlocking {
@@ -254,7 +368,7 @@ class SessionMemoryTest {
             scene.settle()
             assertNotNull(scene.find("来源无法确认"))
             assertNull(scene.find("尚未压缩"))
-            assertNull(scene.find("预览重压"))
+            assertNull(scene.find("重新压缩"))
         }
         assertEquals(90, chat.historyPosition)
         assertTrue(requests.isEmpty())

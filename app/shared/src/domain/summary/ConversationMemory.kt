@@ -129,6 +129,7 @@ internal class ConversationMemory(
             }
         }
         branch.memoryError = null
+        branch.recompression = null
         branch.compression = work
         chat.trackModelTask(work.result)
         work.result.start()
@@ -141,29 +142,37 @@ internal class ConversationMemory(
         compress(scope, branch, work.at, work.covered, work.base, config, useChat, work.turn)
     }
 
-    private suspend fun organize(branch: Branch, at: Int, action: suspend SummaryBatch.() -> Unit): Boolean = coroutineScope {
+    private suspend fun organize(
+        branch: Branch, at: Int, plan: RecompressionPlan? = null, action: suspend SummaryBatch.() -> Unit
+    ): Boolean = coroutineScope {
         val config = model ?: return@coroutineScope false
         if (branch.organizing != null || branch.compression?.result?.isActive == true) return@coroutineScope false
         branch.memoryError = null
+        branch.recompression = null
         branch.organizing = coroutineContext.job
         chat.trackModelTask(coroutineContext.job)
         try {
             val batch = SummaryBatch(chat, client, store, history(branch, branch.messages.take(at)), config)
             batch.action()
-            batch.save()
+            val saved = batch.save()
+            if (plan != null) branch.recompression = RecompressionStatus.Done(plan.steps.map { it.record }, saved)
             true
         } catch (e: ChatFailure) {
             branch.memoryError = e.hint
+            if (plan != null) branch.recompression = RecompressionStatus.Failed(e.hint)
             false
+        } catch (e: CancellationException) {
+            if (plan != null) branch.recompression = RecompressionStatus.Cancelled
+            throw e
         } finally {
             branch.organizing = null
         }
     }
 
-    suspend fun recompress(plan: RecompressionPlan) = organize(plan.branch, plan.at) {
-        if (plan != history.plan(plan.steps.mapTo(mutableSetOf()) { it.record.version }))
-            throw ChatFailure("重压范围已变化，请重新查看")
-        rebuild(plan, instructions(history))
+    suspend fun recompress(plan: RecompressionPlan) = organize(plan.branch, plan.at, plan) {
+        if (plan.at != plan.branch.messages.size || plan != history.plan(plan.versions))
+            throw ChatFailure("原文或摘要已变化，请重新确认范围")
+        rebuild(plan, instructions(history)) { plan.branch.recompression = it }
     }
 
     suspend fun merge(branch: Branch, at: Int, count: Int) = organize(branch, at) {

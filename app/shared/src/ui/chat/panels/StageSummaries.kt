@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.kineks0_0.luminaweave.app.AppState
-import io.github.kineks0_0.luminaweave.domain.chat.MemorySource
 import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.domain.summary.*
 import io.github.kineks0_0.luminaweave.ui.chat.SummarySources
@@ -23,7 +22,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun StageSummaries(
-    state: AppState, history: SummaryHistory, target: Int?, idle: Boolean, visit: (Int) -> Unit
+    state: AppState, history: SummaryHistory, target: Int?, idle: Boolean, visit: (Int) -> Unit,
+    preview: (RecompressionTarget) -> Unit
 ) {
     val chat = state.current
     var query by remember(target) {
@@ -32,7 +32,6 @@ internal fun StageSummaries(
     }
     val index = query.toIntOrNull()?.minus(1)?.takeIf { it in history.context.path.indices }
     val trace = index?.let(history::trace)
-    var preview by remember { mutableStateOf<RecompressionPlan?>(null) }
     var editing by remember { mutableStateOf<MemorySummary?>(null) }
     var versions by remember { mutableStateOf<List<MemorySummary>?>(null) }
     var source by remember(history.branch) { mutableStateOf<MemorySummary?>(null) }
@@ -64,6 +63,10 @@ internal fun StageSummaries(
         }
         if (detail != null) Text(detail, style = NoteTextStyle)
         if (trace.references.isNotEmpty()) Text("相邻参考 · " + trace.references.joinToString { it.label }, style = NoteTextStyle)
+        if (!chat.inHistory && !trace.hidden && !trace.skipped && trace.stage != null &&
+            history.originals(trace.stage)?.contains(index) == true) {
+            TextButton({ preview(RecompressionTarget(trace.stage, index)) }, enabled = idle) { Text("重新压缩") }
+        }
     }
     val rows = if (trace != null) listOfNotNull(trace.used, trace.stage?.takeUnless { trace.skipped }).distinct() else
         history.current.filter { it.kind != SummaryKind.Overview }.sortedByDescending { it.covered }
@@ -95,10 +98,8 @@ internal fun StageSummaries(
             TextButton({ source = record }) { Text("查看来源") }
             if (expanded) TextButton({ visit(record.start) }) { Text("回看起点") }
             if (valid && !chat.inHistory) TextButton({ editing = record }, enabled = idle && !chat.busy) { Text("编辑") }
-            if (trace?.hidden != true && !chat.inHistory) {
-                TextButton({ preview = history.plan(setOf(record.version)) }, enabled = idle) {
-                    Text(if (record.kind == SummaryKind.Merge) "重建概述" else "预览重压")
-                }
+            if (trace == null && !chat.inHistory) {
+                TextButton({ preview(RecompressionTarget(record)) }, enabled = idle) { Text("重新压缩") }
             }
             if (previous.isNotEmpty()) TextButton({ versions = previous }) { Text("旧版") }
         }
@@ -107,32 +108,12 @@ internal fun StageSummaries(
     if (trace?.first != null && trace.first !in rows) {
         TextButton({ source = trace.first }) { Text("首次覆盖 · ${trace.first.label} · 版本 ${trace.first.version}") }
     }
-    source?.let { SummarySources(history, it, index) { source = null } }
-    preview?.let { plan ->
-        CardSheet("确认重压范围", { preview = null }) {
-            for (step in plan.steps) {
-                val text = if (step.read.isEmpty()) "重建 · ${step.record.label}" else "重读 · ${MemorySource(step.read).label}"
-                Text(text, Modifier.padding(vertical = Spacing.Sm.size), style = RowTextStyle)
-                step.reference?.let { Text("相邻参考 · ${MemorySource(it).label}", style = NoteTextStyle) }
-            }
-            for (record in plan.retained) Text("保留 · ${record.label}", style = SectionTextStyle)
-            val end = (plan.steps.map { it.record } + plan.retained).maxOfOrNull { it.covered } ?: 0
-            if (end < plan.at) Text("原文保留 · ${MemorySource(end until plan.at).label}", style = SectionTextStyle)
-            if (plan.steps.any { it.record.manual }) Text("重压会替换手动修正，可在旧版中回看。", style = NoteTextStyle)
-            Spacer(Modifier.height(RowPadding))
-            PrimaryButton({ preview = null; state.recompress(plan) }, Modifier.fillMaxWidth().height(ItemHeight),
-                enabled = idle && !chat.busy && chat.memory.model != null) { Text("确认重压") }
-        }
+    source?.let { record ->
+        val action: ((MemorySummary) -> Unit)? = if (chat.inHistory || !idle || trace != null) null
+            else { selected -> preview(RecompressionTarget(selected)) }
+        SummarySources(history, record, index, action) { source = null }
     }
-    versions?.let { records ->
-        CardSheet("旧版摘要", { versions = null }) {
-            for (record in records) {
-                Text("版本 ${record.version} · 第 ${record.at} 条后", style = NoteTextStyle)
-                Text(record.text, Modifier.padding(top = RowPadding), style = SummaryTextStyle)
-                TextButton({ versions = null; source = record }) { Text("查看来源") }
-            }
-        }
-    }
+    versions?.let { SummaryVersions(history, it, index) { versions = null } }
     editing?.let { record ->
         val scope = rememberCoroutineScope()
         var text by remember { mutableStateOf(record.text) }

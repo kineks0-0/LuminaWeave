@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import io.github.kineks0_0.luminaweave.domain.plugin.MvuPreview
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernFrames
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
+import io.github.kineks0_0.luminaweave.domain.summary.RecompressionStatus
 import io.github.kineks0_0.luminaweave.domain.summary.SummaryKind
 import io.github.kineks0_0.luminaweave.domain.summary.Compression
 import kotlinx.coroutines.Job
@@ -49,6 +50,7 @@ internal class Branch(
     val summaries = mutableStateListOf<MemorySummary>()
     var compression by mutableStateOf<Compression?>(null)
     var organizing by mutableStateOf<Job?>(null)
+    var recompression by mutableStateOf<RecompressionStatus?>(null)
     var memoryError by mutableStateOf<String?>(null)
     var extractionStatus by mutableStateOf<String?>(null)
     var analysis by mutableStateOf<Job?>(null)

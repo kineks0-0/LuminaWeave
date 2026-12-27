@@ -38,6 +38,7 @@ import io.github.kineks0_0.luminaweave.ui.chat.components.LocalSmoothStreaming
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingAnimation
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingFollow
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
+import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPanel
 import io.github.kineks0_0.luminaweave.ui.settings.StreamingPreviewPage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -60,7 +61,10 @@ class TranscriptTest {
         val merge = MemorySummary(3, 3, 2, null, "码头之约", kind = SummaryKind.Merge, dependencies = listOf(1, 2))
         branch.summaries.addAll(listOf(first, second, merge))
         chat.draft = "明天见"
-        ImageComposeScene(360, 760) { ChatScreen(state, {}, {}) }.use { scene ->
+        ImageComposeScene(360, 760) {
+            ChatScreen(state, {}, {})
+            ChatPanel(state, state.panel) { state.panel = it }
+        }.use { scene ->
             var time = 0L
             fun settle() = repeat(30) { scene.render(time++ * 16_666_667L).close() }
             fun find(label: String) = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
@@ -80,6 +84,7 @@ class TranscriptTest {
             click(second.label)
             assertNotNull(find("当前原文 · 第 2 条"))
             assertNotNull(find("第 2 条 · 我"))
+            assertNotNull(find("重新压缩"))
             click("返回上级摘要")
             assertNotNull(find("组成阶段"))
             click("关闭来源")
@@ -88,7 +93,15 @@ class TranscriptTest {
             settle()
             click(long.label)
             assertNotNull(find(long.text))
-            click("关闭来源")
+            click("重新压缩")
+            assertEquals(Panel.Memory, state.panel)
+            assertEquals(long, state.memorySummary)
+            assertNotNull(find("重建 · 阶段概述 · 第 1–2 条"))
+            assertNull(find("重读 · 第 2 条"))
+            click("取消")
+            assertNull(find("确认重压范围"))
+            state.panel = null
+            settle()
             val node = generateSequence(assertNotNull(find("交还钥匙"))) { it.parent }
                 .first { SemanticsActions.OnLongClick in it.config }
             node.config[SemanticsActions.OnLongClick].action!!()
@@ -96,6 +109,12 @@ class TranscriptTest {
             click("查看关联摘要")
             assertEquals(Panel.Memory, state.panel)
             assertEquals(12, state.memoryMessage)
+            assertNull(state.memorySummary)
+            click("重新压缩")
+            assertNotNull(find("重读 · 第 2 条"))
+            assertNotNull(find("重建 · 阶段概述 · 第 1–2 条"))
+            click("取消")
+            assertEquals(4, branch.summaries.size)
             assertFalse(chat.inHistory)
             assertEquals("明天见", chat.draft)
         }

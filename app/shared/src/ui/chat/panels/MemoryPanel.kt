@@ -35,9 +35,16 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
     val chat = state.current
     val branch = chat.active
     val target = remember(chat, branch) { state.memoryMessage }
-    val pager = rememberTabPagerState(3, initialPage = if (target == null) 0 else 1)
+    val initial = remember(chat) { state.memorySummary }
+    val pager = rememberTabPagerState(3, initialPage = if (target == null && initial == null) 0 else 1)
     val history by remember(chat, branch) { derivedStateOf { chat.memory.history() } }
+    var preview by remember(branch, chat.historyPosition) { mutableStateOf<RecompressionTarget?>(null) }
     val working = branch.compression?.result?.isActive == true || branch.organizing != null
+    val status = branch.recompression.takeUnless { chat.inHistory }
+    LaunchedEffect(chat) {
+        if (!chat.inHistory && initial != null && initial in history.current) preview = RecompressionTarget(initial)
+    }
+    preview?.let { RecompressionPreview(state, history, it, !working) { preview = null } }
     fun visit(index: Int) {
         chat.select(branch, history.context.path[index].id)
         go(null)
@@ -48,11 +55,19 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
         if (working || branch.compression?.error != null) Row(
             Modifier.fillMaxWidth().padding(horizontal = PageInset), verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(if (working) "正在整理记忆…" else branch.compression?.error.orEmpty(), Modifier.weight(1f), style = SectionTextStyle)
+            val label = when {
+                status is RecompressionStatus.Running -> status.label
+                working -> "正在整理记忆…"
+                else -> branch.compression?.error.orEmpty()
+            }
+            Text(label, Modifier.weight(1f), style = SectionTextStyle)
             if (working) TextButton({ branch.organizing?.cancel() ?: branch.compression?.result?.cancel() }) { Text("停止") }
             else TextButton({ state.retryCompression() }) { Text("重试") }
         }
-        if (!working) branch.memoryError?.let { Text(it, Modifier.padding(horizontal = PageInset), style = NoteTextStyle) }
+        if (!working && status != null) RecompressionResult(history, status)
+        else if (!working && branch.recompression == null) branch.memoryError?.let {
+            Text(it, Modifier.padding(horizontal = PageInset), style = NoteTextStyle)
+        }
         TabPager(pager, Modifier.fillMaxWidth().weight(1f)) { page ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(horizontal = PageInset, vertical = RowPadding), verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)) {
@@ -60,7 +75,7 @@ internal fun MemoryPanel(state: AppState, go: (Panel?) -> Unit, back: (() -> Uni
                     0 -> MemoryOverview(state, history, !working, ::visit)
                     1 -> {
                         if (target == null) CompressionControls(state, working, go)
-                        StageSummaries(state, history, target, !working, ::visit)
+                        StageSummaries(state, history, target, !working, ::visit) { preview = it }
                         if (target != null) CompressionControls(state, working, go)
                     }
                     2 -> MemoryEntries(state, ::visit)

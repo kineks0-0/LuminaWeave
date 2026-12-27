@@ -19,7 +19,10 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SummarySources(history: SummaryHistory, record: MemorySummary, focus: Int? = null, close: () -> Unit) {
+internal fun SummarySources(
+    history: SummaryHistory, record: MemorySummary, focus: Int? = null,
+    recompress: ((MemorySummary) -> Unit)? = null, close: () -> Unit
+) {
     val stack = remember(history.branch, record) { mutableStateListOf(record) }
     val current = stack.last()
     val range = history.originals(current)
@@ -51,6 +54,9 @@ internal fun SummarySources(history: SummaryHistory, record: MemorySummary, focu
                     Column(Modifier.fillMaxWidth().padding(horizontal = SheetInset, vertical = RowPadding),
                         verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)) {
                         SelectionContainer { Text(current.text, style = SummaryTextStyle) }
+                        if (recompress != null && current in history.current) {
+                            TextButton({ close(); recompress(current) }) { Text("重新压缩") }
+                        }
                         if (inputs.isNotEmpty()) {
                             Text(when (current.kind) {
                                 SummaryKind.Merge -> "组成阶段"

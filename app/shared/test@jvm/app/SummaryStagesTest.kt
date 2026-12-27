@@ -34,7 +34,7 @@ class SummaryStagesTest {
         }
     }
 
-    private suspend fun CoroutineScope.stages(state: AppState, store: ChatStore? = null): Conversation {
+    private suspend fun CoroutineScope.stages(state: AppState, store: ChatStore? = null, count: Int = 3): Conversation {
         val chat = state.harbor()
         state.chats.add(chat)
         store?.insert(listOf(chat))
@@ -42,10 +42,10 @@ class SummaryStagesTest {
         state.selectSummaryModel(model.id)
         val a = chat.branches.first()
         chat.select(a)
-        for (end in listOf(40, 80, 120)) {
+        for (end in 40..40 * count step 40) {
             assertTrue(chat.memory.compress(this, a, end + 20, end, chat.summary, model).await(), a.compression?.error)
         }
-        assertEquals(3, calls.size)
+        assertEquals(count, calls.size)
         assertTrue(chat.memory.merge(a, 140, 2), chat.notice)
         return chat
     }
@@ -77,10 +77,15 @@ class SummaryStagesTest {
             gate = CompletableDeferred()
             val job = async { chat.memory.recompress(plan) }
             withTimeout(3000) { while (calls.size < 5) yield() }
+            assertEquals(1, assertIs<RecompressionStatus.Running>(a.recompression).number)
             chat.select(b)
             assertEquals(4, a.summaries.size)
             gate!!.complete(Unit)
             assertTrue(job.await(), chat.notice)
+            val done = assertIs<RecompressionStatus.Done>(a.recompression)
+            assertEquals(listOf(2, 4), done.previous.map { it.version })
+            assertEquals(listOf(5, 6), done.updated.map { it.version })
+            assertNull(b.recompression)
             assertEquals(6, calls.size)
             assertTrue(calls[4].any { "银钥匙还给" in it.text })
             assertTrue(calls[4].none { "对话 81" in it.text || "改到周日" in it.text })
@@ -123,7 +128,11 @@ class SummaryStagesTest {
         assertTrue(calls[5].none { it.text.startsWith("已有摘要") })
         assertTrue(calls[5].any { "改到周日" in it.text })
         a.summaries.clear()
-        for (version in 1..3) a.summaries.add(MemorySummary(version, 140, 40 * version, (version - 1).takeIf { it > 0 }, "旧$version"))
+        for (version in 1..3) {
+            val end = 40 * version
+            a.summaries.add(MemorySummary(version, 140, end, (version - 1).takeIf { it > 0 }, "旧$version")
+                .withDetails("""{"source":{"start":0,"end":${end - 1}}}"""))
+        }
         val history = chat.memory.history()
         val prior = history.inputs(history.trace(62).used!!).single()
         assertEquals(history.trace(62).first, prior)
@@ -134,7 +143,125 @@ class SummaryStagesTest {
         assertTrue(chat.memory.recompress(legacy))
         assertEquals(4, chat.summary?.baseVersion)
         assertTrue(calls[7].any { "旧1" in it.text })
+        assertTrue(calls[7].none { "周五见" in it.text })
         assertTrue(calls[8].any { "记录8" in it.text })
+        assertTrue(calls[8].none { "银钥匙还给" in it.text })
+    }
+
+    @Test fun laterStageUsesTheNewMergeOnlyWhenItActuallyReferencedIt() = runBlocking {
+        val chat = stages(AppState(false, client = client))
+        val branch = chat.active
+        val rows = branch.summaries
+        rows.add(rows[2].copy(version = 5, dependencies = listOf(4)))
+        val history = chat.memory.history()
+        val plan = assertNotNull(history.plan(62))
+        assertEquals(plan, history.plan(history.stages[1]))
+        assertEquals(listOf(2, 4, 5), plan.steps.map { it.record.version })
+        assertEquals(listOf(40..79, 80..119), plan.rawRanges)
+        assertEquals(listOf(120..139), plan.retainedRanges)
+        assertTrue(chat.memory.recompress(plan))
+        assertEquals(7, calls.size)
+        assertTrue(calls[4].any { "银钥匙还给" in it.text })
+        assertTrue(calls[5].any { "记录5" in it.text })
+        assertTrue(calls[6].any { "记录6" in it.text })
+        assertTrue(calls[6].any { "改到周日" in it.text })
+        assertTrue(calls.drop(4).flatten().none { "记录4" in it.text || "对话 121" in it.text })
+        assertEquals(listOf(7), rows.last().dependencies)
+    }
+
+    @Test fun continuingAfterAnEditDoesNotRebuildAMergeWhoseStageWasReplaced() = runBlocking {
+        val chat = stages(AppState(false, client = client), count = 2)
+        val branch = chat.active
+        assertTrue(chat.editMessage(branch.messages[62], "改在钟楼归还银钥匙。", updateMemory = true))
+        assertTrue(chat.memory.compress(this, branch, 140, 120, chat.summary, model).await())
+        val history = chat.memory.history()
+        assertEquals(listOf(0..39, 40..119), history.stages.map { it.range })
+        assertEquals(2, history.trace(62).first?.version)
+        assertEquals(listOf(1, 2), history.inputs(branch.summaries[2]).map { it.version })
+        val plan = history.planAll()
+        assertEquals(listOf(0..39, 40..119), plan.rawRanges)
+        assertTrue(chat.memory.recompress(plan), branch.memoryError)
+        assertTrue(chat.memory.history().pending.isEmpty())
+    }
+
+    @Test fun continuingAfterAnEditDoesNotRereadTheSupersededPartOfACumulativeSummary() = runBlocking {
+        val chat = stages(AppState(false, client = client))
+        val branch = chat.active
+        branch.summaries.clear()
+        branch.summaries.add(MemorySummary(1, 60, 40, null, "旧一"))
+        branch.summaries.add(MemorySummary(2, 100, 80, 1, "旧二"))
+        assertTrue(chat.editMessage(branch.messages[62], "改在钟楼归还银钥匙。", updateMemory = true))
+        assertTrue(chat.memory.compress(this, branch, 140, 70, chat.summary, model).await())
+        val plan = chat.memory.history().planAll()
+        assertEquals(listOf(0..39, 40..69), plan.rawRanges)
+        assertEquals(listOf(70..139), plan.retainedRanges)
+        assertTrue(chat.memory.recompress(plan), branch.memoryError)
+        assertEquals(70, chat.memory.history().covered)
+    }
+
+    @Test fun allCompressedContentUsesOnlyFreshSummariesAndKeepsTheTail() = runBlocking {
+        val chat = stages(AppState(false, client = client))
+        val plan = chat.memory.history().planAll()
+        assertEquals(listOf(0..39, 40..79, 80..119), plan.rawRanges)
+        assertEquals(listOf(120..139), plan.retainedRanges)
+        assertTrue(plan.retained.isEmpty())
+        assertTrue(chat.memory.recompress(plan))
+        assertEquals(8, calls.size)
+        assertTrue(calls.drop(4).flatten().none { part ->
+            "对话 121" in part.text || (1..4).any { "记录$it" in part.text }
+        })
+        assertEquals(listOf(5, 6), chat.active.summaries.last().dependencies)
+        assertEquals(listOf(8, 7), chat.memory.history().selected.map { it.version })
+    }
+
+    @Test fun aNewSummaryBeforeConfirmationOrAChangedSourceDuringGenerationStopsPublication() = runBlocking {
+        val chat = stages(AppState(false, client = client))
+        val branch = chat.active
+        val original = chat.memory.history()
+        val plan = assertNotNull(original.plan(62))
+        assertTrue(chat.memory.edit(branch, 140, original.stages[1], "手动补充的约定"))
+        assertFalse(chat.memory.recompress(plan))
+        assertEquals(4, calls.size)
+        val before = branch.summaries.toList()
+        val revised = assertNotNull(chat.memory.history().plan(62))
+        gate = CompletableDeferred()
+        val job = async { chat.memory.recompress(revised) }
+        withTimeout(3000) { while (calls.size < 5) yield() }
+        branch.messages[62] = branch.messages[62].copy(hiddenExtension(0))
+        gate!!.complete(Unit)
+        assertFalse(job.await())
+        assertEquals(5, calls.size)
+        assertIs<RecompressionStatus.Failed>(branch.recompression)
+        assertEquals(before, branch.summaries.toList())
+    }
+
+    @Test fun editingTheOriginalAfterPreviewRequiresConfirmationAgain() = runBlocking {
+        val chat = stages(AppState(false, client = client))
+        val branch = chat.active
+        val plan = assertNotNull(chat.memory.history().plan(62))
+        val before = branch.summaries.toList()
+        assertTrue(chat.editMessage(branch.messages[62], "银钥匙放在了钟楼。"))
+        assertFalse(chat.memory.recompress(plan))
+        assertEquals(4, calls.size)
+        assertEquals(before, branch.summaries.toList())
+        assertTrue(chat.memory.recompress(assertNotNull(chat.memory.history().plan(62))))
+        assertTrue(calls[4].any { "银钥匙放在了钟楼" in it.text })
+    }
+
+    @Test fun selectingAnInactiveCumulativeSummaryRebuildsItsMissingBaseFirst() = runBlocking {
+        val chat = stages(AppState(false, client = client))
+        val branch = chat.active
+        branch.summaries.clear()
+        for (i in 1..3) branch.summaries.add(MemorySummary(i, 140, i * 40, (i - 1).takeIf { it > 0 }, "旧$i"))
+        assertTrue(chat.editMessage(branch.messages[62], "交还钥匙", updateMemory = true))
+        val history = chat.memory.history()
+        val plan = history.plan(setOf(3))
+        assertEquals(listOf(40..79, 80..119), plan.rawRanges)
+        assertEquals(listOf(1), plan.retained.map { it.version })
+        assertTrue(chat.memory.recompress(plan))
+        assertTrue(calls[4].any { "旧1" in it.text })
+        assertTrue(calls[5].any { "记录5" in it.text })
+        assertTrue(calls.drop(4).flatten().none { "旧2" in it.text || "旧3" in it.text })
     }
 
     @Test fun traceUsesTheReadingPositionAndDistinguishesSkippedAndUnknownSources() {
@@ -160,6 +287,8 @@ class SummaryStagesTest {
         a.summaries[0] = MemorySummary(2, 100, 80, 1, "旧摘要")
         assertNull(chat.memory.history().originals(a.summaries.single()))
         assertNull(chat.memory.history().trace(62).first)
+        assertNull(chat.memory.history().plan(62))
+        assertFalse(chat.memory.history().planAll().complete)
     }
 
     @Test fun failedSaveLeavesNoPartialVersionsAfterRestart() = withEmptyDatabase { path ->
@@ -181,6 +310,7 @@ class SummaryStagesTest {
             chat.select(chat.branches.first())
             val before = chat.active.summaries.toList()
             assertFalse(chat.memory.recompress(assertNotNull(chat.memory.history().plan(62))))
+            assertIs<RecompressionStatus.Failed>(chat.active.recompression)
             assertEquals(6, calls.size)
             assertEquals(before, chat.active.summaries.toList())
         }
@@ -205,6 +335,7 @@ class SummaryStagesTest {
         task.cancelAndJoin()
         assertEquals(original, chat.active.summaries.toList())
         assertNull(chat.active.organizing)
+        assertIs<RecompressionStatus.Cancelled>(chat.active.recompression)
         assertNull(chat.active.memoryError)
     }
 
@@ -263,6 +394,14 @@ class SummaryStagesTest {
         assertTrue(chat.memory.recompress(plan), chat.notice)
         assertEquals(listOf(6, 2), a.summaries.last().dependencies)
         assertEquals(3, chat.summary?.version)
+        assertTrue(chat.editMessage(a.messages[39], "改去钟楼好吗？"))
+        val edited = chat.memory.history()
+        assertEquals(listOf(6, 7), edited.plan(edited.stages.first())?.steps?.map { it.record.version })
+        val neighbour = assertNotNull(edited.plan(39))
+        assertEquals(listOf(2, 6, 7), neighbour.steps.map { it.record.version })
+        assertTrue(chat.memory.recompress(neighbour))
+        assertEquals(2, calls.takeLast(3).flatten().count { "改去钟楼好吗" in it.text })
+        assertEquals(2, chat.memory.history().plan(39)?.steps?.size)
     }
 
     @Test fun overviewIsReaderOnlyAndKeepsItsCutoffAndSources() = runBlocking {

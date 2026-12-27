@@ -69,7 +69,8 @@ internal fun Transcript(
     chooseOpening: (() -> Unit)? = null,
     bars: PaddingValues = PaddingValues(),
     collapseReasoning: Boolean = true,
-    hideCompletedReasoning: Boolean = false
+    hideCompletedReasoning: Boolean = false,
+    recompress: ((MemorySummary) -> Unit)? = null
 ) {
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
     var inline by remember { mutableStateOf(false) }
@@ -132,7 +133,8 @@ internal fun Transcript(
     val compression = chat.active.compression
     var source by remember(chat, chat.active, chat.historyPosition) { mutableStateOf<MemorySummary?>(null) }
     source?.let { record ->
-        SummarySources(remember(record) { chat.memory.history() }, record) { source = null }
+        val history by remember(record) { derivedStateOf { chat.memory.history() } }
+        SummarySources(history, record, recompress = recompress.takeUnless { inHistory }) { source = null }
     }
 
     var autoFollow by remember(chat.active) { mutableStateOf(initialMessageId == null) }

@@ -322,6 +322,7 @@ private fun ConversationContent(
     val view = state.plugins.selected(chat)
     if (view == null) {
         Transcript(chat, state::retry, state::regenerate, overview, state::retryCompression,
+            recompress = { state.showMemory(summary = it) },
             collapseReasoning = state.collapseReasoning, hideCompletedReasoning = state.hideCompletedReasoning,
             bars = bars, editInComposer = editInComposer, chooseOpening = opening)
         return
@@ -364,6 +365,7 @@ private fun ConversationContent(
     }
     val transcript: @Composable () -> Unit = {
         Transcript(chat, state::retry, state::regenerate, overview, state::retryCompression,
+            recompress = { state.showMemory(summary = it) },
             collapseReasoning = state.collapseReasoning, hideCompletedReasoning = state.hideCompletedReasoning,
             editInComposer = editInComposer,
             replyContent = { message ->
