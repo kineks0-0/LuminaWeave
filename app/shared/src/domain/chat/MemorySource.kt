@@ -33,8 +33,12 @@ internal data class MemorySource(
     }
 }
 
+internal val MessageContext.filtersMessages get() = input.scripts.any {
+    it.applies(Target.Reply, null, false) || it.applies(Target.User, null, false)
+}
+
 internal fun MessageContext.source(range: IntRange): MemorySource {
-    val regex = input.scripts.any { it.applies(Target.Reply, null, false) || it.applies(Target.User, null, false) }
+    val regex = filtersMessages
     val revisions = range.filter { path[it].contentRevision != 0 }.associateWith { path[it].contentRevision }
     if (!regex && visible.size == path.size) return MemorySource(range, revisions = revisions)
     return MemorySource(range, buildMap {

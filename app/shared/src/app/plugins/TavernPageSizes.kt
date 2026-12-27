@@ -8,6 +8,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.MessageEvents
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameKey
+import io.github.kineks0_0.luminaweave.ui.components.BlockTransitions
 
 internal class TavernPageSizes(events: MessageEvents, private val store: RenderStore? = null) {
     private var currentLayout: Layout? = null
@@ -20,6 +21,8 @@ internal class TavernPageSizes(events: MessageEvents, private val store: RenderS
     fun forget(chat: Int) {
         chats.remove(chat)
     }
+
+    fun isCurrent(reply: Reply) = chats[reply.frame.chat]?.get(reply.message) === reply
 
     data class Layout(
         val frontend: PluginPackage, val limits: IntRange, val density: Float, val fontScale: Float,
@@ -34,7 +37,8 @@ internal class TavernPageSizes(events: MessageEvents, private val store: RenderS
 
     // 正则和剧情变量都能改变显示文本，正文版本相同也可能需要重新测量。
     fun reply(
-        chat: Int, branch: Int, message: ChatMessage, text: String, layout: Layout, recognized: Boolean = true
+        chat: Int, branch: Int, message: ChatMessage, text: String, layout: Layout, recognized: Boolean = true,
+        fromStream: Boolean = false
     ): Reply {
         if (layout != currentLayout) {
             chats.clear()
@@ -43,15 +47,16 @@ internal class TavernPageSizes(events: MessageEvents, private val store: RenderS
         val replies = chats.getOrPut(chat) { mutableMapOf() }
         val frame = WebFrameKey(chat, branch, message.id, message.contentRevision, 0)
         val old = replies[message.id]
-        if (old != null && old.text == text && old.frame == frame) return old
-        val reply = Reply(message, text, frame, layout, store)
+        // 预加载可能先拿到同一条回复，保留首个可见页面的流式交接。
+        if (old != null && old.text == text && old.frame == frame && (!fromStream || old.fromStream)) return old
+        val reply = Reply(message, text, frame, layout, store, fromStream, old?.takeIf { it.frame == frame })
         if (recognized) replies[message.id] = reply else replies.remove(message.id)
         return reply
     }
 
     class Reply(
         private val source: ChatMessage, val text: String, val frame: WebFrameKey,
-        layout: Layout, private val store: RenderStore?
+        layout: Layout, private val store: RenderStore?, val fromStream: Boolean, previous: Reply?
     ) {
         val message get() = source.id
         val profile = layout.profile
@@ -70,6 +75,8 @@ internal class TavernPageSizes(events: MessageEvents, private val store: RenderS
 
         // 空索引对应整条回复，用于异步识别网页时占位。
         private val sizes = mutableMapOf<Int?, IntSize>()
+        // 脚本替换整段内容时沿用旧尺寸占位，不能把它当成新页面的实测结果。
+        private val placeholders = previous?.sizes
         private var dirty = false
 
         init {
@@ -83,19 +90,15 @@ internal class TavernPageSizes(events: MessageEvents, private val store: RenderS
             }
         }
 
-        // 整条回复按各网页的最终高度占位，切走时不保留动画中间值。
-        private val remaining = mutableMapOf<Int, Int>()
-
-        fun transition(index: Int, delta: Int) {
-            if (delta == 0) remaining.remove(index) else remaining[index] = delta
-        }
+        val transitions = BlockTransitions()
 
         fun height(index: Int?, width: Int) = sizes[index]?.takeIf { it.width == width }?.height
+        fun placeholder(index: Int?, width: Int) = height(index, width)
+            ?: placeholders?.get(index)?.takeIf { it.width == width }?.height
+        fun measured(index: Int) = index in sizes
 
         fun record(index: Int?, size: IntSize) {
-            val target = if (index == null && remaining.isNotEmpty()) {
-                IntSize(size.width, size.height + remaining.values.sum())
-            } else size
+            val target = if (index == null) IntSize(size.width, transitions.target(size.height)) else size
             if (sizes[index] != target) {
                 sizes[index] = target
                 dirty = true

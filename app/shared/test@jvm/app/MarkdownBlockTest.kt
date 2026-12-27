@@ -132,6 +132,50 @@ class MarkdownBlockTest {
         }
     }
 
+    @Test fun resizingCardAnimatesOnlyTheViewportAndCachesTheFinalHeight() = runBlocking {
+        var target by mutableIntStateOf(60)
+        val plugin = object : MarkdownBlockPlugin by Card {
+            @Composable
+            override fun Render(
+                source: String, streaming: Boolean, images: Boolean, saved: String?, save: (String) -> Unit,
+                choose: (String, JsonObject?) -> Unit, fallback: @Composable () -> Unit
+            ) { Spacer(Modifier.size(100.dp, target.dp)) }
+        }
+        val chat = conversation()
+        val blocks = MessageBlocks(chat, chat.active, reply, plugin, false, CardQueue(mutableStateOf(false)))
+        val cache = RenderCache()
+        var shown = 0
+        fun saved() = cache.heights[chat.id to reply.id]
+        ImageComposeScene(320, 640) {
+            Column(Modifier.onSizeChanged { shown = it.height }) {
+                CompositionLocalProvider(LocalMessageBlocks provides blocks) {
+                    val height = rememberMessageHeight(cache, chat.id, reply, reply.text, ReplyMessageStyle)
+                    MarkdownBody(reply.text, Modifier, ReplyMessageStyle, cache, height)
+                }
+            }
+        }.use { scene ->
+            var frame = 0L
+            fun frames(count: Int) = repeat(count) { scene.render(frame++ * 16_666_667L).close() }
+            withTimeout(5000) { while (saved() == null) { frames(1); delay(5) } }
+            frames(3)
+            val initial = shown
+            val card = assertNotNull(saved()).cards.values.single()
+            target = 180
+            frames(6)
+            assertTrue(shown in initial + 1 until initial + 120)
+            assertEquals(initial + 120, saved()?.pixels)
+            assertEquals(card.height + 120, saved()?.cards?.values?.single()?.height)
+            frames(20)
+            assertEquals(initial + 120, shown)
+            target = 60
+            frames(6)
+            assertTrue(shown in initial + 1 until initial + 120)
+            assertEquals(initial, saved()?.pixels)
+            frames(20)
+            assertEquals(initial, shown)
+        }
+    }
+
     @Test fun cachedCardsWaitForVisibilityAndMountOnePerFrameAcrossMessages() = runBlocking {
         var mounts = 0
         var center = IntOffset.Zero

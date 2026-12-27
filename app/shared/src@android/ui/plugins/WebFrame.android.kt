@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
 import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameKey
 import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameSize
-import io.github.kineks0_0.luminaweave.domain.plugin.WebPreview
 import io.github.kineks0_0.luminaweave.ui.theme.SectionTextStyle
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +64,8 @@ internal fun captureFrame(
     web: WebView, id: PageKey, html: String, session: TavernSession, stats: PageStats, done: () -> Unit = {}
 ): Job? {
     val key = id.frame ?: return null
+    // 脚本替换前后的页面共用同一快照键，回收旧网页时不能覆盖新画面。
+    if (!session.pageSizes.isCurrent(id.reply)) return null
     val width = web.width
     val height = web.height
     if (width <= 0 || height <= 0 || web.contentHeight == 0) return null
@@ -116,48 +117,72 @@ internal fun captureFrame(
 @Composable
 internal fun FrameHost(
     id: PageKey, key: WebFrameKey, html: String, session: TavernSession,
-    preview: WebPreview, available: Boolean, scrolling: Boolean, width: Int,
-    live: @Composable (ready: () -> Unit, release: () -> Unit) -> Unit
+    settings: TavernWebSettings, available: Boolean, scrolling: Boolean, width: Int,
+    live: @Composable (page: PageKey, content: String, ready: () -> Unit, release: () -> Unit) -> Unit
 ) {
-    var manual by remember(id, width) { mutableStateOf(false) }
-    val stored = remember(id, manual, width) {
-        session.frames.sizes[key]?.takeIf { (!available || manual) && it.width == width && it.layout == id.reply.profile }
+    val preview = settings.preview
+    // 复用的 WebView 重新挂载时也要重建绘制层。有快照时把首次绘制留到滚动结束。
+    val defer = available && scrolling && settings.performance.defer
+    // 同一页原地替换时，旧快照只覆盖加载期。切换分支、编辑消息或改变布局都会清空它。
+    var displayed by remember(key, width, id.reply.profile) { mutableStateOf<Pair<PageKey, String>?>(null) }
+    var manual by remember(id, html, width) { mutableStateOf(false) }
+    val stored = remember(id, html, manual, width) {
+        session.frames.sizes[key]?.takeIf { (!available || manual || defer) && it.width == width && it.layout == id.reply.profile }
     }
-    var started by remember(id, manual, width) { mutableStateOf(!manual && (available || stored == null && preview.loadMissing)) }
-    var ready by remember(id, manual, width) { mutableStateOf(false) }
-    var image by remember(id, manual, width) { mutableStateOf<Bitmap?>(null) }
-    var checked by remember(id, manual, width) { mutableStateOf(false) }
-    LaunchedEffect(id, manual, ready, width) {
+    var cover by remember(id, html, manual, width) {
+        mutableStateOf(displayed?.takeIf { stored != null && preview.loadMissing && !manual })
+    }
+    var started by remember(id, html, manual, width) {
+        mutableStateOf(!manual && (cover != null || stored == null && (available || preview.loadMissing)))
+    }
+    var ready by remember(id, html, manual, width) { mutableStateOf(false) }
+    var image by remember(id, html, manual, width) { mutableStateOf<Bitmap?>(null) }
+    var checked by remember(id, html, manual, width) { mutableStateOf(false) }
+    LaunchedEffect(id, html, manual, ready, width) {
         if (ready || (stored == null && !manual)) {
             image = null
             return@LaunchedEffect
         }
-        val bytes = session.frames.read(key, html)
+        val bytes = session.frames.read(key, cover?.second ?: html)
         image = bytes?.let { withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(it, 0, it.size) } }
         if (image != null) {
             WebStats.frameHits++
-            if (stored != null && id.reply.height(id.index, width) == null) {
+            if (cover == null && stored != null && id.reply.height(id.index, width) == null) {
                 id.reply.record(id.index, IntSize(width, stored.height))
             }
         }
+        displayed = null
         checked = true
-        if (image == null && !manual && preview.loadMissing) started = true
+        if (image == null && !manual && (available || preview.loadMissing)) started = true
     }
     if (stored != null && !started && !manual && !scrolling && LocalWindowInfo.current.isWindowFocused) {
         val latest = session.chat.messages.lastOrNull()?.id == key.message
-        preview.delayMillis(latest, id.fromEnd)?.let { wait ->
-            if (image != null || wait == 0L && preview.loadMissing) LaunchedEffect(id, wait) {
+        val restore = if (available) 0L else preview.delayMillis(latest, id.fromEnd)
+        restore?.let { wait ->
+            if (image != null || wait == 0L && (available || preview.loadMissing)) LaunchedEffect(id, wait) {
                 delay(wait)
                 started = true
             }
         }
     }
     Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) {
-        if (started) live({ ready = true }, { manual = true; started = false; ready = false })
-        if (!ready && (stored != null || manual || !started)) {
+        // 解码快照期间保持原网页挂载，快照和新网页在同一帧交接。
+        val holding = cover?.takeUnless { checked }
+        if (started) live(holding?.first ?: id, holding?.second ?: html, {
+            displayed = id to html
+            cover = null
+            ready = true
+        }, {
+            displayed = null
+            manual = true
+            started = false
+            ready = false
+        })
+        if (!ready && holding == null && (stored != null || manual || !started)) {
             Box(Modifier.fillMaxWidth().pageSize(id, ready = false)
-                .clickable(enabled = !started, onClickLabel = "恢复网页") { started = true }) {
+                .clickable(enabled = !started, onClickLabel = "恢复网页") { started = true }) overlay@{
                 image?.let { Image(it.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds) }
+                if ((cover != null || available && !manual) && image != null) return@overlay
                 val label = when {
                     started -> "加载中"
                     image != null -> "已回收"

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams
 import android.webkit.*
@@ -34,6 +35,8 @@ import io.github.kineks0_0.luminaweave.domain.plugin.WebPerformance
 import io.github.kineks0_0.luminaweave.app.plugins.webLibrary
 import io.github.kineks0_0.luminaweave.app.plugins.zodWebLibrary
 import io.github.kineks0_0.luminaweave.domain.plugin.parseViewAction
+import io.github.kineks0_0.luminaweave.domain.regex.Target
+import io.github.kineks0_0.luminaweave.domain.regex.applies
 import io.github.kineks0_0.luminaweave.ui.theme.LocalDarkTheme
 import io.github.kineks0_0.luminaweave.ui.chat.LocalChatSettled
 import io.github.kineks0_0.luminaweave.ui.chat.LocalChatVisible
@@ -45,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntRect
@@ -118,8 +122,22 @@ private class WebPage(val web: WebView, val html: String, val scripts: Boolean, 
     var discard = false
     var shown = false
     var frame: Pair<PageKey, TavernSession>? = null
-    private var initialCapture: Job? = null
+    private var previewCapture: Job? = null
     private var previewDirty = false
+    private var resizing = false
+    private val settled = Runnable {
+        resizing = false
+        refreshPreview()
+    }
+    // 只观察网页自身的高度，列表滚动和外层展开动画不重置计时。
+    private val resize = View.OnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+        if (bottom > top && oldBottom > oldTop && bottom - top != oldBottom - oldTop) {
+            previewDirty = true
+            resizing = true
+            web.removeCallbacks(settled)
+            web.postDelayed(settled, 1000L)
+        }
+    }
     var action: ((String) -> Unit)? = null
     var requests: TavernRequests? = null
     var prepareId = 0
@@ -149,13 +167,19 @@ private class WebPage(val web: WebView, val html: String, val scripts: Boolean, 
     }
 
     fun visibility(visible: Boolean, running: Boolean) {
+        val status = if (visible) "可见" else if (running) "离屏运行" else "离屏暂停"
+        if (stats.status == status) return
+        if (running) web.onResume()
         if (scripts && !failed.value) web.evaluateJavascript(
             "window.dispatchEvent(new CustomEvent('lumina:visibility',{detail:{visible:$visible,running:$running}}))", null)
+        if (!running) web.onPause()
+        stats.status = status
     }
 
     fun bindFrame(key: PageKey, session: TavernSession) {
         if (frame != null) return
         frame = key to session
+        web.addOnLayoutChangeListener(resize)
         previewDirty = true
         // 等首屏按网页实际高度完成布局，再读取尺寸。
         web.postOnAnimation { refreshPreview() }
@@ -163,14 +187,16 @@ private class WebPage(val web: WebView, val html: String, val scripts: Boolean, 
 
     fun refreshPreview() {
         val (key, session) = frame ?: return
-        if (!previewDirty || retired || failed.value) return
+        if (!previewDirty || resizing || retired || failed.value) return
         previewDirty = false
-        initialCapture = captureFrame(web, key, html, session, stats)
+        previewCapture = captureFrame(web, key, html, session, stats)
     }
 
     fun release(done: () -> Unit = { web.disposePage() }) {
         retired = true
-        initialCapture?.cancel()
+        web.removeOnLayoutChangeListener(resize)
+        web.removeCallbacks(settled)
+        previewCapture?.cancel()
         stats.reload = null
         stats.release = null
         val target = frame
@@ -280,14 +306,7 @@ private class WebPanelCache(val options: WebPerformance, private val latestLimit
 
     private fun updateRunning() {
         idle.values.reversed().forEachIndexed { index, page ->
-            val running = index < options.running
-            val status = if (running) "离屏运行" else "离屏暂停"
-            if (page.stats.status != status) {
-                if (running) page.web.onResume()
-                page.visibility(false, running)
-                if (!running) page.web.onPause()
-                page.stats.status = status
-            }
+            page.visibility(false, index < options.running)
         }
     }
 
@@ -311,8 +330,7 @@ private class WebPanelCache(val options: WebPerformance, private val latestLimit
     private fun trim() {
         if (idle.size > options.keep) {
             val ordinary = idle.keys.filterNot { id ->
-                latestLimit != null && id.reply.message == latest && idle[id]?.shown == true &&
-                    (latestLimit == 0 || id.fromEnd <= latestLimit)
+                id.keepLatest(latest, latestLimit) && idle[id]?.shown == true
             }
             for (id in ordinary.dropLast(options.keep)) retire(idle.remove(id)!!)
         }
@@ -375,7 +393,11 @@ internal actual fun WebPanelScope(settings: TavernWebSettings, content: @Composa
     }
     CompositionLocalProvider(LocalTavernWeb provides settings, LocalCache provides cache, content = content)
     // 预热随转场启停，放在消息内容之后，避免影响已挂载的网页。
-    if (settings.performance.prewarm && LocalChatSettled.current && (settings.hasPages || LocalTavernPanel.current?.scripts == true)) {
+    if (!settings.performance.prewarm || !LocalChatSettled.current) return
+    val chat = settings.session?.chat
+    val preparingPages = cache != null && chat != null && chat.generatingBranch == chat.active &&
+        chat.scripts.any { it.applies(Target.Reply, 0, display = true) && it.hasWebTemplate }
+    if (settings.hasPages || LocalTavernPanel.current?.scripts == true || preparingPages) {
         LaunchedEffect(cache, settings) {
             if (webStartup == null) {
                 withFrameNanos { }
@@ -485,7 +507,7 @@ private fun document(
 internal actual fun WebPanel(
     html: String, scripts: Boolean, source: String, click: ((Int) -> Unit)?,
     pageKey: PageKey?, tavern: TavernWebSettings?, bridge: WebBridge?,
-    scrolling: Boolean, preloading: Boolean, fallback: @Composable () -> Unit
+    scrolling: Boolean, preloading: Boolean, paused: Boolean, onReady: (() -> Unit)?, fallback: @Composable () -> Unit
 ) {
     // 离开聊天时沿用列表滚出屏幕的回收策略，保留会话内的网页池。
     if (pageKey != null && !LocalChatVisible.current) {
@@ -495,14 +517,19 @@ internal actual fun WebPanel(
     val frame = pageKey?.frame
     val session = tavern?.session
     if (frame == null || session == null || preloading) {
-        LiveWebPanel(html, scripts, source, click, pageKey, tavern, bridge, scrolling, preloading, fallback)
+        LiveWebPanel(html, scripts, source, click, pageKey, tavern, bridge, scrolling, preloading, paused, fallback, onReady)
         return
     }
     val cache = LocalCache.current
     val available = remember(pageKey, cache) { cache?.contains(pageKey) == true }
     BoxWithConstraints(Modifier.fillMaxWidth(), propagateMinConstraints = true) {
-        FrameHost(pageKey, frame, html, session, tavern.preview, available, scrolling, constraints.maxWidth) { ready, release ->
-            LiveWebPanel(html, scripts, source, click, pageKey, tavern, bridge, scrolling, false, fallback, ready, release)
+        key(scripts, bridge?.script) {
+            FrameHost(pageKey, frame, html, session, tavern, available, scrolling, constraints.maxWidth) { id, content, ready, release ->
+                LiveWebPanel(content, scripts, source, click, id, tavern, bridge, scrolling, false, paused, fallback, {
+                    ready()
+                    onReady?.invoke()
+                }, release)
+            }
         }
     }
 }
@@ -512,7 +539,7 @@ internal actual fun WebPanel(
 private fun LiveWebPanel(
     html: String, scripts: Boolean, source: String, click: ((Int) -> Unit)?,
     pageKey: PageKey?, tavern: TavernWebSettings?, bridge: WebBridge?,
-    scrolling: Boolean, preloading: Boolean, fallback: @Composable () -> Unit,
+    scrolling: Boolean, preloading: Boolean, paused: Boolean, fallback: @Composable () -> Unit,
     onReady: (() -> Unit)? = null, onReleaseFrame: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -617,7 +644,8 @@ private fun LiveWebPanel(
         SideEffect {
             mounted = true
             if (!preloading) page.shown = true
-            page.action = if (preloading) null else bridge?.action
+            page.action = if (preloading || paused) null else bridge?.action
+            if (inlinePage && !preloading) page.visibility(!paused, !paused)
             stats.release = {
                 page.discard = true
                 if (onReleaseFrame != null && page.visualReady.value) onReleaseFrame() else released = true
@@ -643,7 +671,7 @@ private fun LiveWebPanel(
                 }
             })
         }
-        if (session != null && bridge != null && scripts && !preloading) {
+        if (session != null && bridge != null && scripts && !preloading && !paused) {
             val scope = rememberCoroutineScope()
             DisposableEffect(page, session) {
                 val requests = TavernRequests(session, scope, bridge.message) { message ->
@@ -658,9 +686,9 @@ private fun LiveWebPanel(
                 }
             }
         }
-        if (pageKey?.frame != null && session != null && !preloading && page.visualReady.value) {
-            SideEffect { page.bindFrame(pageKey, session) }
-            LaunchedEffect(page) { onReady?.invoke() }
+        if (!preloading && page.visualReady.value) {
+            if (pageKey?.frame != null && session != null) SideEffect { page.bindFrame(pageKey, session) }
+            if (onReady != null) LaunchedEffect(page) { onReady() }
         }
         LaunchedEffect(web) {
             if (loaded) return@LaunchedEffect
@@ -728,14 +756,14 @@ private fun LiveWebPanel(
                 page.pendingPrompts.values.toList().forEach { it.completeExceptionally(IllegalStateException("脚本已卸载")) }
             }
         }
-        if (loaded && bridge != null && scripts && session != null) LaunchedEffect(page, session) {
+        if (!paused && loaded && bridge != null && scripts && session != null) LaunchedEffect(page, session) {
             val events = if (bridge.background) session.branch.scriptEvents else session.branch.tavernEvents
             events.collect { event ->
                 if (!bridge.background && event.firstOrNull() == JsonPrimitive("__lwDisplayClick")) return@collect
                 web.evaluateJavascript("window.__lwUpdate && window.__lwUpdate.emit && window.__lwUpdate.emit(...${event.toString().asScriptData()})", null)
             }
         }
-        if (loaded && session != null && message != null) {
+        if (!paused && loaded && session != null && message != null) {
             LaunchedEffect(page, session, message, index, pipeline) {
                 if (page.waitingForPanel && page.savedPanel == null && !session.display.hasDisplay(message)) {
                     session.awaitInitialPanel(message, index)
@@ -774,10 +802,13 @@ private fun LiveWebPanel(
                 }
             }
         }
-        if (loaded && bridge != null && scripts) LaunchedEffect(bridge.data) {
+        if (loaded && bridge != null && scripts && !paused) LaunchedEffect(bridge.data) {
             if (page.data != bridge.data) {
+                val update = withContext(Dispatchers.Default) {
+                    "window.__lwUpdate && window.__lwUpdate(${bridge.data.asScriptData()})"
+                }
                 page.data = bridge.data
-                web.evaluateJavascript("window.__lwUpdate && window.__lwUpdate(${bridge.data.asScriptData()})", null)
+                web.evaluateJavascript(update, null)
             }
         }
         // 只更新继承的默认颜色，保留插件自己的样式和页面状态。
@@ -789,22 +820,23 @@ private fun LiveWebPanel(
                     "document.documentElement.style.setProperty('--lw-text', '$text');", null)
         }
         val size = if (pageKey != null) Modifier.fillMaxWidth().pageSize(pageKey, page.visualReady.value) else Modifier.fillMaxSize()
+        // onPause 不会停止 Compose 录制 WebView 的绘制指令。
+        val viewport = if (paused) size.drawWithContent { } else size
         AndroidView(factory = {
-            stats.status = when {
-                preloading -> "预加载"
-                bridge?.background == true -> "角色脚本"
-                inlinePage -> "可见"
-                else -> "全屏"
-            }
             WebStats.add(stats)
             if (loaded) {
                 stats.restores++
                 WebStats.restores++
                 PluginLog.write(log, "恢复缓存页面")
-                web.onResume()
                 page.visibility(true, true)
                 web
             } else web.apply {
+                stats.status = when {
+                    preloading -> "预加载"
+                    bridge?.background == true -> "角色脚本"
+                    inlinePage -> "可见"
+                    else -> "全屏"
+                }
                 layoutParams = LayoutParams(LayoutParams.MATCH_PARENT,
                     if (inlinePage) LayoutParams.WRAP_CONTENT else LayoutParams.MATCH_PARENT)
                 setBackgroundColor(Color.TRANSPARENT)
@@ -929,9 +961,10 @@ private fun LiveWebPanel(
                     }
                 }
             }
-        }, modifier = size, onRelease = {
+        }, modifier = viewport, onRelease = {
             page.action = null
-            if (pageKey != null && cache != null && scripts == currentScripts) cache.recycle(pageKey, page)
+            if (pageKey != null && cache != null && scripts == currentScripts &&
+                session?.pageSizes?.isCurrent(pageKey.reply) == true) cache.recycle(pageKey, page)
             else page.release()
         })
     }

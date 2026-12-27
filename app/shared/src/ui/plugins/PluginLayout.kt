@@ -30,11 +30,13 @@ internal data class PageKey(val reply: TavernPageSizes.Reply, val index: Int? = 
     val revision get() = reply.frame.revision
     val fromEnd get() = pageCount - requireNotNull(index)
     val frame get() = if (preview && index != null) reply.frame.copy(index = index) else null
+    fun keepLatest(latest: Int?, limit: Int?) =
+        limit != null && reply.message == latest && (limit == 0 || fromEnd <= limit)
 }
 
 internal fun Modifier.pageSize(key: PageKey, ready: Boolean) = layout { measurable, constraints ->
-    val cached = if (ready) null else key.reply.height(key.index, constraints.maxWidth)
-        ?: if (key.index != null) 200.dp.roundToPx() else null
+    val cached = if (ready) null else key.reply.placeholder(key.index, constraints.maxWidth)
+        ?: if (key.index != null && !key.reply.fromStream) 200.dp.roundToPx() else null
     val bounds = if (cached != null && key.index != null) {
         val height = constraints.constrainHeight(cached)
         constraints.copy(minHeight = height, maxHeight = height)
@@ -74,7 +76,8 @@ internal expect fun WebPanelScope(settings: TavernWebSettings, content: @Composa
 internal expect fun WebPanel(
     html: String, scripts: Boolean, source: String, click: ((Int) -> Unit)?,
     pageKey: PageKey? = null, tavern: TavernWebSettings? = null, bridge: WebBridge? = null,
-    scrolling: Boolean = false, preloading: Boolean = false, fallback: @Composable () -> Unit
+    scrolling: Boolean = false, preloading: Boolean = false, paused: Boolean = false,
+    onReady: (() -> Unit)? = null, fallback: @Composable () -> Unit
 )
 
 @Composable

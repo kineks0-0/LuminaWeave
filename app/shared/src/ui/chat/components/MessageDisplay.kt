@@ -11,8 +11,10 @@ import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
 import io.github.kineks0_0.luminaweave.domain.plugin.variableKey
+import io.github.kineks0_0.luminaweave.domain.regex.foldStreamingHtml
 import io.github.kineks0_0.luminaweave.ui.components.PageInput
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
+import io.github.kineks0_0.luminaweave.ui.components.hasMarkdown
 import kotlinx.coroutines.CancellationException
 import kotlin.time.TimeSource
 
@@ -32,7 +34,15 @@ internal class MessageDisplay(
     private val entries = linkedMapOf<Int, Entry>()
     val pending = mutableSetOf<Int>()
     val pipeline = derivedStateOf { RenderPipeline(chat.renderers, chat.tavernFrontend.takeIf { live() }) }
-    data class Prepared(val text: String, val pages: List<TavernPage>)
+    data class Prepared(val text: String, val pages: List<TavernPage>) {
+        val parts by lazy {
+            (0..pages.size).map { i ->
+                val start = if (i == 0) 0 else pages[i - 1].range.last + 1
+                text.substring(start, pages.getOrNull(i)?.range?.first ?: text.length).trim()
+            }
+        }
+        val markdownParts by lazy { parts.indices.filter { hasMarkdown(parts[it]) } }
+    }
 
     // 显示替换只在当前分支生效。面板独立更新，不改变网页识别和布局缓存的键。
     private val replacements = mutableStateMapOf<String, String>()
@@ -51,9 +61,15 @@ internal class MessageDisplay(
     inner class Entry(val message: ChatMessage, val depth: Int, val streaming: Boolean) {
         val text = derivedStateOf {
             val start = if (MessageStats.enabled) TimeSource.Monotonic.markNow() else null
-            val value = if (streaming) chat.displayText(message, depth) else chat.displayText(message, depth) {
-                cache.display(it, chat.id, message)
+            val preview = streaming && chat.tavernFrontend != null
+            val rendered = chat.displayText(message, depth) {
+                when {
+                    !streaming -> cache.display(it, chat.id, message)
+                    preview -> it.preview()
+                    else -> it.render()
+                }
             }
+            val value = if (preview) rendered.foldStreamingHtml() else rendered
             value.also {
                 if (start != null) MessageStats.textNanos = start.elapsedNow().inWholeNanoseconds
             }

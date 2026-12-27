@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.kineks0_0.luminaweave.app.StreamingAnimation
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
+import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.components.StreamingMarkdownPrefix
 import io.github.kineks0_0.luminaweave.ui.theme.*
@@ -133,7 +134,7 @@ internal fun StreamingReplyText(
     val paced = rememberPacedText(text, messageId, smooth, motionScale, progress)
     val effective = if (motionScale <= 0) StreamingAnimation.None else anim
 
-    Column(Modifier.streamingHeight().then(modifier)) {
+    @Composable fun segment(text: String, paced: String, offset: Int, complete: Boolean) {
         // 仅在换行处固定已经写完的段落，渐显和光标更新只排版末段。
         var start = key(messageId) { StreamingMarkdownPrefix(text, paced.length, baseStyle) }
         val gap = LocalParagraphGap.current
@@ -147,13 +148,33 @@ internal fun StreamingReplyText(
             if (gap > 0 && paced.getOrNull(start) == '\n') Spacer(Modifier.height(gap.dp))
         }
         val tail = if (gap > 0 && start != first) baseStyle.blockStyle(false, true) else baseStyle
-        if (effective == StreamingAnimation.Fade) {
-            FadeStreamingText(paced, messageId, previous, start, tail, motionScale, onTextLayout)
+        if (complete) {
+            if (start < paced.length) Text(paced.substring(start), style = tail)
+        } else if (effective == StreamingAnimation.Fade) {
+            FadeStreamingText(paced, messageId, (previous - offset).coerceAtLeast(0), start, tail, motionScale, onTextLayout)
         } else {
             StaticStreamingText(
                 paced.substring(start), tail, bar = effective == StreamingAnimation.Typewriter,
                 animateCursor = effective != StreamingAnimation.None, onTextLayout = onTextLayout
             )
+        }
+    }
+    if (HtmlSlot !in text) {
+        Column(Modifier.streamingHeight().then(modifier)) { segment(text, paced, 0, false) }
+        return
+    }
+    val parts = remember(text) { text.split(HtmlSlot) }
+    Column(Modifier.streamingHeight().then(modifier), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        var offset = 0
+        for ((index, part) in parts.withIndex()) {
+            val complete = paced.length > offset + part.length
+            val shown = if (complete) part.trim() else part.take(paced.length - offset).trimStart()
+            if (shown.isNotEmpty()) key(index) {
+                Column(webParagraph()) { segment(if (complete) shown else part.trimStart(), shown, offset, complete) }
+            }
+            if (!complete) break
+            HtmlCodeLine()
+            offset += part.length + 1
         }
     }
 }

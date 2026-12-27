@@ -55,6 +55,7 @@ internal class RecallTrace {
 }
 
 internal interface ReplyExtensions {
+    fun memorySources(chat: Conversation, context: MessageContext): List<MemorySource>
     fun lookup(chat: Conversation, branch: Branch, path: List<ChatMessage>, terms: Set<String>, turn: String = ""): List<Fact>
     fun plan(chat: Conversation, branch: Branch, path: List<ChatMessage>, query: String, preset: String,
              summary: Boolean = false, assistance: ChatAssistance? = null, includeUI: Boolean = false,

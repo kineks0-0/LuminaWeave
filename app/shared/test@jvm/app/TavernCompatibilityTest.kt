@@ -7,7 +7,9 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernFrames
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
+import io.github.kineks0_0.luminaweave.domain.plugin.variableKey
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.domain.regex.*
 import io.github.kineks0_0.luminaweave.domain.regex.Target
@@ -53,6 +55,46 @@ class TavernCompatibilityTest {
         assertEquals("a\nb", script.copy(find = "/^x(.*)/s", replace = "$1").transform("xa\nb"))
         val thought = RegexScript(find = "x", replace = "y", targets = listOf(6))
         assertEquals("x<think>y</think>", listOf(thought).applyScripts("x<think>x</think>", Target.Reply, 0))
+    }
+
+    @Test
+    fun streamingRetainsProseBetweenPagesAndNonHtmlCode() {
+        val code = "```js\nconst text = '<div>示例</div>'\n```"
+        val panel = "<div><div>状态</div><script>const end = '</div>'</script></div>"
+        val fence = "\\`\\`\\`"
+        val document = "${fence}html\n\\<p>面板\\</p>\n$fence"
+        val rule = RegexScript(find = "(?<line>正文)", replace = "$panel$1\n$document\n$<line>\n$code")
+        val input = DisplayInput("正文", listOf(rule), Target.Reply, "", null)
+        assertEquals("${HtmlSlot}正文\n$HtmlSlot\n正文\n$code", input.preview())
+        assertEquals("${panel}正文\n$document\n正文\n$code", input.render())
+        assertSame(rule.streaming, rule.streaming)
+    }
+
+    @Test
+    fun streamingFoldsPagesOpenedAndClosedByDifferentRules() {
+        for ((open, close) in listOf("<div>" to "</div>", "<script>" to "</script>",
+            "<style>" to "</style>", "```html\n" to "\n```")) {
+            val rules = listOf(RegexScript(find = "开始", replace = open), RegexScript(find = "结束", replace = close))
+            val input = DisplayInput("前文开始内容结束后文", rules, Target.Reply, "", null)
+            assertEquals("前文${HtmlSlot}后文", input.preview().foldStreamingHtml())
+            assertEquals("前文${open}内容${close}后文", input.render())
+        }
+    }
+
+    @Test
+    fun foldingStartsBeforeHtmlIsCompleteAndKeepsConsecutivePanelsSeparate() {
+        val prefix = "开头\n"
+        val fence = "```HTML\n"
+        val expected = "$prefix$HtmlSlot"
+        for (open in listOf(fence, "$fence<html><div>", "<div>内容", "<style>div{color:red}", "<script>let value = '")) {
+            assertEquals(expected, (prefix + open).foldStreamingHtml())
+        }
+        val panel = "<style>div{}</style>\n<div><div>状态</div></div><script>show()</script>"
+        assertEquals("$expected\n后续", "$prefix$panel\n后续".foldStreamingHtml())
+        val page = "$fence<html>页面</html>\n```"
+        assertEquals("$expected\n$HtmlSlot", "$prefix$page\n$page".foldStreamingHtml())
+        val other = "```js\nconst text = '<div>例子</div>'"
+        assertEquals(other, other.foldStreamingHtml())
     }
 
     @Test
@@ -212,6 +254,33 @@ class TavernCompatibilityTest {
                 parts.filter { it.purpose == PromptPurpose.WorldBook }.map { it.source.substringAfterLast(" · ") })
             assertEquals("街角 fog airport /east/west", parts.last().text)
         }
+    }
+
+    @Test
+    fun promptFilteringReusesOnlyMatchingRulesAndExpandsCapturedMacrosAgain() {
+        val message = ChatMessage(1, 0, false, "渡口（旁白）")
+        val rule = RegexScript(find = "（旁白）", minDepth = 1)
+        val input = PromptInput(scripts = listOf(rule))
+        val filtered = input.promptText(message, 1)
+        assertEquals("渡口", filtered)
+        assertSame(filtered, input.copy().promptText(message, 2))
+        assertEquals(message.text, input.promptText(message, 0))
+        assertEquals("渡口！", input.copy(scripts = listOf(rule.copy(replace = "！"))).promptText(message, 1))
+
+        val dynamic = ChatMessage(2, 1, false, "称呼：{{char}}")
+        val names = PromptInput(role = Role.Nan, scripts = listOf(RegexScript(find = "称呼：(.+)", replace = "$1")))
+        assertEquals(Role.Nan.title, names.promptText(dynamic, 0))
+        assertEquals(Role.Assistant.title, names.copy(role = Role.Assistant).promptText(dynamic, 0))
+    }
+
+    @Test
+    fun filteredMessagesRespectAppliedUpdatesOnEachBranch() {
+        val message = ChatMessage(1, 0, false, "正文（旁白）更新")
+        val input = PromptInput(scripts = listOf(RegexScript(find = "（旁白）")))
+        val frames = TavernFrames(applied = mapOf(message.variableKey to listOf("更新")))
+        val applied = TavernStory(listOf(message), frames = frames)
+        assertEquals("正文", input.copy(story = applied).promptText(message, 0))
+        assertEquals("正文更新", input.copy(story = TavernStory(listOf(message))).promptText(message, 0))
     }
 
     @Test

@@ -25,9 +25,14 @@ internal suspend fun PluginPackage.tavernPages(
             }
         }
     }
+    // 同一回复内的网页通常共用整份助手脚本，只跨 QuickJS 边界和写入缓存一次。
     val result = runScript(source, """
         if (typeof pages !== "function") throw new Error("未注册酒馆网页适配回调。")
-        JSON.stringify(await pages(displayText()))
+        const list = await pages(displayText())
+        const helper = list[0]?.helper
+        JSON.stringify(list.length > 1 && helper && list.every(page => page.helper === helper)
+            ? { helper, pages: list.map(({start, end, html}) => ({start, end, html})) }
+            : list)
     """) { function("displayText") { text } }
     decodePages(result, text).also {
         if (store != null && message != null && signature != null) store.save(chat, message, "pages", signature, result)
@@ -35,8 +40,11 @@ internal suspend fun PluginPackage.tavernPages(
 }
 
 private fun decodePages(result: String, text: String): List<TavernPage> {
+    val value = Json.parseToJsonElement(result)
+    val shared = value as? JsonObject
+    val helper = shared?.getValue("helper")?.jsonPrimitive?.content
     var cursor = 0
-    return Json.parseToJsonElement(result).jsonArray.map {
+    return (shared?.getValue("pages") ?: value).jsonArray.map {
         val page = it.jsonObject
         val start = page.getValue("start").jsonPrimitive.int
         val end = page.getValue("end").jsonPrimitive.int
@@ -45,6 +53,6 @@ private fun decodePages(result: String, text: String): List<TavernPage> {
             "网页片段或位置无效。"
         }
         cursor = end
-        TavernPage(start until end, html.content, page["helper"]?.jsonPrimitive?.content)
+        TavernPage(start until end, html.content, helper ?: page["helper"]?.jsonPrimitive?.content)
     }
 }

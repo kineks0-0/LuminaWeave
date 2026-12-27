@@ -57,7 +57,7 @@ internal data class PromptInput(
     fun promptText(message: ChatMessage, depth: Int): String {
         val target = if (message.fromUser) Target.User else Target.Reply
         val body = story?.text(message) ?: message.text
-        val result = scripts.applyScripts(body, target, depth) {
+        val result = message.promptFilter.apply(body, target, depth, scripts) {
             expandNames(story?.expand(it, message) ?: it, role?.title ?: "角色", user?.name)
         }
         return if (story == null) result else story.expandTyped(story.clean(message, result), message)

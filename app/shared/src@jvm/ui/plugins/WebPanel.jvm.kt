@@ -21,7 +21,7 @@ internal actual fun WebPanelScope(settings: TavernWebSettings, content: @Composa
 internal actual fun WebPanel(
     html: String, scripts: Boolean, source: String, click: ((Int) -> Unit)?,
     pageKey: PageKey?, tavern: TavernWebSettings?, bridge: WebBridge?,
-    scrolling: Boolean, preloading: Boolean, fallback: @Composable () -> Unit
+    scrolling: Boolean, preloading: Boolean, paused: Boolean, onReady: (() -> Unit)?, fallback: @Composable () -> Unit
 ) {
     LaunchedEffect(source) { PluginLog.write(source, "桌面端使用原生布局") }
     fallback()

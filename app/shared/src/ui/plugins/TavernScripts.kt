@@ -180,7 +180,8 @@ internal fun TavernScripts(state: AppState, panel: TavernPanel, chatSettled: Boo
             if (script != null && snapshot != null && html != null && (mounted || chatSettled)) {
                 SideEffect { mounted = true }
                 val scope = rememberCoroutineScope()
-                val bridge = WebBridge("(data, post) => ($script)(data, null, post)", snapshot, background = true,
+                val binding = remember(script) { "(data, post) => ($script)(data, null, post)" }
+                val bridge = WebBridge(binding, snapshot, background = true,
                     onBounds = { if (!session.panelFullscreen) panel.bounds = it }) { action ->
                     scope.launch {
                         try {

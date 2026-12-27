@@ -163,7 +163,7 @@ class WebFramesTest {
             val reply = state.tavern.pageSizes.reply(chat.id, chat.active.id, chat.messages.last(), text, layout)
             reply.record(0, IntSize(320, 140))
             reply.record(1, IntSize(320, 270))
-            reply.transition(1, 50)
+            reply.transitions.update(1, 50)
             reply.record(null, IntSize(320, 450))
         }
         reopen(path) { state ->

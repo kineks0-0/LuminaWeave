@@ -255,7 +255,7 @@ class MarkdownBodyTest {
         val start = source.indexOf(html)
         val page = TavernPage(start until start + html.length, html)
         ImageComposeScene(380, 640) {
-            TavernMessage(source, ChatMessage(1, 0, false, source), listOf(page), "测试", null, Modifier, false)
+            TavernMessage(MessageDisplay.Prepared(source, listOf(page)), ChatMessage(1, 0, false, source), "测试", null, Modifier) { false }
         }.use { scene ->
             for (i in 1..100) {
                 val labels = scene.frame()

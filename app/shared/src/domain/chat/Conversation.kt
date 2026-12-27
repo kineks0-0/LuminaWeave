@@ -40,6 +40,7 @@ import io.github.kineks0_0.luminaweave.domain.prompt.PromptPlan
 import io.github.kineks0_0.luminaweave.domain.prompt.LocalPrompt
 import io.github.kineks0_0.luminaweave.domain.prompt.ChatComponents
 import io.github.kineks0_0.luminaweave.domain.summary.ConversationMemory
+import io.github.kineks0_0.luminaweave.domain.summary.SummaryHistory
 import io.github.kineks0_0.luminaweave.domain.summary.checkBudget
 import io.github.kineks0_0.luminaweave.domain.summary.affectedBy
 import io.github.kineks0_0.luminaweave.domain.prompt.ScanOptions
@@ -105,7 +106,8 @@ internal class Conversation(
     val tree by derivedStateOf { BranchTree(branches, active) }
     val preset by derivedStateOf(structuralEqualityPolicy()) { library.preset(id) }
     val presetHelper by derivedStateOf(structuralEqualityPolicy()) { library.settingsFor(preset).tavernHelper }
-    private val chatFeatures by derivedStateOf { features(this) }
+    // 其他插件的设置变更不应重启正在运行的脚本会话。
+    private val chatFeatures by derivedStateOf(structuralEqualityPolicy()) { features(this) }
     val renderers get() = chatFeatures.renderers
     val markdownPlugin get() = chatFeatures.markdown
     val compactBlocks get() = chatFeatures.compactBlocks
@@ -117,8 +119,9 @@ internal class Conversation(
     }
     val optionalUIInstruction get() = if (chatFeatures.uiLevel.question != null && ChatComponents.format in draftPlan.components) blockInstruction else null
     val tavernEnabled get() = chatFeatures.tavern
-    val separateMvu get() = chatFeatures.mvu && chatFeatures.separateMvu && supportsMvuAnalysis()
-    val variablesEnabled get() = tavernEnabled || chatFeatures.mvu
+    val mvuEnabled get() = chatFeatures.mvu
+    val separateMvu get() = mvuEnabled && chatFeatures.separateMvu && supportsMvuAnalysis()
+    val variablesEnabled get() = tavernEnabled || mvuEnabled
     val tavernFrontend get() = if (tavernEnabled) chatFeatures.frontend else null
     val storyPath by derivedStateOf(structuralEqualityPolicy()) { messages.filterNot { it.interrupted } }
     val story by derivedStateOf { if (variablesEnabled) TavernStory(storyPath, active.id, active.tavernFrames) else null }
@@ -504,14 +507,17 @@ internal class Conversation(
         val settings = library.settingsFor(preset)
         val instructions = (if (prefix.isEmpty()) settings.replyBlocks else settings.suffixBlocks).predictionInstructions()
         if (instructions.isEmpty()) return ""
-        val source = messageContext(turn = prefix)
+        val branch = active
+        val source = messageContext(messages.toList(), branch, prefix)
         val indices = source.visible.takeLast(6)
-        val history = indices.map { source.modelPath[it] }.filter { it.text.isNotBlank() }
+        val history = withContext(Dispatchers.Default) {
+            indices.map { source.modelPath[it] }.filter { it.text.isNotBlank() }
+        }
+        if (branch !== active || source.path != messages) return ""
         val parts = predictionParts(instructions, history, role.title, source.input.promptTurn)
         if (prefix.isNotEmpty()) return client.predictInput(service, model, parts, source.input.promptTurn)
 
         // 空框候选随分支保留，切走后仍可完成请求。编辑历史或更换模型后重新预测。
-        val branch = active
         val context = history.map { it.id to it.text }
         val afterReply = pendingPrediction != null && pendingPrediction == indices.lastOrNull()?.let { messages[it] }
         pendingPrediction = null
@@ -732,12 +738,12 @@ internal class Conversation(
         path: List<ChatMessage> = messages, input: String = draft.trim(), branch: Branch = active,
         personaId: String? = library.persona(this, path, branch),
         includeUI: Boolean = chatFeatures.uiLevel == OpenUILevel.Always, aiHits: Set<String> = emptySet(),
-        turnData: String? = null, assistance: ChatAssistance? = null, recallTrace: RecallTrace? = null
+        turnData: String? = null, assistance: ChatAssistance? = null, recallTrace: RecallTrace? = null,
+        history: SummaryHistory = memory.history(branch, path, input)
     ): PromptPlan {
         val settings = library.settingsFor(preset)
         val persona = personaId?.let { library.profiles[it] }
         val uses = library.bookUses(this, persona?.id).filterNot { it.disabled }
-        val history = memory.history(branch, path, input)
         val visible = path.filterNot { it.hiddenFromPrompt }
         val recent = if (history.covered == 0) visible else path.subList(history.covered, path.size).filterNot { it.hiddenFromPrompt }
         recallTrace?.uncovered = recent.size
@@ -828,14 +834,27 @@ internal class Conversation(
     private fun checkHistory(scope: CoroutineScope, branch: Branch, path: List<ChatMessage>, keep: Int? = null) {
         val summaryModel = memory.model ?: return
         val model = memory.chatModel ?: summaryModel
-        val base = memory.active(branch, path.size)
-        val covered = base?.covered ?: 0
+        val records = branch.summaries.toList()
         branch.backgroundCheck?.cancel()
         branch.backgroundCheck = scope.launch {
             trackModelTask(coroutineContext.job)
             if (variablesEnabled) syncTavern(this@Conversation, branch)
-            val plan = promptPlan(path, "", branch)
-            val positions = path.visibleIndices(covered)
+            val context = messageContext(path, branch)
+            val sources = if (context.filtersMessages) replyExtensions?.memorySources(this@Conversation, context).orEmpty() else emptyList()
+            val history = withContext(Dispatchers.Default) {
+                // 只预处理记忆实际引用的正文。回到主线程后仍按当前记录校验来源。
+                for (source in sources) {
+                    if (source.manual || source.range.last >= path.size) continue
+                    for (index in source.range) {
+                        ensureActive()
+                        context.prompt(index)
+                    }
+                }
+                SummaryHistory(branch, context, records)
+            }
+            val base = history.selected.lastOrNull()
+            val plan = promptPlan(path, "", branch, history = history)
+            val positions = path.visibleIndices(history.covered)
             val budget = withContext(Dispatchers.Default) {
                 plan.input.checkBudget(plan.compose().parts, model, summaryModel, positions.size, keep)
             }

@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -59,6 +61,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.HistoryPageSize
 
 private val JumpThreshold = 48.dp
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun Transcript(
     chat: Conversation, retry: () -> Unit, regenerate: (ChatMessage) -> Unit, overview: () -> Unit,
@@ -76,7 +79,8 @@ internal fun Transcript(
     var inline by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf<Int?>(null) }
     val cache = LocalRenderCache.current ?: remember { RenderCache() }
-    val session = LocalTavernWeb.current.session
+    val web = LocalTavernWeb.current
+    val session = web.session
     val display = session?.takeIf { it.chat === chat }?.display
         ?: remember(chat, chat.active, cache) { MessageDisplay(chat, cache) }
     val measurer = rememberTextMeasurer(cacheSize = 48)
@@ -104,7 +108,10 @@ internal fun Transcript(
     val receiving = chat.generatingBranch == chat.active && !inHistory
     val awaiting = chat.active.awaitingFirstChunk && !inHistory
     val bottomIndex = messages.size + if (awaiting) 1 else 0
-    val scroll = rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex)
+    // 相邻回复刚离屏时保留排版，折返不必重新组合整条消息。
+    val window = remember { if (web.height != null) LazyLayoutCacheWindow(aheadFraction = .25f, behindFraction = .5f) else null }
+    val scroll = if (window != null) rememberLazyListState(window, initialFirstVisibleItemIndex = bottomIndex)
+        else rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex)
     val dragging by scroll.interactionSource.collectIsDraggedAsState()
     val cards = remember(scroll) { CardQueue(derivedStateOf { scroll.isScrollInProgress && !dragging }) }
     if (offset > 0) LaunchedEffect(chat, chat.active, chat.historyPosition, offset) {
@@ -192,7 +199,7 @@ internal fun Transcript(
                 if (index >= 0) scroll.requestScrollToItem(index)
             }
         }
-    } else if (autoFollow) FollowBottomEffect(scroll, bottomIndex, receiving)
+    } else FollowBottomEffect(scroll, bottomIndex, receiving) { autoFollow }
 
     val edit: (ChatMessage, Int?) -> Unit = { message, shortHeight ->
         expanded = null
@@ -362,7 +369,7 @@ internal fun Transcript(
             }
         }
 
-        val showJump by remember(scroll, jumpThresholdPx) {
+        val showJump = remember(scroll, jumpThresholdPx, chat.active) {
             derivedStateOf { !autoFollow && scroll.bottomGap() > jumpThresholdPx }
         }
         val returnMotion = motionTween<Float>(TransitionMillis)
@@ -392,7 +399,8 @@ private fun LazyListState.bottomGap(): Int {
 }
 
 @Composable
-internal fun FollowBottomEffect(scroll: LazyListState, bottomIndex: Int, receiving: Boolean) {
+internal fun FollowBottomEffect(scroll: LazyListState, bottomIndex: Int, receiving: Boolean, enabled: () -> Boolean = { true }) {
+    if (!enabled()) return
     val mode = LocalStreamingFollow.current
     if (mode == StreamingFollow.Height) {
         // 消息自身逐帧增高，列表只负责在下次测量时对齐底部。
@@ -461,12 +469,12 @@ private suspend fun LazyListState.followBottom(mode: StreamingFollow, scale: Flo
 
 @Composable
 private fun JumpToBottomButton(
-    visible: Boolean,
+    visible: State<Boolean>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     AnimatedVisibility(
-        visible = visible,
+        visible = visible.value,
         modifier = modifier,
         enter = fadeIn(motionTween(FeedbackMillis)) + scaleIn(motionTween(FeedbackMillis), initialScale = 0.88f),
         exit = fadeOut(motionTween(FeedbackMillis)) + scaleOut(motionTween(FeedbackMillis), targetScale = 0.88f)

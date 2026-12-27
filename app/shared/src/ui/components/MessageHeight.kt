@@ -1,8 +1,11 @@
 package io.github.kineks0_0.luminaweave.ui.components
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -15,8 +18,51 @@ import io.github.kineks0_0.luminaweave.domain.chat.CardSize
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalParagraphGap
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalMessageBlocks
+import io.github.kineks0_0.luminaweave.ui.theme.TransitionMillis
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
+
+// 各块独立展开或收起，整条消息始终缓存最终高度。
+internal class BlockTransitions {
+    private val remaining = mutableMapOf<Any, Int>()
+
+    fun update(block: Any, delta: Int) {
+        if (delta == 0) remaining.remove(block) else remaining[block] = delta
+    }
+
+    fun target(height: Int) = if (remaining.isEmpty()) height else height + remaining.values.sum()
+}
+
+private class BlockHeight {
+    var width = -1
+    var target = 0
+    var animation: Animatable<Int, AnimationVector1D>? = null
+}
+
+// 首次测量不启动动画。后续只在布局阶段读取过渡高度，子树仍按实际尺寸排版。
+@Composable
+internal fun Modifier.blockTransition(transitions: BlockTransitions? = null, enabled: Boolean = true): Modifier {
+    val block = remember { BlockHeight() }
+    if (transitions != null) DisposableEffect(transitions) { onDispose { transitions.update(block, 0) } }
+    val scope = rememberCoroutineScope()
+    val motion = motionTween<Int>(TransitionMillis)
+    return clipToBounds().layout { measurable, constraints ->
+        val child = measurable.measure(constraints)
+        val target = child.height
+        if (!enabled || motion.durationMillis <= 0 || block.width != constraints.maxWidth) {
+            block.animation = null
+        } else if (target != block.target) {
+            val animation = block.animation ?: Animatable(block.target, Int.VectorConverter).also { block.animation = it }
+            scope.launch { animation.animateTo(target, motion) }
+        }
+        block.width = constraints.maxWidth
+        block.target = target
+        val shown = constraints.constrainHeight(block.animation?.value ?: target)
+        transitions?.update(block, target - shown)
+        layout(child.width, shown) { child.place(0, 0) }
+    }
+}
 
 @Composable
 internal fun rememberMessageHeight(
@@ -57,6 +103,7 @@ internal class MessageHeight(
     private val key = chat to message.id
     private var saved = cache.heights[key] ?: message.cachedHeight
     val cardLayout = profile.takeIf { cardLanguage != null }
+    val transitions = BlockTransitions()
     private var cards = emptyMap<Int, CardSize>()
     private var cardWidth = 0
 
@@ -74,7 +121,8 @@ internal class MessageHeight(
         return measured
     }
 
-    fun record(maxWidth: Int, width: Int, height: Int) {
+    fun record(maxWidth: Int, width: Int, measured: Int) {
+        val height = transitions.target(measured)
         if (height <= 0) return
         val sizes = if (cardWidth == maxWidth) cards else get(maxWidth)?.cards.orEmpty()
         val value = CachedHeight("$profile/$maxWidth", height, width = width, cards = sizes)

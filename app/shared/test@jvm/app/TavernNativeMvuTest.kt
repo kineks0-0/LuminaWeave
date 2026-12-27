@@ -1,9 +1,13 @@
 package io.github.kineks0_0.luminaweave.app
 
+import androidx.compose.runtime.derivedStateOf
+import io.github.kineks0_0.luminaweave.app.plugins.batchKey
 import io.github.kineks0_0.luminaweave.app.plugins.inventory
+import io.github.kineks0_0.luminaweave.app.plugins.markChecked
 import io.github.kineks0_0.luminaweave.data.local.CharacterExport
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.character.withInventoryPath
+import io.github.kineks0_0.luminaweave.plugins.LongTermMemory
 import io.github.kineks0_0.luminaweave.plugins.MvuPlugin
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
@@ -24,6 +28,30 @@ class TavernNativeMvuTest {
         tavern.refresh()
         assertNull(tavern.error)
         assertEquals(JsonPrimitive(expected), current.active.tavernFrames.stat(current.messages.last())?.get("power"))
+    }
+
+    @Test
+    fun memoryProgressKeepsTheScriptSessionUntilTheFrontendChanges() = withDatabase { path ->
+        val card = readCharacterCard("""{"name":"向导","description":"路线","first_mes":"启程"}""".encodeToByteArray())
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path) { state ->
+                assertTrue(state.saveCharacter(card, true))
+                state.enableMvu()
+                state.plugins.enableTavern(true)
+                val chat = state.current
+                val session = assertNotNull(state.tavern.session)
+                val features = derivedStateOf { state.plugins.features(chat) }
+                val initial = features.value
+                val storage = state.plugins.native.storage(LongTermMemory.id, chat.id)
+                storage.markChecked(chat.messages, chat.messages.indices)
+                storage.put(batchKey(chat.preset.id, chat.messages.last()), "0")
+                assertSame(initial, features.value)
+                assertSame(session, state.tavern.session)
+                state.plugins.enableTavern(false)
+                assertFalse(features.value.tavern)
+                assertNotSame(session, assertNotNull(state.tavern.session))
+            }
+        }
     }
 
     @Test

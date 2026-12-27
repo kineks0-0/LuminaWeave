@@ -206,7 +206,20 @@ class TavernPageTest {
         val text = "出发。$panel\n远处传来汽笛声。\n$document\n天亮了。"
         val pages = tavernPages(text)
         assertEquals(listOf(panel, document), pages.map { it.html })
+        assertSame(assertNotNull(pages.first().helper), pages.last().helper)
         assertEquals("远处传来汽笛声。", text.substring(pages.first().range.last + 1, pages.last().range.first).trim())
+    }
+
+    @Test
+    fun pageAdaptersCanSupplyIndependentHelpers() = runBlocking {
+        val adapter = bundled.copy(script = """
+            host.onTavernPages(() => [
+                {start: 0, end: 1, html: "<div>A</div>", helper: "left"},
+                {start: 1, end: 2, html: "<div>B</div>"},
+                {start: 2, end: 3, html: "<div>C</div>", helper: "right"}
+            ])
+        """)
+        assertEquals(listOf("left", null, "right"), adapter.tavernPages("ABC", "测试").map { it.helper })
     }
 
     @Test

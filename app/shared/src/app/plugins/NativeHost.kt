@@ -19,17 +19,28 @@ internal class NativeHost(
     private val plugins: DeveloperPlugins, private val store: ChatStore?,
     private val chats: List<Conversation>, private val scope: CoroutineScope
 ) : ReplyExtensions {
-    private val values = mutableStateMapOf<Triple<Int, String, String>, String>()
+    // Compose 按整张表跟踪读取。提取进度每轮都写，不能让它使所有插件设置失效。
+    private val pluginSettings = mutableStateMapOf<Triple<Int, String, String>, String>()
+    private val memoryProgress = mutableStateMapOf<Triple<Int, String, String>, String>()
+    private val tables = listOf(pluginSettings, memoryProgress)
+    private fun values(key: String) =
+        if (key.startsWith("extracted:") || key.startsWith("batch:")) memoryProgress else pluginSettings
+
+    private fun load(row: NativeRow) {
+        values(row.name)[Triple(row.chat, row.plugin, row.name)] = row.value
+    }
+
     private val logs = mutableMapOf<Int, MemoryLog>()
     val providers get() = plugins.installed.filter { it.native is MemoryPlugin && it.enabled }
     private val memoryKey = LongTermMemory.id
 
     fun storage(plugin: String, chat: Int = 0) = object : PluginStorage {
         override val cache by lazy { plugins.cache(plugin, chat) }
-        override fun get(key: String) = values[Triple(chat, plugin, key)]
+        override fun get(key: String) = values(key)[Triple(chat, plugin, key)]
         override fun put(key: String, value: String) {
-            values[Triple(chat, plugin, key)] = value
-            store?.writer?.enqueue { nativeData().put(NativeRow(chat, plugin, key, value)) }
+            val row = NativeRow(chat, plugin, key, value)
+            load(row)
+            store?.writer?.enqueue { nativeData().put(row) }
         }
     }
 
@@ -60,18 +71,18 @@ internal class NativeHost(
     }
 
     fun restore(saved: ChatStore.Saved) {
-        values.clear()
+        tables.forEach { it.clear() }
         logs.clear()
         addSavedData(saved.nativeSettings, saved.operations)
     }
 
     fun addSavedData(settings: List<NativeRow>, operations: List<MemoryRow>) {
-        for (row in settings) values[Triple(row.chat, row.plugin, row.name)] = row.value
+        settings.forEach(::load)
         for ((id, rows) in operations.groupBy { it.chat }) logs[id] = MemoryLog(id, store?.writer, rows)
     }
 
     fun copyChat(source: Int, target: Int) {
-        for ((key, value) in values.filterKeys { it.first == source }) {
+        for (values in tables) for ((key, value) in values.filterKeys { it.first == source }) {
             values[Triple(target, key.second, key.third)] = value
         }
         logs[source]?.let { logs[target] = it.copyTo(target) }
@@ -79,7 +90,7 @@ internal class NativeHost(
 
     fun forget(chat: Int) {
         logs.remove(chat)
-        values.keys.removeAll { it.first == chat }
+        for (values in tables) values.keys.removeAll { it.first == chat }
     }
 
     fun log(chat: Conversation) = logs.getOrPut(chat.id) { MemoryLog(chat.id, store?.writer) }
@@ -106,6 +117,9 @@ internal class NativeHost(
 
     fun outputModel(chat: Conversation, plugin: OutputPlugin, preset: String = chat.preset.id) =
         chat.library.fastModel(chat.id, storage(plugin.id).get("model:$preset")?.ifEmpty { null })
+
+    override fun memorySources(chat: Conversation, context: MessageContext) =
+        if (provider(chat) == null) emptyList() else log(chat).sources(context)
 
     override fun lookup(chat: Conversation, branch: Branch, path: List<ChatMessage>, terms: Set<String>, turn: String): List<Fact> {
         val memory = provider(chat) ?: return emptyList()
@@ -185,8 +199,8 @@ internal class NativeHost(
 
     internal suspend fun switchMemory(chat: Conversation, branch: Branch, draft: MemoryDraft?) {
         log(chat).switchVersion(chat, branch, draft) { rows, retired ->
-            if (retired != null) values.keys.removeAll { it.first == chat.id && it.second.startsWith(retired) }
-            for (row in rows) values[Triple(row.chat, row.plugin, row.name)] = row.value
+            if (retired != null) memoryProgress.keys.removeAll { it.first == chat.id && it.second.startsWith(retired) }
+            rows.forEach(::load)
         }
     }
 
@@ -210,7 +224,7 @@ internal class NativeHost(
                 expectedSequence = request.memorySequence)) {
             throw ChatFailure("长期记忆保存失败，请检查本地存储")
         }
-        if (draft == null) values[Triple(chat.id, owner, key)] = progress.value
+        if (draft == null) load(progress)
         else draft.progress.add(progress)
     }
 

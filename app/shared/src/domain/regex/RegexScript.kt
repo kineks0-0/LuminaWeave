@@ -22,8 +22,51 @@ internal enum class Target(val code: Int, val label: String) {
 private val literal = Regex("""^/(.*)/([a-zA-Z]*)$""", RegexOption.DOT_MATCHES_ALL)
 private val replacement = Regex("""\{\{match\}\}|\$\$|\$&|\$(\d+)|\$<([^>]+)>""", RegexOption.IGNORE_CASE)
 private val scriptBlock = Regex("""(?is)<script\b[^>]*>.*?</script\s*>""")
+private const val fence = """(?:\\?`){3}"""
+private val pageTag = Regex("""(?i)(?:\\?<!doctype\s+html[^>]*>\s*)?\\?<(/?)(html|head|body|style|div|section|main|article|details|table|form|button|canvas|script)\b[^>]*>""")
+private val templatePart = Regex("""(?is)$fence([^\s`<]*)\s*(.*?)(?:$fence|(\z))|\\?<(script|style)\b[^>]*>.*?(?:\\?</\4\s*>|(\z))|${pageTag.pattern}""")
+internal const val HtmlSlot = '\uFFFC'
 internal val macroToken = Regex("""\{\{[^{}]+\}\}""")
 private val thought = Regex("""(<(think|thinking|thought)>)(.*?)(</\2>)""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+
+// 模板只折叠一次。模型直接输出的网页从起始标签或 HTML 围栏开始占一行。
+internal fun String.foldStreamingHtml(completeOnly: Boolean = false): String {
+    if ('<' !in this && '`' !in this) return this
+    val result = StringBuilder()
+    var cursor = 0
+    var start = 0
+    var root = ""
+    var depth = 0
+    var raw = false
+    fun slot(end: Int, fenced: Boolean) {
+        // 连续的样式、内容、脚本和酒馆网页识别结果共用一个位置。
+        if (fenced || !raw || !substring(cursor, start).isBlank()) {
+            result.append(this, cursor, start).append(HtmlSlot)
+        }
+        raw = !fenced
+        cursor = end
+    }
+    for (part in templatePart.findAll(this)) {
+        // 不同正则可能分别插入起止标记，未闭合的模板留到整条消息替换后再折叠。
+        if (completeOnly && (part.groups[3] != null || part.groups[5] != null)) break
+        if (depth == 0) start = part.range.first
+        val language = part.groups[1]?.value
+        val tag = part.groups[7]?.value
+        if (language != null) {
+            if (!language.equals("html", true) && (language.isNotEmpty() || !pageTag.containsMatchIn(part.groupValues[2]))) continue
+        } else if (tag != null) {
+            val closing = part.groupValues[6].isNotEmpty()
+            if (depth == 0) {
+                if (closing) continue
+                root = tag
+            }
+            if (tag.equals(root, true)) depth += if (closing) -1 else 1
+        }
+        if (depth == 0) slot(part.range.last + 1, language != null)
+    }
+    if (depth > 0 && !completeOnly) slot(length, false)
+    return if (cursor == 0) this else result.append(this, cursor, length).toString()
+}
 
 internal fun isPattern(key: String) = literal.matches(key)
 
@@ -93,6 +136,11 @@ internal data class RegexScript(
     }
 
     private val compiled by lazy { Expression(find) }
+    val streaming by lazy {
+        val preview = replace.foldStreamingHtml(completeOnly = true)
+        if (preview === replace) this else copy(replace = preview)
+    }
+    val hasWebTemplate get() = streaming !== this
     private val scripts by lazy { scriptBlock.findAll(replace).map { it.range }.toList() }
     val error: String? by lazy {
         when {
@@ -114,7 +162,8 @@ internal data class RegexScript(
             else -> compiled
         }
         return runCatching {
-            val matches = expression.matches(text)
+            val matches = expression.matches(text).iterator()
+            if (!matches.hasNext()) return text
             buildString {
                 var cursor = 0
                 for (match in matches) {
@@ -144,6 +193,7 @@ internal data class DisplayInput(
     val text: String, val rules: List<RegexScript>, val target: Target, val character: String, val user: String?
 ) {
     fun render() = rules.transformText(text, target) { expandNames(it, character, user) }
+    fun preview() = rules.transformText(text, target, streaming = true) { expandNames(it, character, user) }
 }
 
 internal fun RegexScript.applies(target: Target, depth: Int?, display: Boolean): Boolean {
@@ -154,11 +204,38 @@ internal fun RegexScript.applies(target: Target, depth: Int?, display: Boolean):
 
 internal fun List<RegexScript>.applyScripts(
     text: String, target: Target, depth: Int?, display: Boolean = false, expand: (String) -> String = { it }
-): String = filter { it.applies(target, depth, display) }.transformText(text, target, expand)
+): String = filter { it.applies(target, depth, display) }.transformText(text, target, expand = expand)
 
-private fun List<RegexScript>.transformText(text: String, target: Target, expand: (String) -> String): String {
+// 同一条消息参与多次记忆来源校验。深度改变后，仅当实际生效的规则相同才复用。
+internal class PromptFilter {
+    private class Result(val text: String, val target: Target, val rules: List<RegexScript>, val output: String)
+    @Volatile private var last: Result? = null
+
+    fun apply(text: String, target: Target, depth: Int, scripts: List<RegexScript>, expand: (String) -> String): String {
+        val rules = scripts.filter { it.applies(target, depth, display = false) }
+        if (rules.isEmpty()) return text
+        val saved = last
+        if (saved != null && saved.target == target && saved.text == text && saved.rules == rules) return saved.output
+
+        var dynamic = false
+        val result = rules.transformText(text, target) {
+            if ("{{" !in it) it else {
+                // 角色名和变量也可能来自捕获组，不能只检查替换模板。
+                dynamic = true
+                expand(it)
+            }
+        }
+        if (!dynamic && result.length <= text.length) last = Result(text, target, rules, result)
+        return result
+    }
+}
+
+private fun List<RegexScript>.transformText(
+    text: String, target: Target, streaming: Boolean = false, expand: (String) -> String
+): String {
     var result = text
-    for (script in this) {
+    for (rule in this) {
+        val script = if (streaming) rule.streaming else rule
         if (target.code in script.targets) {
             result = script.transform(result, expand)
         } else {

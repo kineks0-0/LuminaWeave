@@ -40,7 +40,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
     private val currentChat by derivedStateOf(referentialEqualityPolicy()) { state.currentOrNull }
     val session by derivedStateOf {
         val chat = currentChat ?: return@derivedStateOf null
-        if (chat.tavernFrontend == null && !state.plugins.mvuEnabled(chat)) return@derivedStateOf null
+        if (chat.tavernFrontend == null && !chat.mvuEnabled) return@derivedStateOf null
         TavernSession(state, chat)
     }
     private val lock = Mutex()

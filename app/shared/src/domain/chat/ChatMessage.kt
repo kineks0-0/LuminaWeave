@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.chat
 
+import io.github.kineks0_0.luminaweave.domain.regex.PromptFilter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -19,7 +20,10 @@ internal data class CachedHeight(
 internal data class MessageBody(
     val text: String, val extensions: Map<String, MessageExtension>,
     val display: CachedDisplay? = null, val height: CachedHeight? = null
-)
+) {
+    // 历史分页释放正文时一并释放，避免在消息索引里常驻整段文本。
+    val promptFilter = PromptFilter()
+}
 
 internal interface MessagePage {
     val loaded: Boolean
@@ -48,6 +52,7 @@ internal data class ChatMessage(
     ) : this(id, parentId, fromUser, MessageBody(text, extensions), interrupted, contentRevision, null, senderId, sentAt)
 
     private val body get() = content ?: checkNotNull(page).body(id)
+    val promptFilter get() = body.promptFilter
     val cachedDisplay get() = body.display
     val cachedHeight get() = body.height
     val text get() = body.text

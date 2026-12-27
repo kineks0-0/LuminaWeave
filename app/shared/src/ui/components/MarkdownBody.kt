@@ -195,6 +195,16 @@ internal fun tableDisplayText(source: String): String {
     return result.toString()
 }
 
+internal suspend fun prepareMarkdown(text: String, cache: RenderCache?): MarkdownState {
+    suspend fun parse(): MarkdownState {
+        val start = TimeSource.Monotonic.markNow()
+        val result = withContext(Dispatchers.Default) { parseMarkdown(tableDisplayText(text)) }
+        if (result is MarkdownState.Success) cache?.markdown?.store(text, result, start.elapsedNow().inWholeNanoseconds)
+        return result
+    }
+    return cache?.markdown?.load(text) { parse() } ?: parse()
+}
+
 @Composable
 internal fun MarkdownBody(
     text: String, modifier: Modifier, style: TextStyle, cache: RenderCache? = LocalRenderCache.current,
@@ -204,15 +214,7 @@ internal fun MarkdownBody(
     val parsed = state
     if (parsed == null) {
         Spacer(modifier.messageHeight(height, ready = false).height(24.dp))
-        LaunchedEffect(cache, text) {
-            suspend fun parse(): MarkdownState {
-                val start = TimeSource.Monotonic.markNow()
-                val result = withContext(Dispatchers.Default) { parseMarkdown(tableDisplayText(text)) }
-                if (result is MarkdownState.Success) cache?.markdown?.store(text, result, start.elapsedNow().inWholeNanoseconds)
-                return result
-            }
-            state = cache?.markdown?.load(text) { parse() } ?: parse()
-        }
+        LaunchedEffect(cache, text) { state = prepareMarkdown(text, cache) }
         return
     }
     WithImages(text, modifier) { layout, images ->
@@ -228,7 +230,9 @@ internal fun MarkdownBody(
                 if (text.length > MessageBlockSize || firstLineAction != null || height?.cardLanguage != null) {
                     MarkdownBlocks(document, elements, body, style, cache, height, onReady, firstLineAction)
                 } else {
-                    MarkdownSuccess(document, elements, body.messageHeight(height, ready = true))
+                    // 从首次实测开始过渡，异步解析的占位高度不参与动画。
+                    val block = if (height != null) body.blockTransition() else body
+                    MarkdownSuccess(document, elements, block.messageHeight(height, ready = true))
                     if (onReady != null) SideEffect(onReady)
                 }
             },

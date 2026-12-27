@@ -1,21 +1,27 @@
 package io.github.kineks0_0.luminaweave.ui.chat.components
 
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -30,8 +36,10 @@ import io.github.kineks0_0.luminaweave.ui.plugins.WebBridge
 import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernWeb
 import io.github.kineks0_0.luminaweave.ui.plugins.PageKey
 import io.github.kineks0_0.luminaweave.ui.plugins.pageSize
+import io.github.kineks0_0.luminaweave.ui.components.blockTransition
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
+import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.plugins.WebPanel
 import io.github.kineks0_0.luminaweave.ui.theme.*
@@ -39,52 +47,66 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
+internal fun webParagraph() = if (ChatStyles.reply.enabled && !ChatStyles.wrapReply) Modifier.replyBubble() else Modifier
+
+@Composable
+internal fun HtmlCodeLine() {
+    Text("</> HTML", Modifier.fillMaxWidth().background(Quiet, RoundedCornerShape(Radius.Xs))
+        .padding(horizontal = Spacing.Md.size, vertical = Spacing.Sm.size),
+        style = TypeScale.Caption, fontFamily = FontFamily.Monospace, color = Ink, maxLines = 1)
+}
+
+@Composable
 internal fun TavernMessage(
-    text: String, message: ChatMessage, pages: List<TavernPage>, source: String,
-    replyKey: PageKey?, modifier: Modifier, scrolling: Boolean
+    prepared: MessageDisplay.Prepared, message: ChatMessage, source: String,
+    replyKey: PageKey?, modifier: Modifier, scrolling: () -> Boolean
 ) {
     val web = LocalTavernWeb.current
     SideEffect { web.hasPages = true }
-    var opened by remember { mutableStateOf<TavernPage?>(null) }
+    var opened by remember(prepared.pages) { mutableStateOf<TavernPage?>(null) }
     var raw by remember { mutableStateOf(false) }
     val style = LocalTextStyle.current.merge(LocalStyles.current.message(false))
-    val paragraph = if (ChatStyles.reply.enabled && !ChatStyles.wrapReply) Modifier.replyBubble() else Modifier
-    val parts = remember(text, pages) {
-        (0..pages.size).map { i ->
-            val start = if (i == 0) 0 else pages[i - 1].range.last + 1
-            text.substring(start, pages.getOrNull(i)?.range?.first ?: text.length).trim()
-        }
-    }
+    val paragraph = webParagraph()
+    val pages = prepared.pages
+    val parts = prepared.parts
     // 识别完成后，正文片段仍在异步排版。保留整条回复高度直到所有片段就绪。
-    val pending = remember(parts) { parts.indices.filter { parts[it].isNotEmpty() }.toMutableStateList() }
+    val pending = remember(parts) { prepared.markdownParts.toMutableStateList() }
     val body = if (replyKey == null) modifier else modifier.pageSize(replyKey, ready = pending.isEmpty())
     @Composable fun part(index: Int) {
-        if (parts[index].isNotEmpty()) CompositionLocalProvider(LocalMessageSegment provides index) {
-            MarkdownBody(parts[index], paragraph, style,
+        val text = parts[index]
+        if (text.isEmpty()) return
+        val block = Modifier.blockTransition(replyKey?.reply?.transitions, web.performance.animate).then(paragraph)
+        val cache = LocalRenderCache.current
+        if (index in prepared.markdownParts) CompositionLocalProvider(LocalMessageSegment provides index) {
+            MarkdownBody(text, block, style,
                 onReady = if (replyKey != null && index in pending) ({ pending.remove(index) }) else null)
-        }
+        } else if (text.length > MessageBlockSize && cache != null) {
+            LongMessage(cache, text, block, rememberTextMeasurer(), style)
+        } else ParagraphText(text, block, style)
     }
     Column(body, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((index, page) in pages.withIndex()) {
             part(index)
             val inline = replyKey != null
-            if (inline) {
-                val id = replyKey.copy(index = index, pageCount = pages.size)
-                InlinePage(id, pages, message, "$source · 第 ${index + 1} 页", scrolling)
-            }
-            ChatHint(enabled = !ChatStyles.wrapReply) {
-                val actionColor = if (ChatStyles.wrapReply) LocalStyles.current.background(false).foreground() else Ink
-                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
-                    if (inline) TextButton({ opened = page }) { Text("打开网页", color = actionColor) }
-                    else OutlinedButton({ opened = page }) {
-                        Glyph(AppIcons.Expand, size = 16, tint = actionColor)
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (pages.size == 1) "查看页面" else "查看页面 ${index + 1}", color = actionColor)
+            @Composable fun actions() {
+                ChatHint(enabled = !ChatStyles.wrapReply) {
+                    val actionColor = if (ChatStyles.wrapReply) LocalStyles.current.background(false).foreground() else Ink
+                    FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                        if (inline) TextButton({ opened = page }) { Text("打开网页", color = actionColor) }
+                        else OutlinedButton({ opened = page }) {
+                            Glyph(AppIcons.Expand, size = 16, tint = actionColor)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (pages.size == 1) "查看页面" else "查看页面 ${index + 1}", color = actionColor)
+                        }
+                        WebStatsButton("$source · 第 ${index + 1} 页", fullScreen = false)
+                        if (index == 0) TextButton({ raw = true }) { Text("查看原文", color = actionColor) }
                     }
-                    WebStatsButton("$source · 第 ${index + 1} 页", fullScreen = false)
-                    if (index == 0) TextButton({ raw = true }) { Text("查看原文", color = actionColor) }
                 }
             }
+            if (inline) {
+                val id = replyKey.copy(index = index, pageCount = pages.size)
+                InlinePage(id, pages, message, "$source · 第 ${index + 1} 页", scrolling) { actions() }
+            } else actions()
         }
         part(pages.size)
     }
@@ -101,7 +123,8 @@ internal fun TavernPage.bridge(message: ChatMessage, index: Int = 0, filled: () 
     val script = helper ?: return null
     val data = session.snapshot ?: return null
     val scope = rememberCoroutineScope()
-    return WebBridge("(data, post) => ($script)(data, ${message.id}, post)", data, message = message, pageIndex = index) { action ->
+    val binding = remember(script, message.id) { "(data, post) => ($script)(data, ${message.id}, post)" }
+    return WebBridge(binding, data, message = message, pageIndex = index) { action ->
         scope.launch {
             try {
                 if (session.apply(message, action)) filled()
@@ -116,10 +139,14 @@ internal fun TavernPage.bridge(message: ChatMessage, index: Int = 0, filled: () 
 
 // 一条回复可能有多个网页。离屏后保留实际高度，避免回收 WebView 时滚动位置跳动。
 @Composable
-private fun InlinePage(id: PageKey, pages: List<TavernPage>, message: ChatMessage, source: String, scrolling: Boolean) {
+private fun InlinePage(
+    id: PageKey, pages: List<TavernPage>, message: ChatMessage, source: String, scrolling: () -> Boolean,
+    actions: @Composable () -> Unit
+) {
     val index = requireNotNull(id.index)
     val page = pages[index]
     var visible by remember { mutableStateOf(false) }
+    var mounted by remember(id, page.html) { mutableStateOf(false) }
     val web = LocalTavernWeb.current
     val limits = requireNotNull(web.height)
     if (visible && web.performance.preload > 0) DisposableEffect(web, id, pages) {
@@ -127,38 +154,73 @@ private fun InlinePage(id: PageKey, pages: List<TavernPage>, message: ChatMessag
         web.visiblePages[position] = pages
         onDispose { web.visiblePages.remove(position) }
     }
-    Box(Modifier.fillMaxWidth().heightIn(limits.first.dp, limits.last.dp).onGloballyPositioned {
+    var folded by remember(id) {
+        mutableStateOf(id.reply.fromStream && !id.reply.measured(index) && web.preview.canPreload)
+    }
+    val animate = web.performance.animate && visible
+    val viewport = Modifier.fillMaxWidth().onGloballyPositioned {
         visible = !it.boundsInWindow().isEmpty
-    }.pageTransition(id, visible && !scrolling && web.performance.animate), propagateMinConstraints = true) {
-        if (visible && LocalTavernWeb.current.session?.loading != true) WebPanel(page.html, !page.isolated, source, click = null, pageKey = id, bridge = page.bridge(message),
-            tavern = LocalTavernWeb.current, scrolling = scrolling) {
-            ChatHint(enabled = !ChatStyles.wrapReply) { Text("网页加载失败", style = NoteTextStyle) }
+        if (!visible && mounted) {
+            // 已保留的末条网页在半屏内仅暂停，避免短距离折返重建绘制层。
+            val height = it.findRootCoordinates().size.height
+            val top = it.positionInRoot().y
+            mounted = top < height * 1.5f && top + it.size.height > -height * .5f && web.performance.running == 0 &&
+                id.keepLatest(web.session?.chat?.messages?.lastOrNull()?.id, web.keepLatestLimit)
         }
-        else Spacer(Modifier.fillMaxWidth().pageSize(id, ready = false))
+    }
+    Column(viewport) {
+        PageSlot(id, folded, animate, Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().heightIn(limits.first.dp, limits.last.dp), propagateMinConstraints = true) {
+                if ((visible || mounted) && web.session?.loading != true) {
+                    WebPanel(page.html, !page.isolated, source, click = null, pageKey = id, bridge = page.bridge(message),
+                        tavern = web, scrolling = !mounted && scrolling(), paused = !visible,
+                        onReady = { folded = false; mounted = true }) {
+                        SideEffect { folded = false }
+                        ChatHint(enabled = !ChatStyles.wrapReply) { Text("网页加载失败", style = NoteTextStyle) }
+                    }
+                } else Spacer(Modifier.fillMaxWidth().pageSize(id, ready = false))
+            }
+        }
+        // 操作栏跟随可见底边移动，收起时也不会提前跳到网页的最终高度。
+        Column(Modifier.blockTransition(id.reply.transitions, animate)) {
+            if (!folded) {
+                Spacer(Modifier.height(6.dp))
+                actions()
+            }
+        }
     }
 }
 
-// 网页始终按实际尺寸排版，只有外层裁剪区域随动画变化。
+// 折叠行决定列表占位，网页在同一位置按自己的高度加载。就绪后只展开外层视口。
 @Composable
-internal fun Modifier.pageTransition(id: PageKey, enabled: Boolean): Modifier {
+internal fun PageSlot(
+    id: PageKey, folded: Boolean, animate: Boolean, modifier: Modifier, content: @Composable () -> Unit
+) {
+    Box(modifier.blockTransition(id.reply.transitions, animate)) {
+        val layer = if (folded) Modifier.matchParentSize().wrapContentHeight(Alignment.Top, unbounded = true)
+            .alpha(0f).clearAndSetSemantics { } else Modifier.fillMaxWidth()
+        Box(layer) { content() }
+        if (folded) HtmlCodeLine()
+    }
+}
+
+// 首次交接时只过渡整条回复的可见高度，正文和网页直接按最终约束测量。
+@Composable
+internal fun Modifier.replyTransition(initial: Int): Modifier {
     val duration = TransitionMillis * LocalMotionScale.current
-    val animate = enabled && duration > 0
-    val index = requireNotNull(id.index)
-    DisposableEffect(id) { onDispose { id.reply.transition(index, 0) } }
-    var target by remember(id) { mutableStateOf(IntSize.Zero) }
-    val width = target.width
-    val height = if (animate) key(id, width) {
-        animateIntAsState(target.height, tween(duration, easing = LinearOutSlowInEasing))
-    } else null
-    // 滚动时只暂停动画，保持布局节点挂载。
+    if (initial == 0 || duration <= 0) return this
+    var finished by remember { mutableStateOf(false) }
+    if (finished) return this
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        progress.animateTo(1f, tween(duration, easing = MotionEasing))
+        finished = true
+    }
     return clipToBounds().layout { measurable, constraints ->
-        val page = measurable.measure(constraints)
-        val shown = if (height != null && page.width == width) {
-            constraints.constrainHeight(height.value)
-        } else page.height
-        id.reply.transition(index, page.height - shown)
-        layout(page.width, shown) { page.place(0, 0) }
-    }.onSizeChanged { target = it }
+        val reply = measurable.measure(constraints)
+        val height = lerp(initial, reply.height, progress.value)
+        layout(reply.width, constraints.constrainHeight(height)) { reply.place(0, 0) }
+    }
 }
 
 @Composable

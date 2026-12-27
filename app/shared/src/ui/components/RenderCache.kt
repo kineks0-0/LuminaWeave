@@ -92,7 +92,10 @@ internal class RenderCache(val store: RenderStore? = null) {
     // 同一输入可供多条消息复用，落库则按会话、消息和正文版本记录最后一次使用的规则。
     private val savedInputs = RenderStage<Triple<Int, Int, Int>, DisplayInput>(512_000) { _, input -> input.text.length }
     val pages = RenderStage<PageInput, List<TavernPage>>(512_000) { input, pages ->
-        input.text.length + pages.sumOf { it.html.length + it.helper.orEmpty().length }
+        val shared = pages.firstOrNull()?.helper
+        input.text.length + shared.orEmpty().length + pages.sumOf {
+            it.html.length + if (it.helper === shared) 0 else it.helper.orEmpty().length
+        }
     }
     val nodes = RenderStage<String, String>(512_000) { key, output -> key.length + output.length }
     val detection = RenderStage<String, Boolean>(512_000) { text, _ -> text.length }

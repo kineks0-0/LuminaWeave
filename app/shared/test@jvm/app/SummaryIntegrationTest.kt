@@ -4,6 +4,8 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.MessageBody
+import io.github.kineks0_0.luminaweave.domain.chat.MessagePage
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernMessageOwner
 import io.github.kineks0_0.luminaweave.domain.plugin.hiddenExtension
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
@@ -15,6 +17,7 @@ import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
+import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
 import kotlin.test.*
@@ -62,6 +65,35 @@ class SummaryIntegrationTest {
         chat.send(this)
         withTimeout(3000) { while (chat.busy) delay(1) }
         chat.active.backgroundCheck?.join()
+    }
+
+    @Test
+    fun checkingSummarySourcesFiltersColdMessagesOffTheCallerThread() = runBlocking {
+        val state = AppState(false, client = client)
+        state.plugins.enableTavern(false)
+        val chat = state.setup()
+        val thread = Thread.currentThread()
+        val firstRead = CompletableDeferred<Thread>()
+        val page = object : MessagePage {
+            val body = MessageBody("正文", emptyMap())
+            override val loaded get() = firstRead.isCompleted
+            override fun body(id: Int): MessageBody {
+                firstRead.complete(Thread.currentThread())
+                return body
+            }
+            override suspend fun preload() = Unit
+            override fun release() = Unit
+        }
+        val branch = chat.active
+        branch.messages.clear()
+        branch.messages.add(ChatMessage(1, 0, false, null, false, 0, page, null, null, pagedHidden = false))
+        branch.summaries.add(MemorySummary(1, 1, 1, null, "摘要"))
+        chat.library.globalScripts = listOf(RegexScript(find = "旁白"))
+        chat.compress(this, 20)
+        branch.backgroundCheck?.join()
+        assertTrue(firstRead.isCompleted)
+        assertNotSame(thread, firstRead.await())
+        assertNull(branch.compression)
     }
 
     @Test

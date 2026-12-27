@@ -361,7 +361,7 @@ class RenderCacheTest {
                 state.open(chat)
                 val cache = RenderCache(state.renderStore)
                 val message = chat.messages.last()
-                fun show(rule: RegexScript) {
+                suspend fun show(rule: RegexScript) = withContext(Dispatchers.Main.immediate) {
                     chat.library.globalScripts = listOf(rule)
                     assertEquals(message.text.replace(rule.find, rule.replace),
                         MessageDisplay(chat, cache).entry(message, 0).text.value)

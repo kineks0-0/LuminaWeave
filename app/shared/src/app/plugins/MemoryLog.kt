@@ -165,6 +165,9 @@ internal class MemoryLog(
             expectedSequence = position.sequence, restore = revision)
     }
 
+    fun sources(context: MessageContext) = replay(context.path, context.memoryVersion)?.entries.orEmpty()
+        .flatMap { it.dependencies + it.evidence }
+
     fun available(context: MessageContext) = availableEntries(context).map { it.fact }
 
     fun availableEntries(context: MessageContext, path: List<ChatMessage> = context.path): List<MemoryEntry> {

@@ -96,7 +96,7 @@ private fun State.Success.blocks(typography: MarkdownTypography) = buildList {
             if (start < index) add(Block(nodes.subList(start, index)))
             add(Block(listOf(node), complex = true))
             start = index + 1
-        } else if (node.endOffset - nodes[start].startOffset >= MessageBlockSize || index - start >= 63) {
+        } else if (node.endOffset - nodes[start].startOffset >= MessageBlockSize / 2 || index - start >= 31) {
             add(Block(nodes.subList(start, index + 1)))
             start = index + 1
         }
@@ -177,9 +177,9 @@ private fun FirstLineWithAction(
 }
 
 @Composable
-private fun CardBlock(height: MessageHeight, offset: Int, spacing: Int, content: @Composable () -> Unit) {
+private fun CardBlock(height: MessageHeight, offset: Int, spacing: Int, modifier: Modifier, content: @Composable () -> Unit) {
     @Composable fun card() {
-        Column(Modifier.layout { measurable, constraints ->
+        Column(modifier.layout { measurable, constraints ->
             val child = measurable.measure(constraints)
             val size = height.card(constraints.maxWidth, offset, CardSize(child.width, child.height), spacing)
             layout(constraints.constrainWidth(size.width), constraints.constrainHeight(size.height)) { child.place(0, 0) }
@@ -250,14 +250,16 @@ internal fun MarkdownBlocks(
 ) {
     val first = if (firstLineAction == null) null else state.node.children.firstOrNull { it.type != MarkdownTokenTypes.EOL }
     val spacing = with(LocalDensity.current) { LocalMarkdownPadding.current.block.roundToPx() }
+    val short = state.content.length <= MessageBlockSize
     @Composable
     fun render(node: ASTNode) {
         if (height?.cardLanguage != null && node.matchesFence(state.content, height.cardLanguage)) {
-            CardBlock(height, node.startOffset, spacing) { MarkdownElement(node, components, state.content) }
+            val block = if (short) Modifier.blockTransition(height.transitions) else Modifier
+            CardBlock(height, node.startOffset, spacing, block) { MarkdownElement(node, components, state.content) }
         } else if (node === first && firstLineAction != null) FirstLineWithAction(node, components, state.content, firstLineAction)
         else MarkdownElement(node, components, state.content)
     }
-    if (state.content.length <= MessageBlockSize) {
+    if (short) {
         Column(modifier.messageHeight(height, ready = true)) { state.node.children.forEach { render(it) } }
         if (onReady != null) SideEffect(onReady)
         return
@@ -313,10 +315,13 @@ internal fun MarkdownBlocks(
                 val position = Modifier.onGloballyPositioned {
                     val top = it.positionInRoot().y
                     val height = it.findRootCoordinates().size.height
-                    nearby = top < 2 * height && top + it.size.height > -height
+                    // 提前一屏排版，已排版的段落离开两屏后才回收，避免折返时反复创建。
+                    val margin = if (nearby && !block.complex) 2 * height else height
+                    nearby = top < height + margin && top + it.size.height > -margin
                 }
                 if (nearby || size == null) {
-                    Column(position.onSizeChanged { measured?.set(index, it) }) {
+                    val body = if (height != null && block.complex) position.blockTransition(height.transitions) else position
+                    Column(body.onSizeChanged { measured?.set(index, it) }) {
                         block.nodes.forEach { render(it) }
                     }
                 } else {

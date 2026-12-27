@@ -109,7 +109,7 @@ internal class TavernSession(
     }
 
     // 自定义解析器、Zod 和事件监听器可在脚本执行时动态注册。每次重放只选择一个引擎。
-    private val engine = if (state.plugins.mvuEnabled(chat) && scripts.none { !it.browser })
+    private val engine = if (chat.mvuEnabled && scripts.none { !it.browser })
         MvuPlugin.engine(state.plugins.cache(MvuPlugin.id, chat.id)) else null
     private val writes get() = branch.variableWrites
 
@@ -416,7 +416,7 @@ internal class TavernSession(
 
     val snapshot by derivedStateOf {
         if (!active()) return@derivedStateOf null
-        val data = prepared ?: return@derivedStateOf input?.toString()
+        val data = prepared ?: return@derivedStateOf input?.let { Json.encodeToString(it) }
         val messages = data.getValue("messages").jsonArray.map { item ->
             val row = item.jsonObject
             val key = row.getValue("key").jsonPrimitive.content
@@ -424,7 +424,8 @@ internal class TavernSession(
             val vars = JsonObject(row.getValue("data").jsonObject + branch.tavernFrames.details[key].orEmpty() + ("stat_data" to stat))
             JsonObject(row + ("data" to vars))
         }
-        buildJsonObject {
+        // 整份会话只写入一次，避免为每个嵌套对象生成中间字符串。
+        Json.encodeToString(buildJsonObject {
             data.forEach { (key, value) -> put(key, value) }
             put("analyzing", branch.analysis != null)
             put("revision", revision)
@@ -432,7 +433,7 @@ internal class TavernSession(
             put("relay", true)
             branch.tavernFrames.initial?.let { put("initial", it) }
             put("messages", JsonArray(messages))
-        }.toString()
+        })
     }
 
     fun relay(payload: String) {

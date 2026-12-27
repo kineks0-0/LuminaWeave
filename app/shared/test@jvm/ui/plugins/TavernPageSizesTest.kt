@@ -8,7 +8,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
-import io.github.kineks0_0.luminaweave.ui.chat.components.pageTransition
+import io.github.kineks0_0.luminaweave.ui.components.blockTransition
+import io.github.kineks0_0.luminaweave.ui.chat.components.PageSlot
+import io.github.kineks0_0.luminaweave.ui.chat.components.replyTransition
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
@@ -21,6 +23,17 @@ class TavernPageSizesTest {
     private val sizes = state.tavern.pageSizes
     private val message = ChatMessage(2, 1, false, "网页")
     private val layout = TavernPageSizes.Layout(runBlocking { readTavernFrontend() }, 64..460, 1f, 1f)
+
+    @Test
+    fun latestPageRetentionCountsFromTheEndAndRespectsDisabledCaching() {
+        val reply = sizes.reply(1, 1, message, "网页", layout)
+        val first = PageKey(reply, index = 0, pageCount = 3)
+        assertFalse(first.keepLatest(message.id, null))
+        assertFalse(first.keepLatest(message.id + 1, 0))
+        assertTrue(first.keepLatest(message.id, 0))
+        assertFalse(first.keepLatest(message.id, 2))
+        assertTrue(first.copy(index = 1).keepLatest(message.id, 2))
+    }
 
     @Test
     fun separatesChatsRepliesAndPages() {
@@ -49,6 +62,23 @@ class TavernPageSizesTest {
             assertNull(sizes.reply(1, 1, message, "网页", layout).height(0, 320))
         }
         assertNotSame(sizes.reply(1, 1, message, "原文", layout), sizes.reply(1, 1, message, "正则替换", layout))
+    }
+
+    @Test
+    fun replacementUsesOldMeasurementsOnlyWhileLoadingAtTheSameWidth() {
+        val first = sizes.reply(1, 1, message, "原文", layout)
+        first.record(0, IntSize(320, 345))
+        assertTrue(sizes.isCurrent(first))
+        val changed = sizes.reply(1, 1, message, "替换后", layout)
+        assertFalse(sizes.isCurrent(first))
+        assertTrue(sizes.isCurrent(changed))
+        assertEquals(345, changed.placeholder(0, 320))
+        assertFalse(changed.measured(0))
+        assertNull(changed.placeholder(0, 360))
+        assertNull(changed.placeholder(1, 320))
+        changed.record(0, IntSize(320, 220))
+        assertEquals(220, changed.placeholder(0, 320))
+        assertNull(sizes.reply(1, 2, message, "替换后", layout).placeholder(0, 320))
     }
 
     @Test
@@ -100,6 +130,104 @@ class TavernPageSizesTest {
     }
 
     @Test
+    fun streamedPagesMeasureAtFullHeightBehindOneLineUntilReady() {
+        sizes.reply(1, 1, message, "网页", layout)
+        val key = PageKey(sizes.reply(1, 1, message, "网页", layout, fromStream = true), 0)
+        assertTrue(key.reply.fromStream)
+        assertSame(key.reply, sizes.reply(1, 1, message, "网页", layout))
+        val ready = mutableStateOf(false)
+        var shown = 0
+        var measured = 0
+        val target = mutableStateOf(180)
+        ImageComposeScene(320, 600) {
+            Column {
+                PageSlot(key, !ready.value, true, Modifier.fillMaxWidth().onSizeChanged { shown = it.height }) {
+                    Spacer(Modifier.fillMaxWidth().heightIn(64.dp, 460.dp)
+                        .onSizeChanged { measured = it.height }.pageSize(key, ready.value).height(target.value.dp))
+                }
+            }
+        }.use { scene ->
+            var time = 0L
+            fun frames(count: Int) = repeat(count) { scene.render(time++ * 16_666_667L).close() }
+            frames(4)
+            val line = shown
+            assertTrue(line in 1..63)
+            assertEquals(180, measured)
+            target.value = 380
+            frames(8)
+            assertEquals(line, shown)
+            assertEquals(380, measured)
+            assertNull(key.reply.height(0, 320))
+            ready.value = true
+            frames(1)
+            assertEquals(line, shown)
+            frames(4)
+            assertTrue(shown in line + 1 until 380)
+            assertEquals(380, measured)
+            assertEquals(380, key.reply.height(0, 320))
+            frames(20)
+            assertEquals(380, shown)
+        }
+    }
+
+    @Test
+    fun replyTransitionStartsAtLastStreamHeightWithoutResizingContent() {
+        var shown = 0
+        var content = 0
+        ImageComposeScene(320, 600) {
+            Column {
+                Spacer(Modifier.fillMaxWidth().onSizeChanged { shown = it.height }
+                    .replyTransition(160).height(360.dp).onSizeChanged { content = it.height })
+            }
+        }.use { scene ->
+            var time = 0L
+            fun frames(count: Int) = repeat(count) { scene.render(time++ * 16_666_667L).close() }
+            frames(1)
+            assertEquals(160, shown)
+            assertEquals(360, content)
+            frames(5)
+            assertTrue(shown in 161..359)
+            frames(24)
+            assertEquals(360, shown)
+        }
+    }
+
+    @Test
+    fun replacedBlocksAnimateIndependentlyAcrossRecognitionResults() {
+        val first = PageKey(sizes.reply(1, 1, message, "原文", layout))
+        val second = PageKey(sizes.reply(1, 1, message, "替换后", layout))
+        val current = mutableStateOf(first)
+        var text = 0
+        var page = 0
+        ImageComposeScene(320, 640) {
+            val key = current.value
+            Column(Modifier.fillMaxWidth().pageSize(key, ready = true)) {
+                Spacer(Modifier.onSizeChanged { text = it.height }.blockTransition(key.reply.transitions)
+                    .height(if (key == first) 60.dp else 240.dp))
+                PageSlot(key.copy(index = 0), false, true, Modifier.onSizeChanged { page = it.height }) {
+                    Spacer(Modifier.fillMaxWidth().height(if (key == first) 300.dp else 180.dp))
+                }
+            }
+        }.use { scene ->
+            var frame = 0L
+            fun frames(count: Int) = repeat(count) { scene.render(frame++ * 16_666_667L).close() }
+            frames(4)
+            current.value = second
+            frames(6)
+            assertTrue(text in 61..239)
+            assertTrue(page in 181..299)
+            assertEquals(420, second.reply.height(null, 320))
+            current.value = first
+            frames(6)
+            assertEquals(360, first.reply.height(null, 320))
+            assertEquals(0, second.reply.transitions.target(0))
+            frames(20)
+            assertEquals(60, text)
+            assertEquals(300, page)
+        }
+    }
+
+    @Test
     fun transitionKeepsTargetSizesAndCanReverseOrSnap() {
         val reply = PageKey(sizes.reply(1, 1, message, "网页", layout))
         val page = reply.copy(index = 0)
@@ -113,7 +241,7 @@ class TavernPageSizesTest {
             Column {
                 Column(Modifier.width(width.value.dp).pageSize(reply, ready = true)) {
                     Spacer(Modifier.fillMaxWidth().heightIn(64.dp, 460.dp)
-                        .onSizeChanged { shown = it.height }.pageTransition(page, animate.value)
+                        .onSizeChanged { shown = it.height }.blockTransition(page.reply.transitions, animate.value)
                         .pageSize(page, ready.value).height(height.value.dp).onSizeChanged { content = it.height })
                     Spacer(Modifier.height(20.dp))
                 }
