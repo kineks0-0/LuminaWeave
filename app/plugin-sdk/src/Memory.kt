@@ -21,6 +21,8 @@ data class Change(
 
 interface MemoryPlugin : OutputPlugin {
     fun recall(session: PluginSession, facts: List<Fact>, query: String): List<Fact>
+    /** 根据本次实际提供的旧记录补充写入格式。 */
+    fun writeHint(facts: List<Fact>): String = ""
     fun changes(data: JsonObject, visible: Set<String>): List<Change>
     val decision: OutputField
 }

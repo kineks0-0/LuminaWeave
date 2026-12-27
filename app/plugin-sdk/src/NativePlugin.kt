@@ -82,8 +82,7 @@ sealed interface RequestGroup {
 
 data class OutputField(
     val instruction: String, val example: JsonObject, val group: RequestGroup = RequestGroup.Default,
-    val key: String = "", val history: Int = 2, val structure: String = "",
-    val independentInstruction: String? = null
+    val key: String = "", val history: Int = 2, val structure: String = ""
 )
 
 interface OutputPlugin : NativePlugin {

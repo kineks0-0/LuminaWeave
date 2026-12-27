@@ -27,6 +27,8 @@
 
 `session.inventoryMapped` 和 `session.locationMapped` 分别表示角色卡是否已映射背包和当前位置。两个开关只提供配置状态，不含变量路径或值。
 
+`MemoryPlugin.writeHint(facts)` 可根据本次提供的旧记录补充写入示例，默认返回空字符串。计算输入预算时可能多次调用，保持无副作用。修改或遗忘记录时，`changes` 只能使用 `visible` 中的 ID。
+
 ## 输出与独立请求
 
 `OutputPlugin.fields(session, input)` 声明本轮字段，返回空列表即跳过。声明过程也会用于提示词预览，保持无副作用。`receive` 只接收自己的 JSON 对象，返回值随消息正文版本保存，返回 null 跳过。正常完成时通过 `completed` 通知插件。回看历史直接读取保存的数据。
@@ -43,7 +45,7 @@ override fun fields() = listOf(
 )
 ```
 
-`structure` 可选，用于说明字段类型、必填项和数量限制。`instruction` 说明如何根据对话填写内容。独立请求可用 `independentInstruction` 替换这段说明，省略时沿用 `instruction`。宿主按本轮任务编号，使用各字段的 `example` 拼出完整输出示例。
+`structure` 可选，用于说明字段类型、必填项和数量限制。`instruction` 说明如何根据对话填写内容，随回复输出和独立请求共用。宿主按本轮任务编号，使用各字段的 `example` 拼出完整输出示例。
 
 一个插件声明多个任务时，为每项填写不同的 `key`，数据块 ID 为 `插件ID/key`。单个任务可省略，沿用插件 ID。默认分组为 `RequestGroup.Default`，跨插件同名组可合并，`RequestGroup.Separate` 始终单发。同一轮、相同模型配置和实际上下文、合并后不超预算时才共用请求。独立请求只接收所需历史及当轮最终正文，不再次触发回复完成事件。
 

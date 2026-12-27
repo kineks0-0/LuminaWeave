@@ -54,7 +54,12 @@ internal interface ReplyExtensions {
 internal fun List<FieldRequest>.instructions(body: Boolean) = buildString {
     val summary = body && this@instructions.any { it.timing == Timing.Summary }
     fun FieldRequest.output() = if (body) declaration else field
-    fun FieldRequest.instruction() = if (body) declaration.instruction else field.independentInstruction ?: field.instruction
+    fun FieldRequest.instruction(): String {
+        val text = output().instruction
+        if (plugin !is MemoryPlugin || body && decision) return text
+        val hint = plugin.writeHint(facts)
+        return if (hint.isBlank()) text else "$text\n$hint"
+    }
     fun FieldRequest.tag() = """<lw-plugin id="$id">"""
     val tags = mutableListOf<String>()
     if (!body && this@instructions.size == 1) {
@@ -92,8 +97,9 @@ internal fun List<FieldRequest>.instructions(body: Boolean) = buildString {
     appendLine("完整输出示例（保留标签和 ID，按本轮内容填写，勿复制示例情节或本行标题）")
     if (body) {
         val example = when {
-            summary -> "两人约好周六一起看烟花。"
+            summary -> "小林把展票给了我，我们约好周五去看展。"
             this@instructions.any { it.decision } -> "她在门口停下脚步，轻声问：“要进去看看吗？”"
+            this@instructions.any { it.plugin is MemoryPlugin } -> "小林把展票递给我。“说好了，周五一起去看展。”"
             else -> "她在门口停下脚步。“说好了，周六一起看烟花。”"
         }
         appendLine("<lw-reply>$example</lw-reply>")
@@ -111,34 +117,65 @@ internal data class ModelTask(val request: FieldRequest, val context: List<Promp
         val group = request.field.group
         return group != RequestGroup.Separate && group == other.request.field.group &&
             request.model == other.request.model && request.service == other.request.service &&
-            range == other.range && context == other.context
+            range == other.range && context == other.context && request.facts == other.request.facts
     }
 }
 
-internal fun List<ModelTask>.parts() = first().context + PromptPart("system", map { it.request }.instructions(false))
+internal fun List<ModelTask>.parts(): List<PromptPart> {
+    val task = first()
+    val instructions = map { it.request }.instructions(false)
+    return buildList {
+        if (task.request.facts.isNotEmpty()) add(PromptPart("system", task.request.facts.context()))
+        addAll(task.context)
+        add(PromptPart("system", instructions))
+    }
+}
 
 private fun ChatMessage.part() = if (hiddenFromPrompt || text.isBlank()) null else PromptPart(if (fromUser) "user" else "assistant", text)
 
-internal fun FieldRequest.task(path: List<ChatMessage>, range: IntRange) = ModelTask(this, buildList {
-    if (facts.isNotEmpty()) add(PromptPart("system", facts.context()))
-    range.mapNotNullTo(this) { path[it].part() }
-}, range)
+internal fun FieldRequest.task(path: List<ChatMessage>, range: IntRange) =
+    ModelTask(this, range.mapNotNull { path[it].part() }, range)
 
-// 按完整消息切批，每个请求只计算一次固定开销。
+// 先按完整消息切批。若连一条都放不下，保留原本去掉召回后能发送的范围，避免多发一批。
 internal fun FieldRequest.batch(path: List<ChatMessage>, start: Int): ModelTask? {
     val config = checkNotNull(model)
-    val fixed = listOf(task(path, IntRange.EMPTY)).parts()
-    var remaining = config.inputLimit - countInput(config, fixed).total
     val overhead = countInput(config, emptyList()).total
-    var end = start
-    for (index in start until path.size) {
-        val part = path[index].part() ?: continue
-        remaining -= countInput(config, listOf(part)).total - overhead
-        if (remaining < 0) break
-        end = index + 1
+    fun FieldRequest.endIndex(): Int {
+        val fixed = listOf(task(path, IntRange.EMPTY)).parts()
+        var remaining = config.inputLimit - countInput(config, fixed).total
+        var end = start
+        for (index in start until path.size) {
+            val part = path[index].part() ?: continue
+            remaining -= countInput(config, listOf(part)).total - overhead
+            if (remaining < 0) break
+            end = index + 1
+        }
+        return end
     }
+    val end = endIndex()
     if (end > start) return task(path, start until end)
-    return if (facts.isEmpty()) null else copy(facts = emptyList()).batch(path, start)
+    if (facts.isEmpty()) return null
+    val withoutFacts = copy(facts = emptyList()).endIndex()
+    if (withoutFacts == start) return null
+    return task(path, start until withoutFacts).trimFacts()
+}
+
+// 召回结果按相关性排列。保留能放下的完整记录，写入时可用的 ID 与实际发送的记录一致。
+private fun ModelTask.trimFacts(): ModelTask? {
+    if (request.facts.isEmpty()) return null
+    val config = checkNotNull(request.model)
+    val remaining = config.inputLimit - countInput(config, context).total + countInput(config, emptyList()).total
+    fun fits(facts: List<Fact>): Boolean {
+        val fixed = copy(request = request.copy(facts = facts), context = emptyList())
+        return countInput(config, listOf(fixed).parts()).total <= remaining
+    }
+    if (!fits(emptyList())) return null
+    var kept = emptyList<Fact>()
+    for (fact in request.facts) {
+        val candidate = kept + fact
+        if (fits(candidate)) kept = candidate
+    }
+    return copy(request = request.copy(facts = kept))
 }
 
 // 每次只收集同一条回复、同一正文版本的任务。
@@ -148,6 +185,10 @@ internal fun groupRequests(tasks: List<ModelTask>, fits: (List<ModelTask>) -> Bo
         val group = groups.find { it.first().compatible(task) && fits(it + task) }
         if (group != null) group.add(task)
         else if (fits(listOf(task))) groups.add(mutableListOf(task))
+        else {
+            val trimmed = task.trimFacts() ?: continue
+            if (fits(listOf(trimmed))) groups.add(mutableListOf(trimmed))
+        }
     }
     return groups
 }

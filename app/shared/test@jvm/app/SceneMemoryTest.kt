@@ -80,7 +80,8 @@ class SceneMemoryTest {
         assertEquals(listOf("归还银钥匙"), position.eventsAt(here.id).map { it.fact.fields["summary"] })
         val prompt = chat.promptPlan(input = "又回来了").compose().parts
         val body = prompt.joinToString { it.text }
-        assertEquals(1, prompt.count { it.purpose == PromptPurpose.Recall && "按角色实际见闻" in it.text })
+        val guidance = prompt.single { it.purpose == PromptPurpose.Recall && "按角色实际见闻" in it.text }
+        assertContains(guidance.text, "自然影响称呼、态度和选择")
         val empty = chat.promptPlan(path = chat.messages.take(1), input = "你好").compose().parts
         assertTrue(empty.none { "按角色实际见闻" in it.text })
         assertEquals(1, Regex("归还银钥匙").findAll(body).count())

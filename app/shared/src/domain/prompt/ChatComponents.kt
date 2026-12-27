@@ -58,7 +58,7 @@ internal object ChatComponents {
 
     val recall = PromptComponent(Derivation.Reuse) { input ->
         val output = input.local?.output ?: return@PromptComponent
-        val guidance = "这些记录仅供参考。按角色实际见闻自然回应，区分听说和亲历。旧事不重演，现状以之后明确发生的变化为准。\n"
+        val guidance = "按角色实际见闻回应，区分亲历和听说。让回忆自然影响称呼、态度和选择，无需复述。以最新明确现状为准。\n"
         if (output.recall.isNotBlank()) add(PromptPart("system", guidance + output.recall, "长期记忆", purpose = PromptPurpose.Recall))
         if (output.excerpts.isNotEmpty()) {
             val prefix = if (output.recall.isBlank()) guidance else ""

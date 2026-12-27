@@ -16,24 +16,19 @@ object LongTermMemory : MemoryPlugin {
 
     private fun memoryField(session: PluginSession?): OutputField {
         val inventoryMapped = session?.inventoryMapped == true
-        val location = if (session?.locationMapped == true) "当前位置由变量管理" else "实际抵达才更新 我/当前位置，content 填地点名"
+        val location = if (session?.locationMapped == true) "当前位置由变量管理" else "另用普通记忆 我/当前位置 只填实际所在地"
         val item = if (inventoryMapped) "item(name,description) 只写物品身份、特征和用途，持有、数量和状态由变量管理。"
-            else "item(name,owner,status,quantity,description) 转手改原物，数量写现值。owner 填「我」或人名，「我」指玩家。"
+            else "物品 item(name,owner,status,quantity,description) 实际转手才改 owner（我或人名），剩余总数只写 quantity，不编用途。"
         val rules = """
-            先核对已有记录，只记后续有用的新事实、变化或难忘经历。提议不等于达成，传闻标来源，复述不重记。
-            op 用 add，已有用 update，误记才 delete。后两者只用所给 id。同名未必同物。
-            普通记忆用 path、content，路径以 / 分层，改写保留有效条件。表格用 table、fields，只填变化的单值，未知省略，null 清空。
-            place(name,area,traits) 复用已有地点，traits 只记固定特征。$location。
-            event(time,place,people,summary) 一事一行，写人物、物件、动作和结果。people 用字符串，place 用地点 ID 或本批先建的唯一地名。
+            只记明确的新事实和变化。提议、沉默不算同意，复述不重记。区分亲历、传闻、误信和知情人，不猜动机、关系或细节。
+            按时间合并同一事项，只写最终状态。更新现状，保留往事，重要转折另记事件。
+            普通记忆 path 用主体/主题，同一路径可有多条。content 独立成句。约定改期保留人物、地点、条件，兑现或取消写明结果。
+            下列三类必须用 table，勿写成路径。fields 只填变化的单值，省略保留，null 清空。
+            场所 place(name,area,traits) 复用同地，只记固定特征。$location。
+            经历 event(time,place,people,summary) 合并连续动作，保留独特称呼、原话和结果。people 用字符串，place 用场所 ID 或本批先建的地名。
             $item
-            增列附 columns 如 [{"id":"heal","label":"恢复","type":"number","unit":"HP"}]，在 fields 中填值。
-        """.trimIndent()
-        val transfer = if (inventoryMapped) "" else "物品实际交付后才改持有人，数量写结算后的总数。"
-        val detail = """
-            只分析给出的新剧情，按时间顺序核对同一人、物、约定。原有状态和参考片段用于辨认，不把旧事再执行一次。
-            先处理变化。改期保留对象、地点、条件。明确履行或取消就更新结果。沉默、到期或离场不代表已完成。$transfer
-            再选择经历。保留以后能让人认出那一次的称呼、动作、物件、关键短句和后果。连续动作合为一件，另一次相似经历分开。时间不明不补，单次行为不推断为习惯，单方好意不推断为互相爱慕。
-            区分谁知道什么。听说、误信、亲历分别写明。只在新信息足以纠正既有记录时改写。批内同一新对象合并为一条最终状态，重要转折写事件，不为本批新增行猜 ID。
+            增列附 columns 如 [{"id":"cost","label":"价格","type":"number","unit":"元"}]。
+            新增用 add，误记才 delete。
         """.trimIndent()
         val extra = listOf("place", "event", "item").mapNotNull { id ->
             val columns = session?.table(id)?.columns?.filter { it.id.startsWith("x_") }.orEmpty()
@@ -42,17 +37,37 @@ object LongTermMemory : MemoryPlugin {
         val columns = if (extra.isEmpty()) "" else "\n复用扩展列 " + extra.joinToString("，")
         return OutputField(
             instruction = rules + columns,
-            independentInstruction = "$rules\n$detail$columns",
-            structure = """输出 JSON 对象，operations 为操作数组，无变化输出 {"operations":[]}。""",
+            structure = """JSON 对象，operations 为操作数组，无变化填 {"operations":[]}。""",
             example = buildJsonObject {
                 putJsonArray("operations") {
                     addJsonObject {
                         put("op", "add")
-                        put("path", "约定")
-                        put("content", "约好周六看烟花")
+                        put("path", "我与小林/约定")
+                        put("content", "我和小林约好周五去看展")
+                    }
+                    addJsonObject {
+                        put("op", "add")
+                        put("table", "item")
+                        putJsonObject("fields") {
+                            put("name", "展票")
+                            if (!inventoryMapped) put("owner", "我")
+                        }
                     }
                 }
             })
+    }
+
+    override fun writeHint(facts: List<Fact>): String {
+        if (facts.isEmpty()) return "当前没有旧记忆，所有操作只能用 add。"
+        val examples = listOfNotNull(
+            facts.firstOrNull { it.table == null }?.let { """普通记忆 {"op":"update","id":"${it.id}","content":"新全文"}""" },
+            facts.firstOrNull { it.table != null }?.let {
+                val field = if (it.table == "event") "summary" else "name"
+                """表格 {"op":"update","id":"${it.id}","fields":{"$field":"新值"}}"""
+            })
+        val quantity = if (facts.any { it.table == "item" && "quantity" in it.fields })
+            "复述不重复扣减，数量按原文明示的余量。" else ""
+        return "只更新剧情明确改变的记录，未变不输出。update 用 id，不用 path。${examples.joinToString("，")}。$quantity"
     }
 
     override fun recall(session: PluginSession, facts: List<Fact>, query: String): List<Fact> {

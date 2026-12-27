@@ -84,7 +84,7 @@ class NativeOutputTest {
         val prompt = ReplyOutput(listOf(options, facts)).format
         assertContains(prompt, """{"operations":[]}""")
         assertContains(prompt, "误记才 delete")
-        assertFalse("改期保留" in prompt)
+        assertContains(prompt, facts.field.instruction)
         assertTrue("5. 本轮必须依次输出 <lw-reply>、$tag、<lw-plugin id=\"${facts.id}\">" in prompt)
         val text = StringBuilder()
         val envelope = ReplyEnvelope { text.append(it) }
@@ -94,7 +94,13 @@ class NativeOutputTest {
         assertEquals(listOf(options.id, facts.id), blocks.keys.toList())
         assertNotNull(Galgame.receive(options.field, blocks.getValue(options.id)))
         assertNotNull(LongTermMemory.receive(facts.field, blocks.getValue(facts.id)))
-        assertEquals("约定", LongTermMemory.changes(blocks.getValue(facts.id), emptySet()).single().path)
+        val examples = LongTermMemory.changes(blocks.getValue(facts.id), emptySet())
+        val example = examples.single { it.table == null }
+        assertEquals("我与小林/约定", example.path)
+        assertEquals("我和小林约好周五去看展", example.content)
+        assertEquals(mapOf("name" to "展票", "owner" to "我"), examples.single { it.table == "item" }.fields)
+        assertContains(prompt, "所有操作只能用 add")
+        assertContains(prompt, "更新现状，保留往事")
 
         val judge = facts.copy(decision = true)
         val question = ReplyOutput(listOf(judge)).format
@@ -103,17 +109,35 @@ class NativeOutputTest {
         val main = sample(question)
         assertEquals(LongTermMemory.decision.example, parseBlocks(main)[facts.id])
         val independent = listOf(judge).instructions(false)
-        assertContains(independent, "改期保留")
+        assertContains(independent, facts.field.instruction)
+        assertContains(facts.field.instruction, "同一路径可有多条")
+        assertContains(facts.field.instruction, "重要转折另记事件")
         assertFalse(LongTermMemory.decision.instruction in independent)
         assertFalse("lw-reply" in independent)
         assertTrue("1. <lw-plugin id=\"${facts.id}\">：${facts.field.structure}" in independent)
         assertEquals(facts.field.example, parseBlocks(sample(independent))[facts.id])
         val compression = ReplyOutput(listOf(facts.copy(timing = Timing.Summary))).format
         assertContains(compression, "只依据本批新剧情")
-        assertFalse("累计摘要" in compression || "改期保留" in compression)
+        assertContains(compression, facts.field.instruction)
+        assertFalse("累计摘要" in compression)
         val summary = sample(compression)
         assertTrue(summary.startsWith("<lw-reply>"))
         assertNotEquals(summary.substringBefore("</lw-reply>"), sample(prompt).substringBefore("</lw-reply>"))
+    }
+
+    @Test fun updateExamplesUseVisibleIdsInEveryWritingMode() {
+        val memory = LongTermMemory
+        val plain = Fact("M18", "周六去看展", 1, 0)
+        val item = Fact("M34", "展票", 2, 0, table = "item")
+        val request = FieldRequest(memory, memory.fields().single(), OutputMode.Main, facts = listOf(plain, item))
+        val hint = memory.writeHint(request.facts)
+        assertContains(hint, """"id":"M18","content":""")
+        assertContains(hint, """"id":"M34","fields":""")
+        assertContains(ReplyOutput(listOf(request)).format, hint)
+        assertContains(ReplyOutput(listOf(request.copy(timing = Timing.Summary))).format, hint)
+        val judge = request.copy(decision = true)
+        assertFalse(hint in ReplyOutput(listOf(judge)).format)
+        assertContains(listOf(judge).instructions(false), hint)
     }
 
     @Test fun everySplitNestedLegacyMalformedAndPlain() {
@@ -410,6 +434,59 @@ class NativeOutputTest {
                 assertEquals(answer, session.message(session.size - 1).text)
             }
         }
+    }
+
+    @Test fun memoryBudgetOnlyExposesIdsThatFitAlongsideOneMessage() {
+        val path = listOf(ChatMessage(1, 0, false, "阿遥收下了银钥匙，抬头看了看还在下雨的天空。"))
+        val key = Fact("M7", "我持有银钥匙", 1, 0)
+        val other = Fact("M2", "上周在东码头看烟花", 2, 0)
+        val field = LongTermMemory.fields().single()
+        val request = FieldRequest(LongTermMemory, field, OutputMode.Independent, model, service, facts = listOf(key, other))
+        fun size(task: ModelTask) = countInput(model, listOf(task).parts()).total
+        fun batch(limit: Int) = request.copy(model = model.copy(maxInput = limit)).batch(path, 0)
+        val full = size(request.task(path, 0..0))
+        val normal = assertNotNull(batch(full))
+        assertEquals(0..0, normal.range)
+        assertEquals(request.facts, normal.request.facts)
+        val trimmed = assertNotNull(batch(full - 1))
+        assertEquals(field, trimmed.request.field)
+        assertEquals(listOf(key), trimmed.request.facts)
+        assertTrue(size(trimmed) <= full - 1)
+
+        val one = size(request.copy(facts = listOf(key)).task(path, 0..0))
+        val partial = assertNotNull(batch(one))
+        assertEquals(listOf(key), partial.request.facts)
+        assertEquals(one, size(partial))
+        assertContains(listOf(partial).parts().first().text, "[M7]")
+        assertContains(listOf(partial).parts().last().text, """"id":"M7"""")
+        assertTrue(listOf(partial).parts().none { "M2" in it.text })
+        val bare = size(request.copy(facts = emptyList()).task(path, 0..0))
+        assertTrue(assertNotNull(batch(bare)).request.facts.isEmpty())
+        assertNull(batch(bare - 1))
+
+        val turn = request.copy(model = model.copy(maxInput = one)).task(path, 0..0)
+        val group = groupRequests(listOf(turn)) { countInput(model, it.parts()).total <= one }.single()
+        assertEquals(listOf(key), group.single().request.facts)
+        assertFalse(group.single().compatible(turn))
+    }
+
+    @Test fun trimmingRecallDoesNotSplitAnExistingBatchToMakeRoomForMoreFacts() {
+        val path = listOf(ChatMessage(1, 0, true, "归还银钥匙"), ChatMessage(2, 1, false, "阿遥收好了"))
+        val field = LongTermMemory.fields().single()
+        val request = FieldRequest(LongTermMemory, field, OutputMode.Independent, model, service)
+        val key = Fact("M7", "我持有银钥匙", 1, 0)
+        val limit = countInput(model, listOf(request.copy(facts = listOf(key)).task(path, path.indices)).parts()).total
+        val facts = listOf(Fact("M1", "旧事".repeat(limit), 1, 0), key)
+        val batch = assertNotNull(request.copy(model = model.copy(maxInput = limit), facts = facts).batch(path, 0))
+        assertEquals(path.indices, batch.range)
+        assertEquals(listOf(key), batch.request.facts)
+        assertTrue(countInput(model, listOf(batch).parts()).total <= limit)
+
+        val bare = countInput(model, listOf(request.task(path, path.indices)).parts()).total
+        val messagesOnly = assertNotNull(request.copy(model = model.copy(maxInput = bare), facts = facts).batch(path, 0))
+        assertEquals(path.indices, messagesOnly.range)
+        assertTrue(messagesOnly.request.facts.isEmpty())
+        assertContains(listOf(messagesOnly).parts().last().text, "所有操作只能用 add")
     }
 
     @Test fun hiddenRowsDoNotUseTheMemoryBudgetOrShiftBatchProgress() {

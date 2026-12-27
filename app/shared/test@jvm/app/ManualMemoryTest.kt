@@ -153,6 +153,29 @@ class ManualMemoryTest {
         }
     }
 
+    @Test fun aSmallWindowKeepsTheMatchingIdAndUpdatesBothMessagesInOneCall() = runBlocking {
+        val state = setup()
+        val chat = state.current
+        val host = state.plugins.native
+        val log = host.log(chat)
+        val path = chat.active.messages
+        val unrelated = "灯塔顶层的窗户朝西，傍晚可以看到海上的落日"
+        log.append(path.take(20), listOf(Change(null, "我持有银钥匙"), Change(null, unrelated)))
+        path[108] = path[108].copy(text = "我交还银钥匙。")
+        path[109] = path[109].copy(text = "阿遥收下了。")
+        val request = FieldRequest(plugin, plugin.fields().single(), OutputMode.Independent, model, facts = log.at(path).filter { it.id == "M1" })
+        val limit = countInput(model, listOf(request.task(path, 108..109)).parts()).total
+        state.library.configs[model.id] = model.copy(maxInput = limit)
+        reply = { response("""{"op":"update","id":"M1","content":"阿遥持有银钥匙"},{"op":"delete","id":"M2"}""") }
+        host.extractMemory(chat, 108..109, client)
+        val parts = calls.single()
+        assertEquals(limit, countInput(model, parts).total)
+        assertContains(parts.first().text, "[M1]")
+        assertFalse("[M2]" in parts.first().text)
+        assertEquals(listOf("我交还银钥匙。", "阿遥收下了。"), parts.filter { it.role != "system" }.map { it.text })
+        assertEquals(mapOf("M1" to "阿遥持有银钥匙", "M2" to unrelated), log.at(path).associate { it.id to it.content })
+    }
+
     @Test fun multiBatchFailureLeavesTheUnfinishedPartPending() = runBlocking {
         val state = setup()
         val host = state.plugins.native
@@ -204,7 +227,7 @@ class ManualMemoryTest {
         assertTrue(calls.first().none { "看海" in it.text })
         assertContains(calls.last().first().text, "[M2] 后来改去看海")
         assertTrue(calls.all { countInput(model, it).total <= limit })
-        assertTrue(calls.all { "改期保留" in it.last().text })
+        assertTrue(calls.all { plugin.fields().single().instruction in it.last().text })
         assertTrue(calls.flatten().none { "按角色实际见闻" in it.text })
     }
 
@@ -293,7 +316,7 @@ class ManualMemoryTest {
         }
         host.extractMemory(chat, chat.messages.indices, client, rebuild = true)
         assertEquals(2, calls.size, main.extractionStatus)
-        assertTrue(calls.all { "一条最终状态" in it.last().text })
+        assertTrue(calls.all { plugin.fields().single().instruction in it.last().text })
         assertTrue(calls.flatten().none { "手改约定" in it.text || "不应混入的摘要" in it.text || "对话 105" in it.text })
         assertEquals(139, calls.flatten().count { it.role != "system" })
         assertContains(calls.last().first().text, "新港口")

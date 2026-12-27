@@ -101,33 +101,31 @@ class MemoryTableTest {
         assertFails { plugin.copy(manifest = plugin.manifest.replace("memory.read", "message.read")).runScript("读表", request, context) }
         val field = LongTermMemory.fields(host.session(LongTermMemory, chat, chat.active, chat.messages), "").single()
         assertContains(field.instruction, column.id)
-        assertContains(assertNotNull(field.independentInstruction), column.id)
     }
 
     @Test fun mappedVariablesReplaceOnlyTheCorrespondingMemoryInstructions() = runBlocking {
         val state = AppState(false)
         val chat = state.memoryChat()
-        fun rules(): List<String> {
-            val session = state.plugins.native.session(LongTermMemory, chat, chat.active, chat.messages)
-            val field = LongTermMemory.fields(session, "").single()
-            return listOf(field.instruction, assertNotNull(field.independentInstruction))
+        val host = state.plugins.native
+        host.log(chat).append(chat.messages.take(20), listOf(potion("小回复药", 20)))
+        fun rules(): String {
+            val plan = host.plan(chat, chat.active, chat.messages, "小回复药", chat.preset.id)
+            return plan.fields.instructions(false)
         }
-        for (text in rules()) {
-            assertContains(text, "item(name,owner,status,quantity,description)")
-            assertContains(text, "我/当前位置")
-        }
+        val plain = rules()
+        assertContains(plain, "item(name,owner,status,quantity,description)")
+        assertContains(plain, "复述不重复扣减")
+        assertContains(plain, "我/当前位置")
         chat.role = chat.role.withInventoryPath(listOf("主角", "行囊"))
-        for (text in rules()) {
-            assertContains(text, "item(name,description)")
-            assertFalse("quantity" in text || "改持有人" in text || "行囊" in text)
-            assertContains(text, "我/当前位置")
-        }
+        val items = rules()
+        assertContains(items, "item(name,description)")
+        assertFalse("quantity" in items || "扣减" in items || "行囊" in items || "owner" in items)
+        assertContains(items, "我/当前位置")
         chat.role = chat.role.withLocationPath(listOf("所在区域"))
-        for (text in rules()) {
-            assertContains(text, "place(name,area,traits)")
-            assertContains(text, "当前位置由变量管理")
-            assertFalse("我/当前位置" in text || "所在区域" in text || "quantity" in text)
-        }
+        val both = rules()
+        assertContains(both, "place(name,area,traits)")
+        assertContains(both, "当前位置由变量管理")
+        assertFalse("我/当前位置" in both || "所在区域" in both || "quantity" in both)
     }
 
     @Test fun updatesAndEventsShareTheSamePlaceWithinOneReply() = runBlocking {
