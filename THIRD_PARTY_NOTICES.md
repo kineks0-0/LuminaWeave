@@ -10,7 +10,7 @@ LuminaWeave 的 [MIT 许可证](LICENSE) 适用于项目自身代码。下表列
 | [Lucide](https://github.com/lucide-icons/lucide) | 界面图标 | [ISC 及 Feather 的 MIT 声明](app/shared/composeResources/files/Lucide-LICENSE.txt) |
 | [Models.dev](https://github.com/anomalyco/models.dev) | 内置模型目录 | [MIT](app/shared/composeResources/files/Models.dev-LICENSE.txt) |
 
-[OpenUncensored](https://openuncensored.com/icon.svg)、[TypeSafe](https://typesafe.ai/) 和 [Jina](https://jina.ai/icons/favicon-128x128.png) 的品牌图标取自各自官网，用于识别服务商和模型。
+[OpenUncensored](https://openuncensored.com/icon.svg) 的品牌图标取自官网，用于识别服务商和模型。
 
 ## 网页与脚本
 

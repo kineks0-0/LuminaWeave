@@ -79,7 +79,7 @@ internal object AppIcons {
     val Zhipu = icon("智谱", Res.drawable.brand_zhipu)
     val LuminaWeave = icon("LuminaWeave", Res.drawable.brand_luminaweave)
     val Compose = icon("Compose", Res.drawable.compose_multiplatform)
-    val colorLogos = setOf(Claude, DeepSeek, Gemini, Jina, OpenUncensored, Qwen, SiliconCloud, TypeSafe, Zhipu, Compose, LuminaWeave)
+    val colorLogos = setOf(Claude, DeepSeek, Gemini, OpenUncensored, Qwen, SiliconCloud, Zhipu, Compose, LuminaWeave)
 
     // 首屏图标均为固定 dp 尺寸的 XML。按使用顺序解析，界面无需等待预加载完成。
     private val vectors = ConcurrentHashMap<DrawableResource, ImageVector>()
