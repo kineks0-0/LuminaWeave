@@ -143,7 +143,8 @@ internal suspend fun NativeHost.extractMemory(
                     val facts = plugin.recall(session, entries.map { it.fact }, query)
                     val field = plugin.fields(session, query).singleOrNull()
                         ?: throw ChatFailure("当前长期记忆插件不支持手动提取")
-                    val request = FieldRequest(plugin, field, OutputMode.Independent, model, service, facts = facts)
+                    val request = FieldRequest(plugin, field, OutputMode.Independent, model, service,
+                        facts = facts, memorySequence = working.lastSequence)
                     batch = withContext(Dispatchers.Default) { request.batch(context.modelPath.subList(0, end), start) }
                         ?: throw ChatFailure("第 ${start + 1} 条消息超出模型输入上限，请调整范围或更换模型")
                     if (batch.range.last + 1 == end) break

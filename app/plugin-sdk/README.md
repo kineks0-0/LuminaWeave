@@ -45,6 +45,8 @@ override val renderNodes = listOf(
 
 `MemoryPlugin.writeHint(facts)` 可根据本次提供的旧记录补充写入示例，默认返回空字符串。计算输入预算时可能多次调用，保持无副作用。修改或遗忘记录时，`changes` 只能使用 `visible` 中的 ID。
 
+普通记忆按非空的完整 `path` 唯一，忽略首尾的 `/`。同路径新增会沿用原 ID 替换全文，即使旧记录未被召回。无路径记忆和表格行可有多条。
+
 ## 输出与独立请求
 
 `OutputPlugin.fields(session, input)` 声明本轮字段，返回空列表即跳过。声明过程也会用于提示词预览，保持无副作用。`receive` 只接收自己的 JSON 对象，返回值随消息正文版本保存，返回 null 跳过。正常完成时通过 `completed` 通知插件。回看历史直接读取保存的数据。

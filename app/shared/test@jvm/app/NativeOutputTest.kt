@@ -97,7 +97,7 @@ class NativeOutputTest {
         val place = examples.single { it.table == "place" }
         assertEquals("车站", place.fields["name"])
         assertEquals(place.fields["name"], examples.single { it.path == "我/当前位置" }.content)
-        val example = examples.single { it.path == "我与小林/约定" }
+        val example = examples.single { it.path == "我与小林/约定/看展" }
         assertEquals("我和小林约好周五去看展", example.content)
         assertEquals(mapOf("name" to "展票", "owner" to "我"), examples.single { it.table == "item" }.fields)
         assertContains(prompt, "所有操作只能用 add")
@@ -111,7 +111,7 @@ class NativeOutputTest {
         assertEquals(LongTermMemory.decision.example, parseBlocks(main)[facts.id])
         val independent = listOf(judge).instructions(false)
         assertContains(independent, facts.field.instruction)
-        assertContains(facts.field.instruction, "同一路径可有多条")
+        assertContains(facts.field.instruction, "同一路径只保留一条")
         assertContains(facts.field.instruction, "重要转折另记事件")
         assertFalse(LongTermMemory.decision.instruction in independent)
         assertFalse("lw-reply" in independent)

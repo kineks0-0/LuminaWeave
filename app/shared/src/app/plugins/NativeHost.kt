@@ -152,6 +152,7 @@ internal class NativeHost(
                 for (field in plugin.fields(session(plugin, chat, branch, path), query)) {
                     add(FieldRequest(plugin, field, if (independent) OutputMode.Independent else mode,
                         model, service, decision, if (plugin is MemoryPlugin) facts else emptyList(), mode, timing,
+                        memorySequence = if (plugin is MemoryPlugin) log(chat).lastSequence else null,
                         separateJudge = decision && chat.library.separateJudge(TaskModel.Memory),
                         reminder = if (timing == Timing.Decide || timing == Timing.Turn) assistance?.reminder.orEmpty() else ""))
                 }
@@ -196,7 +197,8 @@ internal class NativeHost(
         } else NativeRow(chat.id, plugin.id, key, range.reversed().joinToString(",") { context.path[it].contentRevision.toString() })
         val target = draft?.log ?: log(chat)
         if (!target.append(context.path.subList(0, range.last + 1), changes, progress, context.source(range),
-                request.facts, mapped = chat.role.inventoryPath.isNotEmpty(), version = context.memoryVersion)) {
+                request.facts, mapped = chat.role.inventoryPath.isNotEmpty(), version = context.memoryVersion,
+                expectedSequence = request.memorySequence)) {
             throw ChatFailure("长期记忆保存失败，请检查本地存储")
         }
         if (draft == null) values[Triple(chat.id, owner, key)] = progress.value
@@ -364,9 +366,8 @@ internal class NativeHost(
                         val end = checked.filter { it > start }.minOrNull() ?: path.size
                         val query = (start until minOf(start + interval, end)).joinToString("\n") { context.compact(it) }
                         val facts = plugin.recall(session(plugin, chat, branch, before), memory.available(chat.messageContext(before, branch)), query)
-                        val batch = withContext(Dispatchers.Default) {
-                            request.copy(facts = facts).batch(context.modelPath.subList(0, end), start)
-                        }
+                        val next = request.copy(facts = facts, memorySequence = memory.lastSequence)
+                        val batch = withContext(Dispatchers.Default) { next.batch(context.modelPath.subList(0, end), start) }
                         if (batch == null) {
                             val hint = "第 ${start + 1} 条消息超出独立模型输入上限，已跳过该条记忆提取"
                             PluginLog.write(plugin.name, hint, "WARN")

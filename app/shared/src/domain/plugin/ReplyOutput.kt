@@ -24,7 +24,7 @@ internal data class FieldRequest(
     val model: ChatModel? = null, val service: ChatService? = null,
     val decision: Boolean = false, val facts: List<Fact> = emptyList(),
     val configuredMode: OutputMode = mode, val timing: Timing? = null,
-    val separateJudge: Boolean = false, val reminder: String = ""
+    val separateJudge: Boolean = false, val reminder: String = "", val memorySequence: Int? = null
 ) {
     val id = plugin.id + if (field.key.isEmpty()) "" else "/${field.key}"
     val main get() = !separateJudge && (mode == OutputMode.Main || decision)

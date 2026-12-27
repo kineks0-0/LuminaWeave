@@ -23,7 +23,7 @@ object LongTermMemory : MemoryPlugin {
         val rules = """
             只记明确的新事实和变化，不推测。提议、沉默不算同意，复述不重记。区分亲历、传闻、误信和知情人。
             按时间合并同一事项。更新现状，保留往事，重要转折另记事件。
-            普通记忆用 path（主体/主题，同一路径可有多条）和完整 content。约定改期保留人物、地点、条件，兑现或取消写明结果。
+            普通记忆用 path（主体/主题）和完整 content。同一路径只保留一条，沿用原路径更新全文，不同事项用不同路径。约定改期保留人物、地点、条件，兑现或取消写明结果。
             以下必用 table。fields 只填变化的单值，省略保留，null 清空。
             $item
             场所 place(name,area,traits) 同地复用，只记固定特征。$location。
@@ -42,7 +42,7 @@ object LongTermMemory : MemoryPlugin {
                 putJsonArray("operations") {
                     addJsonObject {
                         put("op", "add")
-                        put("path", "我与小林/约定")
+                        put("path", "我与小林/约定/看展")
                         put("content", "我和小林约好周五去看展")
                     }
                     addJsonObject {

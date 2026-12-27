@@ -25,7 +25,7 @@ internal fun Conversation.currentPlace(
         val location = branch.variable(context.path.size, role.locationPath)
         return places.resolvePlace((location as? JsonPrimitive)?.contentOrNull)
     }
-    val saved = facts.lastOrNull { it.path == "我/当前位置" }
+    val saved = facts.firstOrNull { it.uniquePath == "我/当前位置" }
     val recent = context.visible.takeLast(6).takeLastWhile { context.path[it].id != saved?.message }
     val lines = recent.map(context::compact) + turn
     for (line in lines.asReversed()) {

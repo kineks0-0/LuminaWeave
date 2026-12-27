@@ -1015,6 +1015,13 @@ class SessionMemoryTest {
             scene.fill("内容", "塔顶看月亮")
             scene.click("保存")
             assertNotNull(scene.find("塔顶看月亮"))
+            scene.click("新增记忆")
+            scene.click("普通记忆")
+            scene.fill("内容", "塔顶看日出")
+            scene.fill("目录", "我/梦境/白塔")
+            scene.click("覆盖原记忆")
+            assertNotNull(scene.find("塔顶看日出"))
+            assertNull(scene.find("塔顶看月亮"))
         }
         assertEquals(path, log.position(chat).directory("我/梦境").single().fact.path)
         assertTrue(requests.isEmpty())

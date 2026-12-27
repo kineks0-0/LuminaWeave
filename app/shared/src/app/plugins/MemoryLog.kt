@@ -16,11 +16,14 @@ import kotlinx.coroutines.withContext
 
 private val MemorySource.firstIncluded get() = range.firstOrNull { filtered[it]?.isBlank() != true }
 
+private fun String.memoryPath() = trim().trim('/').takeIf { it.isNotBlank() }
+internal val Fact.uniquePath get() = if (table == null) path.memoryPath() else null
+
 internal data class MemoryEntry(
     val fact: Fact, val recordedAt: Int, val source: MemorySource?, val manual: Boolean,
     val dependencies: List<MemorySource> = emptyList(), val itemOwners: Set<String> = emptySet()
 ) {
-    val directory = fact.path.trim('/')
+    val directory = if (fact.table == null) fact.uniquePath.orEmpty() else fact.path.trim('/')
     val recordedLabel get() = "记录于第 $recordedAt 条"
     val origin get() = source?.let { "来源 · ${it.label}" } ?: recordedLabel
     // 修正事件时保留最初的剧情位置和后续补充依据，手动写入本身没有原文。
@@ -73,7 +76,7 @@ private fun List<Change>.placesFirst(current: Map<String, Fact>, prior: List<Fac
     ordered.addAll(places)
     val location = lastOrNull {
         (it.id == null || it.id in current) && it.target() == null &&
-            (it.path ?: current[it.id]?.path) == "我/当前位置"
+            (it.path ?: current[it.id]?.path)?.memoryPath() == "我/当前位置"
     }?.content
     // 仅补建本批当前位置和事件共同指明的场所，不重复创建未被召回的旧场所。
     if (!location.isNullOrBlank() && !memoryId.matches(location) &&
@@ -93,12 +96,20 @@ internal class MemoryLog(
     private val batches = mutableMapOf<Pair<Int, String>, Mutex>()
     fun batchLock(branch: Int, plugin: String) = batches.getOrPut(branch to plugin) { Mutex() }
     private val operations = rows.toMutableStateList()
-    private val lastSequence get() = operations.lastOrNull()?.sequence ?: offset
+    val lastSequence get() = operations.lastOrNull()?.sequence ?: offset
     fun draft() = MemoryDraft(MemoryLog(chat, null, offset = lastSequence))
     fun copyTo(target: Int) = MemoryLog(target, writer, operations.map { it.copy(chat = target) })
 
     private val byNode by derivedStateOf { operations.groupBy { it.message } }
-    private class Snapshot(val rows: List<MemoryRow>, val entries: List<MemoryEntry>, val schemas: Map<String, MemorySchema>) {
+    private class Snapshot(
+        val rows: List<MemoryRow>, val byId: Map<String, MemoryEntry>, val paths: Map<String, Fact>,
+        val schemas: Map<String, MemorySchema>
+    ) {
+        // 旧日志中同一路径可能有多个 ID，后续操作仍可引用旧 ID，只展示最后写入的记录。
+        val entries = byId.values.filter { entry ->
+            val key = entry.fact.uniquePath
+            key == null || paths[key]?.id == entry.fact.id
+        }
         val facts = entries.map { it.fact }
 
         fun read(mapped: Boolean): List<MemoryEntry> {
@@ -142,12 +153,14 @@ internal class MemoryLog(
         }
     }
 
-    private fun replay(path: List<ChatMessage>, version: Int): Snapshot? {
+    private fun replay(path: List<ChatMessage>, version: Int, through: Int = lastSequence): Snapshot? {
         if (operations.isEmpty()) return null
         val index = byNode
         val rows = buildList<MemoryRow> {
             for (message in path) {
-                index[message.id]?.filterTo(this) { it.memoryVersion == version && it.revision == message.contentRevision }
+                index[message.id]?.filterTo(this) {
+                    it.sequence <= through && it.memoryVersion == version && it.revision == message.contentRevision
+                }
             }
         }
         if (rows.isEmpty()) return null
@@ -156,16 +169,33 @@ internal class MemoryLog(
         val start = prior?.rows?.size ?: 0
         if (prior != null && start == rows.size) return prior
         val schemas = (prior?.schemas ?: memorySchemas).toMutableMap()
-        val facts = prior?.entries.orEmpty().associateByTo(linkedMapOf()) { it.fact.id }
+        val facts = prior?.byId.orEmpty().toMutableMap()
+        val paths = prior?.paths.orEmpty().toMutableMap()
+        fun unlink(entry: MemoryEntry?) {
+            val key = entry?.fact?.uniquePath ?: return
+            if (paths[key]?.id == entry.fact.id) paths.remove(key)
+        }
         val positions = path.indices.associateBy { path[it].id }
         for (i in start until rows.size) {
             val row = rows[i]
-            if (row.content == null) facts.remove(row.fact)
-            else if (row.fact == "M${row.sequence}" || row.fact in facts) {
+            if (row.content == null) unlink(facts.remove(row.fact))
+            else {
                 val data = row.details?.let { Json.parseToJsonElement(it).jsonObject }
-                val previous = facts[row.fact]
+                // 同路径新增自带完整正文，最早的消息被编辑后仍可独立生效。
+                val add = row.fact == "M${row.sequence}" || data?.get("add") == JsonPrimitive(true)
+                // 移动时从原条目继承正文和来源，回看时对原条目的修正仍然生效。
+                val from = data?.get("moveFrom")?.jsonPrimitive?.content
+                val previous = if (from == null) facts[row.fact] else facts.remove(from)
+                if (previous == null && !add) continue
+                if (from != null) unlink(previous)
+                unlink(facts[row.fact])
                 val change = readChange(row.fact, row.content, data)
                 val fact = change.applyTo(previous?.fact, row.fact, row.message, row.time, schemas)
+                fact.uniquePath?.let {
+                    paths[it] = fact
+                    // 最近记忆按写入顺序召回，同路径更新保留 ID 并排到末尾。
+                    facts.remove(row.fact)
+                }
                 val dependencies = if (previous != null && (fact.table != null || change.content == null))
                     previous.dependencies + listOfNotNull(previous.source) else emptyList()
                 // 只累计此路径上确认过的持有人，最后一件物品转交后仍可查看空背包。
@@ -176,7 +206,7 @@ internal class MemoryLog(
                     if (owner == null || owner in owners) owners else owners + owner)
             }
         }
-        return Snapshot(rows, facts.values.toList(), schemas).also { snapshot = it }
+        return Snapshot(rows, facts, paths, schemas).also { snapshot = it }
     }
 
     // 重建期间只写临时日志。记录、整理进度和分支指向在同一事务中切换。
@@ -219,23 +249,45 @@ internal class MemoryLog(
 
     suspend fun append(
         path: List<ChatMessage>, changes: List<Change>, progress: NativeRow? = null,
-        evidence: MemorySource? = null, expected: List<Fact>? = null, mapped: Boolean = false, version: Int = 0
+        evidence: MemorySource? = null, expected: List<Fact>? = null, mapped: Boolean = false, version: Int = 0,
+        expectedSequence: Int? = null
     ): Boolean = lock.withLock {
         val source = path.lastOrNull() ?: return@withLock false
         if (changes.isEmpty() && progress == null) return@withLock true
         val time = Clock.System.now().toEpochMilliseconds()
         var index = lastSequence
+        // 未召回的路径也可能在提取期间被修改或遗忘，仅在有并发写入时回放提取前的状态。
+        val before = if (expectedSequence != null && expectedSequence < index && changes.any { it.path != null })
+            replay(path, version, expectedSequence)?.paths.orEmpty() else null
         val prior = if (changes.isEmpty()) null else replay(path, version)
         val current = prior?.read(mapped).orEmpty().associateTo(mutableMapOf()) { it.fact.id to it.fact }
         // 在整批操作开始前排除提取期间被修改或遗忘的条目，同一批内可以继续更新和引用。
         if (expected != null) current.values.retainAll(expected.toSet())
+        val stalePaths = buildSet<String> {
+            for (fact in expected.orEmpty()) if (fact.id !in current) {
+                fact.uniquePath?.let(::add)
+                prior?.byId?.get(fact.id)?.fact?.uniquePath?.let(::add)
+            }
+        }
+        val paths = prior?.paths.orEmpty().toMutableMap()
         val schemas = (prior?.schemas ?: memorySchemas).toMutableMap()
         val rows = changes.placesFirst(current, prior?.facts.orEmpty()).mapNotNull { change ->
-            val previous = current[change.id]
-            if (change.id != null && previous == null) return@mapNotNull null
-            val id = change.id ?: "M${index + 1}"
+            val original = current[change.id]
+            if (change.id != null && original == null) return@mapNotNull null
+            // 同路径新增也要命中未召回的旧记录。移动到已有路径时沿用目标 ID。
+            val key = if (original?.table == null && change.table == null) change.path?.memoryPath() else null
+            if (key in stalePaths) return@mapNotNull null
+            if (key != null && before != null && before[key] != prior?.paths?.get(key)) return@mapNotNull null
+            val target = paths[key]
+            val moving = original?.takeIf { target != null && it.id != target.id }
+            val previous = target ?: original
+            val id = previous?.id ?: "M${index + 1}"
             val schema = schemas[previous?.table ?: change.table]
-            var resolved = if (schema == null || change.forget) change else schema.resolve(change, index + 1)
+            var resolved = when {
+                target != null -> Change(id, change.content, target.path)
+                schema == null || change.forget -> change
+                else -> schema.resolve(change, index + 1)
+            }
             if (mapped && resolved.table == "item") resolved = resolved.copy(fields = resolved.fields - inventoryFields)
             val place = resolved.fields["place"]
             if (resolved.table == "event" && place != null) {
@@ -250,16 +302,25 @@ internal class MemoryLog(
             }
             val content = if (change.forget) {
                 current.remove(id)
+                previous?.uniquePath?.let(paths::remove)
                 null
             } else {
                 if (change.table != null && schema == null) return@mapNotNull null
-                val fact = resolved.applyTo(previous, id, source.id, time, schemas)
-                if (fact.content.isBlank() || previous?.copy(message = source.id, time = time) == fact) return@mapNotNull null
+                val fact = resolved.applyTo(moving ?: previous, id, source.id, time, schemas)
+                if (fact.content.isBlank() || moving == null && previous?.copy(message = source.id, time = time) == fact) return@mapNotNull null
+                if (moving != null) {
+                    current.remove(moving.id)
+                    moving.uniquePath?.let(paths::remove)
+                }
+                previous?.uniquePath?.let(paths::remove)
+                fact.uniquePath?.let { paths[it] = fact }
                 current[id] = fact
                 resolved.content.orEmpty()
             }
             val details = buildJsonObject {
                 if (evidence == null) put("manual", true) else put("source", evidence.json())
+                if (target != null && change.id == null) put("add", true)
+                if (moving != null) put("moveFrom", moving.id)
                 resolved.writeDetails(this)
             }.toString()
             MemoryRow(chat, ++index, source.id, source.contentRevision, id, content, time, details, version)

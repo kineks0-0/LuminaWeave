@@ -137,6 +137,24 @@ class SceneMemoryTest {
         assertTrue(late.any { it.purpose == PromptPurpose.Recall && "周五见。" in it.text })
     }
 
+    @Test fun currentPlaceUsesTheOrdinaryPathEvenWithSlashesAndMatchingTableRows() = runBlocking {
+        val (state, chat) = setup()
+        val log = state.plugins.native.log(chat)
+        log.append(chat.messages, listOf(
+            Change("M4", null),
+            Change(null, "钟楼", "/我/当前位置/"),
+            Change(null, "东码头", "我/当前位置", "item")
+        ))
+        assertEquals("M2", chat.currentPlace(chat.active, chat.messageContext(), log.at(chat.messages))?.id)
+        log.append(chat.messages, listOf(
+            Change(null, "西港", "/我/当前位置/"),
+            Change(null, null, table = "event", fields = mapOf("place" to "西港", "summary" to "登船"))
+        ))
+        val here = assertNotNull(chat.currentPlace(chat.active, chat.messageContext(), log.at(chat.messages)))
+        assertEquals("西港", here.fields["name"])
+        assertEquals("登船", log.position(chat).eventsAt(here.id).single().fact.fields["summary"])
+    }
+
     @Test fun aPlannedVisitIsNotAnArrivalAndMappedLocationsFollowTheCursor() = runBlocking {
         val (state, chat) = setup()
         val host = state.plugins.native

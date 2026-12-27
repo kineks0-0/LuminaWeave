@@ -32,6 +32,80 @@ internal fun AppState.harbor(): Conversation {
 }
 
 class MemoryPositionTest {
+    @Test fun namedFactsUpdateByFullPathEvenWhenNotRecalled() = runBlocking {
+        val chat = AppState(false).harbor()
+        val (a, b) = chat.branches
+        val log = MemoryLog(chat.id, null)
+        val path = "我/约定"
+        log.append(a.messages.take(20), listOf(
+            Change(null, "周五", "/$path/"), Change(null, "周六", path), Change(null, "东码头", "$path/地点"),
+            Change(null, "展票", path, "item"), Change(null, "车票", path, "item"),
+            Change(null, "未分类一"), Change(null, "未分类二", "")
+        ))
+        val shared = log.at(b.messages)
+        assertEquals(listOf("周六", "东码头", "展票", "车票", "未分类一", "未分类二"), shared.map { it.content })
+        log.append(a.messages.take(110), listOf(Change(null, "周日", path)), expected = emptyList(), evidence = MemorySource(109..109))
+        val updated = log.position(chat, a).entries.last()
+        assertEquals("M1", updated.fact.id)
+        assertEquals("周日", updated.fact.content)
+        assertEquals(109..109, updated.source?.range)
+        assertEquals(shared.drop(1), log.at(a.messages).dropLast(1))
+        assertEquals(shared, log.at(b.messages))
+        log.append(a.messages, listOf(Change(null, "过期", path)), expected = shared)
+        assertEquals("周日", log.at(a.messages).last().content)
+        log.append(b.messages, listOf(Change("M1", null, "新约定")))
+        log.append(b.messages, listOf(Change(null, "过期", path), Change(null, "过期", "新约定")), expected = shared)
+        assertEquals("周六", log.at(b.messages).single { it.path == "新约定" }.content)
+        assertEquals(shared.size, log.at(b.messages).size)
+    }
+
+    @Test fun movingOntoAnOccupiedPathUpdatesTheDestinationAndReleasesTheSource() = runBlocking {
+        val chat = AppState(false).harbor()
+        val log = MemoryLog(chat.id, null)
+        val path = chat.messages
+        log.append(path.take(20), listOf(Change(null, "周五", "约定"), Change(null, "周六", "改期")))
+        log.append(path.take(40), listOf(Change("M2", null, "约定"), Change(null, "周日", "改期")))
+        assertEquals(listOf("周六", "周日"), log.at(path).map { it.content })
+        assertEquals("M1", log.at(path).first().id)
+        log.append(path, listOf(Change("M1", null), Change(null, "周一", "约定")))
+        assertEquals("周一", log.at(path).single { it.path == "约定" }.content)
+        assertEquals("周五", log.at(path.take(20)).first().content)
+    }
+
+    @Test fun oldDuplicatePathsFollowReplayOrderAndStayForgotten() = runBlocking {
+        val chat = AppState(false).harbor()
+        val data = """{"path":"我/约定"}"""
+        val log = MemoryLog(chat.id, null, listOf(
+            MemoryRow(chat.id, 1, 20, 0, "M1", "周五", 0, data),
+            MemoryRow(chat.id, 2, 40, 0, "M2", "周六", 0, data),
+            MemoryRow(chat.id, 3, 60, 0, "M1", "周日", 0)
+        ))
+        val path = chat.messages
+        assertEquals("周五", log.at(path.take(20)).single().content)
+        assertEquals("周六", log.at(path.take(40)).single().content)
+        assertEquals("周日", log.at(path).single().content)
+        log.append(path, listOf(Change("M1", null)))
+        assertTrue(log.at(path).isEmpty())
+        assertEquals("周六", log.at(path.take(40)).single().content)
+        assertTrue(log.at(path).isEmpty())
+    }
+
+    @Test fun movingOnlyTheDirectoryKeepsTheSourceWhenReplacingAnotherFact() = runBlocking {
+        val chat = AppState(false).harbor()
+        val log = MemoryLog(chat.id, null)
+        val path = chat.messages
+        log.append(path.take(20), listOf(Change(null, "周五", "约定")))
+        log.append(path.take(41), listOf(Change(null, "东码头见", "新约定")), evidence = MemorySource(39..40))
+        log.append(path.take(64), listOf(Change("M2", null, "约定")))
+        val hidden = path.toMutableList()
+        hidden[39] = hidden[39].copy(extensions = hiddenExtension(0))
+        assertTrue(log.available(chat.messageContext(hidden)).isEmpty())
+        log.append(path.take(50), listOf(Change("M2", "钟楼见")))
+        assertEquals("钟楼见", log.at(path).single().content)
+        log.append(path.take(55), listOf(Change("M2", null)))
+        assertEquals("周五", log.at(path).single().content)
+    }
+
     @Test fun historicalCorrectionsFollowOnlyThePathInView() = runBlocking {
         val state = AppState(false)
         val chat = state.harbor()
@@ -55,6 +129,36 @@ class MemoryPositionTest {
         val other = state.harbor()
         assertTrue(state.plugins.native.log(other).position(other).entries.isEmpty())
         assertTrue(state.plugins.native.log(other).position(other).summaries.isEmpty())
+    }
+
+    @Test fun laterPathWritesSurviveEditingTheFirstSourceAndRestart() = withEmptyDatabase { file ->
+        val store = ChatStore(file)
+        val state = AppState(false, store)
+        try {
+            state.restore()
+            val chat = state.harbor()
+            store.insert(listOf(chat))
+            val log = state.plugins.native.log(chat)
+            log.append(chat.messages.take(20), listOf(Change(null, "周五", "约定")))
+            log.append(chat.messages.take(110), listOf(Change(null, "周日", "约定")))
+            assertTrue(chat.editMessage(chat.messages[19], "到时再约。"))
+            assertTrue(log.at(chat.messages.take(100)).isEmpty())
+            assertEquals("周日", log.at(chat.messages).single().content)
+            log.append(chat.messages.take(120), listOf(Change(null, "周六", "改期")))
+            val source = log.at(chat.messages).single { it.path == "改期" }
+            log.append(chat.messages, listOf(Change(source.id, null, "约定")))
+        } finally {
+            store.closeAfter(state)
+        }
+        reopen(file) { app ->
+            val chat = app.chats.single { it.title == "东码头" }
+            assertTrue(app.loadHistory(chat))
+            val log = app.plugins.native.log(chat)
+            val latest = log.at(chat.messages).single()
+            assertEquals("M1", latest.id)
+            assertEquals("周六", latest.content)
+            assertTrue(log.at(chat.branches.last().messages).isEmpty())
+        }
     }
 
     @Test fun aLateExtractionDoesNotUndoAnEditOrForget() = runBlocking {

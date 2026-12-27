@@ -176,6 +176,28 @@ class ManualMemoryTest {
         assertEquals(mapOf("M1" to "阿遥持有银钥匙", "M2" to unrelated), log.at(path).associate { it.id to it.content })
     }
 
+    @Test fun lateAddsRespectChangesToPathsOutsideTheRecallWindow() = runBlocking {
+        val state = setup()
+        val chat = state.current
+        val host = state.plugins.native
+        val log = host.log(chat)
+        val path = chat.messages
+        log.append(path.take(20), listOf(Change(null, "周五", "约定"), Change(null, "小林", "同伴"),
+            Change(null, "钟楼", "地点")) + (1..4).map { Change(null, "物件 $it") })
+        reply = {
+            log.append(path.take(40), listOf(Change("M1", "周六"), Change("M2", null), Change(null, "骑车", "交通")))
+            response("""{"op":"add","path":"约定","content":"周日"},{"op":"add","path":"同伴","content":"小王"},
+                {"op":"add","path":"交通","content":"步行"},{"op":"add","path":"地点","content":"车站"}""")
+        }
+        host.extractMemory(chat, 108..109, client)
+        val prompt = calls.single().joinToString { it.text }
+        assertFalse(listOf("[M1]", "[M2]", "[M3]").any { it in prompt })
+        assertEquals(mapOf("约定" to "周六", "交通" to "骑车", "地点" to "车站"),
+            log.at(path).filter { it.path.isNotEmpty() }.associate { it.path to it.content })
+        val session = host.session(plugin, chat, chat.active, path)
+        assertEquals("车站", plugin.recall(session, log.available(chat.messageContext()), "接着说").first().content)
+    }
+
     @Test fun multiBatchFailureLeavesTheUnfinishedPartPending() = runBlocking {
         val state = setup()
         val host = state.plugins.native

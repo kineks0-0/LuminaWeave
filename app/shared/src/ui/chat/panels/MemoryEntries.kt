@@ -193,6 +193,8 @@ private fun MemoryEditor(
     }.toMap()
     // 后续只改说明时，仍要继承用户在更早位置修正的目录，反之亦然。
     val directory = path.trim().trim('/').takeIf { it != entry?.directory }
+    val overwrite = schema == null && !directory.isNullOrBlank() &&
+        position.entries.any { it.fact.table == null && it.directory == directory }
     val text = content.trim().takeIf { schema == null && it != fact?.content }
     val change = if (directory == null && text == null && changes.isEmpty()) null
         else Change(fact?.id, text, directory, schema?.id, changes)
@@ -241,7 +243,9 @@ private fun MemoryEditor(
             if (fact != null) TextButton({ forgetting = true }, enabled = enabled) { Text("遗忘") }
             Spacer(Modifier.weight(1f))
             TextButton(close) { Text("取消") }
-            TextButton({ change?.let(save) }, enabled = enabled && valid && change != null) { Text("保存") }
+            TextButton({ change?.let(save) }, enabled = enabled && valid && change != null) {
+                Text(if (overwrite) "覆盖原记忆" else "保存")
+            }
         }
     }
 }
