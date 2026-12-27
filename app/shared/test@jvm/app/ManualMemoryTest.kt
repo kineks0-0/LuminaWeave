@@ -176,6 +176,41 @@ class ManualMemoryTest {
         assertEquals(mapOf("M1" to "阿遥持有银钥匙", "M2" to unrelated), log.at(path).associate { it.id to it.content })
     }
 
+    @Test fun automaticWritesToTheSamePathFollowTurnOrderAndKeepBothChecks() = runBlocking {
+        for (returning in listOf(false, true)) for (newestFirst in listOf(false, true)) {
+            val state = setup()
+            val chat = state.current
+            val host = state.plugins.native
+            val log = host.log(chat)
+            val path = chat.messages
+            val initial = if (returning) listOf(Change(null, "周日", "约定"), Change(null, "车站", "我/当前位置"))
+                else listOf(Change(null, "周五", "约定"))
+            log.append(path.take(20), initial)
+            val turns = listOf(137, 139)
+            val requests = turns.associateWith { end ->
+                host.plan(chat, chat.active, path.take(end - 2), "约定", chat.preset.id).fields.single { it.plugin == plugin }
+            }
+            for (end in if (newestFirst) turns.reversed() else turns) {
+                val place = if (end == 137) "码头" else "车站"
+                val day = if (end == 137) "周六" else "周日"
+                val value = Json.parseToJsonElement("""{"operations":[
+                    {"op":"add","path":"我/当前位置","content":"$place"},
+                    {"op":"update","id":"M1","content":"$day"}
+                ]}""").jsonObject
+                host.saveMemory(chat, chat.messageContext(path.take(end)), requests.getValue(end), end - 2 until end, value)
+                if (returning && newestFirst && end == 139) {
+                    assertEquals(initial.size, log.history(log.position(chat)).revisions.size)
+                }
+            }
+            assertEquals(mapOf("约定" to "周六", "我/当前位置" to "码头"),
+                log.at(path.take(137)).associate { it.path to it.content })
+            assertEquals(mapOf("约定" to "周日", "我/当前位置" to "车站"),
+                log.at(path).associate { it.path to it.content })
+            assertTrue(log.at(path).all { it.message == path[138].id })
+            assertTrue(host.pending(chat).none { it in 135..138 })
+        }
+    }
+
     @Test fun lateAddsRespectChangesToPathsOutsideTheRecallWindow() = runBlocking {
         val state = setup()
         val chat = state.current

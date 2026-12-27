@@ -249,6 +249,8 @@ internal class MemoryLog(
                 } else if (previous != null && previous.fact.table == null && previous.fact.uniquePath != fact.uniquePath) {
                     moves[previous.fact.id] = Move(previous.fact.uniquePath, id, row.sequence)
                 }
+                val current = paths[fact.uniquePath]
+                if (source != null && from == null && current?.id == id && current.content == fact.content) continue
                 unlink(facts[id])
                 fact.uniquePath?.let {
                     paths[it] = fact
@@ -327,12 +329,24 @@ internal class MemoryLog(
         var index = lastSequence
         if (expected == null && expectedSequence != null && index != expectedSequence) return@withLock false
         // 未召回的路径也可能在提取期间被修改或遗忘，仅在有并发写入时回放提取前的状态。
-        val before = if (expectedSequence != null && expectedSequence < index && changes.any { it.path != null })
+        val before = if (expectedSequence != null && expectedSequence < index && changes.isNotEmpty())
             replay(path, version, expectedSequence)?.paths.orEmpty() else null
         val prior = if (changes.isEmpty()) null else replay(path, version)
         val current = prior?.read(mapped).orEmpty().associateTo(mutableMapOf()) { it.fact.id to it.fact }
+        // 并发提取按剧情先后更新同一目录，手动修正、遗忘和同轮重写仍以已保存的结果为准。
+        fun earlierTurn(key: String): Fact? {
+            if (evidence == null || before == null) return null
+            val fact = prior?.paths?.get(key) ?: return null
+            val old = before[key]
+            if (old != null && old.id != fact.id) return null
+            val entry = prior.byId.getValue(fact.id)
+            return fact.takeIf { entry.source != null && entry.recordedAt < path.size }
+        }
         // 在整批操作开始前排除提取期间被修改或遗忘的条目，同一批内可以继续更新和引用。
-        if (expected != null) current.values.retainAll(expected.toSet())
+        if (expected != null) current.values.retainAll(expected.mapTo(mutableSetOf()) { fact ->
+            val key = fact.uniquePath
+            if (key != null && before?.get(key) == fact) earlierTurn(key) ?: fact else fact
+        })
         val stalePaths = buildSet<String> {
             for (fact in expected.orEmpty()) if (fact.id !in current) {
                 fact.uniquePath?.let(::add)
@@ -347,7 +361,7 @@ internal class MemoryLog(
             // 同路径新增也要命中未召回的旧记录。移动到已有路径时沿用目标 ID。
             val key = if (original?.table == null && change.table == null) change.path?.memoryPath() else null
             if (key in stalePaths) return@mapNotNull null
-            if (key != null && before != null && before[key] != prior?.paths?.get(key)) return@mapNotNull null
+            if (key != null && before != null && before[key] != prior?.paths?.get(key) && earlierTurn(key) == null) return@mapNotNull null
             val target = paths[key]
             val moving = original?.takeIf { target != null && it.id != target.id }
             val previous = target ?: original
@@ -377,7 +391,10 @@ internal class MemoryLog(
             } else {
                 if (change.table != null && schema == null) return@mapNotNull null
                 val fact = resolved.applyTo(moving ?: previous, id, source.id, time, schemas)
-                if (fact.content.isBlank() || moving == null && previous?.copy(message = source.id, time = time) == fact) return@mapNotNull null
+                if (fact.content.isBlank()) return@mapNotNull null
+                // 较早的提取可能尚未返回。跨轮写回原值也要保留，回放时再跳过连续相同的正文。
+                val laterWrite = evidence != null && resolved.content != null && fact.uniquePath != null && previous?.message != source.id
+                if (!laterWrite && moving == null && previous?.copy(message = source.id, time = time) == fact) return@mapNotNull null
                 if (moving != null) {
                     current.remove(moving.id)
                     moving.uniquePath?.let(paths::remove)
