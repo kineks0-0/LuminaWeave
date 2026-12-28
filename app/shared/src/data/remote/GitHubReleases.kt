@@ -30,7 +30,7 @@ internal fun selectRelease(json: String, prereleases: Boolean): Release? {
         val tag = row["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
         val version = Version.parse(tag) ?: return@mapNotNull null
         if (!prereleases && (!version.stable || row["prerelease"] == JsonPrimitive(true))) return@mapNotNull null
-        val notes = row["body"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+        val notes = row["body"]?.jsonPrimitive?.contentOrNull.orEmpty().trim().replace("\r\n", "\n")
         val date = row["published_at"]?.jsonPrimitive?.contentOrNull.orEmpty().substringBefore('T')
         version to Release(tag, notes, date)
     }.maxByOrNull { it.first }?.second

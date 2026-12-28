@@ -59,11 +59,13 @@ internal fun UpdateDialog(updates: UpdateChecker, release: Release) {
     val links = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = { updates.dismiss() },
-        title = { Text("发现新版本 ${release.tag}") },
+        title = { Text("发现新版本 ${release.tag}", style = DetailTitleStyle) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (release.date.isNotEmpty()) Text(release.date, style = NoteTextStyle)
-                if (release.notes.isNotEmpty()) MarkdownBody(release.notes, Modifier.padding(top = 12.dp), RowTextStyle)
+                if (release.notes.isNotEmpty()) {
+                    MarkdownBody(release.notes, Modifier.padding(top = 12.dp), TypeScale.Label, compactHeadings = true)
+                }
             }
         },
         confirmButton = {

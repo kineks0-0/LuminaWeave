@@ -138,9 +138,11 @@ internal fun markdownExcerpt(text: String): String {
 }
 
 @Composable
-private fun bodyTypography(style: TextStyle) = markdownTypography(
+private fun bodyTypography(style: TextStyle, compactHeadings: Boolean = false) = markdownTypography(
     text = style, paragraph = style, list = style, ordered = style, bullet = style, quote = style,
-    h1 = PageTitleStyle, h2 = RoleNameStyle, h3 = DetailTitleStyle,
+    h1 = if (compactHeadings) DetailTitleStyle else PageTitleStyle,
+    h2 = if (compactHeadings) SubheadingStyle else RoleNameStyle,
+    h3 = if (compactHeadings) SubheadingStyle else DetailTitleStyle,
     h4 = SubheadingStyle, h5 = SubheadingStyle, h6 = SubheadingStyle,
     code = style.copy(fontFamily = FontFamily.Monospace)
 )
@@ -208,7 +210,8 @@ internal suspend fun prepareMarkdown(text: String, cache: RenderCache?): Markdow
 @Composable
 internal fun MarkdownBody(
     text: String, modifier: Modifier, style: TextStyle, cache: RenderCache? = LocalRenderCache.current,
-    height: MessageHeight? = null, firstLineAction: (@Composable () -> Unit)? = null, onReady: (() -> Unit)? = null
+    height: MessageHeight? = null, compactHeadings: Boolean = false,
+    firstLineAction: (@Composable () -> Unit)? = null, onReady: (() -> Unit)? = null
 ) {
     var state by remember(cache, text) { mutableStateOf<MarkdownState?>(cache?.markdown?.get(text)) }
     val parsed = state
@@ -221,7 +224,7 @@ internal fun MarkdownBody(
         Markdown(
             state = parsed,
             modifier = layout,
-            typography = bodyTypography(style),
+            typography = bodyTypography(style, compactHeadings),
             colors = markdownColor(text = style.color.takeOrElse { LocalContentColor.current }),
             imageTransformer = images,
             components = components,

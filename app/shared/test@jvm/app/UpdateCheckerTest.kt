@@ -11,6 +11,12 @@ class UpdateCheckerTest {
     private val next = Release("v0.2.0", "更新说明", "2026-12-19")
 
     @Test
+    fun releaseNotesNormalizeGitHubLineEndings() {
+        val json = """{"tag_name":"v0.2.4","body":"## 新增\r\n\r\n- 第一项\r\n- 第二项"}"""
+        assertEquals("## 新增\n\n- 第一项\n- 第二项", selectRelease(json, false)?.notes)
+    }
+
+    @Test
     fun latestAndPreviewChannelsCompareVersionsInsteadOfDates() {
         val stable = """{"tag_name":"v0.10.0","body":"说明","published_at":"2026-12-19T01:00:00Z"}"""
         val list = """[$stable, {"tag_name":"v0.9.0"}, {"tag_name":"v1.0.0-beta.10","prerelease":true},
