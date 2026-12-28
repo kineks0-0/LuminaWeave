@@ -8,7 +8,7 @@
 
 | 场景 | 状态 | 行为与限制 |
 | --- | --- | --- |
-| 填入空草稿、追加单条用户消息 | 完整支持 | `/setinput` 保留已有草稿，`/send` 只追加消息。两者都无需模型 |
+| 填入草稿、追加单条用户消息 | 完整支持 | `/setinput` 在已有草稿末尾另起一行追加，`/send` 只追加消息。两者都无需模型 |
 | 追加消息并请求一次主聊天回复 | 完整支持 | 点击执行 `/send 内容 \| /trigger`，或先 `createChatMessages` 再 `/trigger`。未配置模型时保留用户消息并提示选择模型 |
 | HTML 前端卡与离线模块 | 部分支持 | Android WebView 可用已启用的 Vue 3、jQuery、Lodash、Zod 等。仅识别受支持的模块名和 CDN 地址，版本号不会让应用下载对应版本 |
 | 角色和预设脚本 | 部分支持 | QuickJS 运行无需浏览器的脚本，网页脚本使用 WebView。两者可用的模块和导出见 [TavernModules](../app/shared/src/domain/plugin/TavernModules.kt) |

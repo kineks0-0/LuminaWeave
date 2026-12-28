@@ -526,10 +526,6 @@ internal class TavernSession(
         val draft = action["draft"]?.jsonPrimitive?.content?.takeIf {
             interactive && it.isNotBlank() && !chat.busy
         }
-        if (draft != null && chat.draft.isNotEmpty()) {
-            chat.notice = "请先处理当前草稿。"
-            return false
-        }
         action["chatBook"]?.jsonObject?.let { binding ->
             if (source != null || !scriptsAuthorized) return false
             val selection = chat.library.chatBooks[chat.id] ?: ChatBooks()
@@ -642,8 +638,9 @@ internal class TavernSession(
             }
             return true
         }
-        if (draft == null || chat.draft.isNotEmpty()) return false
-        chat.draft = draft
+        if (draft == null) return false
+        val existing = chat.draft
+        chat.draft = if (existing.isEmpty() || existing.endsWith('\n')) existing + draft else "$existing\n$draft"
         true
     }
 }
