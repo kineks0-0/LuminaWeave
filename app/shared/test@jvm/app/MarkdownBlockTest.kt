@@ -40,7 +40,6 @@ import io.github.kineks0_0.luminaweave.domain.llm.*
 import kotlinx.coroutines.*
 import io.github.kineks0_0.luminaweave.sdk.LocalBlockDiagnostics
 import io.github.kineks0_0.luminaweave.sdk.MarkdownBlockPlugin
-import io.github.kineks0_0.luminaweave.ui.chat.components.CardQueue
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalMessageBlocks
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageBlocks
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
@@ -142,7 +141,7 @@ class MarkdownBlockTest {
             ) { Spacer(Modifier.size(100.dp, target.dp)) }
         }
         val chat = conversation()
-        val blocks = MessageBlocks(chat, chat.active, reply, plugin, false, CardQueue(mutableStateOf(false)))
+        val blocks = MessageBlocks(chat, chat.active, reply, plugin, false, mutableStateOf(false))
         val cache = RenderCache()
         var shown = 0
         fun saved() = cache.heights[chat.id to reply.id]
@@ -176,7 +175,7 @@ class MarkdownBlockTest {
         }
     }
 
-    @Test fun cachedCardsWaitForVisibilityAndMountOnePerFrameAcrossMessages() = runBlocking {
+    @Test fun visibleCachedCardsResumeTogetherWithoutRemountingDuringFling() = runBlocking {
         var mounts = 0
         var center = IntOffset.Zero
         var attached by mutableStateOf(true)
@@ -195,14 +194,13 @@ class MarkdownBlockTest {
             }
         }
         val chat = conversation()
-        val queue = CardQueue(flinging)
         val messages = listOf(reply, reply.copy(id = 3, text = reply.text + "\n\n" + reply.text))
         val cache = RenderCache()
         var size = IntSize.Zero
         ImageComposeScene(320, 640) {
             if (attached) Column(Modifier.offset { IntOffset(0, top) }.onSizeChanged { size = it }) {
                 for (message in messages) {
-                    val blocks = remember { MessageBlocks(chat, chat.active, message, plugin, false, queue) }
+                    val blocks = remember { MessageBlocks(chat, chat.active, message, plugin, false, flinging) }
                     CompositionLocalProvider(LocalMessageBlocks provides blocks) {
                         val height = rememberMessageHeight(cache, chat.id, message, message.text, ReplyMessageStyle)
                         MarkdownBody(message.text, Modifier, ReplyMessageStyle, cache, height)
@@ -233,18 +231,13 @@ class MarkdownBlockTest {
             assertEquals(3, mounts)
             top = 0
             withTimeout(5000) { while (mounts == 3) { render(); delay(5) } }
+            assertEquals(6, mounts)
             flinging.value = true
             val fade = List(14) { render().also { assertEquals(measured, size) } }
             assertTrue(fade.any { it > 0f && it < fade.first() }, fade.toString())
             assertEquals(0f, fade.last())
-            assertEquals(4, mounts)
             flinging.value = false
-            repeat(6) {
-                val before = mounts
-                render()
-                assertTrue(mounts - before <= 1)
-                assertEquals(measured, size)
-            }
+            render()
             assertEquals(6, mounts)
             flinging.value = true
             attached = false

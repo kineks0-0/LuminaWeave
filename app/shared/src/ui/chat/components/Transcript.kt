@@ -113,7 +113,7 @@ internal fun Transcript(
     val window = remember { if (web.height != null) LazyLayoutCacheWindow(aheadFraction = .25f, behindFraction = .5f) else null }
     val scroll = rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex)
     val dragging by scroll.interactionSource.collectIsDraggedAsState()
-    val cards = remember(scroll) { CardQueue(derivedStateOf { scroll.isScrollInProgress && !dragging }) }
+    val flinging = remember(scroll) { derivedStateOf { scroll.isScrollInProgress && !dragging } }
     if (offset > 0) LaunchedEffect(chat, chat.active, chat.historyPosition, offset) {
         snapshotFlow { scroll.layoutInfo.visibleItemsInfo.firstOrNull()?.index }.first { it != null && it <= 5 }
         val start = (offset - HistoryPageSize).coerceAtLeast(0)
@@ -262,8 +262,8 @@ internal fun Transcript(
                         }
                         val content = if (message.fromUser || streaming) null else replyContent(message)
                         val blocks = chat.markdownPlugin?.takeUnless { message.fromUser }?.let { plugin ->
-                            remember(chat, chat.active, message, plugin, streaming, cards) {
-                                MessageBlocks(chat, chat.active, message, plugin, streaming, cards)
+                            remember(chat, chat.active, message, plugin, streaming, flinging) {
+                                MessageBlocks(chat, chat.active, message, plugin, streaming, flinging)
                             }
                         }
                         CompositionLocalProvider(

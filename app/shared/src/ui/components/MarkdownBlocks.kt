@@ -7,8 +7,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.layout.SubcomposeLayout
-import androidx.compose.ui.layout.SubcomposeLayoutState
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
@@ -196,59 +194,34 @@ private fun CardBlock(height: MessageHeight, offset: Int, spacing: Int, modifier
         }) { content() }
     }
     // 首次实测和已经显示的控件保持挂载，只有尺寸匹配的历史卡片才用占位。
-    val queue = LocalMessageBlocks.current?.cards
+    val flinging = LocalMessageBlocks.current?.flinging
     val defer = remember(height.cardLayout, offset) { height.available }
-    if (!defer || queue == null) return card()
-    val state = remember { SubcomposeLayoutState() }
-    var pending by remember { mutableStateOf(true) }
-    var fading by remember { mutableStateOf(false) }
+    if (!defer || flinging == null) return card()
     val color = Quiet
     fun Modifier.placeholder(opacity: () -> Float = { 1f }) = drawBehind {
         drawRoundRect(color, cornerRadius = CornerRadius(Radius.Sm.toPx()), alpha = opacity())
     }
-    val body: @Composable () -> Unit = {
-        SideEffect { pending = false }
-        card()
-    }
-    SubcomposeLayout(state) { constraints ->
-        val cached = if (pending) height.get(constraints.maxWidth)?.cards?.get(offset) else null
-        val slot = if (cached == null) subcompose(Unit, body) else subcompose("placeholder") {
-            var visible by remember { mutableStateOf(false) }
-            LaunchedEffect(queue, constraints) {
-                queue.awaitTurn { visible }
-                val composition = state.createPausedPrecomposition(Unit, body)
-                try {
-                    // 给 120 Hz 下的列表布局和绘制留出时间，复杂卡片可跨多帧组合。
-                    while (!composition.isComplete) {
-                        val start = TimeSource.Monotonic.markNow()
-                        if (composition.resume { start.elapsedNow().inWholeMilliseconds >= 5 }) break
-                        queue.awaitTurn { visible }
-                    }
-                    composition.apply().premeasure(0, constraints)
-                    fading = true
-                } finally {
-                    if (!composition.isComplete) composition.cancel()
-                }
-            }
+    BoxWithConstraints {
+        var mounted by remember { mutableStateOf(false) }
+        var placeholderVisible by remember { mutableStateOf(false) }
+        val cached = if (mounted) null else height.get(constraints.maxWidth)?.cards?.get(offset)
+        if (cached != null && (!placeholderVisible || flinging.value)) {
             val size = with(LocalDensity.current) { Modifier.size(cached.width.toDp(), cached.height.toDp()) }
             Spacer(size.placeholder().onGloballyPositioned {
-                visible = !it.boundsInWindow().isEmpty
+                placeholderVisible = !it.boundsInWindow().isEmpty
             })
+            return@BoxWithConstraints
         }
-        val child = slot.single().measure(constraints)
-        // 只淡出占位层，卡片本身不参与逐帧重组和测量。
-        val cover = if (!fading) null else subcompose("fade") {
+        if (!mounted) SideEffect { mounted = true }
+        card()
+        if (placeholderVisible) {
             val opacity = remember { Animatable(1f) }
             val spec = motionTween<Float>(FeedbackMillis)
             LaunchedEffect(Unit) {
                 opacity.animateTo(0f, spec)
-                fading = false
+                placeholderVisible = false
             }
-            Spacer(Modifier.placeholder { opacity.value })
-        }.single().measure(Constraints.fixed(child.width, child.height))
-        layout(child.width, child.height) {
-            child.place(0, 0)
-            cover?.placeWithLayer(0, 0)
+            Spacer(Modifier.matchParentSize().placeholder { opacity.value })
         }
     }
 }
