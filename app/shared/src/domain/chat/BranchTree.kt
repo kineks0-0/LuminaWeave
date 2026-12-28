@@ -6,7 +6,7 @@ internal class BranchTree(private val branches: List<Branch>, private val active
         val id get() = original.id
         val parentId get() = original.parentId
         // 节点可跨正文更新复用，退场中的已删除节点沿用原快照。
-        val message get() = target.messages.getOrNull(index)?.takeIf { it.id == id } ?: original
+        val message get() = target.rowAt(index, original)
         var references = 0
         val children = mutableListOf<Node>()
     }

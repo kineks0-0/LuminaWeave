@@ -198,7 +198,11 @@ internal fun ColumnScope.MessageItem(
             val result = if (streaming) null else renderState(entry, request, { entry.ready(request) }) {
                 entry.present(request, source, previous != null, preview.text != null)
             }.value
-            if (streaming) {
+            // 普通正文直接参与本帧测量，只有网页预览和正则替换才需要异步处理。
+            val direct = if (streaming && !entry.preview && request.input.rules.isEmpty()) request.input.text else null
+            if (direct != null) {
+                SideEffect { preview.text = direct }
+            } else if (streaming) {
                 val webPreview = entry.preview
                 val current by rememberUpdatedState(request.input)
                 LaunchedEffect(message.id, webPreview) {
@@ -209,7 +213,7 @@ internal fun ColumnScope.MessageItem(
             }
             val prepared = result ?: previous
             if (!streaming && prepared != null) SideEffect { previous = prepared }
-            val text = prepared?.text ?: preview.text ?: request.replacement ?: request.input.text
+            val text = direct ?: prepared?.text ?: preview.text ?: request.replacement ?: request.input.text
             val pages = prepared?.pages
             val markdown = prepared?.markdown == true
             // 网页和正文就绪前保留最后一帧，避免把展开的 HTML 送入文本排版。
@@ -219,7 +223,7 @@ internal fun ColumnScope.MessageItem(
                 else -> prepared.markdownParts.any { prepared.parts[it].length > MessageBlockSize }
             }
             if (streaming || retain) {
-                val visible = preview.text.orEmpty()
+                val visible = direct ?: preview.text.orEmpty()
                 StreamingReplyText(
                     text = visible,
                     messageId = message.id,

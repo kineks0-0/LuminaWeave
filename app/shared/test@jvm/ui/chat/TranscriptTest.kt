@@ -22,6 +22,7 @@ import io.github.kineks0_0.luminaweave.app.StreamingAnimation
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.DiagnosticsOwner
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
@@ -290,6 +291,77 @@ class TranscriptTest {
             settle()
             assertEquals(0, releases)
             assertEquals(2, mounts)
+        }
+    }
+
+    @Test
+    fun streamingOnlyUpdatesTheLastRowAndStillAcceptsHistoryChanges() = runBlocking {
+        val append = CompletableDeferred<(String) -> Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val client = object : ChatClient {
+            override suspend fun models(service: ChatService) = emptyList<ListedModel>()
+            override suspend fun stream(
+                service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
+                onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?, onReasoning: ((String) -> Unit)?
+            ): Int? {
+                onSent()
+                onText("第一段")
+                append.complete(onText)
+                finish.await()
+                return null
+            }
+        }
+        val state = AppState(false, client = client)
+        val branch = Branch(1, listOf(ChatMessage(1, 0, false, "旧回复")))
+        val other = Branch(2, listOf(ChatMessage(2, 0, false, "另一条分支")))
+        val chat = state.createChat(Role.Assistant, "测试", "", listOf(branch, other))
+        state.chats.add(0, chat)
+        val model = ChatModel("m", "s", "model", 8192, 1024)
+        state.configureModel(model.item(""), ChatService("s", "测试", "https://example.invalid", ""), model)
+        chat.draft = "继续"
+        chat.send(this)
+        var lookups = 0
+        try {
+            val more = withTimeout(3000) { append.await() }
+            ImageComposeScene(360, 640) {
+                CompositionLocalProvider(LocalSmoothStreaming provides false, LocalStreamingAnimation provides StreamingAnimation.None) {
+                    Transcript(chat, {}, {}, {}, {}, replyContent = { lookups++; null })
+                }
+            }.use { scene ->
+                var time = 0L
+                suspend fun show(text: String) = withTimeout(3000) {
+                    do {
+                        scene.render(time++ * 16_666_667L).close()
+                        delay(2)
+                    } while (scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                        .none { it.config.getOrNull(SemanticsProperties.Text)?.any { line -> text in line.text } == true })
+                }
+                show("第一段")
+                val path = chat.transcriptPath
+                val tree = chat.tree
+                val previous = lookups
+                assertTrue(previous > 0)
+                more("第二段")
+                show("第一段第二段")
+                assertSame(path, chat.transcriptPath)
+                assertSame(tree, chat.tree)
+                assertEquals("第一段第二段", tree.node(path.last().id).message.text)
+                assertEquals(previous, lookups)
+
+                assertTrue(chat.saveExtension(1, "test", MessageExtension(0, "已更新")))
+                assertEquals("已更新", chat.transcriptPath.first().extension("test"))
+                chat.select(other)
+                more("第三段")
+                assertEquals("另一条分支", chat.transcriptPath.single().text)
+                chat.select(branch)
+                show("第一段第二段第三段")
+                finish.complete(Unit)
+                withTimeout(3000) { while (chat.busy) delay(2) }
+                assertSame(chat.messages.last(), chat.transcriptPath.last())
+                assertFalse(chat.transcriptPath.last().interrupted)
+            }
+        } finally {
+            finish.complete(Unit)
         }
     }
 

@@ -37,8 +37,8 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun BranchOverview(chat: Conversation, log: MemoryLog, close: () -> Unit) {
     val tree = chat.tree
-    val current = chat.messages.lastOrNull()?.id
-    val path = remember(tree, current) { chat.messages.mapTo(mutableSetOf()) { it.id } }
+    val current = chat.transcriptPath.lastOrNull()?.id
+    val path = remember(tree, current) { chat.transcriptPath.mapTo(mutableSetOf()) { it.id } }
     var expanded by remember(chat) { mutableStateOf(emptySet<String>()) }
     var comparison by remember(chat) { mutableStateOf<Branch?>(null) }
     val rows = remember(tree, current, expanded) { tree.rows(current, expanded) }

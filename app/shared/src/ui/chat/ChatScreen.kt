@@ -180,7 +180,7 @@ private fun ChatBody(
             (barColors.topBlur > 0f || barColors.bottomBlur > 0f)
         val viewport = Modifier.fillMaxSize().then(source?.capture(offscreen = composite) ?: Modifier)
         val messages: @Composable BoxScope.(Dp) -> Unit = { panelHeight ->
-            if (chat.messages.isEmpty() && (chat.inHistory || !chat.active.awaitingFirstChunk)) {
+            if (chat.transcriptPath.isEmpty() && (chat.inHistory || !chat.active.awaitingFirstChunk)) {
                 Box(Modifier.align(BiasAlignment(0f, -.32f)).padding(bars)) {
                     ChatHint { Text("今天想聊点什么？", style = LocalTextStyle.current.merge(GreetingStyle)) }
                 }
@@ -327,17 +327,18 @@ private fun ConversationContent(
             bars = bars, editInComposer = editInComposer, chooseOpening = opening)
         return
     }
-    val last = chat.messages.lastOrNull()
     val native = view.plugin.native as? ChatPlugin
-    val pages = if (view.slot == ViewSlot.Chat && native != null)
-        chat.messages.filter { !it.fromUser && (!it.interrupted || it === last && chat.generatingBranch == chat.active) }
-    else if (view.slot == ViewSlot.Chat && !chat.busy && last != null && !last.fromUser && !last.interrupted)
-        chat.messages.filter { !it.fromUser && !it.interrupted } else emptyList()
     var raw by remember(view) { mutableStateOf(false) }
+    val path = if (view.slot == ViewSlot.Chat && native != null && !raw) chat.messages.toList() else chat.transcriptPath
+    val last = path.lastOrNull()
+    val pages = if (view.slot == ViewSlot.Chat && native != null)
+        path.filter { !it.fromUser && (!it.interrupted || it === last && chat.generatingBranch == chat.active) }
+    else if (view.slot == ViewSlot.Chat && !chat.busy && last != null && !last.fromUser && !last.interrupted)
+        path.filter { !it.fromUser && !it.interrupted } else emptyList()
     var index by remember(view, last?.id, pages.size) { mutableIntStateOf(pages.lastIndex) }
     val page = pages.getOrNull(index)
     val branch = chat.active.id
-    fun depth(message: ChatMessage) = chat.messages.lastIndex - chat.messages.indexOfLast { it.id == message.id }
+    fun depth(message: ChatMessage) = path.lastIndex - path.indexOfLast { it.id == message.id }
     fun line(message: ChatMessage, body: String = chat.displayText(message, depth(message))): Dialogue {
         val variables = chat.variablesEnabled && native?.optional?.contains("luminaweave.mvu") == true
         val fields = message.pluginFields(view.plugin.id)
@@ -354,7 +355,7 @@ private fun ConversationContent(
     }
     if (native != null && !raw && page != null) {
         Box(Modifier.fillMaxSize().padding(bars)) {
-            val session = state.plugins.native.session(native, chat, chat.active, chat.messages.toList())
+            val session = state.plugins.native.session(native, chat, chat.active, path)
             val sprite = state.art.refs(chat.role.id).pictures.firstOrNull() ?: chat.role.avatar
             native.Chat(session, pages.size, { line(pages[it]) }, chat.busy, { modifier ->
                 if (sprite == null) portrait(modifier.fillMaxSize())

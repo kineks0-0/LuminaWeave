@@ -190,13 +190,15 @@ internal class Conversation(
         cursor == HistoryStart -> PersonaUse(id, active.id, PendingHistoryStart)
         else -> PersonaUse(id, active.id, -cursor)
     }
-    val messages: List<ChatMessage>
-        get() {
-            if (!inHistory) return active.messages
-            if (cursor == HistoryStart) return emptyList()
-            val endIndex = active.messages.indexOfFirst { it.id == cursor }
-            return active.messages.take(endIndex + 1)
+    val transcriptPath by derivedStateOf(referentialEqualityPolicy()) {
+        val path = active.rows
+        when (cursor) {
+            0 -> path
+            HistoryStart -> emptyList()
+            else -> path.take(path.indexOfFirst { it.id == cursor } + 1)
         }
+    }
+    val messages: List<ChatMessage> get() = if (inHistory) transcriptPath else active.messages
 
     var lastRequest by mutableStateOf(lastRequest)
         private set
@@ -376,7 +378,7 @@ internal class Conversation(
     private fun replaceMessage(message: ChatMessage) {
         for (branch in branches) {
             val index = branch.messages.indexOfFirst { it.id == message.id }
-            if (index >= 0) branch.messages[index] = message
+            if (index >= 0) branch.replaceMessage(index, message)
         }
     }
 
@@ -544,6 +546,7 @@ internal class Conversation(
 
     private fun clearReply(completed: Boolean = false) {
         closeLiveReply(completed)
+        generatingBranch?.endReply()
         generatingBranch = null
         replyJob = null
         replyScope = null
@@ -1316,7 +1319,7 @@ internal class Conversation(
             val first = ChatMessage(nextMessageId++, userMessageId, fromUser = false, text = chunk,
                 interrupted = true, extensions = events, sentAt = messageTime())
             branch.awaitingFirstChunk = false
-            branch.messages.add(first)
+            branch.startReply(first)
             if (status == ChatStatus.Draft) status = ChatStatus.Saved
             store?.saveBranch(id, branch, first)
         } else {

@@ -112,7 +112,8 @@ internal fun Transcript(
     val tree = if (chat.branches.size > 1) chat.tree else null
     val inHistory = chat.inHistory
     // 重组前可能先测量列表，消息快照要与等待占位保持一致。
-    val path = if (inHistory) chat.messages else chat.active.messages.toList()
+    val branch = chat.active
+    val path = chat.transcriptPath
     var first by remember(chat, chat.active, chat.historyPosition, initialMessageId) {
         val target = initialMessageId?.let { id -> path.indexOfFirst { it.id == id } } ?: -1
         mutableIntStateOf(if (target >= 0) target else (path.size - HistoryPageSize).coerceAtLeast(0))
@@ -246,13 +247,14 @@ internal fun Transcript(
             Modifier.fillMaxSize(), state = scroll, cacheWindow = window ?: LazyListDefaults.cacheWindow(scroll),
             contentPadding = PaddingValues(TranscriptInset, top + 22.dp, TranscriptInset, bottom + 22.dp)
         ) {
-            itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
+            itemsIndexed(messages, key = { _, message -> message.id }) { index, row ->
+                val depth = messages.lastIndex - index
+                val streaming = depth == 0 && receiving && !awaiting && !row.fromUser
+                val message = if (streaming) branch.rowAt(offset + index, row) else row
                 if (!pageReady(message.page)) {
                     Spacer(Modifier.fillMaxWidth().height(TouchTarget))
                     return@itemsIndexed
                 }
-                val depth = messages.lastIndex - index
-                val streaming = depth == 0 && receiving && !message.fromUser
                 val options = tree?.siblings(message).orEmpty()
                 val hasSiblings = options.size > 1
                 val openingPicker = chooseOpening != null && message.parentId == 0 && chat.openings.size > 1 &&
