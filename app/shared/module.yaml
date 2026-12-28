@@ -27,6 +27,7 @@ dependencies:
   - androidx.sqlite:sqlite-bundled:2.7.1
   - ai.koog:prompt-executor-openai-client:1.5.0
   - ai.koog:http-client-ktor:1.5.0
+  - io.github.oshai:kotlin-logging:8.0.01
   - io.ktor:ktor-client-okhttp:3.6.3
   - io.github.tspstudio:kotensor:1.2.0
   - io.github.dokar3:quickjs-kt:1.1.4

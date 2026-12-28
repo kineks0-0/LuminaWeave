@@ -37,7 +37,7 @@ internal fun RolePanel(
     LaunchedEffect(Unit) {
         withContext(Dispatchers.Default) {
             role.bio
-            role.openings.firstOrNull()
+            val _ = role.openings.firstOrNull()
             role.scripts.size
         }
         loaded = true

@@ -26,7 +26,7 @@ internal class MessageEvents {
             val invalidated = before.extension(owner) != null && after.extension(owner) == null
             val event = MessageEdited(chatId, after.id, after.contentRevision, invalidated)
             // 正文已提交，单个订阅者失败不影响其他订阅者。
-            runCatching { listener(event) }
+            val _ = runCatching { listener(event) }
         }
     }
 }

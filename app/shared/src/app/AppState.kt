@@ -638,7 +638,9 @@ internal class AppState(
             if (chat.tavernFrontend != null) launch { chat.role.tavernHelper }
             chat.scripts
             if (chat.branches.size > 1) chat.tree
-            if (chat.messages.size <= HistoryPageSize) chat.role.openings.size
+            if (chat.messages.size <= HistoryPageSize) {
+                val _ = chat.role.openings.size
+            }
             if (chat.variablesEnabled) {
                 preloadTavernHistory(chat.storyPath)
                 chat.story

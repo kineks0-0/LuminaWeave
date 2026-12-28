@@ -914,7 +914,7 @@ private fun LiveWebPanel(
                         if (uri.scheme == "lumina" && uri.host == "prepared") {
                             val id = uri.getQueryParameter("id")?.toIntOrNull() ?: return true
                             page.pendingPrompts[id]?.let { result ->
-                                runCatching { Json.parseToJsonElement(requireNotNull(uri.getQueryParameter("messages"))).jsonArray }
+                                val _ = runCatching { Json.parseToJsonElement(requireNotNull(uri.getQueryParameter("messages"))).jsonArray }
                                     .fold(result::complete, result::completeExceptionally)
                             }
                         } else if (uri.scheme == "lumina" && uri.host == "signal" && page.script != null) {

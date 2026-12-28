@@ -105,7 +105,9 @@ internal class ReplyDiagnostics(protocol: ServiceProtocol, model: String, effort
         val total = elapsed
         fun redact(text: String) = if (key.isEmpty()) text else text.replace(key, "[已隐藏]")
         val raw = response.readUtf8()
-        if (raw.startsWith('{') && "requestModel" in values) runCatching { record(raw) }
+        if (raw.startsWith('{') && "requestModel" in values) {
+            val _ = runCatching { record(raw) }
+        }
         val overview = buildJsonObject {
             for ((name, value) in values) put(name, redact(value))
             if (fields.isNotEmpty()) put("fields", fields.joinToString(", "))

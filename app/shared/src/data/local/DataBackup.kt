@@ -250,15 +250,15 @@ private fun ArtRecord.validateArt() {
         field == "wall" -> WallpaperStyle.read(payload)
         field.startsWith("art:") -> {
             val item = Json.parseToJsonElement(payload).jsonObject
-            item.text("message").toInt()
-            item.text("revision").toInt()
+            require(item.text("message").toIntOrNull() != null)
+            require(item.text("revision").toIntOrNull() != null)
             require(item.text("prompt").isNotBlank())
-            item.values.forEach { it.jsonPrimitive }
+            require(item.values.all { it is JsonPrimitive })
         }
         kind == "groups" -> for (entry in Json.parseToJsonElement(payload).jsonArray) {
             val group = entry.jsonObject
             require(group.text("count").toInt() > 0 && group.text("interval").toInt() >= 0)
-            group.values.forEach { it.jsonPrimitive }
+            require(group.values.all { it is JsonPrimitive })
         }
     }
 }
@@ -318,7 +318,7 @@ private class BackupMerge(
                     val field = row.id.removePrefix("role:${row.owner}:")
                     if (field == "refs") {
                         references[row.owner] = row.payload.substringBefore(':').toInt()
-                        row.payload.substringAfter(':').toBooleanStrict()
+                        require(row.payload.substringAfter(':').toBooleanStrictOrNull() != null)
                     } else if (field.startsWith("ref:")) {
                         val index = field.removePrefix("ref:").toInt()
                         require(field == "ref:$index" && row.image.isNotEmpty())

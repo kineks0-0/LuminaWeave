@@ -32,6 +32,6 @@ internal fun LibraryData.bookUses(chat: Conversation, personaId: String? = perso
     for (id in personaBooks[personaId].orEmpty()) include(id, BookSource.Persona)
     for (id in selection.linked) include(id, BookSource.Chat)
     // 身份切换后可能暂时没有适用来源，仍要让用户能在本会话恢复该书。
-    for (id in selection.disabled) sources.getOrPut(id) { linkedSetOf() }
+    for (id in selection.disabled) if (id !in sources) sources[id] = linkedSetOf()
     return sources.map { (id, origins) -> BookUse(id, origins, id in selection.disabled) }
 }
