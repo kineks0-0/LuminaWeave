@@ -42,7 +42,7 @@ internal fun BranchOverview(chat: Conversation, log: MemoryLog, close: () -> Uni
     var expanded by remember(chat) { mutableStateOf(emptySet<String>()) }
     var comparison by remember(chat) { mutableStateOf<Branch?>(null) }
     val rows = remember(tree, current, expanded) { tree.rows(current, expanded) }
-    val index = remember(rows) { rows.indexOfFirst { it.entry is BranchTree.Message && it.entry.node.message.id == current } }
+    val index = remember(rows) { rows.indexOfFirst { it.entry is BranchTree.Message && it.entry.node.id == current } }
     val scroll = rememberLazyListState((index - 2).coerceAtLeast(0))
     val scope = rememberCoroutineScope()
     val scrollMotion = motionTween<Float>(TransitionMillis)
@@ -56,7 +56,7 @@ internal fun BranchOverview(chat: Conversation, log: MemoryLog, close: () -> Uni
             items(rows, key = { it.entry.key }) { row ->
                 val entry = row.entry
                 val onPath = when (entry) {
-                    is BranchTree.Message -> entry.node.message.id in path
+                    is BranchTree.Message -> entry.node.id in path
                     is BranchTree.Fold -> !entry.branches && entry.anchor in path
                     is BranchTree.Ending -> entry.branch == chat.active
                 }

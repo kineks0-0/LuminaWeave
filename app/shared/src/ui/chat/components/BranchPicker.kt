@@ -17,7 +17,7 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable
 internal fun BranchPicker(chat: Conversation, choices: List<BranchTree.Node>, message: ChatMessage, expand: () -> Unit) {
-    val index = choices.indexOfFirst { it.message.id == message.id }
+    val index = choices.indexOfFirst { it.id == message.id }
     HintRow {
         IconButton({ chat.select(choices[index - 1].target) }, enabled = index > 0) {
             Glyph(AppIcons.ChevronLeft, "上一分支", 18, LocalContentColor.current)
@@ -64,7 +64,7 @@ internal fun BranchChoices(
             }
         }
         for (option in choices) {
-            val selected = option.message.id == message.id
+            val selected = option.id == message.id
             Row(
                 Modifier.fillMaxWidth().clickable { close(); chat.select(option.target) }.padding(vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically

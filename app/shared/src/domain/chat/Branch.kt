@@ -15,6 +15,12 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 
+// 消息 ID 唯一且父节点固定，同一末端对应同一条路径。树只从快照读取 ID 和父子关系。
+private object SameBranchPath : SnapshotMutationPolicy<List<ChatMessage>> {
+    override fun equivalent(a: List<ChatMessage>, b: List<ChatMessage>) =
+        a.size == b.size && a.lastOrNull()?.id == b.lastOrNull()?.id
+}
+
 internal class Branch(
     val id: Int,
     path: List<ChatMessage>,
@@ -26,6 +32,7 @@ internal class Branch(
     var position: Int = 0
 ) {
     val messages = path.toMutableStateList()
+    val treePath by derivedStateOf(SameBranchPath) { messages.toList() }
     var tavernFrames by mutableStateOf(TavernFrames())
     val tavernEvents = MutableSharedFlow<JsonArray>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 

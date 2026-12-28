@@ -1,8 +1,33 @@
 package io.github.kineks0_0.luminaweave.domain.chat
 
+import io.github.kineks0_0.luminaweave.app.AppState
 import kotlin.test.*
 
 class BranchTreeTest {
+    @Test
+    fun changingContentKeepsTopologyAndReadsTheLatestNode() {
+        val chat = AppState(false).current
+        val branch = chat.active
+        val first = ChatMessage(1, 0, true, "去哪？")
+        val reply = ChatMessage(2, 1, false, "码", interrupted = true)
+        branch.messages.addAll(listOf(first, reply))
+        chat.branches.add(Branch(2, listOf(first, ChatMessage(3, 1, false, "钟楼"))))
+        val tree = chat.tree
+        val node = tree.node(reply.id)
+        branch.messages[1] = reply.copy(text = "码头")
+        assertSame(tree, chat.tree)
+        assertEquals("码头", node.message.text)
+        branch.messages[1] = reply.copy(text = "东岸", interrupted = false, contentRevision = 1)
+        assertSame(tree, chat.tree)
+        assertEquals("东岸", tree.siblings(reply).first().message.text)
+        branch.messages.removeAt(1)
+        assertNotSame(tree, chat.tree)
+        assertEquals(listOf(3), chat.tree.siblings(reply).map { it.id })
+        branch.messages.add(ChatMessage(4, 1, false, "西岸"))
+        assertEquals(listOf(4, 3), chat.tree.siblings(reply).map { it.id })
+        assertEquals(2, node.message.id)
+    }
+
     @Test
     fun sharedTipsCountEachBranchAndKeepTheActiveDraft() {
         val start = ChatMessage(1, 0, true, "去哪？")

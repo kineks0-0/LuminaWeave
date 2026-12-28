@@ -257,7 +257,7 @@ internal fun Transcript(
                 val hasSiblings = options.size > 1
                 val openingPicker = chooseOpening != null && message.parentId == 0 && chat.openings.size > 1 &&
                     (tree == null || options.count { it.target.opening == chat.active.opening } == 1)
-                val divider = !openingPicker && hasSiblings && message.fromUser && message.id != options.first().message.id
+                val divider = !openingPicker && hasSiblings && message.fromUser && message.id != options.first().id
                 val expand: () -> Unit = {
                     if (hasSiblings) expanded = if (expanded == message.id) null else message.id
                     else overview()
