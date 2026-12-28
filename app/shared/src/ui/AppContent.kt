@@ -235,12 +235,12 @@ internal fun AppContent(
                     val bounds = Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()
                     if (wall != null) Box(bounds.then(bars.wallpaper?.capture() ?: Modifier)) { WallpaperLayer(wall) { samples = it } }
                     Column(bounds) {
-                        if (ready && state.storageFailed) {
-                            Text("本地保存失败，请先保留未保存的内容。", Modifier.padding(12.dp), color = colors.error)
-                        } else if (state.operationFailed) {
+                        if (ready) state.storageErrorTrace?.let { trace ->
+                            val message = if (state.storageFailed) "本地保存失败，请先保留未保存的内容。" else "本地存储操作失败，请重试。"
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("本地存储操作失败，请重试。", Modifier.weight(1f).padding(12.dp), color = colors.error)
-                                TextButton(state::dismissStorageError) { Text("关闭") }
+                                Text(message, Modifier.weight(1f).padding(Spacing.Md.size), color = colors.error)
+                                ErrorDetailsButton("$message\n$trace")
+                                if (!state.storageFailed) TextButton(state::dismissStorageError) { Text("关闭") }
                             }
                         }
                         val showBottomBar = state.showNav && !softKeyboardVisible() && !previewing

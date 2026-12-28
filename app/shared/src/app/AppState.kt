@@ -165,7 +165,8 @@ internal class AppState(
     private var choosingRole by mutableStateOf(false)
     val currentOrNull get() = chats.firstOrNull()?.takeUnless { choosingRole || it.status == ChatStatus.Hidden }
     val current get() = checkNotNull(currentOrNull)
-    val operationFailed get() = store?.operationFailed == true
+    val storageErrorTrace get() = store?.errorTrace
+    val operationFailed get() = storageErrorTrace != null && !storageFailed
     fun dismissStorageError() { store?.dismissError() }
     val presetSaveFailed get() = store?.presetSaveFailed == true
     val storageFailed get() = store?.failed == true

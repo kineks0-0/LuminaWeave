@@ -17,13 +17,11 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 import java.io.File
 import kotlinx.coroutines.*
 
-@Suppress("DEPRECATION")
 @Composable
 internal fun StartupRecoveryScreen(
     failure: StartupState.Failed, path: String?, createStore: (String) -> ChatStore,
     scope: CoroutineScope, retry: () -> Unit, extra: (@Composable () -> Unit)?
 ) {
-    val clipboard = LocalClipboardManager.current
     var confirmExport by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<DataBackup?>(null) }
     if (failure.restored) LaunchedEffect(failure) { retry() }
@@ -97,11 +95,40 @@ internal fun StartupRecoveryScreen(
                     )
                 }
             }
-            TextButton({
-                clipboard.setText(AnnotatedString(failure.details))
-                failure.notice = "已复制错误信息"
-            }) { Text("复制错误信息") }
+            Row {
+                ErrorDetailsButton(failure.details)
+                TextButton(copyErrorAction(failure.details) { failure.notice = "已复制错误信息" }) {
+                    Text("复制错误信息")
+                }
+            }
             if (!failure.busy) extra?.invoke()
         }
+    }
+}
+
+@Composable
+internal fun ErrorDetailsButton(details: String) {
+    var open by remember { mutableStateOf(false) }
+    TextButton({ open = true }) { Text("查看详情") }
+    if (open) {
+        var copied by remember(details) { mutableStateOf(false) }
+        val copy = copyErrorAction(details) { copied = true }
+        AlertDialog(
+            onDismissRequest = { open = false }, containerColor = PanelSurface,
+            title = { Text("错误详情") },
+            text = { Text(details, Modifier.verticalScroll(rememberScrollState()), style = NoteTextStyle) },
+            dismissButton = { TextButton({ open = false }) { Text("关闭") } },
+            confirmButton = { TextButton(copy) { Text(if (copied) "已复制错误信息" else "复制错误信息") } }
+        )
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun copyErrorAction(details: String, onCopied: () -> Unit): () -> Unit {
+    val clipboard = LocalClipboardManager.current
+    return {
+        clipboard.setText(AnnotatedString(details))
+        onCopied()
     }
 }

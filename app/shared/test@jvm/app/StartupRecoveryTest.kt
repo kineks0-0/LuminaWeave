@@ -1,6 +1,10 @@
 package io.github.kineks0_0.luminaweave.app
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -8,6 +12,7 @@ import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.clearDatabase
 import io.github.kineks0_0.luminaweave.data.local.*
 import io.github.kineks0_0.luminaweave.domain.display.AppearanceSettings
+import io.github.kineks0_0.luminaweave.ui.ErrorDetailsButton
 import io.github.kineks0_0.luminaweave.ui.StartupRecoveryScreen
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import java.io.ByteArrayOutputStream
@@ -149,6 +154,31 @@ class StartupRecoveryTest {
         }
     }
 
+    @Suppress("DEPRECATION")
+    @Test
+    fun detailsCopyExactlyTheDisplayedTrace() {
+        val details = StartupState.Failed("本地存储操作失败，请重试。", IllegalStateException("私人内容")).details
+        var copied: String? = null
+        ImageComposeScene(320, 640) {
+            val clipboard = object : ClipboardManager by LocalClipboardManager.current {
+                override fun setText(annotatedString: AnnotatedString) { copied = annotatedString.text }
+            }
+            CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+                LuminaTheme(false, AppearanceSettings()) { ErrorDetailsButton(details) }
+            }
+        }.use { scene ->
+            fun node(label: String) = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+                .single { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == label }
+            scene.render(0L).close()
+            node("查看详情").config[SemanticsActions.OnClick].action!!()
+            repeat(12) { scene.render((it + 1) * 16_666_667L).close() }
+            node(details)
+            node("复制错误信息").config[SemanticsActions.OnClick].action!!()
+            assertEquals(details, copied)
+            assertFalse("私人内容" in details)
+        }
+    }
+
     @Test
     fun safeModeOffersRecoveryWithoutCopyingPrivateErrorText() = withEmptyDatabase { path ->
         val failure = StartupState.Failed("无法读取本地数据", IllegalArgumentException("私人内容"))
@@ -162,7 +192,7 @@ class StartupRecoveryTest {
             }.use { scene ->
                 scene.render(0L).close()
                 val nodes = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true)
-                for (label in listOf("安全模式", "重新启动", "导出数据库快照", "从备份恢复", "复制错误信息")) {
+                for (label in listOf("安全模式", "重新启动", "导出数据库快照", "从备份恢复", "查看详情", "复制错误信息")) {
                     val node = nodes.single { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == label }
                     assertTrue(node.boundsInRoot.width > 0 && node.boundsInRoot.right <= 320)
                     if (label == "重新启动") node.config[SemanticsActions.OnClick].action!!()

@@ -25,7 +25,7 @@ internal class ChatStore private constructor(internal val writer: StorageWriter)
     val display get() = writer.display
     val loaded get() = writer.loaded
     val failed get() = writer.failed
-    val operationFailed get() = writer.operationFailed
+    val errorTrace get() = writer.errorTrace
     fun dismissError() = writer.dismissError()
     fun close() = writer.close()
 

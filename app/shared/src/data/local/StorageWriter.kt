@@ -9,6 +9,12 @@ import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 
+// 异常消息可能包含聊天或模型配置，只展示根异常类型和调用位置。
+internal fun Throwable.errorTrace(): String {
+    val cause = generateSequence(this) { it.cause }.last()
+    return (listOf(cause.javaClass.name) + cause.stackTrace.take(12)).joinToString("\n")
+}
+
 internal class StorageWriter(path: String, builder: RoomDatabase.Builder<ChatDatabase>) {
     private val writes = Channel<suspend ChatDatabase.() -> Unit>(Channel.UNLIMITED)
     val startup = StartupTimer()
@@ -19,11 +25,11 @@ internal class StorageWriter(path: String, builder: RoomDatabase.Builder<ChatDat
     var failed by mutableStateOf(false)
         private set
 
-    var operationFailed by mutableStateOf(false)
+    var errorTrace by mutableStateOf<String?>(null)
         private set
 
     fun dismissError() {
-        operationFailed = false
+        if (!failed) errorTrace = null
     }
 
     // 草稿、发送和流式正文按操作顺序落盘，避免旧内容覆盖后续操作。
@@ -51,7 +57,7 @@ internal class StorageWriter(path: String, builder: RoomDatabase.Builder<ChatDat
                 }
             }
         } catch (e: Exception) {
-            if (!loaded.isCompleted) startupError = e
+            if (!loaded.isCompleted) startupError = e else errorTrace = e.errorTrace()
             failed = true
             display.complete(null)
             loaded.complete(null)
@@ -81,7 +87,7 @@ internal class StorageWriter(path: String, builder: RoomDatabase.Builder<ChatDat
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                operationFailed = true
+                errorTrace = e.errorTrace()
                 onFailure()
                 e.printStackTrace()
             }
