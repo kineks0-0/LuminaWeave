@@ -268,9 +268,18 @@ internal fun streamingInput(complete: String): String {
 @Composable
 internal fun StreamingMarkdownPrefix(text: String, visible: Int, style: TextStyle): Int {
     val lastBreak = text.lastIndexOf('\n', visible - 1)
-    if (lastBreak < 0 || !remember(text) { hasMarkdown(text) }) return 0
+    if (lastBreak < 0) return 0
     val complete = remember(text, lastBreak) { text.substring(0, lastBreak + 1) }
-    val input = remember(complete) { streamingInput(complete) }
+    val current by rememberUpdatedState(complete)
+    val prepared by produceState<Pair<String, String>?>(null) {
+        snapshotFlow { current }.collect { source ->
+            value = withContext(Dispatchers.Default) {
+                if (hasMarkdown(source)) source to streamingInput(source) else null
+            }
+        }
+    }
+    val (source, input) = prepared ?: return 0
+    if (!complete.startsWith(source)) return 0
     var revision by remember { mutableIntStateOf(0) }
     val stream = key(revision) { rememberStreamingMarkdownState() }
     val snapshot by key(stream) { stream.snapshot.collectAsState() }

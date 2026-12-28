@@ -48,6 +48,9 @@ internal fun BranchChoices(
     chat: Conversation, message: ChatMessage, choices: List<BranchTree.Node>,
     overview: () -> Unit, close: () -> Unit
 ) {
+    for (choice in choices) {
+        if (!pageReady(choice.message.page) || !pageReady(choice.target.messages.last().page)) return
+    }
     val asSheet = remember(message.id) {
         choices.size > 2 || choices.any { it.message.text.length > 22 || '\n' in it.message.text }
     }

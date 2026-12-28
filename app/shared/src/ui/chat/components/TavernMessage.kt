@@ -16,7 +16,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.positionInRoot
@@ -71,20 +70,23 @@ internal fun TavernMessage(
     val pages = prepared.pages
     val parts = prepared.parts
     // 识别完成后，正文片段仍在异步排版。保留整条回复高度直到所有片段就绪。
-    val pending = remember(parts) { prepared.markdownParts.toMutableStateList() }
+    val cache = LocalRenderCache.current
+    val pending = remember(parts, cache) {
+        parts.indices.filter { it in prepared.markdownParts || cache != null && parts[it].length > MessageBlockSize }
+            .toMutableStateList()
+    }
     val body = if (replyKey == null) modifier else modifier.pageSize(replyKey, ready = pending.isEmpty())
     @Composable fun part(index: Int) {
         val text = parts[index]
         if (text.isEmpty()) return
         val block = Modifier.blockTransition(replyKey?.reply?.transitions, web.performance.animate && onReady == null).then(paragraph)
-        val cache = LocalRenderCache.current
+        val ready: (() -> Unit)? = if ((replyKey != null || onReady != null) && index in pending) ({
+            if (pending.remove(index) && pending.isEmpty()) onReady?.invoke()
+        }) else null
         if (index in prepared.markdownParts) CompositionLocalProvider(LocalMessageSegment provides index) {
-            MarkdownBody(text, block, style, behindPreview = onReady != null,
-                onReady = if ((replyKey != null || onReady != null) && index in pending) ({
-                    if (pending.remove(index) && pending.isEmpty()) onReady?.invoke()
-                }) else null)
+            MarkdownBody(text, block, style, behindPreview = onReady != null, onReady = ready)
         } else if (text.length > MessageBlockSize && cache != null) {
-            LongMessage(cache, text, block, rememberTextMeasurer(), style)
+            LongMessage(cache, text, block, style, onReady = ready)
         } else ParagraphText(text, block, style)
     }
     Column(body, verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -16,9 +16,15 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import io.github.kineks0_0.luminaweave.ui.components.LayoutInput
+import io.github.kineks0_0.luminaweave.ui.components.MessageHeight
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import io.github.kineks0_0.luminaweave.ui.components.layoutInput
+import io.github.kineks0_0.luminaweave.ui.components.messageHeight
 import kotlin.time.TimeSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 internal const val MessageBlockSize = 1536
 
@@ -34,48 +40,60 @@ internal fun messageBlocks(value: String, paragraphs: Boolean = false) = buildLi
     add(value.substring(start))
 }
 
-private class MessageLayout(value: String, width: Int, val style: TextStyle, val measurer: TextMeasurer, val paragraphs: Boolean) {
-    private val bounds = Constraints(maxWidth = width)
-    val blocks = messageBlocks(value, paragraphs).map { AnnotatedString(it) }
-
-    fun measure(index: Int): TextLayoutResult {
-        val start = if (MessageStats.enabled) TimeSource.Monotonic.markNow() else null
-        val effective = if (paragraphs) style.blockStyle(index == 0, index == blocks.lastIndex) else style
-        return measurer.measure(blocks[index], effective, constraints = bounds).also {
-            if (start != null) MessageStats.blockNanos = start.elapsedNow().inWholeNanoseconds
-        }
+private suspend fun LayoutInput.measurePlain() = withContext(Dispatchers.Default) {
+    val measurer = TextMeasurer(resolver, locales, density, direction, cacheSize = 0)
+    val bounds = Constraints(maxWidth = width)
+    val blocks = messageBlocks(text, paragraph > 0)
+    blocks.mapIndexed { index, block ->
+        ensureActive()
+        val effective = if (paragraph > 0) style.blockStyle(index == 0, index == blocks.lastIndex) else style
+        measurer.measure(AnnotatedString(block), effective, constraints = bounds)
     }
 }
 
 @Composable
 internal fun LongMessage(
-    cache: RenderCache, value: String, modifier: Modifier, measurer: TextMeasurer, style: TextStyle
+    cache: RenderCache, value: String, modifier: Modifier, style: TextStyle, height: MessageHeight? = null, onReady: (() -> Unit)? = null
 ) {
     val merged = LocalTextStyle.current.merge(style)
     val color = merged.color.takeOrElse { LocalContentColor.current }
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
-        val width = constraints.maxWidth
-        val input = layoutInput(value, width, merged)
-        val layout = remember(input, measurer) { MessageLayout(value, width, merged, measurer, input.paragraph > 0) }
-        val sizes = remember(cache, input) {
-            cache.plainSizes.getOrCompute(input) { layout.blocks.indices.map { layout.measure(it).size } }
+        val input = layoutInput(value, constraints.maxWidth, merged)
+        var measured by remember(cache, input) { mutableStateOf(cache.plainSizes[input]) }
+        var previous by remember(value) { mutableStateOf<List<TextLayoutResult>?>(null) }
+        if (measured == null) LaunchedEffect(cache, input) {
+            measured = cache.plainSizes.load(input) {
+                val start = TimeSource.Monotonic.markNow()
+                val result = input.measurePlain()
+                val nanos = start.elapsedNow().inWholeNanoseconds
+                if (MessageStats.enabled) MessageStats.blockNanos = nanos
+                cache.plainSizes.store(input, result, nanos)
+                result
+            }
         }
-        Column {
-            layout.blocks.forEachIndexed { index, block ->
+        val layouts = measured ?: previous
+        if (layouts == null) {
+            Spacer(Modifier.messageHeight(height, ready = false).height(24.dp))
+            return@BoxWithConstraints
+        }
+        SideEffect { previous = layouts }
+        if (measured != null && onReady != null) SideEffect(onReady)
+        Column(Modifier.messageHeight(height, ready = measured != null)) {
+            layouts.forEachIndexed { index, result ->
+                val block = result.layoutInput.text
                 if (input.paragraph > 0 && index > 0 && block.startsWith('\n') && block.isNotBlank()) {
                     Spacer(Modifier.height(input.paragraph.dp))
                 }
-                val size = sizes[index]
-                val result = remember(layout, index) { lazy(LazyThreadSafetyMode.NONE) { layout.measure(index) } }
+                val size = result.size
                 var visible by remember { mutableStateOf(false) }
                 Canvas(Modifier.size(with(density) { size.width.toDp() }, with(density) { size.height.toDp() })
                     .onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
                     .semantics {
                         text = block
-                        getTextLayoutResult { it.add(result.value) }
+                        getTextLayoutResult { it.add(result) }
                     }) {
-                    if (visible) drawText(result.value, color)
+                    if (visible) drawText(result, color)
                 }
             }
         }

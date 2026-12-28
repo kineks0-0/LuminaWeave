@@ -275,10 +275,10 @@ class TavernWorkerTest {
                 assertEquals("", session.displayStyle)
                 val entry = session.display.entry(message, 0)
                 val misses = state.renderCache.regex.misses
-                assertEquals(original, entry.visibleText)
+                assertEquals(original, entry.visibleText())
                 assertEquals(misses, state.renderCache.regex.misses)
                 val frontend = session.frontend!!
-                val pages = entry.pages(frontend, entry.visibleText, "面板")
+                val pages = entry.pages(frontend, entry.visibleText(), "面板")
                 val edited = original.replace("启程", "靠岸")
                 val html = pages.single().html.replace("启程", "靠岸")
                 session.allowInlinePages()
@@ -306,7 +306,7 @@ class TavernWorkerTest {
                 session.apply(message, action.toString())
                 assertEquals(listOf(JsonPrimitive("__lwDisplayClick"), JsonPrimitive(message.variableKey),
                     JsonPrimitive(2), fields), withTimeout(1000) { click.await() }.toList())
-                assertSame(pages, entry.cached(frontend, entry.visibleText))
+                assertSame(pages, entry.cached(frontend, entry.visibleText()))
                 assertNull(session.display.panel(message.copy(contentRevision = message.contentRevision + 1), 0))
                 assertEquals(css, session.displayStyle)
                 session.updateDisplay(buildJsonObject {
@@ -324,7 +324,7 @@ class TavernWorkerTest {
                 Snapshot.sendApplyNotifications()
                 withTimeout(1000L) { other.await() }
                 assertFalse(session.waitingForPanel())
-                assertSame(pages, entry.cached(frontend, entry.visibleText))
+                assertSame(pages, entry.cached(frontend, entry.visibleText()))
                 assertSame(session, state.tavern.session)
                 session.apply(null, buildJsonObject {
                     put("displayStyle", "")
@@ -333,15 +333,15 @@ class TavernWorkerTest {
                 }.toString())
                 assertNull(session.display.panel(message, 0))
                 assertEquals("", session.displayStyle)
-                assertEquals(edited, entry.visibleText)
-                val page = entry.pages(frontend, entry.visibleText, "面板").single()
+                assertEquals(edited, entry.visibleText())
+                val page = entry.pages(frontend, entry.visibleText(), "面板").single()
                 assertTrue("<button>靠岸</button>" in page.html)
                 session.apply(null, buildJsonObject {
                     put("renderNode", "script-panel")
                     putJsonObject("display") { put(message.variableKey, JsonNull) }
                 }.toString())
-                assertEquals(original, entry.visibleText)
-                assertSame(pages, entry.cached(frontend, entry.visibleText))
+                assertEquals(original, entry.visibleText())
+                assertSame(pages, entry.cached(frontend, entry.visibleText()))
                 assertEquals("出航 面板", message.text)
                 assertTrue(session.display.hasDisplay(message))
                 state.plugins.allowCardScripts(card.role.id, false)

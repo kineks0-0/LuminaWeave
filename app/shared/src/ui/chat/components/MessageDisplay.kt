@@ -2,21 +2,28 @@ package io.github.kineks0_0.luminaweave.ui.chat.components
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateMapOf
-import io.github.kineks0_0.luminaweave.app.plugins.RenderPipeline
+import androidx.compose.runtime.snapshotFlow
+import io.github.kineks0_0.luminaweave.app.plugins.ImageTags
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
-import io.github.kineks0_0.luminaweave.sdk.RenderPoint
+import io.github.kineks0_0.luminaweave.app.plugins.RenderPipeline
 import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
+import io.github.kineks0_0.luminaweave.data.local.preloadTavernHistory
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
 import io.github.kineks0_0.luminaweave.domain.plugin.variableKey
+import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.regex.foldStreamingHtml
+import io.github.kineks0_0.luminaweave.sdk.RenderPoint
 import io.github.kineks0_0.luminaweave.ui.components.PageInput
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import io.github.kineks0_0.luminaweave.ui.components.hasMarkdown
-import kotlinx.coroutines.CancellationException
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 
 private val standalonePage = Regex("""<(?:!doctype|html|head|body|script|iframe|object|embed)\b""", RegexOption.IGNORE_CASE)
 internal fun String.staticPanel() = !standalonePage.containsMatchIn(this)
@@ -33,8 +40,24 @@ internal class MessageDisplay(
 ) {
     private val entries = linkedMapOf<Int, Entry>()
     val pending = mutableSetOf<Int>()
+
+    suspend fun prepareStory() {
+        val path = chat.storyPath
+        withContext(Dispatchers.Default) { preloadTavernHistory(path) }
+    }
+
+    // 摘要有效性校验可能读取当前分页窗口外的原文。
+    val history = snapshotFlow {
+        if (chat.active.summaries.isEmpty()) null else chat.memory.history()
+    }.flowOn(Dispatchers.Default)
+
+    data class Request(
+        val input: DisplayInput, val replacement: String?, val hideTags: Boolean,
+        val frontend: PluginPackage?, val pipeline: RenderPipeline?
+    )
+
     val pipeline = derivedStateOf { RenderPipeline(chat.renderers, chat.tavernFrontend.takeIf { live() }) }
-    data class Prepared(val text: String, val pages: List<TavernPage>) {
+    data class Prepared(val text: String, val pages: List<TavernPage>, val markdown: Boolean = false) {
         val parts by lazy {
             (0..pages.size).map { i ->
                 val start = if (i == 0) 0 else pages[i - 1].range.last + 1
@@ -59,22 +82,54 @@ internal class MessageDisplay(
     fun panel(message: ChatMessage, index: Int) = panels[message.variableKey]?.getOrNull(index)
 
     inner class Entry(val message: ChatMessage, val depth: Int, val streaming: Boolean) {
-        val text = derivedStateOf {
-            val start = if (MessageStats.enabled) TimeSource.Monotonic.markNow() else null
-            val preview = streaming && chat.tavernFrontend != null
-            val rendered = chat.displayText(message, depth) {
-                when {
-                    !streaming -> cache.display(it, chat.id, message)
-                    preview -> it.preview()
-                    else -> it.render()
-                }
-            }
-            val value = if (preview) rendered.foldStreamingHtml() else rendered
-            value.also {
-                if (start != null) MessageStats.textNanos = start.elapsedNow().inWholeNanoseconds
-            }
+        val input = derivedStateOf { chat.displayInput(message, depth) }
+        val preview get() = streaming && chat.tavernFrontend != null
+
+        suspend fun text(): String {
+            message.page?.preload()
+            return text(input.value)
         }
-        val visibleText get() = if (streaming) text.value else replacement(message) ?: text.value
+
+        suspend fun text(input: DisplayInput, preview: Boolean = this.preview): String {
+            val start = if (MessageStats.enabled) TimeSource.Monotonic.markNow() else null
+            val value = when {
+                preview -> withContext(Dispatchers.Default) { input.preview().foldStreamingHtml() }
+                input.rules.isEmpty() -> input.text
+                streaming -> withContext(Dispatchers.Default) { input.render() }
+                else -> cache.display(input, chat.id, message)
+            }
+            if (start != null) MessageStats.textNanos = start.elapsedNow().inWholeNanoseconds
+            return value
+        }
+
+        suspend fun visibleText() = if (streaming) text() else replacement(message) ?: text()
+
+        fun request(hideTags: Boolean, web: Boolean) = Request(
+            input.value, if (streaming) null else replacement(message), hideTags,
+            if (web && !message.fromUser && !streaming && !message.interrupted) chat.tavernFrontend else null,
+            if (!streaming && !message.interrupted && chat.renderers.isNotEmpty()) pipeline.value else null
+        )
+
+        fun cachedText(request: Request): String? {
+            if (streaming) return null
+            val input = request.input
+            return request.replacement ?: if (input.rules.isEmpty()) input.text else cache.cachedDisplay(input, chat.id, message)
+        }
+
+        fun cachedContent(request: Request, raw: String?): Prepared? {
+            if (raw == null || request.pipeline != null || (request.hideTags || request.frontend != null) && '<' in raw) return null
+            return cache.detection[raw]?.let { Prepared(raw, emptyList(), it) }
+        }
+
+        suspend fun content(request: Request, source: String): Prepared {
+            val raw = request.replacement ?: text(request.input)
+            val value = if (request.hideTags && '<' in raw) withContext(Dispatchers.Default) {
+                ImageTags.replace(raw, "").trimEnd()
+            } else raw
+            val next = if (request.pipeline != null || request.frontend != null && '<' in value)
+                prepare(value, request.frontend, source) else Prepared(value, emptyList())
+            return if (next.pages.isEmpty()) next.copy(markdown = cache.isMarkdown(next.text)) else next
+        }
 
         // 预加载与可见消息共用相同的处理顺序，流式文本继续走原有路径。
         suspend fun prepare(raw: String, frontend: PluginPackage?, source: String): Prepared {
@@ -94,13 +149,15 @@ internal class MessageDisplay(
                 nodes.render(RenderPoint.AfterParse, value, chat.id, branch, message, cache), emptyList()
             )
             val originals = if (value == raw) pages else recognize(raw)
-            return Prepared(value, pages.mapIndexed { index, page ->
+            val prepared = Prepared(value, pages.mapIndexed { index, page ->
                 val unchanged = originals.getOrNull(index)?.html == page.html
                 val html = nodes.render(RenderPoint.AfterParse, page.html, chat.id, branch, message, cache, index,
                     deferUpdates = unchanged && nodes.hasIncrementalConsumers && page.helper != null && page.html.staticPanel())
                 // 普通插件生成的网页不能继承角色脚本的会话权限。
                 if (unchanged && html == page.html) page else page.copy(html = html, helper = null, isolated = true)
             })
+            withContext(Dispatchers.Default) { prepared.markdownParts }
+            return prepared
         }
 
         fun cached(frontend: PluginPackage, value: String) = cache.pages[PageInput(frontend, value)]

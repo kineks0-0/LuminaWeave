@@ -22,18 +22,18 @@ import kotlin.test.*
 
 class MessageDisplayTest {
     @Test
-    fun displayTracksTextRulesAndDepth() {
+    fun displayTracksTextRulesAndDepth() = runBlocking {
         val chat = AppState(false).current
         val display = MessageDisplay(chat)
         val message = ChatMessage(1, 0, false, "原始正文")
         val entry = display.entry(message, 0)
-        assertEquals(message.text, entry.text.value)
+        assertEquals(message.text, entry.text())
         chat.library.globalScripts = listOf(RegexScript(name = "替换", find = "原始", replace = "最新",
             targets = listOf(Target.Reply.code), markdownOnly = true, maxDepth = 0))
         assertSame(entry, display.entry(message, 0))
-        assertEquals("最新正文", entry.text.value)
-        assertEquals(message.text, display.entry(message, 1).text.value)
-        assertEquals("编辑", display.entry(message.copy(text = "编辑"), 1).text.value)
+        assertEquals("最新正文", entry.text())
+        assertEquals(message.text, display.entry(message, 1).text())
+        assertEquals("编辑", display.entry(message.copy(text = "编辑"), 1).text())
     }
 
     @Test
@@ -51,15 +51,15 @@ class MessageDisplayTest {
         val message = ChatMessage(1, 0, false, "原始正文@状态@\n中间\n@尾页@")
         val display = MessageDisplay(chat)
         val streaming = display.entry(message, 0, streaming = true)
-        assertEquals("更新正文$HtmlSlot\n中间\n$HtmlSlot", streaming.visibleText)
+        assertEquals("更新正文$HtmlSlot\n中间\n$HtmlSlot", streaming.visibleText())
         assertEquals(0, display.cache.regex.misses)
         val final = display.entry(message, 0)
-        assertEquals(chat.displayText(message, 0), final.visibleText)
-        val prepared = final.prepare(final.visibleText, chat.tavernFrontend, "测试")
+        assertEquals(chat.displayText(message, 0), final.visibleText())
+        val prepared = final.prepare(final.visibleText(), chat.tavernFrontend, "测试")
         assertEquals(listOf(page, "<html>尾页</html>"), prepared.pages.map { it.html })
         assertEquals(listOf("更新正文", "中间", ""), prepared.parts)
         state.plugins.enableTavern(false)
-        assertEquals(final.visibleText, streaming.visibleText)
+        assertEquals(final.visibleText(), streaming.visibleText())
     }
 
     @Test
@@ -69,9 +69,10 @@ class MessageDisplayTest {
         val display = MessageDisplay(state.current)
         val message = ChatMessage(1, 0, false, "开头<div>源码</div>中间```html\n<html>未完")
         val stream = display.entry(message, 0, streaming = true)
+        val visible = stream.visibleText()
         ImageComposeScene(360, 640) {
             CompositionLocalProvider(LocalSmoothStreaming provides false) {
-                StreamingReplyText(stream.visibleText, message.id)
+                StreamingReplyText(visible, message.id)
             }
         }.use { scene ->
             scene.render(0).close()
@@ -79,7 +80,7 @@ class MessageDisplayTest {
                 .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
             assertEquals(listOf("开头", "</> HTML", "中间", "</> HTML"), labels)
         }
-        assertEquals(message.text, display.entry(message, 0).visibleText)
+        assertEquals(message.text, display.entry(message, 0).visibleText())
     }
 
     @Test

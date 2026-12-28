@@ -20,7 +20,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
@@ -47,6 +46,9 @@ import io.github.kineks0_0.luminaweave.ui.plugins.pageSize
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.time.TimeMark
 
 @Composable
@@ -131,7 +133,7 @@ internal fun ColumnScope.MessageItem(
     chat: Conversation, message: ChatMessage, depth: Int, streaming: Boolean, scroll: LazyListState,
     edit: (ChatMessage, Int?) -> Unit, regenerate: (ChatMessage) -> Unit,
     editInComposer: (ChatMessage) -> Unit, branches: () -> Unit,
-    replyContent: (@Composable () -> Unit)?, display: MessageDisplay, measurer: TextMeasurer, progress: MutableIntState
+    replyContent: (@Composable () -> Unit)?, display: MessageDisplay, progress: MutableIntState
 ) {
     val state = LocalArtState.current
     val canDraw = !streaming && !message.fromUser && !message.interrupted && state?.imageTasks?.enabled() == true
@@ -147,6 +149,7 @@ internal fun ColumnScope.MessageItem(
     var press by remember { mutableStateOf<IntOffset?>(null) }
     var shortHeight by remember(replyContent != null) { mutableStateOf<Int?>(null) }
     val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
     val actions = Modifier.align(if (message.fromUser) Alignment.End else Alignment.Start)
         .pointerInput(message.id) {
             detectTapGestures(onLongPress = {
@@ -162,55 +165,46 @@ internal fun ColumnScope.MessageItem(
         } else Modifier.replyBubble()
         if (replyContent != null) replyContent() else {
             val entry = display.entry(message, depth, streaming)
-            val raw = entry.visibleText
-            val input = if (hideTags && '<' in raw) {
-                remember(raw) { ImageTags.replace(raw, "").trimEnd() }
-            } else raw
-            val frontend = if (supportsWebPanels && !message.fromUser && !streaming && !message.interrupted)
-                chat.tavernFrontend else null
+            val request = entry.request(hideTags, supportsWebPanels)
+            val frontend = request.frontend
             val source = "酒馆 · 会话 ${chat.id} · 消息 ${message.id}"
-            val custom = !streaming && !message.interrupted && chat.renderers.isNotEmpty()
-            val pipeline = if (custom) display.pipeline.value else null
             val preview = remember(message.id, message.contentRevision) { StreamPreview() }
             // 同一条消息再次经过渲染节点时，保留上一版内容，直到新块准备好。
-            var previous by remember(entry, frontend, pipeline) { mutableStateOf<MessageDisplay.Prepared?>(null) }
-            var result by remember(entry, input, frontend, pipeline) {
-                val initial = when {
-                    custom -> null
-                    frontend == null || '<' !in input -> MessageDisplay.Prepared(input, emptyList())
-                    preview.text != null -> null
-                    else -> entry.cached(frontend, input)?.let { MessageDisplay.Prepared(input, it) }
+            var previous by remember(entry, frontend, request.pipeline) { mutableStateOf<MessageDisplay.Prepared?>(null) }
+            val raw = remember(entry, request) { entry.cachedText(request) }
+            var result by remember(entry, request) { mutableStateOf(entry.cachedContent(request, raw)) }
+            if (streaming) {
+                val webPreview = entry.preview
+                val current by rememberUpdatedState(request.input)
+                LaunchedEffect(message.id, webPreview) {
+                    snapshotFlow { current }.collect { preview.text = entry.text(it, webPreview) }
                 }
-                mutableStateOf(initial)
-            }
-            if (result == null) {
+            } else if (result == null) {
                 DisposableEffect(display, message.id) {
                     display.pending.add(message.id)
                     onDispose { display.pending.remove(message.id) }
                 }
-            }
-            if (result == null) LaunchedEffect(entry, input, frontend, pipeline) {
-                val next = entry.prepare(input, frontend, source)
-                if (previous != null || preview.text != null && next.pages.isNotEmpty()) {
-                    for (index in next.markdownParts) prepareMarkdown(next.parts[index], display.cache)
+                LaunchedEffect(entry, request) {
+                    val next = entry.content(request, source)
+                    if (next.pages.isNotEmpty() && (previous != null || preview.text != null)) {
+                        for (index in next.markdownParts) prepareMarkdown(next.parts[index], display.cache)
+                    } else if (previous != null && next.markdown) prepareMarkdown(next.text, display.cache)
+                    result = next
                 }
-                result = next
             }
             val prepared = result ?: previous
             if (!streaming && prepared != null) SideEffect { previous = prepared }
-            val text = prepared?.text ?: preview.text ?: input
+            val text = prepared?.text ?: preview.text ?: raw ?: request.input.text
             val pages = prepared?.pages
-            val markdown = !streaming && pages != null && pages.isEmpty() &&
-                remember(display.cache, text) { display.cache.isMarkdown(text) }
+            val markdown = prepared?.markdown == true
             // 网页和正文就绪前保留最后一帧，避免把展开的 HTML 送入文本排版。
-            if (streaming) SideEffect { preview.text = text }
             val retain = !streaming && preview.text != null && when {
                 pages == null -> true
-                pages.isEmpty() -> markdown
+                pages.isEmpty() -> markdown || text.length > MessageBlockSize
                 else -> prepared.markdownParts.any { prepared.parts[it].length > MessageBlockSize }
             }
             if (streaming || retain) {
-                val visible = if (retain) requireNotNull(preview.text) else text
+                val visible = preview.text.orEmpty()
                 StreamingReplyText(
                     text = visible,
                     messageId = message.id,
@@ -225,7 +219,9 @@ internal fun ColumnScope.MessageItem(
             if (preview.text != null && !retain) SideEffect { preview.text = null }
             val onReady: (() -> Unit)? = if (retain) ({ preview.text = null }) else null
             val style = LocalTextStyle.current.merge(messageStyle)
-            val height = if (markdown || frontend != null && '<' in text && pages.isNullOrEmpty()) {
+            val trackHeight = pages == null || pages.isEmpty() &&
+                (markdown || text.length > MessageBlockSize || frontend != null && '<' in text)
+            val height = if (trackHeight) {
                 rememberMessageHeight(display.cache, chat.id, message, text, style)
             } else null
             if (pages == null || pages.isNotEmpty()) {
@@ -255,13 +251,14 @@ internal fun ColumnScope.MessageItem(
                 MarkdownBody(text, body.onSizeChanged { size ->
                     shortHeight = size.height.takeIf { it <= limit }
                 }, style, display.cache, height, behindPreview = retain, onReady = onReady)
+            } else if (text.length > MessageBlockSize) {
+                // 首次排版直接使用实测高度，避免从占位高度逐帧展开整篇正文。
+                val body = if (retain) Modifier.drawWithContent { }.clearAndSetSemantics { }.then(bubble) else bubble
+                LongMessage(display.cache, text, body, messageStyle, height, onReady)
             } else {
-                // 网页识别也可能返回纯文本，下次识别期间沿用本次尺寸。
                 val content = if (message.fromUser) bubble else Modifier.blockTransition().then(bubble)
                 val body = content.messageHeight(height, ready = true)
-                if (text.length > MessageBlockSize) {
-                    LongMessage(display.cache, text, body, measurer, messageStyle)
-                } else if (LocalParagraphGap.current > 0 && "\n\n" in text) {
+                if (LocalParagraphGap.current > 0 && "\n\n" in text) {
                     val limit = with(LocalDensity.current) { messageStyle.lineHeight.toPx() * 3 }
                     ParagraphText(text, body.onSizeChanged { size -> shortHeight = size.height.takeIf { it <= limit } }, messageStyle)
                 } else {
@@ -278,11 +275,14 @@ internal fun ColumnScope.MessageItem(
         }
         PopupMenu(menu, { menu = false }, press = press) {
             ActionItem("复制", AppIcons.Copy) {
-                clipboard.setText(AnnotatedString(if (streaming) chat.displayText(message, depth) else display.entry(message, depth).text.value))
+                scope.launch { clipboard.setText(AnnotatedString(display.entry(message, depth).text())) }
             }
             ActionItem("编辑", AppIcons.Edit, enabled = !chat.busy) { edit(message, shortHeight) }
-            if (menu && hideTags && ImageTags.containsMatchIn(message.text)) {
-                ActionItem("查看原文", AppIcons.Document) { original = true }
+            if (menu && hideTags) {
+                val hasTags by produceState(false, message) {
+                    value = withContext(Dispatchers.Default) { ImageTags.containsMatchIn(message.text) }
+                }
+                if (hasTags) ActionItem("查看原文", AppIcons.Document) { original = true }
             }
             if (canDraw) ActionItem("生成插图", AppIcons.Camera) { draw = true }
             ActionItem("重新生成", AppIcons.Retry, enabled = !chat.busy) { regenerate(message) }

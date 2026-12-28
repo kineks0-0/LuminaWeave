@@ -25,6 +25,8 @@ import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.DiagnosticsOwner
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
+import io.github.kineks0_0.luminaweave.domain.chat.MessageBody
+import io.github.kineks0_0.luminaweave.domain.chat.MessagePage
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryStart
 import io.github.kineks0_0.luminaweave.domain.chat.MemorySource
 import io.github.kineks0_0.luminaweave.domain.library.item
@@ -292,7 +294,40 @@ class TranscriptTest {
     }
 
     @Test
-    fun resizingMovesTheReplyWithoutRebuildingItsContent() {
+    fun coldPageDoesNotDelayLoadedRowsOrReadBeforePreload() = runBlocking {
+        val state = AppState(false)
+        state.plugins.enableTavern(false)
+        val chat = state.current
+        val gate = CompletableDeferred<Unit>()
+        val page = object : MessagePage {
+            override var loaded = false
+            override suspend fun preload() { gate.await(); loaded = true }
+            override fun body(id: Int): MessageBody {
+                check(loaded)
+                return MessageBody("旧消息", emptyMap())
+            }
+            override fun release() = Unit
+        }
+        chat.active.messages.add(ChatMessage(1, 0, true, null, false, 0, page, null, null, false))
+        chat.active.messages.add(ChatMessage(2, 1, true, "新消息"))
+        ImageComposeScene(360, 640) { Transcript(chat, {}, {}, {}, {}) }.use { scene ->
+            var time = 0L
+            suspend fun awaitText(text: String) = withTimeout(3000) {
+                do {
+                    scene.render(time++ * 16_666_667L).close()
+                    delay(2)
+                } while (scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                    .none { it.config.getOrNull(SemanticsProperties.Text)?.any { line -> line.text == text } == true })
+            }
+            awaitText("新消息")
+            assertFalse(page.loaded)
+            gate.complete(Unit)
+            awaitText("旧消息")
+        }
+    }
+
+    @Test
+    fun resizingMovesTheReplyWithoutRebuildingItsContent() = runBlocking {
         val chat = AppState(false).current
         val reply = ChatMessage(1, 0, false, "沿岸的路灯渐次亮起。".repeat(300))
         chat.active.messages.add(reply)
@@ -307,13 +342,17 @@ class TranscriptTest {
             var time = 0L
             fun settle() = repeat(3) { scene.render(time++ * 16_666_667L).close() }
             fun bottom(text: String) = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
-                .single { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == text }
-                .boundsInRoot.bottom
+                .singleOrNull { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == text }
+                ?.boundsInRoot?.bottom
+            suspend fun awaitLayout(text: String) = withTimeout(3000) {
+                while (bottom(text) == null) { settle(); delay(2) }
+                settle()
+            }
 
-            settle()
+            awaitLayout(reply.text)
             val initial = lookups
             assertTrue(initial > 0)
-            val end = bottom(reply.text)
+            val end = assertNotNull(bottom(reply.text))
             for (size in listOf(560, 480, 400, 640)) {
                 scene.constraints = Constraints(maxWidth = 360, maxHeight = size)
                 settle()
@@ -323,7 +362,7 @@ class TranscriptTest {
 
             val updated = reply.copy(text = reply.text + "晚安。")
             chat.active.messages[0] = updated
-            settle()
+            awaitLayout(updated.text)
             assertEquals(end, bottom(updated.text))
         }
     }
@@ -339,6 +378,13 @@ class TranscriptTest {
             ImageComposeScene(width, 640) { Transcript(chat, {}, {}, {}, {}) }.use { scene ->
                 var frame = 0L
                 fun settle() = repeat(24) { scene.render(frame++ * 16_666_667L).close() }
+                withTimeout(3000) {
+                    do {
+                        scene.render(frame++ * 16_666_667L).close()
+                        delay(2)
+                    } while (scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                        .none { it.config.getOrNull(SemanticsProperties.Text)?.any { line -> line.text == chat.messages.last().text } == true })
+                }
                 settle()
                 scene.sendPointerEvent(PointerEventType.Press, point, type = PointerType.Touch)
                 withTimeout(3000) {

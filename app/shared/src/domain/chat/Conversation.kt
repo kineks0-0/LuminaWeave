@@ -732,17 +732,20 @@ internal class Conversation(
         }
     }
 
-    fun displayText(message: ChatMessage, depth: Int, render: (DisplayInput) -> String = DisplayInput::render): String =
-        display(story?.text(message) ?: message.text, message.displayTarget, depth, message.senderId, render)
+    fun displayText(message: ChatMessage, depth: Int, render: (DisplayInput) -> String = DisplayInput::render): String {
+        val input = displayInput(message, depth)
+        return if (input.rules.isEmpty()) input.text else render(input)
+    }
 
-    fun displayReasoning(text: String, depth: Int, render: (DisplayInput) -> String = DisplayInput::render) =
-        display(text, Target.Thought, depth, null, render)
+    fun displayInput(message: ChatMessage, depth: Int) =
+        displayInput(story?.text(message) ?: message.text, message.displayTarget, depth, message.senderId)
 
-    private fun display(text: String, target: Target, depth: Int, sender: String?, render: (DisplayInput) -> String): String {
-        if (text.isEmpty() || scripts.isEmpty()) return text
-        val rules = scripts.filter { it.applies(target, depth, display = true) }
-        if (rules.isEmpty()) return text
-        return render(DisplayInput(text, rules, target, role.title, if (sender == null) displayUser else library.name(sender)))
+    fun reasoningInput(text: String, depth: Int) = displayInput(text, Target.Thought, depth, null)
+
+    private fun displayInput(text: String, target: Target, depth: Int, sender: String?): DisplayInput {
+        val rules = if (text.isEmpty()) emptyList() else scripts.filter { it.applies(target, depth, display = true) }
+        if (rules.isEmpty()) return DisplayInput(text, rules, target, "", null)
+        return DisplayInput(text, rules, target, role.title, if (sender == null) displayUser else library.name(sender))
     }
 
     var localPrompt by mutableStateOf<LocalPrompt?>(null)

@@ -39,7 +39,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
 import io.github.kineks0_0.luminaweave.app.TavernPanelLayout
@@ -56,11 +55,35 @@ import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.components.motionTween
 import io.github.kineks0_0.luminaweave.ui.theme.*
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.first
+import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
+import io.github.kineks0_0.luminaweave.domain.chat.MessagePage
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryPageSize
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 private val JumpThreshold = 48.dp
+
+@Composable
+internal fun pageReady(page: MessagePage?): Boolean {
+    if (page == null || page.loaded) return true
+    var ready by remember(page) { mutableStateOf(false) }
+    LaunchedEffect(page) {
+        page.preload()
+        ready = true
+    }
+    return ready
+}
+
+@Composable
+internal fun displayedText(input: DisplayInput, cache: RenderCache): String {
+    if (input.rules.isEmpty()) return input.text
+    val current by rememberUpdatedState(input)
+    val initial = remember(cache) { cache.regex[input].orEmpty() }
+    val text by produceState(initial, cache) {
+        snapshotFlow { current }.collect { value = cache.render(it) }
+    }
+    return text
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -84,7 +107,6 @@ internal fun Transcript(
     val session = web.session
     val display = session?.takeIf { it.chat === chat }?.display
         ?: remember(chat, chat.active, cache) { MessageDisplay(chat, cache) }
-    val measurer = rememberTextMeasurer(cacheSize = 48)
     val requestLog = chat.requestLog()
     val tree = if (chat.branches.size > 1) chat.tree else null
     val inHistory = chat.inHistory
@@ -96,15 +118,13 @@ internal fun Transcript(
     }
     val offset = first.coerceAtMost(path.size)
     val messages = path.subList(offset, path.size)
-    var ready by remember(chat, chat.active, chat.historyPosition, initialMessageId) {
-        mutableStateOf(messages.take(HistoryPageSize).none { it.page?.loaded == false })
+    // 酒馆变量依赖整条分支，跳转到冷分支时先准备其余页。
+    var storyReady by remember(chat, chat.active, chat.historyPosition, chat.variablesEnabled) {
+        mutableStateOf(!chat.variablesEnabled || chat.storyPath.none { it.page?.loaded == false })
     }
-    if (!ready) {
-        LaunchedEffect(chat, chat.active, chat.historyPosition, initialMessageId) {
-            messages.take(HistoryPageSize).mapNotNull { it.page }.distinct().forEach { it.preload() }
-            ready = true
-        }
-        return
+    if (!storyReady) LaunchedEffect(display, chat.active, chat.historyPosition) {
+        display.prepareStory()
+        storyReady = true
     }
     val receiving = chat.generatingBranch == chat.active && !inHistory
     val awaiting = chat.active.awaitingFirstChunk && !inHistory
@@ -131,17 +151,16 @@ internal fun Transcript(
     val jumpThresholdPx = with(density) { JumpThreshold.roundToPx() }
     val headerHeightPx = with(density) { TouchTarget.roundToPx() }
 
-    val summaries by remember(chat) {
-        derivedStateOf {
-            if (chat.active.summaries.isEmpty()) emptyMap()
-            else chat.memory.history().selected.groupBy { it.at }
-        }
+    val history = key(display, chat.active, chat.historyPosition) { display.history.collectAsState(null) }
+    val summaries by remember(history) {
+        derivedStateOf { history.value?.selected.orEmpty().groupBy { it.at } }
     }
     val compression = chat.active.compression
     var source by remember(chat, chat.active, chat.historyPosition) { mutableStateOf<MemorySummary?>(null) }
     source?.let { record ->
-        val history by remember(record) { derivedStateOf { chat.memory.history() } }
-        SummarySources(history, record, recompress = recompress.takeUnless { inHistory }) { source = null }
+        history.value?.let { snapshot ->
+            SummarySources(snapshot, record, recompress = recompress.takeUnless { inHistory }) { source = null }
+        }
     }
 
     var autoFollow by remember(chat.active) { mutableStateOf(initialMessageId == null) }
@@ -228,6 +247,10 @@ internal fun Transcript(
             contentPadding = PaddingValues(TranscriptInset, top + 22.dp, TranscriptInset, bottom + 22.dp)
         ) {
             itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
+                if (!storyReady || !pageReady(message.page)) {
+                    Spacer(Modifier.fillMaxWidth().height(TouchTarget))
+                    return@itemsIndexed
+                }
                 val depth = messages.lastIndex - index
                 val streaming = depth == 0 && receiving && !message.fromUser
                 val options = tree?.siblings(message).orEmpty()
@@ -249,7 +272,7 @@ internal fun Transcript(
                         val reasoning = if (hideCompletedReasoning && !streaming) null else
                             remember(message.extensions, message.contentRevision) { message.reasoning() }
                         if (reasoning != null) {
-                            val thought = chat.displayReasoning(reasoning.text, depth, cache::display)
+                            val thought = displayedText(chat.reasoningInput(reasoning.text, depth), cache)
                             if (thought.isNotBlank()) {
                                 val isExpanded = expandedReasonings[message.id] ?: false
                                 ReasoningSection(
@@ -271,7 +294,7 @@ internal fun Transcript(
                             LocalMessageBlocks provides blocks
                         ) {
                             MessageItem(chat, message, depth, streaming, scroll, edit, regenerate, editInComposer,
-                                expand, content, display, measurer, progress)
+                                expand, content, display, progress)
                         }
                         if (!message.fromUser && !streaming) ReplyArt(chat, message)
                         if (panel != null && !message.fromUser && !message.interrupted && !streaming) {
@@ -309,7 +332,7 @@ internal fun Transcript(
             }
             if (awaiting) item(key = "pending_reply") {
                 if (receiving) {
-                    val thought = chat.displayReasoning(chat.pendingReasoning, 0)
+                    val thought = displayedText(chat.reasoningInput(chat.pendingReasoning, 0), cache)
                     if (thought.isNotBlank()) {
                         DisposableEffect(Unit) {
                             onDispose { pendingVisible = false }
@@ -348,7 +371,7 @@ internal fun Transcript(
             item(key = "transcript_end") { Spacer(Modifier) }
         }
 
-        if (!receiving) PreloadTavernPages(chat, scroll, display, messages)
+        if (storyReady && !receiving) PreloadTavernPages(chat, scroll, display, messages)
 
         if (showStickyHeader) {
             val surface = PageSurface

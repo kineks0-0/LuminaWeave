@@ -13,7 +13,6 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -31,6 +30,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.Target
+import io.github.kineks0_0.luminaweave.ui.chat.components.LongMessage
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageItem
 import io.github.kineks0_0.luminaweave.ui.components.*
@@ -59,24 +59,24 @@ class RenderCacheTest {
         val message = ChatMessage(1, 0, false, "正文")
         val frontend = readTavernFrontend()
         val first = MessageDisplay(chat, cache).entry(message, 0)
-        val pages = first.pages(frontend, first.text.value, "测试")
+        val pages = first.pages(frontend, first.text(), "测试")
         val second = MessageDisplay(chat, cache).entry(message, 2)
-        assertEquals(rule.replace, second.text.value)
+        assertEquals(rule.replace, second.text())
         assertEquals(1, cache.regex.hits)
-        assertSame(pages, second.cached(frontend, second.text.value))
+        assertSame(pages, second.cached(frontend, second.text()))
         chat.library.globalScripts = listOf(rule.copy(find = "正[文]"))
-        assertSame(pages, second.cached(frontend, second.text.value))
+        assertSame(pages, second.cached(frontend, second.text()))
         assertEquals(2, cache.regex.misses)
-        assertNull(second.cached(frontend.copy(script = frontend.script + "\n"), second.text.value))
-        assertEquals("正文", MessageDisplay(chat, cache).entry(message, 3).text.value)
+        assertNull(second.cached(frontend.copy(script = frontend.script + "\n"), second.text()))
+        assertEquals("正文", MessageDisplay(chat, cache).entry(message, 3).text())
         chat.library.globalScripts = listOf(rule.copy(replace = "乙"))
-        assertEquals("乙", second.text.value)
-        assertNull(second.cached(frontend, second.text.value))
+        assertEquals("乙", second.text())
+        assertNull(second.cached(frontend, second.text()))
         val display = MessageDisplay(chat, cache)
         val partial = message.copy(text = "正文未完")
-        assertEquals("乙未完", display.entry(partial, 0, streaming = true).text.value)
+        assertEquals("乙未完", display.entry(partial, 0, streaming = true).text())
         assertEquals(3, cache.regex.misses)
-        assertEquals("乙未完", display.entry(partial, 0).text.value)
+        assertEquals("乙未完", display.entry(partial, 0).text())
         assertEquals(4, cache.regex.misses)
     }
 
@@ -178,7 +178,7 @@ class RenderCacheTest {
                     ImageComposeScene(360, 640) {
                         Column(Modifier.verticalScroll(rememberScrollState()).wrapContentWidth().onSizeChanged { size = it }) {
                             MessageItem(chat, message, 0, false, rememberLazyListState(), { _, _ -> }, {}, {}, {},
-                                null, display, rememberTextMeasurer(), remember { mutableIntStateOf(0) })
+                                null, display, remember { mutableIntStateOf(0) })
                         }
                     }.use { scene ->
                         for (frame in 0..120) {
@@ -332,6 +332,33 @@ class RenderCacheTest {
     }
 
     @Test
+    fun plainRepliesShareLayoutAndRemeasureOnlyOnWidthChange() = runBlocking {
+        val cache = RenderCache()
+        val text = "长段落".repeat(900)
+        ImageComposeScene(360, 640) {
+            Box { repeat(2) { LongMessage(cache, text, Modifier, ReplyMessageStyle) } }
+        }.use { scene ->
+            var time = 0L
+            suspend fun awaitBoth() = withTimeout(3000) {
+                do {
+                    scene.render(time++ * 16_666_667L).close()
+                    delay(2)
+                } while (scene.texts().count { it == text } != 2)
+            }
+            awaitBoth()
+            assertEquals(1, cache.plainSizes.misses)
+            scene.constraints = Constraints(maxWidth = 280, maxHeight = 640)
+            withTimeout(3000) {
+                while (cache.plainSizes.misses < 2) awaitBoth()
+            }
+            scene.constraints = Constraints(maxWidth = 360, maxHeight = 640)
+            awaitBoth()
+            assertEquals(2, cache.plainSizes.misses)
+            assertTrue(cache.plainSizes.hits > 0)
+        }
+    }
+
+    @Test
     fun simultaneousMessagesShareParsingAndMeasurement() {
         val cache = RenderCache()
         val text = "**重复**" + "正文".repeat(850)
@@ -404,7 +431,7 @@ class RenderCacheTest {
                     if (pass == 0) assertTrue(chat.editMessage(chat.messages.last(), "山"))
                     val message = chat.messages.last()
                     if (pass == 1) assertEquals("**海**", message.cachedDisplay?.text)
-                    assertEquals("**海**", MessageDisplay(chat, cache).entry(message, 0).text.value)
+                    assertEquals("**海**", MessageDisplay(chat, cache).entry(message, 0).text())
                 }
                 assertEquals(if (pass == 0) 1 else 0, cache.regex.misses)
                 if (pass == 0) assertEquals(1, cache.regex.hits)
@@ -426,7 +453,7 @@ class RenderCacheTest {
                 suspend fun show(rule: RegexScript) = withContext(Dispatchers.Main.immediate) {
                     chat.library.globalScripts = listOf(rule)
                     assertEquals(message.text.replace(rule.find, rule.replace),
-                        MessageDisplay(chat, cache).entry(message, 0).text.value)
+                        MessageDisplay(chat, cache).entry(message, 0).text())
                 }
                 show(a)
                 if (pass > 0) assertEquals(1, cache.regex.diskHits)
@@ -457,7 +484,7 @@ class RenderCacheTest {
             chat.library.globalScripts = listOf(rule)
             chat.displayText(message, 0) { signature = it.signature(); it.render() }
             val display = MessageDisplay(chat, RenderCache(state.renderStore)).entry(message, 0)
-            val output = display.text.value
+            val output = display.text()
             assertEquals("<div>小径</div>", display.pages(frontend, output, "测试").single().html)
             assertTrue(state.storageUsage()!!.renders > 0)
         }
@@ -477,13 +504,13 @@ class RenderCacheTest {
             chat.library.globalScripts = listOf(rule)
             val cache = RenderCache(store)
             val restored = MessageDisplay(chat, cache).entry(message, 0)
-            assertEquals(output, restored.text.value)
+            assertEquals(output, restored.text())
             assertEquals("<div>小径</div>", restored.pages(frontend, output, "测试").single().html)
             for (stage in listOf(cache.regex, cache.detection, cache.pages)) {
                 assertEquals(1, stage.diskHits)
                 assertEquals(0, stage.misses)
             }
-            assertSame(output, MessageDisplay(chat, cache).entry(message, 1).text.value)
+            assertSame(output, MessageDisplay(chat, cache).entry(message, 1).text())
             assertEquals(1, cache.regex.hits)
             assertNotNull(restored.cached(frontend, output))
             assertEquals(1, cache.pages.hits)
@@ -492,7 +519,7 @@ class RenderCacheTest {
             assertNull(store.pages(chat.id, message.id, frontend.signature(output)))
             chat.library.globalScripts = listOf(rule.copy(replace = "街道"))
             val entry = MessageDisplay(chat, RenderCache(store)).entry(message, 0)
-            assertTrue(entry.text.value.startsWith("<div>街道"))
+            assertTrue(entry.text().startsWith("<div>街道"))
             assertTrue(state.storageUsage()!!.renders > 0)
             assertTrue(chat.editMessage(message, "修改后"))
             assertEquals(0L, state.storageUsage()!!.renders)

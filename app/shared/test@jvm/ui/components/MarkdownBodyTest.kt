@@ -38,7 +38,7 @@ class MarkdownBodyTest {
     private fun ImageComposeScene.awaitLine(expected: String): List<String> {
         repeat(100) {
             val lines = frame()
-            if (expected in lines) return lines
+            if (lines.any { it.trim() == expected }) return lines
             Thread.sleep(10)
         }
         return frame()
@@ -106,8 +106,7 @@ class MarkdownBodyTest {
         ImageComposeScene(320, 640) {
             StreamingReplyText(source, 1)
         }.use { scene ->
-            repeat(5) { scene.frame() }
-            val first = scene.frame().map { it.trim() }
+            val first = scene.awaitLine(location).map { it.trim() }
             assertTrue("状态栏" in first && location in first, first.toString())
             val cell = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false).single {
                 it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text?.trim() == location
@@ -117,8 +116,7 @@ class MarkdownBodyTest {
             assertTrue(layouts.single().lineCount > 1 && !layouts.single().hasVisualOverflow)
             assertTrue(first.last().contains("第二"))
             source += "个地点 |\n"
-            repeat(5) { scene.frame() }
-            val rows = scene.frame().map { it.trim() }
+            val rows = scene.awaitLine("第二个地点").map { it.trim() }
             assertEquals(listOf("状态栏", location, "第二个地点"), rows.take(3))
             assertFalse(rows.any { '|' in it })
             source += "\n正文"
@@ -141,12 +139,10 @@ class MarkdownBodyTest {
             if (streaming) StreamingReplyText(text, 1)
             else MarkdownBody(text, Modifier, ReplyMessageStyle)
         }.use { scene ->
-            repeat(5) { scene.frame() }
-            assertTrue(scene.frame().any { it.trim() == "第一行" })
+            assertTrue(scene.awaitLine("第一行").any { it.trim() == "第一行" })
             text = "$source\n\n---\n\n正文"
-            repeat(5) { scene.frame() }
             val rows = listOf("💠 状态栏 💠", "第一行", "第二行")
-            assertEquals(rows, scene.frame().map { it.trim() }.take(3))
+            assertEquals(rows, scene.awaitLine("第二行").map { it.trim() }.take(3))
             streaming = false
             for (i in 1..100) {
                 if (scene.frame().any { it.trim() == "第二行" }) break

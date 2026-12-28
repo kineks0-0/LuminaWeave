@@ -1,20 +1,23 @@
 package io.github.kineks0_0.luminaweave.ui.components
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.IntSize
 import com.mikepenz.markdown.model.State
+import io.github.kineks0_0.luminaweave.data.local.RenderStore
+import io.github.kineks0_0.luminaweave.data.local.signature
+import io.github.kineks0_0.luminaweave.domain.chat.CachedHeight
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
-import io.github.kineks0_0.luminaweave.data.local.RenderStore
-import io.github.kineks0_0.luminaweave.data.local.signature
-import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
-import io.github.kineks0_0.luminaweave.domain.chat.CachedHeight
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlin.time.TimeSource
+import kotlinx.coroutines.withContext
 
 internal val LocalRenderCache = staticCompositionLocalOf<RenderCache?> { null }
 
@@ -102,13 +105,25 @@ internal class RenderCache(val store: RenderStore? = null) {
     val markdown = RenderStage<String, State>(256_000) { text, _ -> text.length }
 
     val markdownSizes = RenderStage<LayoutInput, Array<IntSize?>>(512_000) { input, _ -> input.text.length }
-    val plainSizes = RenderStage<LayoutInput, List<IntSize>>(512_000) { input, _ -> input.text.length }
+    val plainSizes = RenderStage<LayoutInput, List<TextLayoutResult>>(128_000) { input, _ -> input.text.length }
     val heights = RenderStage<Pair<Int, Int>, CachedHeight>(256) { _, _ -> 1 }
 
     fun display(input: DisplayInput) = regex.getOrCompute(input) { input.render() }
 
-    fun display(input: DisplayInput, chat: Int, message: ChatMessage): String {
-        if (store == null) return display(input)
+    suspend fun render(input: DisplayInput) = regex.load(input) {
+        val start = TimeSource.Monotonic.markNow()
+        val text = withContext(Dispatchers.Default) { input.render() }
+        regex.store(input, text, start.elapsedNow().inWholeNanoseconds)
+        text
+    }
+
+    fun cachedDisplay(input: DisplayInput, chat: Int, message: ChatMessage): String? {
+        if (store != null && savedInputs[Triple(chat, message.id, message.contentRevision)] != input) return null
+        return regex[input]
+    }
+
+    suspend fun display(input: DisplayInput, chat: Int, message: ChatMessage): String {
+        if (store == null) return render(input)
         val key = Triple(chat, message.id, message.contentRevision)
         val previous = savedInputs[key]
         val memory = regex[input]
@@ -116,13 +131,13 @@ internal class RenderCache(val store: RenderStore? = null) {
 
         // 规则切换后，历史页携带的缓存可能早已被后续写入覆盖。
         val saved = if (previous == null || previous == input) message.cachedDisplay else null
-        val signature = saved?.let { input.signature() }
+        val signature = saved?.let { withContext(Dispatchers.Default) { input.signature() } }
         val result = if (saved != null && saved.signature == signature) {
             regex.store(input, saved.text, 0, fromDisk = true)
             detection.store(saved.text, saved.markdown, 0, fromDisk = true)
             saved.text
         } else {
-            val text = memory ?: display(input)
+            val text = memory ?: render(input)
             store.saveDisplay(chat, message, input, signature, text, isMarkdown(text))
             text
         }
@@ -130,5 +145,10 @@ internal class RenderCache(val store: RenderStore? = null) {
         return result
     }
 
-    fun isMarkdown(text: String) = detection.getOrCompute(text) { hasMarkdown(text) }
+    suspend fun isMarkdown(text: String) = detection.load(text) {
+        val start = TimeSource.Monotonic.markNow()
+        val result = withContext(Dispatchers.Default) { hasMarkdown(text) }
+        detection.store(text, result, start.elapsedNow().inWholeNanoseconds)
+        result
+    }
 }

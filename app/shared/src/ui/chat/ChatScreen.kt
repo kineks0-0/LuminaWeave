@@ -68,6 +68,8 @@ import io.github.kineks0_0.luminaweave.ui.chat.components.SendAnimationHost
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
 import io.github.kineks0_0.luminaweave.ui.chat.components.ParagraphText
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
+import io.github.kineks0_0.luminaweave.ui.chat.components.displayedText
+import io.github.kineks0_0.luminaweave.ui.chat.components.pageReady
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.plugins.PluginContent
 import io.github.kineks0_0.luminaweave.ui.plugins.WebPanelScope
@@ -337,9 +339,8 @@ private fun ConversationContent(
     var index by remember(view, last?.id, pages.size) { mutableIntStateOf(pages.lastIndex) }
     val page = pages.getOrNull(index)
     val branch = chat.active.id
-    fun line(message: ChatMessage): Dialogue {
-        val depth = chat.messages.lastIndex - chat.messages.indexOfLast { it.id == message.id }
-        val body = chat.displayText(message, depth)
+    fun depth(message: ChatMessage) = chat.messages.lastIndex - chat.messages.indexOfLast { it.id == message.id }
+    fun line(message: ChatMessage, body: String = chat.displayText(message, depth(message))): Dialogue {
         val variables = chat.variablesEnabled && native?.optional?.contains("luminaweave.mvu") == true
         val fields = message.pluginFields(view.plugin.id)
         return Dialogue(message.id, chat.story?.clean(message, body) ?: body,
@@ -371,8 +372,10 @@ private fun ConversationContent(
             replyContent = { message ->
                 if (view.slot != ViewSlot.Reply || raw || message.interrupted) null
                 else ({
-                    if (native != null) native.Reply(line(message), portrait) { choose(message, it) }
-                    else PluginReply(state, chat, view, message) {
+                    if (native != null) {
+                        val body = displayedText(chat.displayInput(message, depth(message)), state.renderCache)
+                        native.Reply(line(message, body), portrait) { choose(message, it) }
+                    } else PluginReply(state, chat, view, message) {
                         ParagraphText(message.text, Modifier.replyBubble(), LocalStyles.current.message(false))
                     }
                 })
@@ -395,8 +398,9 @@ private fun ConversationContent(
                 TextButton({ raw = !raw }) { Text(if (raw) "返回体验" else "查看原文") }
             }
         }
-        if (!raw && page != null) PluginReply(state, chat, view, page, transcript)
-        else transcript()
+        if (!raw && page != null) {
+            if (pageReady(page.page)) PluginReply(state, chat, view, page, transcript)
+        } else transcript()
     }
 }
 
