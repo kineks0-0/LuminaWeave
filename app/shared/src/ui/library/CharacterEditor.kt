@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,6 +27,7 @@ import io.github.kineks0_0.luminaweave.domain.character.withLocationPath
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.ui.art.CharacterArt
 import io.github.kineks0_0.luminaweave.ui.components.inputBackground
+import io.github.kineks0_0.luminaweave.ui.components.rememberInputState
 import io.github.kineks0_0.luminaweave.ui.components.rememberAvatarPicker
 import io.github.kineks0_0.luminaweave.ui.components.PanelRow
 import io.github.kineks0_0.luminaweave.ui.components.SwitchRow
@@ -120,17 +122,18 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
                 }
             }
             CharacterArt(state, draft)
-            BasicTextField(role.title, { state.characterDraft = draft.copy(role = role.copy(title = it)) },
+            val nameField = rememberInputState(role.title) { title -> change { it.copy(role = it.role.copy(title = title)) } }
+            BasicTextField(nameField.state,
                 Modifier.fillMaxWidth().padding(top = 18.dp).inputBackground(RoundedCornerShape(PanelRadius))
                     .padding(horizontal = Spacing.Lg.size, vertical = RowPadding).semantics { contentDescription = "角色名称" },
-                singleLine = true, cursorBrush = SolidColor(Ink),
-                textStyle = RoleNameStyle.copy(color = Ink, textAlign = TextAlign.Center)
-            ) { input ->
-                Box(contentAlignment = Alignment.Center) {
-                    if (role.title.isEmpty()) Text("角色名称", color = Muted, fontSize = RoleNameHintSize)
-                    input()
-                }
-            }
+                inputTransformation = nameField, lineLimits = TextFieldLineLimits.SingleLine, cursorBrush = SolidColor(Ink),
+                textStyle = RoleNameStyle.copy(color = Ink, textAlign = TextAlign.Center),
+                decorator = { input ->
+                    Box(contentAlignment = Alignment.Center) {
+                        if (role.title.isEmpty()) Text("角色名称", color = Muted, fontSize = RoleNameHintSize)
+                        input()
+                    }
+                })
             if (hasScripts) {
                 val allowed = if (importing) draft.allowCardScripts ?: true else state.plugins.cardPermission(role.id)
                 SwitchRow("启用酒馆助手脚本", allowed) { enabled ->
@@ -237,10 +240,11 @@ internal fun AutoTextEditor(
 ) {
     val focus = remember { FocusRequester() }
     DetailPage("编辑$title", close, actions, titleInset = TouchTarget) {
-        BasicTextField(text, change, Modifier.fillMaxSize().padding(vertical = Spacing.Lg.size).inputBackground()
+        val body = rememberInputState(text, change = change)
+        BasicTextField(body.state, Modifier.fillMaxSize().padding(vertical = Spacing.Lg.size).inputBackground()
             .padding(Spacing.Lg.size).focusRequester(focus)
             .semantics { contentDescription = title },
-            cursorBrush = SolidColor(Ink), textStyle = EditorTextStyle, decorationBox = { input ->
+            inputTransformation = body, cursorBrush = SolidColor(Ink), textStyle = EditorTextStyle, decorator = { input ->
                 Box {
                     if (text.isEmpty() && hint.isNotEmpty()) Text(hint, style = EditorTextStyle, color = Muted)
                     input()

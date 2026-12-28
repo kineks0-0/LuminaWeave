@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.text.input.then
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,6 +33,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
 import io.github.kineks0_0.luminaweave.ui.components.pressFeedback
+import io.github.kineks0_0.luminaweave.ui.components.rememberInputState
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.*
@@ -97,57 +101,55 @@ internal fun MessageComposer(
         // 分支各有自己的草稿，切换时也要重置输入法的组合文本和光标位置。
         val candidate = key(chat.active) {
             val requester = remember { FocusRequester() }
-            var field by remember { mutableStateOf(TextFieldValue(chat.draft, TextRange(chat.draft.length))) }
-            val value = if (field.text == chat.draft) field else TextFieldValue(chat.draft, TextRange(chat.draft.length))
-            if (value !== field) SideEffect { field = value }
+            val input = rememberInputState(chat.draft, TextRange(chat.draft.length)) { chat.draft = it }
+            val field = input.state
             var handledFocus by remember { mutableIntStateOf(focusRequest) }
             LaunchedEffect(focusRequest) {
                 if (focusRequest != handledFocus) {
                     handledFocus = focusRequest
-                    field = TextFieldValue(chat.draft, TextRange(chat.draft.length))
+                    field.setTextAndPlaceCursorAtEnd(chat.draft)
                     // 等待新草稿完成布局后再聚焦，避免输入会话读取旧文本布局越界。
                     withFrameNanos {}
                     requester.requestFocus()
                 }
             }
             var draftHeight by remember { mutableIntStateOf(0) }
+            val value = TextFieldValue(field.text.toString(), field.selection, field.composition)
             val prediction = rememberPrediction(chat, value, ready, fieldFocused, predictionScope)
             val hint = if (prediction.pendingSpace) prediction.suffix.removePrefix(" ") else prediction.suffix
             val showFullHint = fieldFocused && hint.isNotEmpty() && predictionKeyboardActive()
             val reply = hint.takeIf { value.text.isEmpty() && it.isNotBlank() && chat.library.sendCandidate }
-            BasicTextField(
-                value = value,
-                onValueChange = {
-                    field = prediction.edit(field, it)
-                    if (chat.draft != field.text) chat.draft = field.text
-                },
-                modifier = Modifier.weight(1f).focusRequester(requester).onFocusChanged { fieldFocused = it.isFocused }
+            PredictionLayout(value.text, hint, showFullHint, draftHeight, draftLines,
+                Modifier.weight(1f)
                     .padding(start = composerTextStart(compact, onOptions != null), end = 8.dp, top = 7.dp, bottom = 7.dp)
-                    .sendTextOrigin()
-                    .semantics { contentDescription = "消息输入框" }
-                    .onPreviewKeyEvent {
-                        if (it.key == Key.Enter && !it.isShiftPressed && it.type == KeyEventType.KeyDown && value.composition == null) {
-                            if (canSend) send(reply)
-                            true
-                        } else false
+                    .sendTextOrigin()) {
+                BasicTextField(
+                    state = field,
+                    inputTransformation = prediction.transform(field).then(input),
+                    modifier = Modifier.fillMaxWidth().focusRequester(requester).onFocusChanged { fieldFocused = it.isFocused }
+                        .semantics { contentDescription = "消息输入框" }
+                        .onPreviewKeyEvent {
+                            if (it.key == Key.Enter && !it.isShiftPressed && it.type == KeyEventType.KeyDown && field.composition == null) {
+                                if (canSend) send(reply)
+                                true
+                            } else false
+                        },
+                    textStyle = ComposerTextStyle,
+                    onTextLayout = { layout ->
+                        layout()?.let {
+                            draftHeight = it.size.height
+                            draftLines = it.lineCount
+                        }
                     },
-                textStyle = ComposerTextStyle,
-                onTextLayout = {
-                    draftHeight = it.size.height
-                    draftLines = it.lineCount
-                },
-                maxLines = if (hint.isNotEmpty()) Int.MAX_VALUE else ComposerLines,
-                cursorBrush = SolidColor(ComposerInk)
-            ) { editor ->
-                PredictionLayout(value.text, hint, showFullHint, if (hint.isEmpty()) 0 else draftHeight, draftLines, editor)
+                    lineLimits = if (hint.isEmpty()) TextFieldLineLimits.MultiLine(maxHeightInLines = ComposerLines)
+                        else TextFieldLineLimits.Default,
+                    cursorBrush = SolidColor(ComposerInk)
+                )
             }
             if (expanded) {
                 val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
                 val collapse = { expanded = false }
-                EditorSheet(sheet, value, {
-                    field = it
-                    if (chat.draft != it.text) chat.draft = it.text
-                }, collapse, notice = editorNotice, header = {
+                EditorSheet(sheet, field, collapse, inputTransformation = input, notice = editorNotice, header = {
                     TextButton(collapse) { Text("收起") }
                     Text("编辑草稿", style = SheetTitleStyle)
                     PrimaryButton({

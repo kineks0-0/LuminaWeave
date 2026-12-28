@@ -199,9 +199,9 @@ internal fun ColorRow(
                         val shift = 16 - i * 8
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(channel)
-                            Slider(((rgb shr shift) and 255).toFloat(), {
+                            Slider(sliderState(((rgb shr shift) and 255).toFloat(), 0f..255f), {
                                 hex = Color((rgb and (255 shl shift).inv()) or (it.roundToInt() shl shift)).hex()
-                            }, Modifier.weight(1f).semantics { contentDescription = channel }, valueRange = 0f..255f)
+                            }, Modifier.weight(1f).semantics { contentDescription = channel })
                         }
                     }
                 }

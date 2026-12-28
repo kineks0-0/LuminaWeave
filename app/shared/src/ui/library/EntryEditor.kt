@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -145,27 +146,31 @@ internal fun EntryEditor(
             when (page) {
                 0 -> Column(pageContent) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        BasicTextField(entry.title, { entry = entry.copy(title = it) },
+                        val name = rememberInputState(entry.title) { entry = entry.copy(title = it) }
+                        BasicTextField(name.state,
                             Modifier.weight(1f).focusRequester(focus.getValue(EntryIssue.Title)).padding(top = 10.dp).inputBackground(RoundedCornerShape(PanelRadius))
                                 .padding(horizontal = Spacing.Lg.size, vertical = RowPadding).semantics { contentDescription = "条目名称" },
-                            singleLine = true, cursorBrush = SolidColor(Ink), textStyle = EntryTitleStyle.copy(color = Ink)) { field ->
-                            Box {
-                                if (entry.title.isEmpty()) Text("条目名称", color = Muted, fontSize = EntryTitleStyle.fontSize)
-                                field()
-                            }
-                        }
+                            inputTransformation = name, lineLimits = TextFieldLineLimits.SingleLine,
+                            cursorBrush = SolidColor(Ink), textStyle = EntryTitleStyle.copy(color = Ink),
+                            decorator = { field ->
+                                Box {
+                                    if (entry.title.isEmpty()) Text("条目名称", color = Muted, fontSize = EntryTitleStyle.fontSize)
+                                    field()
+                                }
+                            })
                         if (existing != null || pending != null) IconButton({ deleting = true }) { Glyph(AppIcons.Delete, "删除条目", IconSizes.Medium) }
                     }
-                    BasicTextField(entry.text, { entry = entry.copy(text = it) },
+                    val body = rememberInputState(entry.text) { entry = entry.copy(text = it) }
+                    BasicTextField(body.state,
                         Modifier.weight(1f).fillMaxWidth().padding(vertical = 10.dp).inputBackground().padding(Spacing.Lg.size)
                             .focusRequester(focus.getValue(EntryIssue.Body))
                             .semantics { contentDescription = "条目正文" },
-                        cursorBrush = SolidColor(Ink), textStyle = EditorTextStyle) { field ->
-                        Box(Modifier.fillMaxSize()) {
-                            if (entry.text.isEmpty()) Text("条目正文", color = Muted, fontSize = EditorTextStyle.fontSize)
-                            field()
-                        }
-                    }
+                        inputTransformation = body, cursorBrush = SolidColor(Ink), textStyle = EditorTextStyle, decorator = { field ->
+                            Box(Modifier.fillMaxSize()) {
+                                if (entry.text.isEmpty()) Text("条目正文", color = Muted, fontSize = EditorTextStyle.fontSize)
+                                field()
+                            }
+                        })
                 }
                 1 -> Column(pageContent.verticalScroll(scroll[1]).padding(vertical = RowPadding)) {
                     entry.unsupported?.let { Text("已停用 · $it", color = Muted) }

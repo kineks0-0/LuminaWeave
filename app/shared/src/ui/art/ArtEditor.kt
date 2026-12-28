@@ -294,7 +294,7 @@ internal fun ArtEditor(
                 fill = avatar, offset = offset)
             if (avatar) {
                 Text("调整裁切位置", style = NoteTextStyle)
-                Slider(offset, { offset = it })
+                Slider(sliderState(offset, 0f..1f), { offset = it })
             }
             Row {
                 TextButton({ preview = null }) { Text("返回修改") }

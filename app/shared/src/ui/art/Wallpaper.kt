@@ -369,7 +369,7 @@ private fun GradientEditor(wall: Wallpaper, top: Boolean, edge: EdgeGradient?, u
 internal fun WallpaperSlider(label: String, description: String, value: Float, update: (Float) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.Md.size)) {
         Text(label, Modifier.widthIn(min = 64.dp), style = RowTextStyle)
-        Slider(value, update, Modifier.weight(1f).semantics { contentDescription = description })
+        Slider(sliderState(value, 0f..1f), update, Modifier.weight(1f).semantics { contentDescription = description })
         Text("${(value * 100).roundToInt()}%", Modifier.widthIn(min = 44.dp), style = NoteTextStyle, textAlign = TextAlign.End)
     }
 }

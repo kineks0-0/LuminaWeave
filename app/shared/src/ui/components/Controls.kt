@@ -15,6 +15,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -206,13 +207,16 @@ internal fun SearchRow(hint: String, query: String, change: (String) -> Unit,
             .padding(start = Spacing.Lg.size, end = if (query.isEmpty()) Spacing.Lg.size else Spacing.Xs.size),
             verticalAlignment = Alignment.CenterVertically) {
             Glyph(AppIcons.Search, size = IconSizes.Medium, tint = Muted)
-            BasicTextField(query, change, Modifier.weight(1f).padding(start = IconGap).focusRequester(focus),
-                singleLine = true, cursorBrush = SolidColor(Ink), textStyle = SearchTextStyle.copy(color = Ink)) { field ->
-                Box {
-                    if (query.isEmpty()) Text(hint, color = Muted, maxLines = 1, lineHeight = SearchTextStyle.lineHeight)
-                    field()
-                }
-            }
+            val input = rememberInputState(query, change = change)
+            BasicTextField(input.state, Modifier.weight(1f).padding(start = IconGap).focusRequester(focus),
+                inputTransformation = input, lineLimits = TextFieldLineLimits.SingleLine,
+                cursorBrush = SolidColor(Ink), textStyle = SearchTextStyle.copy(color = Ink),
+                decorator = { field ->
+                    Box {
+                        if (query.isEmpty()) Text(hint, color = Muted, maxLines = 1, lineHeight = SearchTextStyle.lineHeight)
+                        field()
+                    }
+                })
             if (query.isNotEmpty()) IconButton({
                 change("")
                 focus.requestFocus()

@@ -2,6 +2,9 @@ package io.github.kineks0_0.luminaweave.ui.chat.components
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -11,8 +14,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
@@ -28,17 +29,17 @@ import kotlinx.coroutines.launch
 internal fun MessageEditor(chat: Conversation, message: ChatMessage, inline: Boolean, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val count = chat.tree.node(message.id).references
-    var value by remember { mutableStateOf(TextFieldValue(message.text, TextRange(message.text.length))) }
+    val value = remember { TextFieldState(message.text) }
     var failed by remember { mutableStateOf(false) }
     var affected by remember(message) { mutableIntStateOf(0) }
     fun save(updateMemory: Boolean) {
         affected = 0
         scope.launch {
-            if (chat.editMessage(message, value.text, updateMemory)) close() else failed = true
+            if (chat.editMessage(message, value.text.toString(), updateMemory)) close() else failed = true
         }
     }
     val submit: () -> Unit = {
-        if (value.text != message.text) affected = chat.affectedMemories(message)
+        if (!value.text.contentEquals(message.text)) affected = chat.affectedMemories(message)
         if (affected == 0) save(false)
     }
     if (affected > 0) {
@@ -62,11 +63,11 @@ internal fun MessageEditor(chat: Conversation, message: ChatMessage, inline: Boo
     if (inline) {
         val focus = remember { FocusRequester() }
         BasicTextField(
-            value, { value = it },
+            value,
             Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "消息正文" }
                 .inputBackground().padding(16.dp),
             cursorBrush = SolidColor(Ink), textStyle = UserMessageStyle.copy(color = Ink),
-            minLines = 2, maxLines = 5
+            lineLimits = TextFieldLineLimits.MultiLine(2, 5)
         )
         LaunchedEffect(Unit) { focus.requestFocus() }
         if (failed) ChatHint { Text("保存失败，请重试", color = MaterialTheme.colorScheme.error) }
@@ -81,15 +82,15 @@ internal fun MessageEditor(chat: Conversation, message: ChatMessage, inline: Boo
     var confirmDiscard by remember { mutableStateOf(false) }
     val canClose = remember(message) {
         {
-            if (!chat.savingMessage && value.text != message.text) confirmDiscard = true
-            !chat.savingMessage && value.text == message.text
+            if (!chat.savingMessage && !value.text.contentEquals(message.text)) confirmDiscard = true
+            !chat.savingMessage && value.text.contentEquals(message.text)
         }
     }
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)) {
         it != SheetValue.Hidden || canClose()
     }
     val cancel = { if (canClose()) close() }
-    EditorSheet(sheet, value, { value = it }, cancel, saving = chat.savingMessage, header = {
+    EditorSheet(sheet, value, cancel, saving = chat.savingMessage, header = {
         TextButton(cancel, enabled = !chat.savingMessage) { Text("取消") }
         Text("编辑消息", style = SheetTitleStyle)
         PrimaryButton(submit, enabled = canSave) { Text("完成") }
@@ -111,9 +112,9 @@ internal fun MessageEditor(chat: Conversation, message: ChatMessage, inline: Boo
 @Composable
 internal fun EditorSheet(
     sheet: SheetState,
-    value: TextFieldValue,
-    change: (TextFieldValue) -> Unit,
+    value: TextFieldState,
     close: () -> Unit,
+    inputTransformation: InputTransformation? = null,
     saving: Boolean = false,
     header: @Composable RowScope.() -> Unit,
     notice: @Composable () -> Unit = {}
@@ -130,10 +131,10 @@ internal fun EditorSheet(
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically, content = header)
             notice()
             BasicTextField(
-                value, change,
+                value,
                 Modifier.padding(vertical = 10.dp).weight(1f).fillMaxWidth().focusRequester(focus)
                     .semantics { contentDescription = "消息正文" }.inputBackground().padding(16.dp),
-                readOnly = saving, cursorBrush = SolidColor(Ink), textStyle = UserMessageStyle.copy(color = Ink)
+                inputTransformation = inputTransformation, readOnly = saving, cursorBrush = SolidColor(Ink), textStyle = UserMessageStyle.copy(color = Ink)
             )
             LaunchedEffect(Unit) { focus.requestFocus() }
         }

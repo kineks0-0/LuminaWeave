@@ -2,7 +2,10 @@ package io.github.kineks0_0.luminaweave.ui.settings
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -10,7 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.kineks0_0.luminaweave.app.AppState
@@ -57,7 +59,8 @@ internal fun ServiceForm(
     val canUseDecisions = service == null || state.library.configs.values.none {
         it.serviceId == service.id && it.modalities.output != setOf(Modality.Decisions)
     }
-    var key by remember(service?.id) { mutableStateOf(service?.key.orEmpty()) }
+    val keyField = remember(service?.id) { TextFieldState(service?.key.orEmpty()) }
+    val key = keyField.text.toString()
     val serviceId = remember { service?.id ?: Uuid.random().toString() }
     val url = serviceUrl(address)
     val provider = serviceIcon(name, url)
@@ -96,10 +99,10 @@ internal fun ServiceForm(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 if (address.isNotBlank() && url == null) Text("请输入 HTTPS 地址，本机可用 HTTP", color = MaterialTheme.colorScheme.error)
             }
-            AppTextField(key, { key = it }, Modifier.fillMaxWidth(), singleLine = true,
+            SecureTextField(keyField, Modifier.fillMaxWidth(),
                 label = { Text(if (requiresKey) "API 密钥" else "API 密钥（可选）") },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                textObfuscationMode = TextObfuscationMode.Hidden,
+                shape = RoundedCornerShape(PanelRadius), colors = inputColors())
             if (url != null && service != null && key.isNotBlank() && key == service.key &&
                 Url(url).hostWithPort != Url(service.url).hostWithPort) {
                 Text("原密钥将用于新地址，请确认该地址可信", color = MaterialTheme.colorScheme.error, style = NoteTextStyle)

@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalLocaleList
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -26,6 +27,7 @@ import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.*
 import com.mikepenz.markdown.annotator.AnnotatorSettings
@@ -59,14 +61,15 @@ import kotlin.time.TimeSource
 
 internal data class LayoutInput(
     val text: String, val width: Int, val style: TextStyle, val density: Density,
-    val direction: LayoutDirection, val resolver: FontFamily.Resolver, val images: Boolean, val paragraph: Int = 0,
+    val direction: LayoutDirection, val resolver: FontFamily.Resolver, val locales: LocaleList,
+    val images: Boolean, val paragraph: Int = 0,
     val cardLayout: String? = null
 )
 
 @Composable
 internal fun layoutInput(text: String, width: Int, style: TextStyle, images: Boolean = false, cardLayout: String? = null) =
     LayoutInput(text, width, style, LocalDensity.current, LocalLayoutDirection.current, LocalFontFamilyResolver.current,
-        images, LocalParagraphGap.current, cardLayout)
+        LocalLocaleList.current, images, LocalParagraphGap.current, cardLayout)
 
 private fun MarkdownTypography.styleFor(node: ASTNode): TextStyle? = when (node.type) {
     Elements.PARAGRAPH -> paragraph
@@ -110,7 +113,7 @@ private suspend fun LayoutInput.measureParagraphs(
     blocks: List<Block>, typography: MarkdownTypography, settings: AnnotatorSettings, spacing: Int,
     cards: Map<Int, CardSize>, behindPreview: Boolean
 ): Array<IntSize?> = withContext(Dispatchers.Default) {
-    val measurer = TextMeasurer(resolver, density, direction, cacheSize = 0)
+    val measurer = TextMeasurer(resolver, locales, density, direction, cacheSize = 0)
     val bounds = Constraints(maxWidth = width)
     val sizes = arrayOfNulls<IntSize>(blocks.size)
     // 普通阅读首尾立即显示。预览交接时还不知道可见位置，首尾文字也需要占位尺寸。

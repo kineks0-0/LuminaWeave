@@ -19,6 +19,7 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListDefaults
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
@@ -110,8 +111,7 @@ internal fun Transcript(
     val bottomIndex = messages.size + if (awaiting) 1 else 0
     // 相邻回复刚离屏时保留排版，折返不必重新组合整条消息。
     val window = remember { if (web.height != null) LazyLayoutCacheWindow(aheadFraction = .25f, behindFraction = .5f) else null }
-    val scroll = if (window != null) rememberLazyListState(window, initialFirstVisibleItemIndex = bottomIndex)
-        else rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex)
+    val scroll = rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex)
     val dragging by scroll.interactionSource.collectIsDraggedAsState()
     val cards = remember(scroll) { CardQueue(derivedStateOf { scroll.isScrollInProgress && !dragging }) }
     if (offset > 0) LaunchedEffect(chat, chat.active, chat.historyPosition, offset) {
@@ -224,7 +224,7 @@ internal fun Transcript(
             }
         }
         LazyColumn(
-            Modifier.fillMaxSize(), state = scroll,
+            Modifier.fillMaxSize(), state = scroll, cacheWindow = window ?: LazyListDefaults.cacheWindow(scroll),
             contentPadding = PaddingValues(TranscriptInset, top + 22.dp, TranscriptInset, bottom + 22.dp)
         ) {
             itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->

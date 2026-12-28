@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.ImageComposeScene
@@ -35,13 +37,13 @@ class LongMessageEditorTest {
     @Test
     fun predictionExpandsAndScrollsWithoutEditingTheDraft() {
         val keyboardVisible = mutableStateOf(false)
-        val draft = mutableStateOf("")
+        val draft = TextFieldState()
         val hint = mutableStateOf("一起去看海吧。".repeat(20))
         val heights = mutableListOf<Int>()
         ImageComposeScene(320, 400) {
             Box(Modifier.onSizeChanged { heights.add(it.height) }) {
-                BasicTextField(draft.value, {}, textStyle = ComposerTextStyle) { editor ->
-                    PredictionLayout(draft.value, hint.value, keyboardVisible.value, 0, 1, editor)
+                PredictionLayout(draft.text.toString(), hint.value, keyboardVisible.value, 0, 1) {
+                    BasicTextField(draft, textStyle = ComposerTextStyle)
                 }
             }
         }.useEditor {
@@ -72,7 +74,7 @@ class LongMessageEditorTest {
             assertTrue(heights.any { it in (single + 1) until 125 })
             assertEquals(single, heights.last())
             assertTrue(heights.max() <= 125)
-            draft.value = "我想"
+            draft.setTextAndPlaceCursorAtEnd("我想")
             keyboardVisible.value = true
             hint.value = "去海边"
             settle()

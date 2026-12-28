@@ -29,14 +29,15 @@ internal expect fun predictionKeyboardActive(): Boolean
 
 @Composable
 internal fun PredictionLayout(
-    draft: String, hint: String, expanded: Boolean, draftHeight: Int, draftLines: Int, editor: @Composable () -> Unit
+    draft: String, hint: String, expanded: Boolean, draftHeight: Int, draftLines: Int,
+    modifier: Modifier = Modifier, editor: @Composable () -> Unit
 ) {
     val height = with(LocalDensity.current) { ComposerTextStyle.lineHeight.toDp() * ComposerLines }
     val scroll = if (hint.isNotEmpty()) {
         val start = with(LocalDensity.current) { (draftHeight - height.roundToPx()).coerceAtLeast(0) }
         Modifier.verticalScroll(rememberScrollState(start))
     } else Modifier
-    Box(Modifier.fillMaxWidth().animateContentSize(motionTween(260)).heightIn(max = height).then(scroll)) {
+    Box(modifier.fillMaxWidth().animateContentSize(motionTween(260)).heightIn(max = height).then(scroll)) {
         editor()
         // 草稿变化时立即丢弃上一条候选，避免淡出内容盖住新输入。
         key(draft) {

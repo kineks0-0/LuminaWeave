@@ -1,5 +1,8 @@
 package io.github.kineks0_0.luminaweave.ui.chat.components
 
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -16,6 +19,17 @@ internal class ComposerPrediction {
     var suffix by mutableStateOf("")
     var pendingSpace by mutableStateOf(false)
         private set
+
+    fun transform(field: TextFieldState) = InputTransformation {
+        if (suffix.isEmpty()) return@InputTransformation
+        val before = TextFieldValue(originalText.toString(), originalSelection, field.composition)
+        val after = TextFieldValue(asCharSequence().toString(), selection)
+        val result = edit(before, after)
+        if (result.text != after.text) {
+            replace(0, length, result.text)
+            placeCursorAtEnd()
+        }
+    }
 
     fun edit(before: TextFieldValue, after: TextFieldValue): TextFieldValue {
         if (before == after) return after

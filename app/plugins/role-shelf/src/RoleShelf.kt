@@ -3,6 +3,8 @@ package io.github.kineks0_0.luminaweave.plugins
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
@@ -21,7 +23,8 @@ object RoleShelf : HomePlugin {
 
     @Composable
     override fun Home(books: List<Book>, cover: @Composable (String, Modifier) -> Unit, open: (String) -> Unit) {
-        var query by remember { mutableStateOf("") }
+        val search = remember { TextFieldState() }
+        val query = search.text.toString()
         var alphabetical by remember { mutableStateOf(false) }
         val visible = remember(books, query, alphabetical) {
             val term = query.trim()
@@ -31,10 +34,10 @@ object RoleShelf : HomePlugin {
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val colors = MaterialTheme.colorScheme
-                BasicTextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
+                BasicTextField(search, Modifier.weight(1f), lineLimits = TextFieldLineLimits.SingleLine,
                     cursorBrush = SolidColor(colors.primary),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-                    decorationBox = { input ->
+                    decorator = { input ->
                         Box(Modifier.fillMaxWidth().background(colors.surfaceContainer, MaterialTheme.shapes.large)
                             .padding(horizontal = 16.dp, vertical = 12.dp)) {
                             if (query.isEmpty()) Text("搜索角色", color = colors.onSurfaceVariant)
