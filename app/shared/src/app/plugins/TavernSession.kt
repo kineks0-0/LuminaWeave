@@ -177,8 +177,15 @@ internal class TavernSession(
 
     fun active() = state.plugins.tavernHelper && attached()
 
-    private val profilePersona by derivedStateOf { chat.library.persona(chat, background ?: chat.storyPath, branch) }
+    private val profilePersona by derivedStateOf(structuralEqualityPolicy()) {
+        chat.library.persona(chat, background ?: chat.storyPath, branch)
+    }
     private val profile by derivedStateOf { chat.tavernProfile(profilePersona, scripts, presetAliases) }
+    private val presetData by derivedStateOf { chat.tavernPresetData() }
+    private val bookUses by derivedStateOf { chat.library.bookUses(chat, profilePersona).filterNot { it.disabled } }
+    private val bookEntries by derivedStateOf {
+        bookUses.mapNotNull { chat.library.worldBooks[it.id] }.associate { it.id to it.tavernEntries() }
+    }
 
     private fun scriptButtons(script: TavernScript) = if (script.buttonsHidden) null
         else state.tavern.scopes["buttons:${script.owner()}"]?.get(script.sourceId()) as? JsonArray ?: script.buttons
@@ -188,9 +195,9 @@ internal class TavernSession(
         val path = background ?: chat.storyPath
         val story = if (background != null) TavernStory(path, branch.id) else chat.story ?: return@derivedStateOf null
         val library = chat.library
-        val persona = library.persona(chat, path, branch)
+        val persona = profilePersona
         val user = library.name(persona) ?: "用户"
-        val books = library.bookUses(chat, persona).filterNot { it.disabled }
+        val books = bookUses
         fun book(id: String) = library.worldBooks[id]?.withTavernEntries(story.books[id])
         buildJsonObject {
             put("hostApi", TavernCompatibility.hostApi)
@@ -207,7 +214,7 @@ internal class TavernSession(
                 put("maxOutput", it.maxOutput)
             }
             val needsPreset = includePreset || path.usesInline(presetAccess)
-            if (needsPreset) put("presetData", chat.tavernPresetData())
+            if (needsPreset) put("presetData", presetData)
             val needsProfile = needsPreset || includeProfile || path.usesInline(profileAccess)
             if (needsProfile) {
                 put("profile", profile)
@@ -230,7 +237,7 @@ internal class TavernSession(
                         put("id", book.id)
                         put("name", book.title)
                         putJsonArray("sources") { for (source in use.sources) add(source.name) }
-                        if (fullBooks) put("entries", story.books[book.id] ?: book.tavernEntries())
+                        if (fullBooks) put("entries", story.books[book.id] ?: bookEntries.getValue(book.id))
                     }
                 }
             }
@@ -594,7 +601,7 @@ internal class TavernSession(
         fun patch(result: List<ChatMessage>, key: String): MessageExtension? {
             if (!hasPatch) return null
             val tip = result.last()
-            val previous = tip.extension(key)?.let { Json.parseToJsonElement(it).jsonObject }
+            val previous = tip.jsonExtension(key)
             val messages = variables.entries.associate { (index, value) ->
                 result[index.toInt()].tavernDataKey to value.jsonObject
             }

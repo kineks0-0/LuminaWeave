@@ -4,6 +4,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
 import io.github.kineks0_0.luminaweave.data.local.importPreset
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
@@ -109,6 +110,22 @@ class TavernVariablesTest {
                 assertEquals(chat.messages.first().text, chat.displayText(chat.messages.first(), 0))
             }
         }
+    }
+
+    @Test
+    fun replayReusesOnlyUnchangedFloorData() {
+        fun page(n: Int) = MessageExtension(0, """{"messages":{"1:0":{"n":$n}}}""")
+        val east = tavernPageOwner(1)
+        val west = tavernPageOwner(2)
+        val first = ChatMessage(1, 0, false, "码头", extensions = mapOf(east to page(1), west to page(2)))
+        val original = TavernStory(listOf(first), 1).data(first)
+        val path = listOf(first, ChatMessage(2, 1, true, "出发"))
+        assertSame(original, TavernStory(path, 1).data(first))
+        assertEquals("""{"n":2}""", TavernStory(path, 2).data(first).toString())
+        val changed = first.copy(first.extensions + (east to page(3)))
+        assertEquals("""{"n":3}""", TavernStory(listOf(changed), 1).data(changed).toString())
+        val edited = first.copy(contentRevision = 1)
+        assertEquals("{}", TavernStory(listOf(edited), 1).data(edited).toString())
     }
 
     @Test

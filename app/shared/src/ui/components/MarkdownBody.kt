@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
-import com.mikepenz.markdown.compose.elements.MarkdownParagraph
+import com.mikepenz.markdown.compose.elements.MarkdownText
+import com.mikepenz.markdown.compose.elements.material.MarkdownBasicText
+import com.mikepenz.markdown.compose.LocalMarkdownAnimations
 import io.github.kineks0_0.luminaweave.domain.chat.matchesFence
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalMessageBlocks
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalParagraphGap
@@ -28,6 +30,7 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import com.mikepenz.markdown.annotator.DefaultAnnotatorSettings
+import com.mikepenz.markdown.annotator.annotatorSettings
 import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
 import com.mikepenz.markdown.coil3.Coil3ImageTransformerImpl
 import com.mikepenz.markdown.compose.StreamingMarkdownSuccess
@@ -81,7 +84,13 @@ private val components = markdownComponents(
     },
     paragraph = { model ->
         val gap = if (model.node.extraParagraph()) LocalParagraphGap.current else 0
-        MarkdownParagraph(model.content, model.node, Modifier.padding(top = gap.dp), model.typography.paragraph)
+        val style = model.typography.paragraph
+        val modifier = Modifier.padding(top = gap.dp)
+        val text = model.content.buildMarkdownAnnotatedString(model.node, style, annotatorSettings())
+        // 只有链接和行内内容需要额外的交互节点或图片尺寸状态。
+        if (text.getLinkAnnotations(0, text.length).isEmpty() && text.getStringAnnotations(0, text.length).isEmpty()) {
+            MarkdownBasicText(text, style, LocalMarkdownAnimations.current.animateTextSize(modifier))
+        } else MarkdownText(text, model.node, modifier, style, sourceContent = model.content)
     },
     table = { model ->
         MarkdownTable(

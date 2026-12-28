@@ -72,6 +72,12 @@ export function createDisplay(rt: Tavern, helper: Helper, profiles: ReturnType<t
     const rendered = new WeakMap<Element,string>()
     const controls = new WeakMap<Element, Map<number, HTMLElement>>()
     const controlIds = new WeakMap<Element, number>()
+    const pending = new Set<() => void>()
+    function publishFrame() {
+        // 各楼层在宿主批量提交前独立运行，单个面板报错不会中断后续更新。
+        for (const publish of pending) queueMicrotask(publish)
+        pending.clear()
+    }
     let nextControl = 0
     const fields = 'input:not([type]), input[type="text"], input[type="search"], select'
     if (rt.messageId == null) {
@@ -245,9 +251,8 @@ export function createDisplay(rt: Tavern, helper: Helper, profiles: ReturnType<t
             item.appendChild(body)
             if (old) old.replaceWith(item)
             else root.appendChild(item)
-            let queued = false, previous: string | undefined
+            let previous: string | undefined
             function publish() {
-                queued = false
                 if (item.parentElement !== root) return
                 const copy = body.cloneNode(true) as HTMLElement
                 // cloneNode 不保留 onclick。按原节点记录可交互项，列表和卡片也能回到脚本处理。
@@ -272,9 +277,8 @@ export function createDisplay(rt: Tavern, helper: Helper, profiles: ReturnType<t
                 display(item.dataset.key!, node.render(before, {original, after:content, isolated}))
             }
             new MutationObserver(() => {
-                if (queued) return
-                queued = true
-                requestAnimationFrame(publish)
+                if (!pending.size) requestAnimationFrame(publishFrame)
+                pending.add(publish)
             }).observe(body, {childList:true, characterData:true, attributes:true, subtree:true})
         })
     }

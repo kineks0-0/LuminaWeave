@@ -721,6 +721,7 @@ internal class Conversation(
     }
 
     private val ChatMessage.displayTarget get() = if (fromUser) Target.User else Target.Reply
+    private val displayUser by derivedStateOf(structuralEqualityPolicy()) { library.name(library.persona(this)) }
 
     // 先准备末条缓存需要的规则签名，正文仍在显示时按最新状态校验。
     fun prepareDisplay() {
@@ -741,7 +742,7 @@ internal class Conversation(
         if (text.isEmpty() || scripts.isEmpty()) return text
         val rules = scripts.filter { it.applies(target, depth, display = true) }
         if (rules.isEmpty()) return text
-        return render(DisplayInput(text, rules, target, role.title, library.name(sender ?: library.persona(this))))
+        return render(DisplayInput(text, rules, target, role.title, if (sender == null) displayUser else library.name(sender)))
     }
 
     var localPrompt by mutableStateOf<LocalPrompt?>(null)

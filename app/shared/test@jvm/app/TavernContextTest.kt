@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.domain.persona.Persona
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -167,12 +168,16 @@ class TavernContextTest {
                 state.tavern.refresh()
                 val chat = state.current
                 val session = assertNotNull(state.tavern.session)
-                assertFalse("暗礁" in session.input.toString())
+                val before = assertNotNull(session.input)
+                assertFalse("暗礁" in before.toString())
                 val parts = listOf(PromptPart("system", "序章"), PromptPart("user", "出航"))
                 suspend fun prompt() = state.tavern.prepareRequest(chat, chat.active, parts).map { it.text }
                 assertEquals(listOf("序章", "起雾", "出航"), prompt())
                 assertEquals(listOf("序章", "出航"), prompt())
                 state.tavern.click(session, "port", "记录")
+                val after = assertNotNull(session.input)
+                assertSame(before.getValue("profile"), after.getValue("profile"))
+                assertSame(before.getValue("presetData"), after.getValue("presetData"))
                 val info = assertNotNull(chat.story).metadata
                 assertEquals("向导", info["actor"]?.jsonPrimitive?.content)
                 assertEquals("海港", info["author"]?.jsonPrimitive?.content)
@@ -181,6 +186,12 @@ class TavernContextTest {
                 assertTrue(info.getValue("count").jsonPrimitive.int > 0)
                 assertEquals("1", chat.storyVariables["visited"])
                 assertEquals("码头", chat.messages.single().text)
+                val captain = Persona(name = "船长", bio = "领队")
+                assertTrue(state.savePersona(captain))
+                state.selectPersona(captain.item)
+                val updated = assertNotNull(session.input)
+                assertEquals(JsonPrimitive("船长"), updated["user"])
+                assertEquals(JsonPrimitive("领队"), updated.getValue("profile").jsonObject["personaDescription"])
             }
             reopen(path) { state ->
                 val input = assertNotNull(TavernSession(state).input)

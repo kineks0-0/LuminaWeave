@@ -365,11 +365,14 @@ class TavernHelperTest {
             val chat = state.current
             val session = assertNotNull(state.tavern.session)
             val start = chat.messages.first()
+            fun entries() = session.input!!.getValue("books").jsonArray.single().jsonObject.getValue("entries")
+            val initial = entries()
             val add = """{"send":[{"at":1,"remove":0,"rows":[{"role":"user","text":"去码头"},
                 {"role":"assistant","text":"抵达","data":{"pos":2}}]}]}"""
             assertFalse(session.write(null, Json.parseToJsonElement(add).jsonObject))
             assertEquals(1, chat.messages.size)
             assertTrue(session.apply(start, add))
+            assertSame(initial, entries())
             val change = """{"chat":{"route":"dock"},"send":[{"at":1,"remove":1,"rows":[{"role":"system","text":"记录","is_hidden":true}]}]}"""
             assertTrue(session.apply(start, change))
             assertFalse(session.apply(start, add))

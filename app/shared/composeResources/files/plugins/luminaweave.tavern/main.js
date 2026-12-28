@@ -124,6 +124,11 @@
     const rendered = /* @__PURE__ */ new WeakMap();
     const controls = /* @__PURE__ */ new WeakMap();
     const controlIds = /* @__PURE__ */ new WeakMap();
+    const pending = /* @__PURE__ */ new Set();
+    function publishFrame() {
+      for (const publish of pending) queueMicrotask(publish);
+      pending.clear();
+    }
     let nextControl = 0;
     const fields = 'input:not([type]), input[type="text"], input[type="search"], select';
     if (rt.messageId == null) {
@@ -292,9 +297,8 @@
         item.appendChild(body);
         if (old) old.replaceWith(item);
         else root.appendChild(item);
-        let queued = false, previous;
+        let previous;
         function publish() {
-          queued = false;
           if (item.parentElement !== root) return;
           const copy = body.cloneNode(true);
           const targets = /* @__PURE__ */ new Map();
@@ -316,9 +320,8 @@
           display(item.dataset.key, node.render(before, { original, after: content, isolated }));
         }
         new MutationObserver(() => {
-          if (queued) return;
-          queued = true;
-          requestAnimationFrame(publish);
+          if (!pending.size) requestAnimationFrame(publishFrame);
+          pending.add(publish);
         }).observe(body, { childList: true, characterData: true, attributes: true, subtree: true });
       });
     }

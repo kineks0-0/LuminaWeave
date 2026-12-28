@@ -1,6 +1,8 @@
 package io.github.kineks0_0.luminaweave.domain.chat
 
 import io.github.kineks0_0.luminaweave.domain.regex.PromptFilter
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -65,11 +67,15 @@ internal data class ChatMessage(
 
     fun copy(extensions: Map<String, MessageExtension>) = copy(text = text, extensions = extensions)
 
-    fun extension(owner: String): String? =
-        extensions[owner]?.takeIf { it.basedOnRevision == contentRevision }?.payload
+    private fun currentExtension(owner: String) = extensions[owner]?.takeIf { it.basedOnRevision == contentRevision }
+    fun extension(owner: String) = currentExtension(owner)?.payload
+    fun jsonExtension(owner: String) = currentExtension(owner)?.json
 }
 
-internal data class MessageExtension(val basedOnRevision: Int, val payload: String)
+internal data class MessageExtension(val basedOnRevision: Int, val payload: String) {
+    // 解析结果跟随不可变扩展，楼层写回时只替换发生变化的那一份。
+    val json by lazy { Json.parseToJsonElement(payload).jsonObject }
+}
 
 internal const val TurnData = "host:turn-data"
 internal fun blockPrefix(branch: Int) = "host:markdown:$branch:"

@@ -4,7 +4,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.StreamingAnimation
@@ -251,7 +253,8 @@ class MarkdownBodyTest {
     @Test
     fun markdownSurroundsTavernPage() {
         val html = "<html>正文</html>"
-        val source = "**前文**\n$html\n*后文*"
+        val url = "https://example.org/dock"
+        val source = "**前文**\n$html\n[*后文*]($url)"
         val start = source.indexOf(html)
         val page = TavernPage(start until start + html.length, html)
         var ready = 0
@@ -266,6 +269,11 @@ class MarkdownBodyTest {
             }
             val labels = scene.frame()
             assertTrue(labels.containsAll(listOf("前文", "查看页面", "后文")), labels.toString())
+            val paragraphs = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+            assertTrue(paragraphs.single { it.text == "前文" }.spanStyles.any { it.item.fontWeight == FontWeight.Bold })
+            val link = paragraphs.single { it.text == "后文" }.let { it.getLinkAnnotations(0, it.length).single() }
+            assertEquals(url, assertIs<LinkAnnotation.Url>(link.item).url)
             assertEquals(1, ready)
         }
     }

@@ -6,7 +6,7 @@ import kotlinx.serialization.json.*
 internal const val TavernMessageOwner = "luminaweave.tavern:message"
 private const val OpeningDataOwner = "luminaweave.tavern:opening-data"
 internal val ChatMessage.tavernDataKey get() = extension(OpeningDataOwner) ?: variableKey
-internal val ChatMessage.tavernMetadata get() = extension(TavernMessageOwner)?.let { Json.parseToJsonElement(it).jsonObject }
+internal val ChatMessage.tavernMetadata get() = jsonExtension(TavernMessageOwner)
 internal val ChatMessage.hiddenFromPrompt get() = pagedHidden ?: (tavernMetadata?.get("is_hidden") == JsonPrimitive(true))
 
 // 预算按可见消息计数，摘要进度和提取到的记忆仍用分支原始位置。
@@ -47,7 +47,7 @@ internal data class TavernRow(val original: ChatMessage?, val patch: JsonObject)
             put(TavernMessageOwner, MessageExtension(revision, metadata.toString()))
             for ((owner, data) in first.extensions) {
                 if (!owner.startsWith(TavernPagePrefix) || data.basedOnRevision != first.contentRevision) continue
-                val page = Json.parseToJsonElement(data.payload).jsonObject - "analysis"
+                val page = data.json - "analysis"
                 if (page.isNotEmpty()) put(owner, MessageExtension(revision, JsonObject(page).toString()))
             }
         }
@@ -63,7 +63,7 @@ internal data class TavernRow(val original: ChatMessage?, val patch: JsonObject)
         val item = ChatMessage(id, parent, user, text, senderId = if (user) original?.senderId ?: sender else null,
             sentAt = original?.sentAt ?: messageTime(), contentRevision = original?.contentRevision ?: 0)
         if (original != null) keys[original.tavernDataKey] = item.variableKey
-        val previous = original?.extension(tavernPageOwner(from))?.let { Json.parseToJsonElement(it).jsonObject }
+        val previous = original?.jsonExtension(tavernPageOwner(from))
         val data = buildJsonObject {
             previous?.get("messages")?.jsonObject?.forEach { (key, value) -> put(keys[key] ?: key, value) }
             patch["data"]?.let { put(item.variableKey, it.jsonObject) }
