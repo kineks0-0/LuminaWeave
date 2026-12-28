@@ -33,6 +33,8 @@ import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.ui.chat.components.LongMessage
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageItem
+import io.github.kineks0_0.luminaweave.ui.chat.components.MessageBlockSize
+import io.github.kineks0_0.luminaweave.ui.chat.components.messageBlocks
 import io.github.kineks0_0.luminaweave.ui.chat.components.StreamBlocks
 import io.github.kineks0_0.luminaweave.ui.chat.components.StreamLayout
 import io.github.kineks0_0.luminaweave.ui.components.*
@@ -237,6 +239,28 @@ class RenderCacheTest {
         assertTrue(blocks.complete.isEmpty())
         blocks.update("标题\n正文\n\n末段")
         assertEquals(listOf("标题\n正文"), blocks.complete)
+    }
+
+    @Test
+    fun pacedBlocksMatchOnlyTheVisiblePrefixAndReuseCompletedParagraphs() {
+        val first = "标题\n"
+        val text = first + "短段\n\n" + "长".repeat(MessageBlockSize) + "\n\n下一段\n\n尾声"
+        for (paragraphs in listOf(false, true)) {
+            val blocks = StreamBlocks(MessageBlockSize, paragraphs)
+            fun checkVisible(source: String, end: Int) {
+                val expected = messageBlocks(source.substring(first.length, end), paragraphs)
+                blocks.update(source, first.length, end)
+                assertEquals(expected.dropLast(1), blocks.complete)
+                assertEquals(expected.last(), source.substring(blocks.tail, end))
+            }
+            for (end in first.length..text.length) checkVisible(text, end)
+            val completed = blocks.complete
+            checkVisible(text, text.length - 1)
+            assertSame(completed, blocks.complete)
+            checkVisible(text.replace("短段", "改写"), text.length)
+            checkVisible(text, first.length + 3)
+            checkVisible(text, text.length)
+        }
     }
 
     @Test

@@ -22,6 +22,7 @@ import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
+import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
 import io.github.kineks0_0.luminaweave.ui.chat.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.test.*
@@ -96,6 +97,54 @@ class MarkdownBodyTest {
             source += "新增内容"
             repeat(60) { scene.frame() }
             assertEquals("第一段第二段末尾新增内容", scene.frame().joinToString("").filter { it.isLetter() })
+        }
+    }
+
+    @Test
+    fun fadingReusesTailTextAndKeepsTheInlineCursor() {
+        val text = "沿岸路灯".repeat(60)
+        ImageComposeScene(380, 600) {
+            CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.Fade) {
+                StreamingReplyText(text, 1)
+            }
+        }.use { scene ->
+            val frames = List(20) {
+                scene.frame()
+                scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                    .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.single()
+            }
+            val first = frames.first()
+            assertEquals(text + "●", first.text)
+            val cursor = first.getStringAnnotations(0, first.length).single()
+            for (frame in frames) {
+                assertSame(first.text, frame.text)
+                assertEquals(cursor, frame.getStringAnnotations(0, frame.length).single())
+            }
+            val opacity = frames.map { it.spanStyles.firstOrNull()?.item?.color?.alpha ?: 1f }
+            assertTrue(opacity.distinct().size > 2)
+            assertEquals(1f, opacity.last())
+        }
+    }
+
+    @Test
+    fun pacedHtmlKeepsSlotOrderAndNeverSplitsEmoji() {
+        var source by mutableStateOf("  左😀  $HtmlSlot  右🌙  $HtmlSlot 完")
+        ImageComposeScene(380, 600) {
+            CompositionLocalProvider(LocalSmoothStreaming provides true) {
+                StreamingReplyText(source, 1)
+            }
+        }.use { scene ->
+            fun visible() = scene.frame().joinToString("").replace("</> HTML", "|").replace("●", "").trim()
+            val result = "左😀|右🌙|完"
+            repeat(90) {
+                val shown = visible()
+                assertTrue(result.startsWith(shown), shown)
+                assertFalse(shown.lastOrNull()?.isHighSurrogate() == true)
+            }
+            assertEquals(result, visible())
+            source = "改写🌿"
+            repeat(3) { visible() }
+            assertEquals("改写🌿", visible())
         }
     }
 

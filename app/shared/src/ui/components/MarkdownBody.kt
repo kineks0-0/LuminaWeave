@@ -274,30 +274,55 @@ internal fun streamingInput(complete: String): String {
     return tableDisplayText(input)
 }
 
+// 同一批流式正文分帧显示时，只在本帧新增的字符中找换行。
+private class VisibleLines(private val text: String) {
+    private var scanned = 0
+    private var lastBreak = -1
+
+    fun update(visible: Int): Int {
+        if (scanned == 0 || visible < scanned) lastBreak = text.lastIndexOf('\n', visible - 1)
+        else for (i in visible - 1 downTo scanned) if (text[i] == '\n') {
+            lastBreak = i
+            break
+        }
+        scanned = visible
+        return lastBreak
+    }
+}
+
+private class MarkdownPrefix(val source: String, val end: Int, val input: String)
+
 // 按可见的完整行追加，逐字动画继续使用整条消息的字符位置。
 @Composable
 internal fun StreamingMarkdownPrefix(text: String, visible: Int, style: TextStyle): Int {
-    val lastBreak = text.lastIndexOf('\n', visible - 1)
+    val lastBreak = remember(text) { VisibleLines(text) }.update(visible)
     if (lastBreak < 0) return 0
-    val current by rememberUpdatedState(text to (lastBreak + 1))
-    val prepared by produceState<Pair<String, String>?>(null) {
+    val current by rememberUpdatedState(remember(text, lastBreak) { text to (lastBreak + 1) })
+    val prepared by produceState<MarkdownPrefix?>(null) {
         var previous = ""
+        var consumed = 0
         var markdown = false
         var table = false
         snapshotFlow { current }.collect { (source, end) ->
             value = withContext(Dispatchers.Default) {
-                val append = end >= previous.length && source.startsWith(previous)
-                if (append && end == previous.length) return@withContext value
-                val added = source.substring(if (append) previous.length else 0, end)
+                val append = end >= consumed && (source === previous || source.regionMatches(0, previous, 0, consumed))
+                if (append && end == consumed) return@withContext value
+                val start = if (append) consumed else 0
+                val added = source.substring(start, end)
                 markdown = append && markdown || hasMarkdown(added)
                 table = append && table || '|' in added
-                previous = source.substring(0, end)
-                if (!markdown) null else previous to if (table) streamingInput(previous) else previous
+                previous = source
+                consumed = end
+                if (!markdown) return@withContext null
+                val complete = if (start == 0) added else source.substring(0, end)
+                MarkdownPrefix(source, end, if (table) streamingInput(complete) else complete)
             }
         }
     }
-    val (source, input) = prepared ?: return 0
-    if (source.length > visible || !remember(text, source) { text.startsWith(source) }) return 0
+    val lines = prepared ?: return 0
+    val matches = remember(text, lines) { text === lines.source || text.regionMatches(0, lines.source, 0, lines.end) }
+    if (lines.end > visible || !matches) return 0
+    val input = lines.input
     var revision by remember { mutableIntStateOf(0) }
     val stream = key(revision) { rememberStreamingMarkdownState() }
     val snapshot by key(stream) { stream.snapshot.collectAsState() }

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.LocalTextStyle
@@ -131,46 +132,54 @@ internal fun StreamingReplyText(
     val motionScale = LocalMotionScale.current
     val baseStyle = LocalTextStyle.current.merge(LocalStyles.current.message(false))
     val previous = remember(messageId) { progress.intValue }
-    val paced = rememberPacedText(text, messageId, smooth, motionScale, progress)
+    val visible = rememberPacedLength(text, messageId, smooth, motionScale, progress)
     val effective = if (motionScale <= 0) StreamingAnimation.None else anim
 
-    @Composable fun segment(text: String, paced: String, offset: Int, complete: Boolean) {
-        // 仅在换行处固定已经写完的段落，渐显和光标更新只排版末段。
-        var start = key(messageId) { StreamingMarkdownPrefix(text, paced.length, baseStyle) }
+    @Composable fun segment(source: String, end: Int, offset: Int, complete: Boolean) {
+        val first = key(messageId) { StreamingMarkdownPrefix(source, end, baseStyle) }
         val gap = LocalParagraphGap.current
-        val first = start
         val blocks = remember(messageId, gap) { StreamBlocks(StreamBlockSize, gap > 0) }
-        blocks.update(paced, first)
-        for (block in blocks.complete) {
-            val style = if (gap > 0) baseStyle.blockStyle(start == first, false) else baseStyle
-            Text(block, style = style)
-            start += block.length + 1
-            if (gap > 0 && paced.getOrNull(start) == '\n') Spacer(Modifier.height(gap.dp))
+        blocks.update(source, first, end)
+        val start = blocks.tail
+        if (blocks.complete.isNotEmpty()) {
+            CompletedStreamBlocks(blocks.complete, baseStyle, gap, blocks.trailingGap)
         }
         val tail = if (gap > 0 && start != first) baseStyle.blockStyle(false, true) else baseStyle
         if (complete) {
-            if (start < paced.length) Text(paced.substring(start), style = tail)
-        } else if (effective == StreamingAnimation.Fade) {
-            FadeStreamingText(paced, messageId, (previous - offset).coerceAtLeast(0), start, tail, motionScale, onTextLayout)
+            if (start < end) Text(remember(source, start) { source.substring(start) }, style = tail)
+            return
+        }
+        // 末段只有文字和内联光标，用现有消息样式直接绘制，省去逐帧重建链接样式。
+        val bar = effective == StreamingAnimation.Typewriter
+        val content = remember(source, start, end, bar) {
+            buildAnnotatedString {
+                append(source, start, end)
+                appendInlineContent(CursorId, if (bar) "▏" else "●")
+            }
+        }
+        if (effective == StreamingAnimation.Fade) {
+            FadeStreamingText(content, messageId, (previous - offset).coerceAtLeast(0), start, end,
+                tail, motionScale, onTextLayout)
         } else {
-            StaticStreamingText(
-                paced.substring(start), tail, bar = effective == StreamingAnimation.Typewriter,
-                animateCursor = effective != StreamingAnimation.None, onTextLayout = onTextLayout
-            )
+            val cursor = rememberStreamCursorContent(bar, animated = effective != StreamingAnimation.None)
+            BasicText(content, style = tail, inlineContent = cursor, onTextLayout = onTextLayout)
         }
     }
-    if (HtmlSlot !in text) {
-        Column(Modifier.streamingHeight().then(modifier)) { segment(text, paced, 0, false) }
+    val parts = remember(text) { if (HtmlSlot in text) text.split(HtmlSlot) else null }
+    if (parts == null) {
+        Column(Modifier.streamingHeight().then(modifier)) { segment(text, visible, 0, false) }
         return
     }
-    val parts = remember(text) { text.split(HtmlSlot) }
     Column(Modifier.streamingHeight().then(modifier), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         var offset = 0
         for ((index, part) in parts.withIndex()) {
-            val complete = paced.length > offset + part.length
-            val shown = if (complete) part.trim() else part.take(paced.length - offset).trimStart()
-            if (shown.isNotEmpty()) key(index) {
-                Column(webParagraph()) { segment(if (complete) shown else part.trimStart(), shown, offset, complete) }
+            val complete = visible > offset + part.length
+            val body = remember(part) { part.trimStart() }
+            val start = offset + part.length - body.length
+            val source = if (complete) remember(body) { body.trimEnd() } else body
+            val end = (visible - start).coerceAtMost(source.length)
+            if (end > 0) key(index) {
+                Column(webParagraph()) { segment(source, end, start, complete) }
             }
             if (!complete) break
             HtmlCodeLine()
@@ -180,16 +189,26 @@ internal fun StreamingReplyText(
 }
 
 @Composable
-private fun rememberPacedText(
+private fun CompletedStreamBlocks(blocks: List<String>, style: TextStyle, gap: Int, trailingGap: Boolean) {
+    for ((index, block) in blocks.withIndex()) {
+        Text(block, style = if (gap > 0) style.blockStyle(index == 0, false) else style)
+        if (gap > 0 && (blocks.getOrNull(index + 1)?.startsWith('\n') ?: trailingGap)) {
+            Spacer(Modifier.height(gap.dp))
+        }
+    }
+}
+
+@Composable
+private fun rememberPacedLength(
     text: String,
     messageId: Int,
     enabled: Boolean,
     motionScale: Int,
     progress: MutableIntState
-): String {
+): Int {
     if (!enabled || motionScale <= 0) {
         SideEffect { progress.intValue = text.length }
-        return text
+        return text.length
     }
     var revealed by progress
     val latestText by rememberUpdatedState(text)
@@ -238,33 +257,17 @@ private fun rememberPacedText(
         }
     }
 
-    return text.substring(0, revealed.coerceIn(0, text.length))
-}
-
-@Composable
-private fun StaticStreamingText(
-    text: String,
-    style: TextStyle,
-    bar: Boolean,
-    animateCursor: Boolean,
-    onTextLayout: (TextLayoutResult) -> Unit
-) {
-    val annotated = remember(text, bar) {
-        buildAnnotatedString {
-            append(text)
-            appendInlineContent(CursorId, if (bar) "▏" else "●")
-        }
-    }
-    val inlineContent = rememberStreamCursorContent(bar = bar, animated = animateCursor)
-    Text(annotated, style = style, inlineContent = inlineContent, onTextLayout = onTextLayout)
+    val end = revealed.coerceIn(0, text.length)
+    return if (end > 0 && text[end - 1].isHighSurrogate()) end - 1 else end
 }
 
 @Composable
 private fun FadeStreamingText(
-    text: String,
+    content: AnnotatedString,
     messageId: Int,
     previous: Int,
     startOffset: Int,
+    visible: Int,
     style: TextStyle,
     motionScale: Int,
     onTextLayout: (TextLayoutResult) -> Unit
@@ -276,13 +279,13 @@ private fun FadeStreamingText(
     var animating by remember(messageId) { mutableStateOf(false) }
 
     SideEffect {
-        if (text.length < prevLength) {
+        if (visible < prevLength) {
             segments.clear()
-            prevLength = text.length
+            prevLength = visible
             animating = false
-        } else if (text.length > prevLength) {
-            segments.add(FadeSegment(prevLength, text.length, -1L))
-            prevLength = text.length
+        } else if (visible > prevLength) {
+            segments.add(FadeSegment(prevLength, visible, -1L))
+            prevLength = visible
             animating = true
         }
     }
@@ -305,36 +308,32 @@ private fun FadeStreamingText(
     }
 
     val color = if (style.color != Color.Unspecified) style.color else Ink
-    val annotated = buildAnnotatedString {
-        val committed = prevLength.coerceIn(startOffset, text.length)
-        val firstFade = segments.firstOrNull()?.start?.coerceIn(startOffset, committed) ?: committed
-        if (firstFade > startOffset) append(text, startOffset, firstFade)
-        var cursor = firstFade
-        for (seg in segments) {
-            val start = seg.start.coerceIn(cursor, committed)
-            val end = seg.end.coerceIn(start, committed)
-            if (start > cursor) append(text, cursor, start)
-            if (end > start) {
+    // 文字和光标随末段内容生成。渐显帧只更换仍在动画中的颜色范围。
+    val committed = prevLength.coerceIn(startOffset, visible)
+    val annotated = if (segments.isEmpty() && committed == visible) content else {
+        val cursor = remember(content.length) {
+            val mark = content.getStringAnnotations(0, content.length).single()
+            AnnotatedString.Range(StringAnnotation(mark.item), mark.start, mark.end, mark.tag)
+        }
+        AnnotatedString(content.text, annotations = buildList {
+            fun shade(start: Int, end: Int, alpha: Float) {
+                val span = SpanStyle(color = color.copy(alpha = color.alpha * alpha))
+                add(AnnotatedString.Range(span, start - startOffset, end - startOffset))
+            }
+            for (seg in segments) {
+                val start = maxOf(seg.start, startOffset)
+                val end = minOf(seg.end, committed)
+                if (start >= end) continue
                 val raw = if (seg.bornNanos < 0L || frameNanos == 0L) 0f
                 else ((frameNanos - seg.bornNanos).toFloat() / durationNanos).coerceIn(0f, 1f)
-                val eased = MotionEasing.transform(raw)
-                val alpha = 0.28f + 0.72f * eased
-                withStyle(SpanStyle(color = color.copy(alpha = color.alpha * alpha))) {
-                    append(text, start, end)
-                }
+                shade(start, end, 0.28f + 0.72f * MotionEasing.transform(raw))
             }
-            cursor = end
-        }
-        if (cursor < committed) append(text, cursor, committed)
-        if (committed < text.length) {
-            withStyle(SpanStyle(color = color.copy(alpha = color.alpha * 0.28f))) {
-                append(text, committed, text.length)
-            }
-        }
-        appendInlineContent(CursorId, "●")
+            if (committed < visible) shade(committed, visible, 0.28f)
+            add(cursor)
+        })
     }
     val inlineContent = rememberStreamCursorContent(bar = false, animated = true)
-    Text(annotated, style = style, inlineContent = inlineContent, onTextLayout = onTextLayout)
+    BasicText(annotated, style = style, inlineContent = inlineContent, onTextLayout = onTextLayout)
 }
 
 @Composable

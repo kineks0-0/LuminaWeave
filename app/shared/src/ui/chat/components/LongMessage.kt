@@ -25,6 +25,7 @@ import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import io.github.kineks0_0.luminaweave.ui.components.layoutInput
 import io.github.kineks0_0.luminaweave.ui.components.messageHeight
 import io.github.kineks0_0.luminaweave.ui.components.plainLayoutState
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -45,27 +46,38 @@ internal fun messageBlocks(value: String, paragraphs: Boolean = false) = buildLi
 
 // 只保留已由换行封闭的前缀。末段的行高、尾部留白仍会随追加内容变化。
 internal class StreamBlocks(private val limit: Int, private val paragraphs: Boolean) {
-    val complete = mutableListOf<String>()
+    var complete = persistentListOf<String>()
+        private set
     var tail = 0
         private set
     private var origin = 0
     private var previous = ""
+    var trailingGap = false
+        private set
+    private var nextBreak: Int? = null
 
-    fun update(text: String, start: Int = 0): Int {
-        if (origin != start || !text.regionMatches(start, previous, start, tail - start) ||
-            paragraphs && previous.getOrNull(tail) == '\n' && text.getOrNull(tail) != '\n') {
-            complete.clear()
+    fun update(text: String, start: Int = 0, visible: Int = text.length): Int {
+        val changed = text !== previous
+        if (origin != start || visible < tail ||
+            changed && !text.regionMatches(start, previous, start, tail - start) ||
+            trailingGap && (tail >= visible || text[tail] != '\n')) {
+            complete = persistentListOf()
             origin = start
             tail = start
+            nextBreak = null
         }
+        if (changed) nextBreak = null
         val reused = complete.size
-        while (paragraphs || text.length - tail > limit) {
-            val end = blockEnd(text, tail, limit, paragraphs)
-            if (end < 0) break
-            complete.add(text.substring(tail, end))
+        while (paragraphs || visible - tail > limit) {
+            // 同一批文本逐字显示时只查找一次断点。短段落的两个换行都出现后才能固定。
+            val end = nextBreak ?: blockEnd(text, tail, limit, paragraphs).also { nextBreak = it }
+            if (end < 0 || end >= visible || end - tail < limit && end + 1 >= visible) break
+            complete = complete.adding(text.substring(tail, end))
             tail = end + 1
+            nextBreak = null
         }
         previous = text
+        trailingGap = paragraphs && tail > start && tail < visible && text[tail] == '\n'
         return reused
     }
 }
