@@ -458,10 +458,7 @@ internal class AppState(
             rules.join()
             chat.prepareDisplay()
             helper?.join()
-            tavern.session?.let { session ->
-                session.input
-                session.needsWorker
-            }
+            tavern.session?.prepareInput()
         }
     }
 

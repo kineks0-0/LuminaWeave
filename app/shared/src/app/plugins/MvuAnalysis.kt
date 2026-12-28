@@ -129,7 +129,7 @@ internal class MvuAnalysis(
     private suspend fun evaluate(chat: Conversation, branch: Branch, path: List<ChatMessage>,
                                  blocks: List<String>, strict: Boolean, trialBase: JsonObject? = null): JsonObject? {
         val detached = TavernSession(state, chat, branch, path)
-        val input = detached.input ?: throw ChatFailure("变量引擎未启用")
+        val input = detached.prepareInput() ?: throw ChatFailure("变量引擎未启用")
         val rows = input.getValue("messages").jsonArray
         val last = buildJsonObject {
             rows.last().jsonObject.forEach { (key, value) -> put(key, value) }

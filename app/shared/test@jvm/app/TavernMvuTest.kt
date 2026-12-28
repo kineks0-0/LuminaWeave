@@ -234,7 +234,7 @@ class TavernMvuTest {
         }
         reopen(path) { state ->
             state.open(state.chats.first { it.role.title == "航海" })
-            val scopes = state.tavern.session!!.input!!.getValue("scopes").jsonObject
+            val scopes = state.tavern.session!!.prepareInput()!!.getValue("scopes").jsonObject
             assertEquals(4, scopes.size)
             assertTrue(scopes.values.all { it.toString() == """{"n":1}""" })
         }

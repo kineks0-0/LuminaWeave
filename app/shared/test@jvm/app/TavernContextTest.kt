@@ -168,14 +168,14 @@ class TavernContextTest {
                 state.tavern.refresh()
                 val chat = state.current
                 val session = assertNotNull(state.tavern.session)
-                val before = assertNotNull(session.input)
+                val before = assertNotNull(session.prepareInput())
                 assertFalse("暗礁" in before.toString())
                 val parts = listOf(PromptPart("system", "序章"), PromptPart("user", "出航"))
                 suspend fun prompt() = state.tavern.prepareRequest(chat, chat.active, parts).map { it.text }
                 assertEquals(listOf("序章", "起雾", "出航"), prompt())
                 assertEquals(listOf("序章", "出航"), prompt())
                 state.tavern.click(session, "port", "记录")
-                val after = assertNotNull(session.input)
+                val after = assertNotNull(session.prepareInput())
                 assertSame(before.getValue("profile"), after.getValue("profile"))
                 assertSame(before.getValue("presetData"), after.getValue("presetData"))
                 val info = assertNotNull(chat.story).metadata
@@ -189,12 +189,12 @@ class TavernContextTest {
                 val captain = Persona(name = "船长", bio = "领队")
                 assertTrue(state.savePersona(captain))
                 state.selectPersona(captain.item)
-                val updated = assertNotNull(session.input)
+                val updated = assertNotNull(session.prepareInput())
                 assertEquals(JsonPrimitive("船长"), updated["user"])
                 assertEquals(JsonPrimitive("领队"), updated.getValue("profile").jsonObject["personaDescription"])
             }
             reopen(path) { state ->
-                val input = assertNotNull(TavernSession(state).input)
+                val input = assertNotNull(TavernSession(state).prepareInput())
                 assertEquals(JsonPrimitive("领航员"), input.getValue("metadata").jsonObject["note"])
                 assertContains(input.getValue("scopes").toString(), "east")
                 assertEquals("1", state.current.storyVariables["visited"])

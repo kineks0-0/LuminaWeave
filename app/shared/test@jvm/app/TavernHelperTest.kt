@@ -10,7 +10,9 @@ import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.library.ChatBooks
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import kotlin.test.*
 
@@ -134,6 +136,29 @@ class TavernHelperTest {
     }
 
     @Test
+    fun scriptFailureKeepsTheLastUsablePageSnapshot() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path) { state ->
+                val card = readCharacterCard("""{"name":"向导","first_mes":"出发"}""".encodeToByteArray())
+                assertTrue(state.saveCharacter(card, true))
+                state.plugins.enableTavern(true)
+                val session = TavernSession(state)
+                val data = assertNotNull(session.prepareInput())
+                session.publishFailure(data, "启动失败")
+                assertFalse(session.loading)
+                assertEquals(data, Json.parseToJsonElement(assertNotNull(session.snapshot).json))
+
+                session.publish(session.preparePublication(data, buildJsonObject {}))
+                assertNull(session.runtimeError)
+                val ready = assertNotNull(session.snapshot)
+                session.publishFailure(buildJsonObject {}, "更新失败")
+                assertSame(ready, session.snapshot)
+                assertSame(data, session.input)
+            }
+        }
+    }
+
+    @Test
     fun onlyInitialVariablesFromLinkedCharacterBooksReachThePage() = withDatabase { path ->
         val card = readCharacterCard("""{"name":"书页","description":"行程","first_mes":"出发",
             "character_book":{"name":"行程表","entries":[
@@ -143,11 +168,13 @@ class TavernHelperTest {
         reopen(path) { state ->
             assertTrue(state.saveCharacter(card, true))
             state.plugins.enableTavern(true)
-            val session = TavernSession(state)
+            state.tavern.refresh()
+            val session = assertNotNull(state.tavern.session)
             assertContains(session.snapshot!!.json, "days: 1")
             assertFalse("隐藏信息" in session.snapshot!!.json)
             state.updateChatBooks(ChatBooks(disabled = setOf(card.book!!.id)))
-            assertFalse("days: 1" in session.snapshot!!.json)
+            state.tavern.refresh()
+            assertFalse("days: 1" in state.tavern.session!!.snapshot!!.json)
         }
     }
 
@@ -160,7 +187,8 @@ class TavernHelperTest {
             state.plugins.enableTavern(true)
             val chat = state.current
             val start = chat.messages.first()
-            val session = TavernSession(state)
+            state.tavern.refresh()
+            val session = assertNotNull(state.tavern.session)
             assertNotNull(session.snapshot)
             state.plugins.enableTavernHelper(false)
             assertNull(session.snapshot)
@@ -179,7 +207,8 @@ class TavernHelperTest {
         }
         reopen(path) { state ->
             val chat = state.current
-            val session = TavernSession(state)
+            state.tavern.refresh()
+            val session = assertNotNull(state.tavern.session)
             val start = chat.messages.first()
             assertEquals("向东\n过桥\n上山", chat.draft)
             assertContains(session.snapshot!!.json, """"体力":8""")
@@ -354,6 +383,10 @@ class TavernHelperTest {
 
     @Test
     fun messageEditsAndLinkedWorldbookStayOnTheirBranch() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) { editBranch(path) }
+    }
+
+    private suspend fun editBranch(path: String) {
         val card = readCharacterCard("""{"name":"向导","description":"行程","first_mes":"出发",
             "character_book":{"name":"航线","entries":[{"comment":"码头","content":"旧码头","constant":true}]},
             "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"book","content":"getWorldbookNames()"}]}}}
@@ -365,7 +398,7 @@ class TavernHelperTest {
             val chat = state.current
             val session = assertNotNull(state.tavern.session)
             val start = chat.messages.first()
-            fun entries() = session.input!!.getValue("books").jsonArray.single().jsonObject.getValue("entries")
+            suspend fun entries() = session.prepareInput()!!.getValue("books").jsonArray.single().jsonObject.getValue("entries")
             val initial = entries()
             val add = """{"send":[{"at":1,"remove":0,"rows":[{"role":"user","text":"去码头"},
                 {"role":"assistant","text":"抵达","data":{"pos":2}}]}]}"""
@@ -377,9 +410,9 @@ class TavernHelperTest {
             assertTrue(session.apply(start, change))
             assertFalse(session.apply(start, add))
             assertEquals("dock", chat.storyVariables["route"])
-            assertContains(TavernSession(state).input!!["changes"].toString(), "message_updated")
+            assertContains(TavernSession(state).prepareInput()!!["changes"].toString(), "message_updated")
             val next = TavernSession(state)
-            val book = next.input!!.getValue("books").jsonArray.single().jsonObject
+            val book = next.prepareInput()!!.getValue("books").jsonArray.single().jsonObject
             val name = book.getValue("name")
             val entry = book.getValue("entries").jsonArray.single().jsonObject
             assertEquals("same_as_global", entry["strategy"]!!.jsonObject["scan_depth"]!!.jsonPrimitive.content)
@@ -387,7 +420,7 @@ class TavernHelperTest {
             next.apply(start, """{"books":{$name:[$edited]}}""")
             assertTrue(chat.buildPrompt().any { "新码头" in it.text })
             assertFalse(chat.buildPrompt().any { "记录" == it.text })
-            assertContains(next.input!!["messages"].toString(), """"pos":2""")
+            assertContains(next.prepareInput()!!["messages"].toString(), """"pos":2""")
         }
         reopen(path) { state ->
             val chat = state.current

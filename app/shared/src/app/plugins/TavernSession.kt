@@ -2,7 +2,10 @@ package io.github.kineks0_0.luminaweave.app.plugins
 
 import androidx.compose.runtime.*
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.CancellationException
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
@@ -20,6 +23,7 @@ import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import kotlin.uuid.Uuid
 import io.github.kineks0_0.luminaweave.domain.library.bookUses
 import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.regex.scripts
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptOwner
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptSource
@@ -44,8 +48,12 @@ private val swipeAccess = Regex("swipe|getChatMessages|SillyTavern", RegexOption
 private val macro = Regex("""\{\{(user|char|lastMessageId|lastMessage|lastUserMessage|lastCharMessage|messageId|getvar::([^{}]+))\}\}|<(user|char)>""", RegexOption.IGNORE_CASE)
 
 // 后台按需编码。脚本页和同一轮的内嵌网页共用更新指令，首次加载还可共用 UTF-8 字节。
-internal data class TavernSnapshot(private val data: JsonObject) {
-    val json get() = Json.encodeToString(data)
+internal data class TavernSnapshot(
+    private val data: JsonObject, private val analyzing: Boolean? = null, private val revision: Int = 0
+) {
+    val json get() = Json.encodeToString(if (analyzing == null) data else JsonObject(data + mapOf(
+        "analyzing" to JsonPrimitive(analyzing), "revision" to JsonPrimitive(revision)
+    )))
     val update by lazy { "window.__lwUpdate && window.__lwUpdate(JSON.parse(${Json.encodeToString(json)}))" }
     private val bytes by lazy { update.encodeToByteArray() }
 
@@ -97,6 +105,7 @@ internal class TavernSession(
         active() && state.tavern.session === this
     var loadErrors by mutableStateOf(emptyList<String>())
     var runtimeError by mutableStateOf<String?>(null)
+        private set
     var eventError by mutableStateOf<String?>(null)
     var displayStyle by mutableStateOf("")
         private set
@@ -180,6 +189,7 @@ internal class TavernSession(
     private val profilePersona by derivedStateOf(structuralEqualityPolicy()) {
         chat.library.persona(chat, background ?: chat.storyPath, branch)
     }
+    val userName get() = chat.library.name(profilePersona) ?: "用户"
     private val profile by derivedStateOf { chat.tavernProfile(profilePersona, scripts, presetAliases) }
     private val presetData by derivedStateOf { chat.tavernPresetData() }
     private val bookUses by derivedStateOf { chat.library.bookUses(chat, profilePersona).filterNot { it.disabled } }
@@ -190,16 +200,40 @@ internal class TavernSession(
     private fun scriptButtons(script: TavernScript) = if (script.buttonsHidden) null
         else state.tavern.scopes["buttons:${script.owner()}"]?.get(script.sourceId()) as? JsonArray ?: script.buttons
 
-    val input by derivedStateOf {
+    // 在同一个 Compose 快照中采集原文和显示规则。挂起的正则任务只消费这份输入。
+    inner class Draft(private val raw: JsonObject, private val display: Map<Int, DisplayInput>, val needsWorker: Boolean) {
+        private val lock = Mutex()
+        private var resolved: JsonObject? = null
+        val books get() = raw["books"]?.jsonArray
+
+        suspend fun resolve(): JsonObject {
+            if (display.isEmpty()) return raw
+            return lock.withLock {
+                resolved?.let { return it }
+                val rows = raw.getValue("messages").jsonArray.toMutableList()
+                for ((index, input) in display) {
+                    val text = state.renderCache.render(input)
+                    val row = rows[index].jsonObject
+                    if (text != row.getValue("text").jsonPrimitive.content) {
+                        rows[index] = JsonObject(row + ("display" to JsonPrimitive(text)))
+                    }
+                }
+                JsonObject(raw + ("messages" to JsonArray(rows))).also { resolved = it }
+            }
+        }
+    }
+
+    val draft by derivedStateOf {
         if (background == null && (!currentPath() || engine == null && !bridge)) return@derivedStateOf null
         val path = background ?: chat.storyPath
         val story = if (background != null) TavernStory(path, branch.id) else chat.story ?: return@derivedStateOf null
         val library = chat.library
         val persona = profilePersona
-        val user = library.name(persona) ?: "用户"
+        val user = userName
         val books = bookUses
         fun book(id: String) = library.worldBooks[id]?.withTavernEntries(story.books[id])
-        buildJsonObject {
+        val mirrors = mutableMapOf<Int, DisplayInput>()
+        val raw = buildJsonObject {
             put("hostApi", TavernCompatibility.hostApi)
             put("chatId", "${chat.id}:${branch.id}")
             put("user", user)
@@ -261,8 +295,9 @@ internal class TavernSession(
                 for ((index, message) in path.withIndex()) addJsonObject {
                     put("id", message.id)
                     if (mirrorMessages && !message.fromUser) {
-                        val rendered = chat.displayText(message, path.lastIndex - index, state.renderCache::display)
-                        if (rendered != message.text) put("display", rendered)
+                        val input = chat.displayInput(message, path.lastIndex - index)
+                        if (input.rules.isNotEmpty()) mirrors[index] = input
+                        else if (input.text != message.text) put("display", input.text)
                     }
                     put("key", message.variableKey)
                     if (message.extension(TavernStopped) != null || message.extension(StoppedReply) != null) put("stopped", true)
@@ -279,16 +314,16 @@ internal class TavernSession(
                 }
             }
         }
+        val worker = engine == null && frontend != null && (
+            scripts.any { !it.browser } || raw.getValue("initvars").jsonArray.isNotEmpty() ||
+                raw.getValue("messages").jsonArray.any { "update" in it.jsonObject } ||
+                path.any { !it.fromUser && (MvuSyntax.hasUpdates(it.text) || it.text.contains("<initvar", true)) }
+            )
+        Draft(raw, mirrors, worker)
     }
 
-    val needsWorker by derivedStateOf {
-        if (engine != null || frontend == null) return@derivedStateOf false
-        scripts.any { !it.browser } || input?.get("initvars")?.jsonArray?.isNotEmpty() == true ||
-            input?.get("messages")?.jsonArray?.any { "update" in it.jsonObject } == true ||
-            (background ?: chat.storyPath).any {
-                !it.fromUser && (MvuSyntax.hasUpdates(it.text) || it.text.contains("<initvar", true))
-            }
-    }
+    suspend fun prepareInput() = withContext(Dispatchers.Default) { draft?.resolve() }
+    suspend fun needsWorker() = withContext(Dispatchers.Default) { draft?.needsWorker == true }
 
     suspend fun variableFrames(data: JsonObject): JsonObject {
         val native = engine ?: return JsonObject(emptyMap())
@@ -406,11 +441,15 @@ internal class TavernSession(
         }
     }
 
-    val loading get() = active() && (engine != null || needsWorker) && prepared == null && state.tavern.error == null
+    val loading get() = active() && prepared == null && runtimeError == null
 
     private var revision by mutableIntStateOf(0)
-    private var prepared by mutableStateOf<JsonObject?>(null)
-    fun publish(data: JsonObject, changes: JsonObject) {
+    private var prepared by mutableStateOf<Publication?>(null)
+    val input get() = if (currentPath()) prepared?.input else null
+
+    class Publication(val input: JsonObject, val frames: TavernFrames, val page: JsonObject?)
+
+    suspend fun preparePublication(data: JsonObject, changes: JsonObject) = withContext(Dispatchers.Default) {
         val initial = changes["initial"]?.jsonObject
         var stat = initial
         val stats = buildMap {
@@ -427,29 +466,43 @@ internal class TavernSession(
         val details = changes["details"]?.jsonObject.orEmpty().entries.associate { (index, extra) ->
             data.getValue("messages").jsonArray[index.toInt()].jsonObject.getValue("key").jsonPrimitive.content to extra.jsonObject
         }
-        branch.tavernFrames = TavernFrames(initial, stats, data.getValue("scopes").jsonObject, applied, details)
-        prepared = data
-    }
-
-    val snapshot by derivedStateOf(structuralEqualityPolicy()) {
-        if (!active()) return@derivedStateOf null
-        val data = prepared ?: return@derivedStateOf input?.let(::TavernSnapshot)
-        val messages = data.getValue("messages").jsonArray.map { item ->
+        val frames = TavernFrames(initial, stats, data.getValue("scopes").jsonObject, applied, details)
+        if (background != null || !bridge) return@withContext Publication(data, frames, null)
+        val rows = data.getValue("messages").jsonArray
+        val messages = if (stats.isEmpty()) rows else JsonArray(rows.map { item ->
             val row = item.jsonObject
             val key = row.getValue("key").jsonPrimitive.content
-            val stat = branch.tavernFrames.stats[key] ?: return@map row
-            val vars = JsonObject(row.getValue("data").jsonObject + branch.tavernFrames.details[key].orEmpty() + ("stat_data" to stat))
+            val stat = frames.stats[key] ?: return@map row
+            val vars = JsonObject(row.getValue("data").jsonObject + frames.details[key].orEmpty() + ("stat_data" to stat))
             JsonObject(row + ("data" to vars))
-        }
-        TavernSnapshot(buildJsonObject {
+        })
+        Publication(data, frames, buildJsonObject {
             data.forEach { (key, value) -> put(key, value) }
-            put("analyzing", branch.analysis != null)
-            put("revision", revision)
             put("prepared", true)
             put("relay", true)
-            branch.tavernFrames.initial?.let { put("initial", it) }
-            put("messages", JsonArray(messages))
+            initial?.let { put("initial", it) }
+            put("messages", messages)
         })
+    }
+
+    fun publish(result: Publication) {
+        branch.tavernFrames = result.frames
+        prepared = result
+        runtimeError = null
+    }
+
+    // 脚本启动失败时，网页仍可使用已完成正则处理的输入，不覆盖上次成功的变量结果。
+    fun publishFailure(data: JsonObject, reason: String) {
+        if (bridge && prepared?.page == null) prepared = Publication(data, branch.tavernFrames, null)
+        runtimeError = reason
+    }
+
+    // 分析状态和校验版本单独更新，复用已经合并变量的消息列表。
+    val snapshot by derivedStateOf {
+        if (!active()) return@derivedStateOf null
+        val result = prepared ?: return@derivedStateOf null
+        val data = result.page ?: return@derivedStateOf TavernSnapshot(result.input)
+        TavernSnapshot(data, branch.analysis != null, revision)
     }
 
     fun relay(payload: String) {
@@ -474,7 +527,7 @@ internal class TavernSession(
                 }
             }
         }
-        if (validation.isNotEmpty() && needsWorker && !state.tavern.validate(this, validation)) {
+        if (validation.isNotEmpty() && needsWorker() && !state.tavern.validate(this, validation)) {
             revision++
             if (active()) chat.notice = "网页变量校验失败，已保留原值"
             return false
@@ -543,10 +596,16 @@ internal class TavernSession(
         val draft = action["draft"]?.jsonPrimitive?.content?.takeIf {
             interactive && it.isNotBlank() && !chat.busy
         }
+        // 世界书不依赖消息正则。后台查找结束后，确认操作仍属于当前会话。
+        suspend fun bookId(name: String): String? {
+            val id = withContext(Dispatchers.Default) {
+                this@TavernSession.draft?.books?.firstOrNull { it.jsonObject["name"] == JsonPrimitive(name) }
+                    ?.jsonObject?.get("id")?.jsonPrimitive?.content
+            }
+            return id?.takeIf { current() && active() }
+        }
         action["chatBook"]?.jsonObject?.let { binding ->
             if (source != null || !scriptsAuthorized) return false
-            val selection = chat.library.chatBooks[chat.id] ?: ChatBooks()
-            val previous = chat.library.bookUses(chat).firstOrNull { !it.disabled && BookSource.Chat in it.sources }
             val name = binding.getValue("name").jsonPrimitive.contentOrNull
             val linked = when {
                 name == null -> null
@@ -555,17 +614,15 @@ internal class TavernSession(
                     if (!state.saveBook(book) || !scriptsAuthorized) return false
                     book.id
                 }
-                else -> input?.get("books")?.jsonArray?.firstOrNull { it.jsonObject["name"] == JsonPrimitive(name) }
-                    ?.jsonObject?.get("id")?.jsonPrimitive?.content ?: return false
+                else -> bookId(name) ?: return false
             }
+            val selection = chat.library.chatBooks[chat.id] ?: ChatBooks()
+            val previous = chat.library.bookUses(chat).firstOrNull { !it.disabled && BookSource.Chat in it.sources }
             val remaining = selection.linked.filterNot { it == previous?.id || it == linked }
             state.updateChatBooks(selection.copy(linked = listOfNotNull(linked) + remaining))
         }
         val books = action["books"]?.jsonObject.orEmpty().entries.associate { (name, entries) ->
-            if (!active()) return false
-            val linked = input?.get("books")?.jsonArray?.firstOrNull { it.jsonObject["name"] == JsonPrimitive(name) }
-                ?: return false
-            val id = linked.jsonObject.getValue("id").jsonPrimitive.content
+            val id = bookId(name) ?: return false
             val book = chat.library.worldBooks[id] ?: return false
             book.withTavernEntries(entries.jsonArray)
             id to entries

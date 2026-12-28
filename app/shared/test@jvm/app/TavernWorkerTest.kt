@@ -212,12 +212,23 @@ class TavernWorkerTest {
                 session.apply(null, action)
                 assertEquals("港口", session.display.replacement(first))
                 assertEquals("起点", first.text)
-                assertEquals("海图", session.input!!["books"]!!.jsonArray.single().jsonObject["name"]!!.jsonPrimitive.content)
+                assertEquals("海图", session.prepareInput()!!["books"]!!.jsonArray.single().jsonObject["name"]!!.jsonPrimitive.content)
             }
             reopen(path) { state ->
                 val session = state.tavern.session!!
                 assertNull(session.display.replacement(state.current.storyPath.first()))
-                assertEquals("海图", session.input!!["books"]!!.jsonArray.single().jsonObject["name"]!!.jsonPrimitive.content)
+                assertEquals("海图", session.prepareInput()!!["books"]!!.jsonArray.single().jsonObject["name"]!!.jsonPrimitive.content)
+                state.sendFirstMessage()
+                val old = assertNotNull(state.tavern.session)
+                val binding = async(start = CoroutineStart.UNDISPATCHED) {
+                    old.apply(null, """{"chatBook":{"name":"海图"}}""")
+                }
+                assertFalse(binding.isCompleted)
+                state.start(old.chat.role)
+                assertNotEquals(old.chat.id, state.current.id)
+                val selection = state.library.chatBooks[state.current.id]
+                binding.await()
+                assertEquals(selection, state.library.chatBooks[state.current.id])
             }
         }
     }
@@ -266,9 +277,36 @@ class TavernWorkerTest {
                 val message = state.current.storyPath.first()
                 val original = state.current.displayText(message, 0)
                 assertTrue("<details>" in original)
+                val input = state.current.displayInput(message, 0)
+                val started = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                val rendering = async {
+                    state.renderCache.regex.compute(input) {
+                        started.complete(Unit)
+                        release.await()
+                        input.render()
+                    }
+                }
+                withTimeout(3000) { started.await() }
                 state.plugins.allowCardScripts(card.role.id, true)
                 val session = state.tavern.session!!
-                val row = session.input!!["messages"]!!.jsonArray.single().jsonObject
+                val refresh = async(start = CoroutineStart.UNDISPATCHED) { state.tavern.refresh() }
+                try {
+                    assertTrue(session.loading)
+                    assertNull(session.input)
+                    assertNull(session.snapshot)
+                    assertFalse(refresh.isCompleted)
+                } finally {
+                    release.complete(Unit)
+                }
+                assertEquals(original, rendering.await())
+                refresh.await()
+                val snapshot = assertNotNull(session.snapshot)
+                assertSame(snapshot, session.snapshot)
+                assertFalse(session.loading)
+                val row = Json.parseToJsonElement(snapshot.json).jsonObject.getValue("messages").jsonArray.single().jsonObject
+                assertEquals(row, session.input!!.getValue("messages").jsonArray.single())
+                assertEquals(message.text, row["text"]!!.jsonPrimitive.content)
                 assertEquals(original, row["display"]!!.jsonPrimitive.content)
                 val css = "details button { color: green }"
                 session.apply(message, buildJsonObject { put("displayStyle", css) }.toString())

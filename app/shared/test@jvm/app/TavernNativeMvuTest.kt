@@ -134,7 +134,7 @@ class TavernNativeMvuTest {
                 val chat = state.current
                 chat.rename("山路")
                 val session = assertNotNull(state.tavern.session)
-                assertFalse(session.needsWorker)
+                assertFalse(session.needsWorker())
                 assertFalse(session.active())
                 assertNull(session.snapshot)
                 assertFalse(session.apply(chat.messages.first(), """{"draft":"不应写入"}"""))
@@ -173,14 +173,14 @@ class TavernNativeMvuTest {
                 state.enableMvu()
                 state.assertPower(6)
                 state.plugins.enableTavern(true)
-                assertTrue(state.tavern.session!!.needsWorker)
+                assertTrue(state.tavern.session!!.needsWorker())
                 repeat(2) { state.assertPower(8) }
                 val chat = state.current
                 assertTrue(chat.editMessage(chat.messages.first(), "skip$body"))
                 state.assertPower(5)
                 assertTrue(chat.active.tavernFrames.applied.isEmpty())
                 state.plugins.setScriptEnabled(chat, chat.role.tavernScripts.single(), false)
-                assertFalse(state.tavern.session!!.needsWorker)
+                assertFalse(state.tavern.session!!.needsWorker())
                 state.assertPower(6)
                 assertContains(state.tavern.session!!.snapshot!!.json, """"stat_data":{"power":6}""")
             }

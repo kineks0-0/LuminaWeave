@@ -20,6 +20,9 @@ import io.github.kineks0_0.luminaweave.domain.prompt.modelMessages
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -57,16 +60,22 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         if (observing == null) observing = scope.launch { listen() }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun listen() {
         try {
-            snapshotFlow { session?.let { it to it.input } }.collect { refresh() }
+            // 会话由宿主线程选定。切换会话或修改正文时只取消预处理，脚本执行仍按顺序完成。
+            snapshotFlow { session }.flatMapLatest { current ->
+                snapshotFlow { current?.draft }
+                    .mapLatest { it?.resolve() }
+                    .flowOn(Dispatchers.Default)
+            }.collect { refresh() }
         } finally {
             withContext(NonCancellable) { lock.withLock { dispose() } }
         }
     }
 
     private suspend fun dispatch(current: TavernSession, event: JsonArray) {
-        if (current !== session || !current.needsWorker) return
+        if (current !== session) return
         val name = event.first().jsonPrimitive.content
         if (name != "stream_token_received") refresh()
         lock.withLock {
@@ -143,7 +152,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
             put("model", chat.memory.chatModel?.modelId.orEmpty())
             put("stream", true)
             put("char_name", chat.role.title)
-            current.input?.get("user")?.let { put("user_name", it) }
+            put("user_name", current.userName)
             chat.memory.chatModel?.let { put("max_tokens", it.maxOutput) }
         }
         val messages = lock.withLock {
@@ -209,19 +218,21 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         if (current?.chat === chat && current.branch === branch) {
             refresh()
             // 消息事件可能同时写入脚本变量，预算和发送都需要看到此次写入。
-            if (current.input != previous && current.needsWorker && error == null) refresh()
+            if (error == null && withContext(Dispatchers.Default) {
+                current.draft?.let { it.needsWorker && it.resolve() != previous } == true
+            }) refresh()
             return
         }
         // 生成途中已切换会话。只还原发起分支的变量，不重新启动其他会话的交互脚本。
         val path = branch.messages.filterNot { it.interrupted }
         val detached = TavernSession(state, chat, branch, path)
-        val data = detached.input ?: return
-        val frames = replay(detached, data)
-        if (path == branch.messages && session?.branch !== branch && data == detached.input) detached.publish(data, frames)
+        val data = detached.prepareInput() ?: return
+        val result = detached.preparePublication(data, replay(detached, data))
+        if (data == detached.prepareInput() && path == branch.messages && session?.branch !== branch) detached.publish(result)
     }
 
     suspend fun replay(detached: TavernSession, data: JsonObject) = withContext(Dispatchers.Default) {
-        if (!detached.needsWorker) return@withContext detached.variableFrames(data)
+        if (!detached.needsWorker()) return@withContext detached.variableFrames(data)
         val plugin = requireNotNull(state.plugins.tavernEngine)
         val engine = TavernWorker("酒馆变量 · 会话 ${detached.chat.id}")
         try {
@@ -236,7 +247,8 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         refresh()
         return lock.withLock {
             if (current !== session || owner !== current) return@withLock false
-            withContext(Dispatchers.Default) { requireNotNull(worker).validate(messages) }
+            val js = worker ?: return@withLock false
+            withContext(Dispatchers.Default) { js.validate(messages) }
         }
     }
 
@@ -245,18 +257,23 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         if (owner !== current) dispose()
         if (current == null) return@withLock
         // 全局增减与楼层执行结果一同保存，重放、预览和切换分支都不重复执行。
-        if (current.active() && current.chat.story?.pendingGlobals?.isNotEmpty() == true) {
+        val globals = withContext(Dispatchers.Default) {
+            if (!current.active() || current.chat.story?.pendingGlobals.isNullOrEmpty()) return@withContext emptyList()
             val frames = current.branch.tavernFrames
             val latest = frames.copy(scopes = buildJsonObject { scopes["global"]?.let { put("global", it) } })
-            val story = TavernStory(current.chat.storyPath, current.branch.id, latest)
-            for ((message, marker, next) in story.pendingGlobals) {
-                if (!current.active() || !current.chat.saveExtension(message.id, GlobalResults, marker, next.toString())) return@withLock
-                scopes["global"] = next
-            }
+            TavernStory(current.chat.storyPath, current.branch.id, latest).pendingGlobals
         }
-        val data = current.input ?: return@withLock
-        if (data == previous) return@withLock
-        val needsWorker = current.needsWorker
+        for ((message, marker, next) in globals) {
+            if (current !== session || !current.active() ||
+                !current.chat.saveExtension(message.id, GlobalResults, marker, next.toString())) return@withLock
+            scopes["global"] = next
+        }
+        val (data, needsWorker) = withContext(Dispatchers.Default) {
+            val draft = current.draft ?: return@withContext null
+            val data = draft.resolve()
+            if (data == previous) null else data to draft.needsWorker
+        } ?: return@withLock
+        if (current !== session) return@withLock
         if (!needsWorker && worker != null) dispose()
         val scripts = current.scripts.filterNot(TavernScript::browser)
         val source = if (needsWorker) "酒馆脚本 · 会话 ${current.chat.id}" else "MVU 变量 · 会话 ${current.chat.id}"
@@ -281,18 +298,18 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
                 engine.frames() to engine.drain()
             }
             owner = current
-            if (current !== session || current.input != data) return@withLock
-            current.runtimeError = null
+            val result = current.preparePublication(data, frames)
+            if (withContext(Dispatchers.Default) { current.draft?.resolve() != data } || current !== session) return@withLock
             current.loadErrors = worker?.loadErrors.orEmpty()
             previous = data
-            current.publish(data, frames)
+            current.publish(result)
             current.branch.cardChanges = null
             applyActions(current, actions, interactive = false)
         } catch (e: Exception) {
             if (e is CancellationException && e !is TimeoutCancellationException) throw e
             dispose()
             val reason = e.message?.lineSequence()?.firstOrNull() ?: "脚本执行失败"
-            current.runtimeError = reason
+            if (current === session) current.publishFailure(data, reason)
             PluginLog.write(source, reason, "ERROR")
         }
     }

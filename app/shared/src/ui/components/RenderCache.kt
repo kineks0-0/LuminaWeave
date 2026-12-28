@@ -129,11 +129,6 @@ internal class RenderCache(val store: RenderStore? = null) {
     val imageSizes = RenderStage<String, androidx.compose.ui.geometry.Size>(256, publish = true) { _, _ -> 1 }
     val heights = RenderStage<Pair<Int, Int>, CachedHeight>(256, publish = true) { _, _ -> 1 }
 
-    // 酒馆同步回调只能消费已发布的结果。首次转换仍遵循插件的同步协议。
-    fun display(input: DisplayInput): String = regex.prepared(input) ?: input.render().also { text ->
-        updates.launch(regex.queue) { regex.store(input, text, 0) }
-    }
-
     suspend fun render(input: DisplayInput) = regex.compute(input) { input.render() }
 
     fun recordHeight(chat: Int, message: ChatMessage, value: CachedHeight) {
