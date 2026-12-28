@@ -17,6 +17,22 @@ import kotlin.test.*
 
 class StartupRecoveryTest {
     @Test
+    fun overlappingStoresProtectDatabaseUntilLastClose() = withDatabase { path ->
+        val first = ChatStore(path)
+        try {
+            assertNotNull(first.loaded.await())
+            reopen(path) { state ->
+                assertEquals(StartupState.Ready, state.startup)
+                first.close().join()
+                assertFails { File(path).exportSnapshot(ByteArrayOutputStream()) }
+            }
+        } finally {
+            first.close().join()
+        }
+        File(path).exportSnapshot(ByteArrayOutputStream())
+    }
+
+    @Test
     fun snapshotReadsClosedDatabaseAndItsSidecarsWithoutModifyingThem() = withEmptyDatabase { path ->
         val db = File(path)
         val files = listOf("", "-wal", "-shm", "-journal").map { File(path + it).apply { writeText("数据$it") } }

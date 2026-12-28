@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.data.local
 
+import java.io.Closeable
 import java.io.File
 import java.io.OutputStream
 import java.io.RandomAccessFile
@@ -13,20 +14,51 @@ import kotlinx.coroutines.*
 
 private val suffixes = listOf("", "-wal", "-shm", "-journal")
 
-// 正常使用时可共享，快照、恢复和清空必须等所有实例关闭数据库。
-internal inline fun <T> File.withDatabaseAccess(shared: Boolean = false, block: () -> T): T {
-    val pending = File("$path.restoring")
-    val read = shared && !pending.exists()
-    return RandomAccessFile("$path.access", "rw").use { file ->
-        checkNotNull(file.channel.tryLock(0, Long.MAX_VALUE, read)).use {
-            if (pending.exists()) {
-                check(!read)
-                finishRestore(pending)
+// JVM 不允许同一进程重复锁定同一区间，即使双方都申请共享锁。
+private val accesses = mutableMapOf<File, DatabaseAccess>()
+
+private class DatabaseAccess(val file: RandomAccessFile, val shared: Boolean) {
+    var users = 1
+}
+
+private fun File.acquireAccess(shared: Boolean): Closeable {
+    val database = canonicalFile
+    val access = synchronized(accesses) {
+        val current = accesses[database]
+        if (current != null) {
+            check(shared && current.shared)
+            current.users++
+            current
+        } else {
+            val pending = File("$database.restoring")
+            val read = shared && !pending.exists()
+            val file = RandomAccessFile("$database.access", "rw")
+            try {
+                checkNotNull(file.channel.tryLock(0, Long.MAX_VALUE, read))
+                if (pending.exists()) {
+                    check(!read)
+                    database.finishRestore(pending)
+                }
+                DatabaseAccess(file, shared).also { accesses[database] = it }
+            } catch (e: Throwable) {
+                file.close()
+                throw e
             }
-            block()
+        }
+    }
+    return Closeable {
+        synchronized(accesses) {
+            if (--access.users == 0) {
+                accesses.remove(database)
+                access.file.close()
+            }
         }
     }
 }
+
+// 正常使用时可共享，快照、恢复和清空必须等所有实例关闭数据库。
+internal inline fun <T> File.withDatabaseAccess(shared: Boolean = false, block: () -> T): T =
+    acquireAccess(shared).use { block() }
 
 // 新库移出临时目录是提交点。中断后在 Room 打开前还原旧文件，或归档已换下的原库。
 internal fun File.finishRestore(pending: File) {
