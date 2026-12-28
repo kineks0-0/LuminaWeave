@@ -113,6 +113,7 @@ internal fun ServiceForm(
             }
             if (editBalance) BalanceFields(rule, if (builtInBalance) "内置查询" else "不查询") { balanceRule = it }
             if (mode == ServiceMode.Connection) {
+                if (target != null) ConnectionBalance(state, service, target)
                 PrimaryButton({
                     state.updateService(target ?: return@PrimaryButton)
                     done()
@@ -148,6 +149,24 @@ internal fun ServiceForm(
             pending?.let { draft ->
                 ConfirmModelChange(state, draft.model, { pending = null }) { save(draft) }
             }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionBalance(state: AppState, saved: ChatService?, target: ChatService) {
+    val service = remember(saved, target.url, target.key, target.balanceRule) {
+        saved?.takeIf { it.url == target.url && it.key == target.key && it.balanceRule == target.balanceRule } ?: target
+    }
+    val balance = service.balance ?: return
+    if (balance.result == null && !balance.loading) {
+        TextButton({ state.refreshBalance(service) }, Modifier.fillMaxWidth().heightIn(min = TouchTarget)) {
+            Text("查询余额")
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(balance.label, Modifier.weight(1f), style = RowTextStyle)
+            RefreshBalanceButton(state, service)
         }
     }
 }

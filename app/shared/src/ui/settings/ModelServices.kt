@@ -17,6 +17,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.DecisionProvider
 import io.github.kineks0_0.luminaweave.domain.llm.Modalities
 import io.github.kineks0_0.luminaweave.domain.llm.Modality
+import io.github.kineks0_0.luminaweave.domain.llm.ServiceBalance
 import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
 import io.github.kineks0_0.luminaweave.ui.components.*
@@ -181,34 +182,39 @@ private fun DeleteService(state: AppState, service: ChatService, done: () -> Uni
     )
 }
 
+internal val ServiceBalance.label: String
+    get() {
+        val value = result
+        if (loading || value == null) return "查询中…"
+        return listOfNotNull(
+            value.key?.let { if (it == "不限额") "Key 不限额" else "Key 剩余 $it" },
+            value.account?.let { "账户余额 $it" }, value.error
+        ).joinToString(" · ")
+    }
+
+@Composable
+internal fun RefreshBalanceButton(state: AppState, service: ChatService) {
+    val balance = service.balance ?: return
+    IconButton({ state.refreshBalance(service, force = true) },
+        Modifier.size(TouchTarget), enabled = !balance.loading) {
+        Glyph(AppIcons.Retry, "刷新${service.name}余额", size = IconSizes.Medium, tint = Muted)
+    }
+}
+
 @Composable
 private fun ServiceGroup(state: AppState, group: ModelGroup, add: (ChatService) -> Unit, edit: (Editor) -> Unit) {
     val service = group.service
-    val balance = service?.balance
     Row(Modifier.fillMaxWidth().heightIn(min = ItemHeight), verticalAlignment = Alignment.CenterVertically) {
         Glyph(group.icon, tint = Color.Unspecified)
         Spacer(Modifier.width(IconGap))
         Column(Modifier.weight(1f)) {
             Text(group.name, style = DetailTitleStyle)
-            if (balance != null) {
-                val result = balance.result
-                val label = when {
-                    balance.loading || result == null -> "查询中…"
-                    else -> listOfNotNull(
-                        result.key?.let { if (it == "不限额") "Key 不限额" else "Key 剩余 $it" },
-                        result.account?.let { "账户余额 $it" }, result.error
-                    ).joinToString(" · ")
-                }
-                Text(label, style = NoteTextStyle)
-            }
+            service?.balance?.let { Text(it.label, style = NoteTextStyle) }
         }
-        if (balance != null) {
-            IconButton({ state.refreshBalance(service, force = true) },
-                Modifier.size(TouchTarget), enabled = !balance.loading) {
-                Glyph(AppIcons.Retry, "刷新${service.name}余额", size = IconSizes.Medium, tint = Muted)
-            }
+        if (service != null) {
+            RefreshBalanceButton(state, service)
+            MoreButton("编辑${service.name}连接") { edit(Editor(ServiceMode.Connection, service)) }
         }
-        if (service != null) MoreButton("编辑${service.name}连接") { edit(Editor(ServiceMode.Connection, service)) }
     }
     Column(Modifier.padding(start = NestedInset)) {
         for (item in group.models) {

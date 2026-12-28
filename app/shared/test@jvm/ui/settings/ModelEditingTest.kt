@@ -208,28 +208,34 @@ class ModelEditingTest {
                 ImageComposeScene(320, 780) {
                     LuminaTheme(dark, AppearanceSettings(seed = 0xff456abc.toInt())) { ModelServicesPage(state) }
                 }.use { scene ->
-                    suspend fun awaitBalance(count: Int) = withTimeout(5000) {
+                    val savedBalance = "Key 剩余 $5.00 · 账户余额 $100.00"
+                    suspend fun awaitBalance(count: Int, vararg labels: String) = withTimeout(5000) {
                         do {
                             delay(10)
                             scene.settle()
-                        } while (requests.size < count || scene.find("Key 剩余 $5.00 · 账户余额 $100.00") == null ||
-                            scene.find("Key 剩余 42") == null)
+                        } while (requests.size < count || labels.any { scene.find(it) == null })
                     }
-                    awaitBalance(2)
+                    awaitBalance(2, savedBalance, "Key 剩余 42")
                     assertNull(scene.find("刷新未配置余额"))
                     scene.replace("", "New API")
                     scene.replace("New API", "")
+                    scene.click("编辑自定义中转站连接")
+                    assertNotNull(scene.find(savedBalance))
                     assertEquals(listOf("/api/usage/token", "/balance"), requests.sorted())
                     if (dark) {
                         scene.click("刷新自定义中转站余额")
-                        awaitBalance(3)
+                        awaitBalance(3, savedBalance)
+                        scene.replace("left", "remaining")
+                        assertNotNull(scene.find("查询余额"))
                         assertEquals(3, requests.size)
                         assertEquals("/balance", requests.last())
-                        scene.click("编辑自定义中转站连接")
-                        scene.replace("left", "remaining")
+                        scene.click("查询余额")
+                        awaitBalance(4, "账户余额 $100.00 · 无法读取 Key 额度")
+                        assertEquals(4, requests.size)
+                        assertEquals("$5.00", first.balance!!.result?.key)
                         scene.click("保存")
                         assertEquals("remaining", state.library.services.getValue(first.id).balanceRule?.keyField)
-                        assertNull(scene.find("Key 剩余 $5.00 · 账户余额 $100.00"))
+                        assertNull(scene.find(savedBalance))
                     }
                 }
             }
