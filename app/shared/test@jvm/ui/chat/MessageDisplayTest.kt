@@ -142,11 +142,15 @@ class MessageDisplayTest {
             }
             fun firstBlock() = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
                 .firstOrNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text == blocks.first() }
+            // 阅读末尾时首段已离屏，需确认确实回到了上一条消息。
+            fun inHistory() = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                .any { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text?.startsWith("历史消息 ") == true }
             settle()
             for (i in 1..30) {
                 wheel(-50f)
-                if (firstBlock() == null) break
+                if (inHistory() && firstBlock() == null) break
             }
+            assertTrue(inHistory())
             assertNull(firstBlock())
             for (i in 1..20) {
                 wheel(12f)

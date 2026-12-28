@@ -7,14 +7,17 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.takeOrElse
-import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.getTextLayoutResult
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.ui.components.LayoutInput
 import io.github.kineks0_0.luminaweave.ui.components.MessageHeight
@@ -67,20 +70,46 @@ internal class StreamBlocks(private val limit: Int, private val paragraphs: Bool
     }
 }
 
+// 分段边界和占位宽高随预排版结果一起缓存。滚动只需定位视口两端。
+internal class PlainLayout(private val blocks: List<TextLayoutResult>, gap: Int) : List<TextLayoutResult> by blocks {
+    private val ends = IntArray(size)
+    val width = blocks.maxOf { it.size.width }
+    val height get() = ends.last()
+
+    init {
+        var y = 0
+        blocks.forEachIndexed { index, result ->
+            val text = result.layoutInput.text
+            if (gap > 0 && index > 0 && text.startsWith('\n') && text.isNotBlank()) y += gap
+            y += result.size.height
+            ends[index] = y
+        }
+    }
+
+    fun top(index: Int) = ends[index] - blocks[index].size.height
+
+    fun window(scroll: Int, viewport: Int): IntRange {
+        if (size == 1 || height <= viewport) return indices
+        fun after(y: Int) = ends.binarySearch(y).let { if (it < 0) it.inv() else it + 1 }
+        val start = after(scroll - viewport)
+        val end = (after(scroll + viewport * 2) + 1).coerceAtMost(size)
+        return start until end
+    }
+}
+
 internal class StreamLayout {
     private var format: LayoutInput? = null
     private lateinit var blocks: StreamBlocks
-    private var results = emptyList<TextLayoutResult>()
+    private var results: PlainLayout? = null
 
-    suspend fun measure(input: LayoutInput): List<TextLayoutResult> = withContext(Dispatchers.Default) {
+    suspend fun measure(input: LayoutInput): PlainLayout = withContext(Dispatchers.Default) {
         val next = input.copy(text = "")
         if (next != format) {
             format = next
             blocks = StreamBlocks(MessageBlockSize, input.paragraph > 0)
         }
         val reused = blocks.update(input.text)
-        results = input.measurePlain(blocks.complete + input.text.substring(blocks.tail), results, reused)
-        results
+        input.measurePlain(blocks.complete + input.text.substring(blocks.tail), results.orEmpty(), reused).also { results = it }
     }
 }
 
@@ -89,12 +118,13 @@ private suspend fun LayoutInput.measurePlain(
 ) = withContext(Dispatchers.Default) {
     val measurer = TextMeasurer(resolver, locales, density, direction, cacheSize = 0)
     val bounds = Constraints(maxWidth = width)
-    blocks.mapIndexed { index, block ->
+    val results = blocks.mapIndexed { index, block ->
         ensureActive()
         if (index < reused) return@mapIndexed previous[index]
         val effective = if (paragraph > 0) style.blockStyle(index == 0, index == blocks.lastIndex) else style
         measurer.measure(AnnotatedString(block), effective, constraints = bounds)
     }
+    PlainLayout(results, with(density) { paragraph.dp.roundToPx() })
 }
 
 @Composable
@@ -104,40 +134,50 @@ internal fun LongMessage(
 ) {
     val merged = LocalTextStyle.current.merge(style)
     val color = merged.color.takeOrElse { LocalContentColor.current }
-    val density = LocalDensity.current
     BoxWithConstraints(modifier) {
         val input = layoutInput(value, constraints.maxWidth, merged)
         val measured by if (streaming) {
             val current by rememberUpdatedState(input)
-            produceState<List<TextLayoutResult>?>(null) {
+            produceState<PlainLayout?>(null) {
                 val layout = StreamLayout()
                 snapshotFlow { current }.collect { this.value = layout.measure(it) }
             }
         } else plainLayoutState(cache, input) { input.measurePlain(messageBlocks(input.text, input.paragraph > 0)) }
-        var previous by remember(if (streaming) null else value) { mutableStateOf<List<TextLayoutResult>?>(null) }
+        var previous by remember(if (streaming) null else value) { mutableStateOf<PlainLayout?>(null) }
         val layouts = measured ?: previous
         if (layouts == null) {
             Spacer(Modifier.messageHeight(height, ready = false).height(24.dp))
             return@BoxWithConstraints
         }
         SideEffect { previous = layouts }
-        if (measured != null && onReady != null) SideEffect(onReady)
-        Column(Modifier.messageHeight(height, ready = measured != null)) {
-            layouts.forEachIndexed { index, result ->
-                val block = result.layoutInput.text
-                if (input.paragraph > 0 && index > 0 && block.startsWith('\n') && block.isNotBlank()) {
-                    Spacer(Modifier.height(input.paragraph.dp))
-                }
-                val size = result.size
-                var visible by remember { mutableStateOf(false) }
-                Canvas(Modifier.size(with(density) { size.width.toDp() }, with(density) { size.height.toDp() })
-                    .onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
-                    .semantics {
-                        text = block
+        val viewport = LocalWindowInfo.current.containerSize.height.coerceAtLeast(1)
+        var scroll by remember { mutableIntStateOf(0) }
+        val shown = remember(layouts, viewport) {
+            derivedStateOf(structuralEqualityPolicy()) { layouts.window(scroll, viewport) }
+        }.value
+        var positioned by remember { mutableStateOf(false) }
+        if (measured != null && onReady != null && positioned) SideEffect(onReady)
+        Layout(
+            modifier = Modifier.messageHeight(height, ready = measured != null).onGloballyPositioned {
+                scroll = -it.positionInRoot().y.toInt()
+                positioned = true
+            },
+            content = {
+                for (index in shown) key(index) {
+                    val result = layouts[index]
+                    Canvas(Modifier.semantics {
+                        text = result.layoutInput.text
                         getTextLayoutResult { it.add(result) }
-                    }) {
-                    if (visible) drawText(result, color)
+                    }) { drawText(result, color) }
                 }
+            }
+        ) { children, bounds ->
+            val placed = children.mapIndexed { i, child ->
+                val size = layouts[shown.first + i].size
+                child.measure(Constraints.fixed(size.width, size.height))
+            }
+            layout(bounds.constrainWidth(layouts.width), bounds.constrainHeight(layouts.height)) {
+                placed.forEachIndexed { i, child -> child.placeRelative(0, layouts.top(shown.first + i)) }
             }
         }
     }

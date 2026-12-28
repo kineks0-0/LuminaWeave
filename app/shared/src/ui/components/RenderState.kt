@@ -1,7 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.components
 
 import androidx.compose.runtime.*
-import androidx.compose.ui.text.TextLayoutResult
+import io.github.kineks0_0.luminaweave.ui.chat.components.PlainLayout
 import com.mikepenz.markdown.model.State as MarkdownState
 import com.mikepenz.markdown.model.parseMarkdown
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageStats
@@ -23,7 +23,7 @@ internal fun <T : Any> renderState(
 
 @Composable
 internal fun plainLayoutState(
-    cache: RenderCache, input: LayoutInput, measure: suspend () -> List<TextLayoutResult>
+    cache: RenderCache, input: LayoutInput, measure: suspend () -> PlainLayout
 ) = renderState(cache, input, { cache.plainSizes.prepared(input) }) {
     cache.plainSizes.compute(input, measure).also {
         if (MessageStats.enabled) MessageStats.blockNanos = cache.plainSizes.lastNanos

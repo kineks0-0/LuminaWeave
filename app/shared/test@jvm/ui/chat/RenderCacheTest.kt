@@ -423,6 +423,40 @@ class RenderCacheTest {
     }
 
     @Test
+    fun plainTextOnlyComposesTheWindowAndKeepsFullScrollExtent() = runBlocking {
+        val cache = RenderCache()
+        val text = (1..28).joinToString("\n") { "段落$it " + "小路".repeat(800) }
+        lateinit var scroll: androidx.compose.foundation.ScrollState
+        ImageComposeScene(360, 640) {
+            scroll = rememberScrollState()
+            LongMessage(cache, text, Modifier.verticalScroll(scroll), ReplyMessageStyle)
+        }.use { scene ->
+            var time = 0L
+            fun frame() = scene.render(time++ * 16_666_667L).close()
+            withTimeout(5000) {
+                do { frame(); delay(2) } while (scene.texts().isEmpty())
+            }
+            val extent = scroll.maxValue
+            assertTrue(extent > 640)
+            assertTrue(scene.texts().first().startsWith("段落1 "))
+            for (offset in listOf(extent, extent / 2, 0)) {
+                scroll.scrollTo(offset)
+                repeat(3) { frame() }
+                assertEquals(extent, scroll.maxValue)
+                assertEquals(offset, scroll.value)
+                val visible = scene.texts()
+                assertTrue(visible.size in 1 until 28)
+                when (offset) {
+                    extent -> assertTrue(visible.last().startsWith("段落28 "))
+                    0 -> assertTrue(visible.first().startsWith("段落1 "))
+                    else -> assertTrue(visible.any { it.startsWith("段落14 ") || it.startsWith("段落15 ") })
+                }
+            }
+            assertEquals(1, cache.plainSizes.misses)
+        }
+    }
+
+    @Test
     fun longMessageKeepsHeightAndRendersTheScrolledWindow() = runBlocking {
         val cache = RenderCache()
         val text = (1..120).joinToString("\n\n") { "**第${it}段**" + "清风拂面".repeat(20) }

@@ -1,6 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.components
 
-import androidx.compose.ui.text.TextLayoutResult
+import io.github.kineks0_0.luminaweave.ui.chat.components.PlainLayout
 import com.mikepenz.markdown.model.State
 import io.github.kineks0_0.luminaweave.data.local.RenderStore
 import io.github.kineks0_0.luminaweave.data.local.signature
@@ -125,7 +125,7 @@ internal class RenderCache(val store: RenderStore? = null) {
 
     val profiles = RenderStage<HeightInput, HeightProfile>(512_000, publish = true) { input, _ -> input.text.length }
     val markdownSizes = RenderStage<LayoutInput, MarkdownLayout>(512_000, publish = true) { input, _ -> input.text.length }
-    val plainSizes = RenderStage<LayoutInput, List<TextLayoutResult>>(128_000, publish = true) { input, _ -> input.text.length }
+    val plainSizes = RenderStage<LayoutInput, PlainLayout>(128_000, publish = true) { input, _ -> input.text.length }
     val imageSizes = RenderStage<String, androidx.compose.ui.geometry.Size>(256, publish = true) { _, _ -> 1 }
     val heights = RenderStage<Pair<Int, Int>, CachedHeight>(256, publish = true) { _, _ -> 1 }
 
