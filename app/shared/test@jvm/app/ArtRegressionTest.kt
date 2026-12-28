@@ -133,13 +133,18 @@ class ArtRegressionTest {
         val state = sampleState()
         state.addImageModel()
         var live: LiveGeneration? = null
+        val results = mutableListOf<Boolean>()
         var started = 0
         state.beginLiveGeneration = { generation ->
             assertNull(live)
             assertNull(generation.characters)
+            assertEquals(state.current.id, generation.chatId)
             live = generation
             started++
-            { live = null }
+            { completed ->
+                results.add(completed)
+                live = null
+            }
         }
         val tasks = ImageTasks(state, this, ChatCompletions, {}, ImageClient { _, _, _ ->
             if (started == 1) awaitCancellation()
@@ -153,6 +158,7 @@ class ArtRegressionTest {
             while (tasks.busy) yield()
         }
         assertEquals(2, started)
+        assertEquals(listOf(false, true), results)
         assertNull(live)
         assertTrue(state.art.list(item.chat, item.message).single().image.isNotEmpty())
     }

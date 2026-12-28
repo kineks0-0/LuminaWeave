@@ -78,25 +78,33 @@ internal class ImageTasks(
             return ImageEndpoint(service, model.modelId, state.requestLog)
         }
 
-        suspend fun generate(prompt: String, refs: List<LibraryImage>, ratio: ImageRatio, manual: Illustration? = null) = queue.withPermit {
+        suspend fun generate(prompt: String, refs: List<LibraryImage>, ratio: ImageRatio): ByteArray {
             val pictures = refs.map { checkNotNull(it.read()) { "无法读取参考图，请重新选择" } }
             check(refs.all { art.available(it, state.library) }) { "角色图片已更改，请重新选择" }
-            val endUpdate = manual?.let { item ->
-                state.beginLiveGeneration?.invoke(LiveGeneration(
-                    open = { state.chats.find { it.id == item.chat }?.let(state::requestOpen) },
-                    stop = { cancel(item) }
-                ))
-            }
+            return api.generate(endpoint(pictures.size).copy(ratio = ratio), prompt, pictures)
+        }
+
+        suspend fun draw(task: Illustration, manual: Boolean) = queue.withPermit {
+            val endUpdate = if (manual) state.beginLiveGeneration?.invoke(
+                LiveGeneration(task.chat, stop = { cancel(task) })
+            ) else null
+            var completed = false
             try {
-                api.generate(endpoint(pictures.size).copy(ratio = ratio), prompt, pictures)
+                val bytes = generate(task.drawingPrompt, task.inputs + task.styleInputs, task.ratio)
+                currentCoroutineContext().ensureActive()
+                val saved = art.update(task.copy(inputs = emptyList(), styleInputs = emptyList(), inputCount = 0, hasBase = false), bytes)
+                completed = true
+                saved
             } finally {
-                endUpdate?.invoke()
+                endUpdate?.invoke(completed)
             }
         }
     }
 
-    suspend fun generate(prompt: String, refs: List<LibraryImage>, ratio: ImageRatio = ImageRatio.Auto) =
-        Target().generate(prompt, refs, ratio)
+    suspend fun generate(prompt: String, refs: List<LibraryImage>, ratio: ImageRatio = ImageRatio.Auto): ByteArray {
+        val target = Target()
+        return queue.withPermit { target.generate(prompt, refs, ratio) }
+    }
 
     fun cancel(item: Illustration) {
         pending.remove(item.id)?.cancel()
@@ -143,9 +151,7 @@ internal class ImageTasks(
         val task = art.update(item.copy(error = "", image = "", inputs = refs, inputCount = refs.size))
         launch(task.id) {
             val result = try {
-                val bytes = this@enqueue.generate(task.drawingPrompt, refs + task.styleInputs, task.ratio, task.takeIf { plugin == null })
-                currentCoroutineContext().ensureActive()
-                art.update(task.copy(inputs = emptyList(), styleInputs = emptyList(), inputCount = 0, hasBase = false), bytes)
+                draw(task, manual = plugin == null)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

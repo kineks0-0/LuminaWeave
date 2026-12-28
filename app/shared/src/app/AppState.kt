@@ -82,7 +82,7 @@ import kotlin.time.Clock
 internal val UiScaleSteps = 80..125 step 5
 
 class LiveGeneration internal constructor(
-    val open: () -> Unit, val stop: () -> Unit, val characters: (() -> Int)? = null
+    val chatId: Int, val stop: () -> Unit, val characters: (() -> Int)? = null
 )
 
 internal enum class Appearance(val label: String) {
@@ -126,11 +126,11 @@ internal class AppState(
         private set
     private val client = if (client === ChatCompletions) OpenAIChatClient(log = { requestLog }) else client
     var beginModelTask: (() -> () -> Unit)? = null
-    var beginLiveGeneration: ((LiveGeneration) -> () -> Unit)? = null
+    var beginLiveGeneration: ((LiveGeneration) -> (Boolean) -> Unit)? = null
 
-    private fun beginReply(chat: Conversation): (() -> Unit)? {
+    private fun beginReply(chat: Conversation): ((Boolean) -> Unit)? {
         val branch = chat.generatingBranch ?: return null
-        return beginLiveGeneration?.invoke(LiveGeneration({ requestOpen(chat) }, chat::stop) {
+        return beginLiveGeneration?.invoke(LiveGeneration(chat.id, chat::stop) {
             if (branch.awaitingFirstChunk) 0 else branch.messages.last().text.length
         })
     }

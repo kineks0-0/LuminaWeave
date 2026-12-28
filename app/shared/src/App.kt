@@ -57,7 +57,8 @@ fun LuminaApp(
     cacheDirectory: java.io.File? = null,
     recoveryActions: (@Composable () -> Unit)? = null,
     beginModelTask: (() -> () -> Unit)? = null,
-    beginLiveGeneration: ((LiveGeneration) -> () -> Unit)? = null,
+    beginLiveGeneration: ((LiveGeneration) -> (Boolean) -> Unit)? = null,
+    notificationChatId: Int? = null, onNotificationHandled: () -> Unit = {},
     onReady: () -> Unit = {},
     onDarkThemeChanged: (Boolean) -> Unit = {}, onStatusBarIconsChanged: (Boolean?) -> Unit = {},
     onWelcomeClosed: () -> Unit = {}
@@ -86,6 +87,10 @@ fun LuminaApp(
         }
     }
     if (state.startup == StartupState.Ready && databasePath != null) {
+        if (notificationChatId != null) LaunchedEffect(state, notificationChatId) {
+            state.chats.find { it.id == notificationChatId }?.let(state::requestOpen)
+            onNotificationHandled()
+        }
         LaunchedEffect(state) {
             withFrameNanos { }
             onReady()

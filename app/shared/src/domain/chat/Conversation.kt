@@ -92,7 +92,7 @@ internal class Conversation(
     status: ChatStatus = ChatStatus.Saved,
     val onReplyCompleted: (Conversation, Branch, ChatMessage, RequestSnapshot?) -> Unit = { _, _, _, _ -> },
     val trackModelTask: (Job) -> Unit = {},
-    private val beginReply: (Conversation) -> (() -> Unit)? = { null },
+    private val beginReply: (Conversation) -> ((Boolean) -> Unit)? = { null },
     val replyExtensions: ReplyExtensions? = null,
     private val prepareTavern: suspend (Conversation, Branch, List<PromptPart>) -> List<PromptPart> = { _, _, parts -> parts }
 ) {
@@ -280,7 +280,7 @@ internal class Conversation(
     var reasoningStart = TimeSource.Monotonic.markNow()
         private set
     private var replyJob: Job? = null
-    private var endLiveReply: (() -> Unit)? = null
+    private var endLiveReply: ((Boolean) -> Unit)? = null
     private var replyScope: CoroutineScope? = null
     private var budgetJob: Job? = null
     var savingMessage by mutableStateOf(false)
@@ -536,18 +536,18 @@ internal class Conversation(
             store?.updateReply(id, result)
             replyScope?.let { checkAfterReply(it, branch) }
         }
-        clearReply()
+        clearReply(completed = !stopped)
     }
 
-    private fun clearReply() {
-        closeLiveReply()
+    private fun clearReply(completed: Boolean = false) {
+        closeLiveReply(completed)
         generatingBranch = null
         replyJob = null
         replyScope = null
     }
 
-    private fun closeLiveReply() {
-        endLiveReply?.invoke()
+    private fun closeLiveReply(completed: Boolean = false) {
+        endLiveReply?.invoke(completed)
         endLiveReply = null
     }
 

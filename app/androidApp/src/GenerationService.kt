@@ -19,27 +19,27 @@ class GenerationService : Service() {
         private const val Channel = "generation"
         private const val NotificationId = 1
         private const val UpdateId = "generationId"
+        private const val ChatId = "generationChatId"
         private val main = Handler(Looper.getMainLooper())
         private var tasks = 0
         private var running: GenerationService? = null
         private var nextId = 0
         private val updates = mutableListOf<Update>()
+        var appVisible = false
 
-        fun show(generation: LiveGeneration): () -> Unit {
+        fun show(generation: LiveGeneration): (Boolean) -> Unit {
             val update = Update(++nextId, generation)
             updates.add(update)
             running?.refresh()
-            return {
+            return { completed ->
                 val visible = updates.lastOrNull() === update
-                updates.remove(update)
+                val tracked = updates.remove(update)
                 if (visible) running?.refresh()
+                if (tracked && completed && !appVisible) running?.notifyCompleted(update)
             }
         }
 
-        fun open(intent: Intent) {
-            val id = intent.getIntExtra(UpdateId, 0)
-            updates.find { it.id == id }?.generation?.open()
-        }
+        fun chatId(intent: Intent) = intent.getIntExtra(ChatId, 0).takeIf { it > 0 }
 
         fun begin(context: Context): () -> Unit {
             if (tasks++ == 0) {
@@ -98,16 +98,32 @@ class GenerationService : Service() {
         return PendingIntent.getBroadcast(this, id, intent, PendingIntent.FLAG_IMMUTABLE)
     }
 
+    private fun builder(chatId: Int): Notification.Builder {
+        val open = Intent(this, MainActivity::class.java).putExtra(ChatId, chatId)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return Notification.Builder(this, Channel)
+            .setSmallIcon(R.drawable.ic_generation)
+            .setContentIntent(PendingIntent.getActivity(this, chatId, open, PendingIntent.FLAG_IMMUTABLE))
+            .setOnlyAlertOnce(true)
+    }
+
+    private fun notifyCompleted(update: Update) {
+        val chatId = update.generation.chatId
+        val count = update.generation.characters?.invoke()
+        val seconds = (System.currentTimeMillis() - update.started) / 1000
+        val elapsed = if (seconds < 1) "用时不足 1 秒" else "用时 ${seconds} 秒"
+        val notification = builder(chatId)
+            .setContentTitle(if (count == null) "插画已完成" else "回复已完成")
+            .setContentText(if (count == null) elapsed else "%,d 字 · %s".format(count, elapsed))
+            .setAutoCancel(true)
+            .build()
+        // 完成通知按会话合并，独立于前台服务的生命周期。
+        notifications.notify("completed", chatId, notification)
+    }
+
     private fun notification(): Notification {
         val update = updates.lastOrNull()
-        val id = update?.id ?: 0
-        val open = Intent(this, MainActivity::class.java).putExtra(UpdateId, id)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val builder = Notification.Builder(this, Channel)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentIntent(PendingIntent.getActivity(this, id, open, PendingIntent.FLAG_IMMUTABLE))
-            .setOnlyAlertOnce(true)
-            .setOngoing(true)
+        val builder = builder(update?.generation?.chatId ?: 0).setOngoing(true)
         if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         val count = update?.generation?.characters?.invoke()
         lastCount = count
@@ -116,11 +132,12 @@ class GenerationService : Service() {
         val (phase, title) = when (count) {
             null -> "绘制中" to "正在生成插画"
             0 -> "思考中" to "正在等待模型响应"
-            else -> "生成中" to "已生成 ${count} 字"
+            else -> "$count 字" to "正在生成回复"
         }
+        if (count != null && count > 0) builder.setContentText("已生成 %,d 字".format(count))
         builder.setContentTitle(title).setWhen(update.started).setUsesChronometer(true)
-            .setDeleteIntent(action("dismiss", id))
-            .addAction(Notification.Action.Builder(null, "停止生成", action("stop", id)).build())
+            .setDeleteIntent(action("dismiss", update.id))
+            .addAction(Notification.Action.Builder(null, "停止生成", action("stop", update.id)).build())
         if (Build.VERSION.SDK_INT >= 36 && notifications.canPostPromotedNotifications()) {
             builder.setShortCriticalText(phase)
             builder.extras.putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)

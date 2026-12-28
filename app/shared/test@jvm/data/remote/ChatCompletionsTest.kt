@@ -840,6 +840,24 @@ class ChatCompletionsTest {
     }
 
     @Test
+    fun liveCompletionRequiresAFinishedReply() = localServer { service, config ->
+        val state = AppState(false)
+        state.configureModel(LibraryItem(config.id, Kind.Model, config.modelId), service, config)
+        val chat = state.current
+        chat.rename("回复实况")
+        val results = mutableListOf<Pair<Boolean, Int>>()
+        state.beginLiveGeneration = { generation ->
+            { completed ->
+                assertEquals(chat.id, generation.chatId)
+                results.add(completed to requireNotNull(generation.characters).invoke())
+            }
+        }
+        chat.submit(this, "收到")
+        chat.submit(this, "partial")
+        assertEquals(listOf(true to 6, false to 3), results)
+    }
+
+    @Test
     fun liveReplyTracksOnlyBodyAndStopsTheOriginalChat() = runBlocking {
         val streaming = CompletableDeferred<Unit>()
         var live: LiveGeneration? = null
@@ -858,7 +876,10 @@ class ChatCompletionsTest {
         val state = AppState(false, client = client)
         state.beginLiveGeneration = { generation ->
             live = generation
-            { live = null }
+            { completed ->
+                assertFalse(completed)
+                live = null
+            }
         }
         val service = ChatService("demo", "本地", "http://localhost", "")
         state.configureModel(LibraryItem("one", Kind.Model, "test"), service,

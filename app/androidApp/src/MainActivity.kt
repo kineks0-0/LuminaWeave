@@ -13,12 +13,25 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.tooling.preview.Preview
 
 class MainActivity : ComponentActivity() {
+    private val notificationChat = mutableStateOf<Int?>(null)
+
+    override fun onStart() {
+        super.onStart()
+        GenerationService.appVisible = true
+    }
+
+    override fun onStop() {
+        GenerationService.appVisible = false
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        GenerationService.open(intent)
+        notificationChat.value = GenerationService.chatId(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,7 +42,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(status, navigation)
         val preferences = getSharedPreferences("onboarding", MODE_PRIVATE)
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) GenerationService.open(intent)
+        if (savedInstanceState == null) notificationChat.value = GenerationService.chatId(intent)
         // 列表回收聚焦的 WebView 时，由容器接收回退焦点，避免在测量中再次搜索列表。
         findViewById<ViewGroup>(android.R.id.content).apply {
             descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
@@ -50,6 +63,8 @@ class MainActivity : ComponentActivity() {
                     finish
                 },
                 beginLiveGeneration = GenerationService::show,
+                notificationChatId = notificationChat.value,
+                onNotificationHandled = { notificationChat.value = null },
                 onReady = { reportFullyDrawn() },
                 onDarkThemeChanged = { dark ->
                     if (darkBars != dark) {
