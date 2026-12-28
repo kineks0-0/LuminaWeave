@@ -4,6 +4,8 @@ import io.github.kineks0_0.luminaweave.domain.chat.*
 import kotlinx.serialization.json.*
 
 internal const val TavernMessageOwner = "luminaweave.tavern:message"
+private const val OpeningDataOwner = "luminaweave.tavern:opening-data"
+internal val ChatMessage.tavernDataKey get() = extension(OpeningDataOwner) ?: variableKey
 internal val ChatMessage.tavernMetadata get() = extension(TavernMessageOwner)?.let { Json.parseToJsonElement(it).jsonObject }
 internal val ChatMessage.hiddenFromPrompt get() = pagedHidden ?: (tavernMetadata?.get("is_hidden") == JsonPrimitive(true))
 
@@ -17,14 +19,50 @@ internal fun hiddenExtension(revision: Int) =
 private val metadataKeys = setOf("role", "name", "is_hidden", "extra", "swipe_id", "swipes", "swipes_info", "swipes_data")
 
 internal data class TavernRow(val original: ChatMessage?, val patch: JsonObject) {
+    // 批量写回时，助手会为每行补齐 role。相同正文和楼层变量不改变消息树。
+    fun keeps(message: ChatMessage): Boolean {
+        if (original !== message) return false
+        if (patch.isEmpty()) return true
+        val metadata = message.tavernMetadata
+        return patch.all { (key, value) ->
+            when (key) {
+                "data" -> true
+                "text" -> value.jsonPrimitive.content == message.text
+                "role" -> value.jsonPrimitive.content == (metadata?.get(key)?.jsonPrimitive?.content
+                    ?: if (message.fromUser) "user" else "assistant")
+                "is_hidden" -> value == JsonPrimitive(message.hiddenFromPrompt)
+                else -> metadata?.get(key) == value
+            }
+        }
+    }
+
+    private val metadata get() = JsonObject(original?.tavernMetadata.orEmpty() + patch.filterKeys { it in metadataKeys })
+
+    // 共用开场白的分支各自保存网页状态。变量继续使用原键，后续楼层的写入仍按所在路径生效。
+    fun editOpening(): ChatMessage {
+        val first = requireNotNull(original)
+        val revision = first.contentRevision + 1
+        val extensions = buildMap {
+            put(OpeningDataOwner, MessageExtension(revision, first.tavernDataKey))
+            put(TavernMessageOwner, MessageExtension(revision, metadata.toString()))
+            for ((owner, data) in first.extensions) {
+                if (!owner.startsWith(TavernPagePrefix) || data.basedOnRevision != first.contentRevision) continue
+                val page = Json.parseToJsonElement(data.payload).jsonObject - "analysis"
+                if (page.isNotEmpty()) put(owner, MessageExtension(revision, JsonObject(page).toString()))
+            }
+        }
+        return first.copy(text = patch.getValue("text").jsonPrimitive.content, contentRevision = revision,
+            extensions = extensions).withVariableCommands()
+    }
+
     fun message(id: Int, parent: Int, sender: String?, from: Int, to: Int, keys: MutableMap<String, String>): ChatMessage {
         val text = patch["text"]?.jsonPrimitive?.content ?: requireNotNull(original).text
         val user = patch["role"]?.let { it.jsonPrimitive.content == "user" } ?: requireNotNull(original).fromUser
-        val metadata = JsonObject(original?.tavernMetadata.orEmpty() + patch.filterKeys { it in metadataKeys })
+        val metadata = this.metadata
         val changed = original == null || original.text != text || original.fromUser != user
         val item = ChatMessage(id, parent, user, text, senderId = if (user) original?.senderId ?: sender else null,
             sentAt = original?.sentAt ?: messageTime(), contentRevision = original?.contentRevision ?: 0)
-        if (original != null) keys[original.variableKey] = item.variableKey
+        if (original != null) keys[original.tavernDataKey] = item.variableKey
         val previous = original?.extension(tavernPageOwner(from))?.let { Json.parseToJsonElement(it).jsonObject }
         val data = buildJsonObject {
             previous?.get("messages")?.jsonObject?.forEach { (key, value) -> put(keys[key] ?: key, value) }
@@ -36,7 +74,7 @@ internal data class TavernRow(val original: ChatMessage?, val patch: JsonObject)
         }
         val extensions = buildMap {
             if (!changed) original.extensions.forEach { (owner, value) ->
-                if (!owner.startsWith("luminaweave.tavern:page:")) put(owner, value)
+                if (!owner.startsWith(TavernPagePrefix) && owner != OpeningDataOwner) put(owner, value)
             }
             if (metadata.isNotEmpty()) put(TavernMessageOwner, MessageExtension(item.contentRevision, metadata.toString()))
             if (page.isNotEmpty()) put(tavernPageOwner(to), MessageExtension(item.contentRevision, page.toString()))
@@ -45,7 +83,9 @@ internal data class TavernRow(val original: ChatMessage?, val patch: JsonObject)
     }
 }
 
-internal fun List<ChatMessage>.applyTavernEdits(edits: JsonArray): List<TavernRow> {
+internal class TavernEdits(val rows: List<TavernRow>, val shared: Int, val opening: TavernRow? = null)
+
+internal fun List<ChatMessage>.applyTavernEdits(edits: JsonArray, hasOpening: Boolean): TavernEdits {
     val rows = map { TavernRow(it, JsonObject(emptyMap())) }.toMutableList()
     for (op in edits.map { it.jsonObject }) {
         val at = op.getValue("at").jsonPrimitive.int
@@ -70,7 +110,18 @@ internal fun List<ChatMessage>.applyTavernEdits(edits: JsonArray): List<TavernRo
             TavernRow(old?.original, JsonObject(old?.patch.orEmpty() + patch))
         })
     }
-    return rows
+    val limit = minOf(size, rows.size)
+    val shared = (0 until limit).firstOrNull { !rows[it].keeps(this[it]) } ?: limit
+    // 只改当前开场白时保留消息 ID 和后续对话。切换候选和重排仍走各自的分支逻辑。
+    if (hasOpening && shared == 0 && size == rows.size && isNotEmpty()) {
+        val row = rows.first()
+        val text = row.patch["text"]?.jsonPrimitive?.content
+        if (row.original === first() && !first().fromUser && row.patch["role"] == JsonPrimitive("assistant") &&
+            "swipe_id" !in row.patch && text != null && text != first().text && (1 until size).all { rows[it].keeps(this[it]) }) {
+            return TavernEdits(rows, size, row)
+        }
+    }
+    return TavernEdits(rows, shared)
 }
 
 // 共同历史的改动会创建新会话环境。只传递本次变更的事件，不向脚本暴露原分支。

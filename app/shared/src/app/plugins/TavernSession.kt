@@ -475,9 +475,10 @@ internal class TavernSession(
     }
 
     suspend fun write(source: ChatMessage?, action: JsonObject, interactive: Boolean = false): Boolean = writes.withLock {
+        var sourceRevision = source?.contentRevision
         fun current() = attached() && if (source == null) state.tavern.session === this
             else active() && state.tab == Tab.Chat && state.panel == null && !chat.busy &&
-                chat.storyPath.any { it.id == source.id && it.contentRevision == source.contentRevision && !it.fromUser }
+                chat.storyPath.any { it.id == source.id && it.contentRevision == sourceRevision && !it.fromUser }
         if (!current()) return false
         action["displayClick"]?.jsonPrimitive?.intOrNull?.let { index ->
             if (source != null && interactive && scriptsAuthorized && display.hasDisplay(source)) {
@@ -554,16 +555,23 @@ internal class TavernSession(
             id to entries
         }
         val changes = action["chat"]?.jsonObject.orEmpty()
+        val edited = edits?.let { path.applyTavernEdits(it, branch.opening >= 0) }
+        val shared = edited?.shared ?: path.size
         val rows = when {
-            edits != null -> path.applyTavernEdits(edits)
+            edited != null -> edited.rows.takeUnless { shared == path.size && shared == it.size }
             text != null -> listOf(TavernRow(null, buildJsonObject { put("role", "user"); put("text", text) }))
             else -> null
         }
         val variables = buildJsonObject {
+            if (edited != null) {
+                for (i in 0 until shared) {
+                    edited.rows[i].patch["data"]?.let { put(i.toString(), it.jsonObject) }
+                }
+            }
             // 后续楼层可能保存了对前一楼层的修改。旋转后按原消息取最终值，再绑定到新分支。
-            if (edits?.any { "middle" in it.jsonObject } == true) {
+            if (rows != null && edits?.any { "middle" in it.jsonObject } == true) {
                 val story = requireNotNull(chat.story)
-                for ((index, row) in requireNotNull(rows).withIndex()) {
+                for ((index, row) in rows.withIndex()) {
                     val original = row.original ?: continue
                     if (path.getOrNull(index) === original || "data" in row.patch) continue
                     val data = story.data(original).jsonObject
@@ -579,7 +587,7 @@ internal class TavernSession(
             val tip = result.last()
             val previous = tip.extension(key)?.let { Json.parseToJsonElement(it).jsonObject }
             val messages = variables.entries.associate { (index, value) ->
-                result[index.toInt()].variableKey to value.jsonObject
+                result[index.toInt()].tavernDataKey to value.jsonObject
             }
             val data = buildJsonObject {
                 previous?.forEach { (field, value) -> put(field, value) }
@@ -605,12 +613,21 @@ internal class TavernSession(
         if (updates.isNotEmpty() && !state.tavern.save(updates)) return false
         if (!current() || chat.storyPath != path) return false
         if (rows != null) {
-            val start = edits?.minOf { it.jsonObject.getValue("at").jsonPrimitive.int } ?: path.size
-            val prefix = if (hasPatch) minOf(start, size - 1) else start
+            val prefix = if (hasPatch) minOf(shared, size - 1) else shared
             if (!chat.saveCardRows(prefix, if (edits != null) rows.drop(prefix) else rows, ::patch)) return false
-        } else if (hasPatch) {
-            if (!chat.saveExtension(path.last().id, owner, requireNotNull(patch(path, owner)))) return false
-            if (!current() || chat.storyPath.lastOrNull()?.id != path.last().id) return false
+        } else {
+            if (edited?.opening != null) {
+                val first = path.first()
+                if (!chat.editCardOpening(edited.opening)) return false
+                if (source?.id == first.id) sourceRevision = first.contentRevision + 1
+                if (!current()) return false
+            }
+            if (hasPatch) {
+                val result = chat.storyPath
+                val data = requireNotNull(patch(result, owner))
+                if (result.last().extension(owner) != data.payload && !chat.saveExtension(result.last().id, owner, data)) return false
+                if (!current() || chat.storyPath.lastOrNull()?.id != path.last().id) return false
+            }
         }
         if (presetTrees != null || trees != null) {
             if (!current()) return false

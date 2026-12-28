@@ -60,7 +60,7 @@ Android 上，使用 `initializeGlobal` 和 `waitGlobalInitialized` 共享对象
 
 | 用途 | 同名入口 | 可用范围 |
 | --- | --- | --- |
-| 楼层与候选 | `getChatMessages`、`setChatMessages`、`createChatMessages`、`deleteChatMessages`、`rotateChatMessages` | 楼层从 0 开始，可用负数和区间。修改已有剧情或旋转楼层会建立分支。候选限开场白及当前分支写入的内容 |
+| 楼层与候选 | `getChatMessages`、`setChatMessages`、`createChatMessages`、`deleteChatMessages`、`rotateChatMessages` | 楼层从 0 开始，可用负数和区间。原样写回或只改楼层变量不会新建分支。单独修改开场白正文只影响本会话，保留后续对话和角色卡原文。修改其他历史消息或旋转楼层会建立分支。候选限开场白及当前分支写入的内容 |
 | 变量 | `getVariables`、`replaceVariables`、`updateVariablesWith`、`insertOrAssignVariables`、`insertVariables`、`deleteVariable`、`registerVariableSchema` | 支持全局、聊天、楼层、角色、脚本、预设和扩展作用域。读写自身楼层时传 `getCurrentMessageId()`。`registerVariableSchema` 只登记模式，普通变量写入不会自动校验 |
 | 角色 | `getCharacterNames`、`getCharacterIds`、`getCurrentCharacterName`、`getCurrentCharacterId`、`getCharacter`、`getCharData`、`RawCharacter` | 只读当前角色，不提供头像路径、其他会话历史或角色管理 |
 | 人设 | `getPersonaNames`、`getPersonaIds`、`getCurrentPersonaName`、`getCurrentPersonaId`、`getPersona` | 只读当前人设 |

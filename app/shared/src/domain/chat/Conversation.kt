@@ -356,6 +356,18 @@ internal class Conversation(
         val edited = current.copy(text = text, contentRevision = revision,
             extensions = if (current.hiddenFromPrompt) hiddenExtension(revision) else emptyMap())
         val updated = if (variablesEnabled) edited.withVariableCommands() else edited
+        return saveEdit(current, updated, updateMemory)
+    }
+
+    suspend fun editCardOpening(row: TavernRow): Boolean {
+        val current = messages.firstOrNull() ?: return false
+        if (busy || current !== row.original) return false
+        val updated = row.editOpening()
+        if (updated.text.isBlank()) return false
+        return saveEdit(current, updated, updateMemory = false)
+    }
+
+    private suspend fun saveEdit(current: ChatMessage, updated: ChatMessage, updateMemory: Boolean): Boolean {
         savingMessage = true
         try {
             val invalidate = mutableMapOf<Int, List<Int>>()

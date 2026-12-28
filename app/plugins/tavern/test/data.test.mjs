@@ -4,6 +4,43 @@ import { page } from './page.mjs'
 
 const plain = value => JSON.parse(JSON.stringify(value))
 
+test('整批写回原消息不产生编辑，只变更当前候选的变量时走楼层变量', async () => {
+    const {api, actions, window} = page(3, {
+        swipe:0, swipes:['出发','归来'], messages:[
+            {id:1, name:'领航员', text:'出发', data:{port:'甲'}},
+            {id:2, name:'旅客', user:true, text:'登船', data:{}}
+        ]
+    })
+    await api.setChatMessages(api.getChatMessages('all'))
+    await api.setChatMessages(api.getChatMessages('all', {include_swipes:true}))
+    await api.setChatMessages([{message_id:0, swipe_id:0}])
+    assert.deepEqual(plain(actions), [])
+    const ctx = window.SillyTavern.getContext()
+    ctx.chat[0].variables[0].port = '乙'
+    await ctx.saveChat()
+    assert.deepEqual(plain(actions), [{messages:{0:{port:'乙'}}}])
+    assert.equal(api.getChatMessages(0)[0].data.port,'乙')
+    await api.setChatMessages(api.getChatMessages('all').map(r => r.message_id === 0 ? {...r,message:'清晨出发'} : r))
+    assert.deepEqual(plain(actions[1].send), [{at:0, remove:1, rows:[{role:'assistant',text:'清晨出发'}]}])
+    assert.deepEqual(plain(api.getChatMessages(0)[0].swipes), ['清晨出发','归来'])
+})
+
+test('仅修改未选中的候选时保留候选数组，重复保存不会触发编辑', async () => {
+    const {api, actions} = page(3, {
+        swipe:0, swipes:['出发','归来'], messages:[{id:1, text:'出发', data:{}}]
+    })
+    const [row] = api.getChatMessages(0, {include_swipes:true})
+    row.swipes[1] = '返航'
+    row.swipes_data[1].port = 2
+    await api.setChatMessages([row])
+    await api.setChatMessages(api.getChatMessages(0, {include_swipes:true}))
+    assert.equal(actions.length, 1)
+    const [edit] = actions[0].send[0].rows
+    assert.deepEqual(plain(edit.swipes), ['出发','返航'])
+    assert.equal(edit.swipes_data[1].port, 2)
+    assert.equal(api.getChatMessages(0)[0].message, '出发')
+})
+
 test('开场白连续切换后立即读取候选正文和各自变量', async () => {
     const {api, actions, window} = page(3, {
         swipe:0, swipes:['出发','归来'], messages:[{id:1, name:'领航员', text:'出发', data:{port:'甲'}}]

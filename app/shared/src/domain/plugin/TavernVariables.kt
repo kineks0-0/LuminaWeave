@@ -95,7 +95,8 @@ internal fun ChatMessage.withVariableCommands(): ChatMessage {
 }
 
 // 同一消息可被多个分支共享。网页操作只归属于点击时的分支及此后从这里分出的路径。
-internal fun tavernPageOwner(branch: Int) = "luminaweave.tavern:page:$branch"
+internal const val TavernPagePrefix = "luminaweave.tavern:page:"
+internal fun tavernPageOwner(branch: Int) = "$TavernPagePrefix$branch"
 internal val ChatMessage.variableKey get() = "$id:$contentRevision"
 
 private fun JsonElement.variableText() = if (this is JsonPrimitive) content else toString()
@@ -113,7 +114,7 @@ internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val
         private set
     val books = mutableMapOf<String, JsonArray>()
     private val messageData = mutableMapOf<String, JsonElement>()
-    fun data(message: ChatMessage) = messageData[message.variableKey] ?: JsonObject(emptyMap())
+    fun data(message: ChatMessage) = messageData[message.tavernDataKey] ?: JsonObject(emptyMap())
     val variables get() = JsonObject(values.mapValues { (key, value) -> typed[key] ?: JsonPrimitive(value) })
 
     private val rendered = mutableMapOf<Int, String>()

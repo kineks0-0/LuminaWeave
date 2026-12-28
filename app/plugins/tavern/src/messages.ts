@@ -10,6 +10,7 @@ type Filter = {role?: string, hide_state?: string, include_swipes?: boolean}
 export function createMessages(rt: Tavern, variables: ReturnType<typeof createVariables>, expand: (text: string) => string) {
     const {clone, index, action, getLastMessageId} = rt
     const roleOf = (m: Message) => m.role ?? (m.user ? 'user' : 'assistant')
+    const same = (a: unknown, b: unknown) => window._?.isEqual?.(a,b) ?? JSON.stringify(a) === JSON.stringify(b)
     const clamp = (i: number, max: number) => Math.max(0, Math.min(i, max))
     function variants(m: Message, i: number): Swipes {
         const opening = i === 0 && !m.swipes ? rt.state.swipes : undefined
@@ -115,6 +116,7 @@ export function createMessages(rt: Tavern, variables: ReturnType<typeof createVa
             const m = rt.state.messages[i]
             const {message, role, name, is_hidden, data, extra, swipe_id} = row
             if (i === 0 && !m.swipes && swipe_id != null && rt.state.swipes?.[swipe_id] != null && Object.keys(row).length === 2) {
+                if (swipe_id === rt.state.swipe) continue
                 // 开场白由宿主切换分支，当前页面在快照送达前也能读到已选候选。
                 const {swipes, swipes_data, swipes_info} = variants(m, i)
                 action().opening = swipe_id
@@ -128,8 +130,10 @@ export function createMessages(rt: Tavern, variables: ReturnType<typeof createVa
                 continue
             }
             const patch: Row = {role:role ?? roleOf(m), name, is_hidden, text:message, data, extra}
+            let currentData = m.data
             if (swipe_id != null || row.swipes || row.swipes_data || row.swipes_info) {
                 const current = variants(m,i)
+                currentData = current.swipes_data[current.swipe_id]
                 const size = Math.max(row.swipes?.length ?? 0, row.swipes_data?.length ?? 0, row.swipes_info?.length ?? 0)
                     || current.swipes.length
                 const id = patch.swipe_id = clamp(swipe_id ?? current.swipe_id, size - 1)
@@ -139,9 +143,29 @@ export function createMessages(rt: Tavern, variables: ReturnType<typeof createVa
                 patch.text = patch.swipes[id] = message ?? patch.swipes[id]
                 patch.data = patch.swipes_data[id] = data ?? patch.swipes_data[id]
                 patch.extra = patch.swipes_info[id] = extra ?? patch.swipes_info[id]
-            } else if (message != null && m.swipes) {
+                // 读接口补出的候选不属于消息编辑。只改当前候选时按正文、变量和附加信息分别处理。
+                if (id === current.swipe_id && size === current.swipes.length && patch.swipes.every((s, n) => n === id ||
+                    (s === current.swipes[n] && same(patch.swipes_data![n], current.swipes_data[n]) &&
+                        same(patch.swipes_info![n], current.swipes_info[n])))) {
+                    delete patch.swipe_id
+                    delete patch.swipes
+                    delete patch.swipes_data
+                    delete patch.swipes_info
+                }
+            }
+            if (patch.name === m.name) delete patch.name
+            if (patch.is_hidden === !!m.is_hidden) delete patch.is_hidden
+            if (patch.text === m.text) delete patch.text
+            if (patch.extra && same(patch.extra, m.extra ?? {})) delete patch.extra
+            if (patch.data && same(patch.data, currentData)) delete patch.data
+            if (!patch.swipes && patch.role === roleOf(m) && patch.name == null && patch.is_hidden == null &&
+                patch.text == null && patch.extra == null) {
+                if (patch.data) variables.replaceVariables(patch.data, {type:'message', message_id:i})
+                continue
+            }
+            if (!patch.swipes && patch.text != null && m.swipes) {
                 patch.swipes = m.swipes.slice()
-                patch.swipes[m.swipe_id ?? 0] = message
+                patch.swipes[m.swipe_id ?? 0] = patch.text
             }
             spliceRows(i, 1, [clone(patch)])
         }
