@@ -265,7 +265,7 @@ class InputPredictionTest {
                     suspend fun clickSend(label: String) {
                         val button = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                             .single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(label) }
-                        button.config[SemanticsActions.OnClick].action!!()
+                        assertTrue(button.config[SemanticsActions.OnClick].action!!())
                         withTimeout(5000) { while (chat.busy) delay(10) }
                         settle()
                     }
@@ -281,7 +281,7 @@ class InputPredictionTest {
                     assertFalse(chat.messages.last().fromUser)
                     val input = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                         .single { SemanticsActions.SetText in it.config }.config
-                    input[SemanticsActions.SetText].action!!(AnnotatedString(" "))
+                    assertTrue(input[SemanticsActions.SetText].action!!(AnnotatedString(" ")))
                     assertEquals("换个话题", chat.draft)
                 }
             }

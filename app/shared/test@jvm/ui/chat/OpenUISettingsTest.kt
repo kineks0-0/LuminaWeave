@@ -31,7 +31,7 @@ class OpenUISettingsTest {
             for (level in OpenUILevel.entries) {
                 val node = assertNotNull(find(level.label))
                 assertTrue(node.boundsInRoot.right <= 320)
-                node.config[SemanticsActions.OnClick].action!!.invoke()
+                assertTrue(node.config[SemanticsActions.OnClick].action!!.invoke())
                 settle()
                 assertEquals(level, storage.openUILevel)
                 assertEquals(level == OpenUILevel.Auto || level == OpenUILevel.Prefer, find("判断模型") != null)

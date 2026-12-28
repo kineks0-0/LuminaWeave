@@ -42,7 +42,7 @@ class DecisionUiTest {
                 fun click(label: String) {
                     val node = find(label)
                     assertTrue(node.boundsInRoot.width > 0 && node.boundsInRoot.right <= 320)
-                    node.config[SemanticsActions.OnClick].action!!()
+                    assertTrue(node.config[SemanticsActions.OnClick].action!!())
                     settle()
                 }
                 settle()

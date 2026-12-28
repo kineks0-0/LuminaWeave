@@ -119,12 +119,12 @@ class MarkdownBlockTest {
             val second = chat.messages.first().text.lastIndexOf("```openui-lang")
             assertEquals(setOf(0, second), collapsed.keys)
             assertTrue(collapsed.values.all { it.width > 0 && it.height > 0 })
-            assertNotNull(find(label)).config[SemanticsActions.OnClick].action!!.invoke()
+            assertTrue(assertNotNull(find(label)).config[SemanticsActions.OnClick].action!!.invoke())
             repeat(24) { render() }
             assertNotNull(find(source))
             assertEquals(collapsed[0], cards()[0])
             assertTrue(cards().getValue(second).height > collapsed.getValue(second).height)
-            assertNotNull(find("收起源码")).config[SemanticsActions.OnClick].action!!.invoke()
+            assertTrue(assertNotNull(find("收起源码")).config[SemanticsActions.OnClick].action!!.invoke())
             repeat(24) { render() }
             assertNull(find(source))
             assertEquals(collapsed, cards())

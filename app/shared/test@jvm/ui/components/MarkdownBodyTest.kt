@@ -113,7 +113,7 @@ class MarkdownBodyTest {
                 it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text?.trim() == location
             }
             val layouts = mutableListOf<TextLayoutResult>()
-            cell.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+            assertTrue(cell.config[SemanticsActions.GetTextLayoutResult].action!!(layouts))
             assertTrue(layouts.single().lineCount > 1 && !layouts.single().hasVisualOverflow)
             assertTrue(first.last().contains("第二"))
             source += "个地点 |\n"

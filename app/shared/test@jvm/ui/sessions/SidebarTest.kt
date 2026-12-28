@@ -39,12 +39,12 @@ class SidebarTest {
                     it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(text) == true
             }
             fun click(text: String) {
-                label(text).config[SemanticsActions.OnClick].action!!()
+                assertTrue(label(text).config[SemanticsActions.OnClick].action!!())
                 settle()
             }
             fun search(text: String) {
-                nodes().single { SemanticsActions.SetText in it.config }
-                    .config[SemanticsActions.SetText].action!!(AnnotatedString(text))
+                assertTrue(nodes().single { SemanticsActions.SetText in it.config }
+                    .config[SemanticsActions.SetText].action!!(AnnotatedString(text)))
                 settle()
             }
             repeat(5) { scene.render(frame++ * 16_666_667L).close() }
@@ -58,8 +58,8 @@ class SidebarTest {
             label("新建会话")
             label("最近消息 第0条")
             fun scrollTo(index: Int) {
-                nodes().single { SemanticsActions.ScrollToIndex in it.config }
-                    .config[SemanticsActions.ScrollToIndex].action!!(index)
+                assertTrue(nodes().single { SemanticsActions.ScrollToIndex in it.config }
+                    .config[SemanticsActions.ScrollToIndex].action!!(index))
                 settle()
             }
             scrollTo(29)

@@ -161,7 +161,7 @@ class ArtIntegrationTest {
         val png = Base64.encode(portraitPng(null, "雨"))
         server.createContext("/v1/images/generations") { exchange ->
             requests.incrementAndGet()
-            exchange.requestBody.readBytes()
+            val _ = exchange.requestBody.readBytes()
             val body = """{"data":[{"b64_json":"$png"}]}""".encodeToByteArray()
             exchange.sendResponseHeaders(200, body.size.toLong())
             exchange.responseBody.use { it.write(body) }

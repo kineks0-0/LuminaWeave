@@ -34,13 +34,13 @@ class RequestReviewSceneTest {
             it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
     }
     private fun ImageComposeScene.click(label: String, frames: Int = 36) {
-        assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!.invoke()
+        assertTrue(assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!.invoke())
         settle(frames)
     }
     private fun ImageComposeScene.search(label: String, query: String) {
         click(label)
-        nodes().single { SemanticsActions.SetText in it.config }
-            .config[SemanticsActions.SetText].action!!(AnnotatedString(query))
+        assertTrue(nodes().single { SemanticsActions.SetText in it.config }
+            .config[SemanticsActions.SetText].action!!(AnnotatedString(query)))
         settle()
     }
 

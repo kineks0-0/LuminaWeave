@@ -113,7 +113,7 @@ class SessionMemoryTest {
             SemanticsActions.SetText in node.config &&
                 node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true
         }
-        field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(value))
+        assertTrue(field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(value)))
         settle(5)
     }
 
@@ -195,7 +195,7 @@ class SessionMemoryTest {
         }.use { scene ->
             fun composer() = assertNotNull(scene.find("消息输入框")).config
             fun edit(text: String) {
-                composer()[SemanticsActions.SetText].action!!(AnnotatedString(text))
+                assertTrue(composer()[SemanticsActions.SetText].action!!(AnnotatedString(text)))
                 scene.settle()
             }
             scene.settle()
@@ -213,7 +213,7 @@ class SessionMemoryTest {
             edit("")
             assertEquals("", chat.draft)
             assertEquals(before, host.inventory(chat))
-            composer()[SemanticsActions.RequestFocus].action!!()
+            assertTrue(composer()[SemanticsActions.RequestFocus].action!!())
             scene.settle()
             assertTrue(composer()[SemanticsProperties.Focused])
             state.showMemory(chat.messages.last().id)
@@ -503,7 +503,7 @@ class SessionMemoryTest {
             val firstSource = scene.nodes().first { node ->
                 node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "查看来源" } == true
             }
-            firstSource.config[SemanticsActions.OnClick].action!!()
+            assertTrue(firstSource.config[SemanticsActions.OnClick].action!!())
             scene.settle()
             assertNotNull(scene.find("组成阶段"))
             scene.click("阶段摘要 · 第 41–80 条")
@@ -757,7 +757,7 @@ class SessionMemoryTest {
             val silverRow = scene.nodes().single { node ->
                 node.config.getOrNull(SemanticsProperties.Text)?.map { it.text } == listOf("钥匙", "阿遥", "—")
             }
-            silverRow.config[SemanticsActions.OnClick].action!!.invoke()
+            assertTrue(silverRow.config[SemanticsActions.OnClick].action!!.invoke())
             scene.settle()
             assertNotNull(scene.find("银制"))
             assertNotNull(scene.find(moved))
@@ -848,7 +848,7 @@ class SessionMemoryTest {
             val list = scene.nodes().single {
                 SemanticsActions.ScrollToIndex in it.config && SemanticsProperties.VerticalScrollAxisRange in it.config
             }
-            list.config[SemanticsActions.ScrollToIndex].action!!(20)
+            assertTrue(list.config[SemanticsActions.ScrollToIndex].action!!(20))
             scene.settle()
             val top = assertNotNull(scene.find("约定 20")).positionInRoot.y
             scene.click("连续阅读")

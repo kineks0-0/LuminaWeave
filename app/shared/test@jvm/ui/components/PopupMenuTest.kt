@@ -78,18 +78,18 @@ class PopupMenuTest {
 
             settle()
             assertTrue(SemanticsProperties.Disabled in item("编辑"))
-            item("显示")[SemanticsActions.OnClick].action!!()
+            assertTrue(item("显示")[SemanticsActions.OnClick].action!!())
             settle()
             assertTrue(open)
             assertEquals(ToggleableState.On, item("显示")[SemanticsProperties.ToggleableState])
-            item("默认")[SemanticsActions.OnClick].action!!()
+            assertTrue(item("默认")[SemanticsActions.OnClick].action!!())
             assertTrue(selected)
             assertFalse(open)
             settle()
             open = true
             settle()
             assertTrue(item("默认")[SemanticsProperties.Selected])
-            item("确定")[SemanticsActions.OnClick].action!!()
+            assertTrue(item("确定")[SemanticsActions.OnClick].action!!())
             assertEquals(1, actions)
             assertFalse(open)
         }

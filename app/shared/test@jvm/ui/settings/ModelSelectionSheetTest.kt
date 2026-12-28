@@ -38,16 +38,16 @@ class ModelSelectionSheetTest {
                 }.config[SemanticsActions.OnClick].action!!
             settle()
             assertNotNull(button("添加模型"))
-            button("编辑Example连接")()
+            assertTrue(button("编辑Example连接")())
             settle()
-            button("删除服务")()
+            assertTrue(button("删除服务")())
             settle()
-            button("取消")()
+            assertTrue(button("取消")())
             settle()
             assertSame(service, state.library.services[service.id])
-            button("删除服务")()
+            assertTrue(button("删除服务")())
             settle()
-            button("删除")()
+            assertTrue(button("删除")())
             settle()
             assertTrue(state.library.services.isEmpty())
         }
@@ -67,10 +67,10 @@ class ModelSelectionSheetTest {
             fun nodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
             settle()
             val search = nodes().single { SemanticsProperties.EditableText in it.config }.id
-            nodes().single { node ->
+            assertTrue(nodes().single { node ->
                 SemanticsActions.OnClick in node.config &&
                     node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "OpenRouter" } == true
-            }.config[SemanticsActions.OnClick].action!!()
+            }.config[SemanticsActions.OnClick].action!!())
             settle()
             val fields = nodes().filter { it.id != search && SemanticsProperties.EditableText in it.config }
             assertEquals(1, fields.size)
@@ -79,19 +79,19 @@ class ModelSelectionSheetTest {
                 node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "文本协议" } == true
             }
             assertEquals(listOf("文本协议", "OpenAI Chat Completions"), menu.config[SemanticsProperties.Text].map { it.text })
-            menu.config[SemanticsActions.OnClick].action!!()
+            assertTrue(menu.config[SemanticsActions.OnClick].action!!())
             settle()
             val options = nodes().filter { it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton }
             assertEquals(listOf("OpenAI Chat Completions", "OpenAI Responses"),
                 options.map { it.config[SemanticsProperties.Text].single().text })
-            options.last().config[SemanticsActions.OnClick].action!!()
+            assertTrue(options.last().config[SemanticsActions.OnClick].action!!())
             settle()
-            nodes().single { SemanticsProperties.Password in it.config }
-                .config[SemanticsActions.SetText].action!!(AnnotatedString("fixture"))
+            assertTrue(nodes().single { SemanticsProperties.Password in it.config }
+                .config[SemanticsActions.SetText].action!!(AnnotatedString("fixture")))
             settle()
-            nodes().single { node ->
+            assertTrue(nodes().single { node ->
                 node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "仅保存连接" } == true
-            }.config[SemanticsActions.OnClick].action!!()
+            }.config[SemanticsActions.OnClick].action!!())
             val saved = state.library.services.values.single { it.preset == ServicePreset.OpenRouter }
             assertEquals(ServiceProtocol.Responses, saved.protocol)
             assertEquals("fixture", saved.key)
@@ -110,10 +110,10 @@ class ModelSelectionSheetTest {
             }
             fun nodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
             settle()
-            nodes().single { node ->
+            assertTrue(nodes().single { node ->
                 SemanticsActions.OnClick in node.config &&
                     node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "OpenAI Images" } == true
-            }.config[SemanticsActions.OnClick].action!!()
+            }.config[SemanticsActions.OnClick].action!!())
             settle()
             assertTrue(nodes().any {
                 it.config.getOrNull(SemanticsProperties.EditableText)?.text == "https://api.openai.com/v1/images"
@@ -139,9 +139,9 @@ class ModelSelectionSheetTest {
             val nodes = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
             val labels = nodes.flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
             assertTrue(labels.none { it in setOf("输入", "输出", "支持参考图和图生图", "上下文容量") })
-            nodes.single { node ->
+            assertTrue(nodes.single { node ->
                 node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "保存" } == true
-            }.config[SemanticsActions.OnClick].action!!()
+            }.config[SemanticsActions.OnClick].action!!())
             val types = assertNotNull(saved).model.modalities
             assertTrue(types.edit)
             assertEquals(setOf(Modality.Image), types.output)
@@ -221,7 +221,7 @@ class ModelSelectionSheetTest {
             fun node(label: String) = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                 .single { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true }
             fun click(label: String) {
-                node(label).config[SemanticsActions.OnClick].action!!()
+                assertTrue(node(label).config[SemanticsActions.OnClick].action!!())
                 settle()
             }
             settle()
@@ -297,7 +297,7 @@ class ModelSelectionSheetTest {
             val refresh = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                 .single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("刷新模型列表") == true }
             assertTrue(refresh.positionInRoot.y < top("全部"))
-            refresh.config[SemanticsActions.OnClick].action!!()
+            assertTrue(refresh.config[SemanticsActions.OnClick].action!!())
             frames(20)
             assertTrue(source.loading)
             assertEquals(5, scroll.layoutInfo.visibleItemsInfo.first().index)

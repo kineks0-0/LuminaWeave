@@ -41,11 +41,11 @@ class IconSamplesTest {
             fun node(label: String) = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true)
                 .single { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == label }
             settle()
-            node("图标").config[SemanticsActions.OnClick].action!!()
+            assertTrue(node("图标").config[SemanticsActions.OnClick].action!!())
             settle()
             assertTrue(node("图标").config[SemanticsProperties.Selected])
             assertTrue(node("24").config[SemanticsProperties.Selected])
-            node("16").config[SemanticsActions.OnClick].action!!()
+            assertTrue(node("16").config[SemanticsActions.OnClick].action!!())
             settle()
             assertTrue(node("16").config[SemanticsProperties.Selected])
             for ((label, _) in AppIcons.interfaceIcons + AppIcons.brands) node(label)

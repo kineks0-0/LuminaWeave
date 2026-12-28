@@ -49,7 +49,7 @@ class LongMessageEditorTest {
         }.useEditor {
             settle()
             fun input() = nodes().single { SemanticsActions.SetText in it.config }.config
-            input()[SemanticsActions.RequestFocus].action!!()
+            assertTrue(input()[SemanticsActions.RequestFocus].action!!())
             settle()
             val single = heights.last()
             assertTrue(single in 20..30)
@@ -63,7 +63,7 @@ class LongMessageEditorTest {
                 range != null && range.maxValue() > 0f
             }
             val range = scroll.config[SemanticsProperties.VerticalScrollAxisRange]
-            scroll.config[SemanticsActions.ScrollBy].action!!(0f, range.maxValue())
+            assertTrue(scroll.config[SemanticsActions.ScrollBy].action!!(0f, range.maxValue()))
             settle()
             assertEquals(range.maxValue(), range.value())
             heights.clear()
@@ -105,14 +105,14 @@ class LongMessageEditorTest {
             assertNull(control("展开编辑"))
             chat.draft = "$five\n六"
             settle()
-            assertNotNull(control("消息输入框"))[SemanticsActions.SetSelection].action!!(1, 3, false)
+            assertTrue(assertNotNull(control("消息输入框"))[SemanticsActions.SetSelection].action!!(1, 3, false))
             settle()
             expand()
             val body = assertNotNull(control("消息正文"))
             assertEquals(chat.draft, body[SemanticsProperties.EditableText].text)
             assertEquals(TextRange(1, 3), body[SemanticsProperties.TextSelectionRange])
             val edited = "长文本".repeat(60)
-            body[SemanticsActions.SetText].action!!(AnnotatedString(edited))
+            assertTrue(body[SemanticsActions.SetText].action!!(AnnotatedString(edited)))
             settle()
             click("收起")
             assertEquals(edited, chat.draft)
@@ -161,8 +161,8 @@ class LongMessageEditorTest {
             chat.active.messages.add(ChatMessage(1, 0, true, body))
             ImageComposeScene(360, 720) { Transcript(chat, {}, {}, {}, {}) }.useEditor {
                 settle()
-                nodes().single { SemanticsActions.OnLongClick in it.config }
-                    .config[SemanticsActions.OnLongClick].action!!()
+                assertTrue(nodes().single { SemanticsActions.OnLongClick in it.config }
+                    .config[SemanticsActions.OnLongClick].action!!())
                 settle()
                 click("编辑")
                 assertEquals(body, assertNotNull(control("消息正文"))[SemanticsProperties.EditableText].text)
@@ -185,7 +185,7 @@ class LongMessageEditorTest {
         }.useEditor {
             settle()
             val second = nodes().filter { SemanticsActions.OnLongClick in it.config }.sortedBy { it.boundsInRoot.top }[1]
-            second.config[SemanticsActions.OnLongClick].action!!()
+            assertTrue(second.config[SemanticsActions.OnLongClick].action!!())
             settle()
             click("编辑")
             height.value = 360.dp
@@ -212,7 +212,7 @@ class LongMessageEditorTest {
             }.useEditor {
                 settle()
                 val body = assertNotNull(control("消息正文"))
-                body[SemanticsActions.SetText].action!!(AnnotatedString("新约定"))
+                assertTrue(body[SemanticsActions.SetText].action!!(AnnotatedString("新约定")))
                 settle()
                 click("完成")
                 assertFalse(closed)
@@ -247,13 +247,13 @@ class LongMessageEditorTest {
         }.useEditor {
             fun body() = assertNotNull(control("消息正文"))
             settle()
-            body()[SemanticsActions.SetText].action!!(AnnotatedString("正在修改"))
+            assertTrue(body()[SemanticsActions.SetText].action!!(AnnotatedString("正在修改")))
             settle()
             click("取消")
             assertFalse(closed)
             click("继续编辑")
             assertEquals("正在修改", body()[SemanticsProperties.EditableText].text)
-            body()[SemanticsActions.SetText].action!!(AnnotatedString(message.text))
+            assertTrue(body()[SemanticsActions.SetText].action!!(AnnotatedString(message.text)))
             settle()
             click("取消")
             assertTrue(closed)
@@ -270,13 +270,13 @@ class LongMessageEditorTest {
             it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(label)
         }?.config
         fun expand() {
-            assertNotNull(control("展开编辑"))[SemanticsActions.OnClick].action!!()
+            assertTrue(assertNotNull(control("展开编辑"))[SemanticsActions.OnClick].action!!())
             settle()
         }
         fun click(label: String) {
-            nodes().single {
+            assertTrue(nodes().single {
                 it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true
-            }.config[SemanticsActions.OnClick].action!!()
+            }.config[SemanticsActions.OnClick].action!!())
             settle()
         }
     }

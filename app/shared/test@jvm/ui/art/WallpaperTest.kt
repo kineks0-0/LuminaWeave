@@ -268,13 +268,13 @@ class WallpaperTest {
             }
             settle()
             for (label in listOf("渐变与应用范围", "仅设置当前会话背景", "生成")) {
-                text(label).single().config[SemanticsActions.OnClick].action!!.invoke()
+                assertTrue(text(label).single().config[SemanticsActions.OnClick].action!!.invoke())
                 settle()
             }
             assertTrue(text("对话背景").isEmpty())
             for (label in listOf("生成背景", "画面描述", "底图", "参考图")) assertEquals(1, text(label).size, label)
-            nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("返回") == true }
-                .config[SemanticsActions.OnClick].action!!.invoke()
+            assertTrue(nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("返回") == true }
+                .config[SemanticsActions.OnClick].action!!.invoke())
             settle()
             assertEquals(1, text("仅当前会话").size)
             assertEquals(1, text("对话背景").size)
@@ -304,7 +304,7 @@ class WallpaperTest {
                         it.config.getOrNull(SemanticsActions.OnClick)?.label == label
                 }
             fun click(label: String) {
-                find(label).config[SemanticsActions.OnClick].action!!.invoke()
+                assertTrue(find(label).config[SemanticsActions.OnClick].action!!.invoke())
                 settle()
             }
             settle()
@@ -359,7 +359,7 @@ class WallpaperTest {
             fun nodes(label: String) = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true)
                 .filter { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true }
             fun toggle(label: String) {
-                nodes(label).single().config[SemanticsActions.OnClick].action!!.invoke()
+                assertTrue(nodes(label).single().config[SemanticsActions.OnClick].action!!.invoke())
                 settle()
             }
             settle()
@@ -384,7 +384,7 @@ class WallpaperTest {
             assertEquals(HintStyle.Light, draft.value.wall.style.hintStyle)
             toggle("白字阴影")
             assertEquals(HintStyle.Shadow, draft.value.wall.style.hintStyle)
-            nodes("默认").last().config[SemanticsActions.OnClick].action!!.invoke()
+            assertTrue(nodes("默认").last().config[SemanticsActions.OnClick].action!!.invoke())
             settle()
             assertEquals(HintStyle.Default, draft.value.wall.style.hintStyle)
             assertEquals(.6f, draft.value.wall.style.blur)

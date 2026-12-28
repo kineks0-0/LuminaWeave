@@ -170,10 +170,10 @@ class StartupRecoveryTest {
             fun node(label: String) = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                 .single { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == label }
             scene.render(0L).close()
-            node("查看详情").config[SemanticsActions.OnClick].action!!()
+            assertTrue(node("查看详情").config[SemanticsActions.OnClick].action!!())
             repeat(12) { scene.render((it + 1) * 16_666_667L).close() }
             node(details)
-            node("复制错误信息").config[SemanticsActions.OnClick].action!!()
+            assertTrue(node("复制错误信息").config[SemanticsActions.OnClick].action!!())
             assertEquals(details, copied)
             assertFalse("私人内容" in details)
         }
@@ -195,7 +195,7 @@ class StartupRecoveryTest {
                 for (label in listOf("安全模式", "重新启动", "导出数据库快照", "从备份恢复", "查看详情", "复制错误信息")) {
                     val node = nodes.single { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == label }
                     assertTrue(node.boundsInRoot.width > 0 && node.boundsInRoot.right <= 320)
-                    if (label == "重新启动") node.config[SemanticsActions.OnClick].action!!()
+                    if (label == "重新启动") assertTrue(node.config[SemanticsActions.OnClick].action!!())
                 }
                 assertTrue(retried)
             }

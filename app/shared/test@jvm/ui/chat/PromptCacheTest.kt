@@ -112,7 +112,7 @@ class PromptCacheTest {
             fun tabsTop() = assertNotNull(find("发送顺序")).boundsInRoot.top
             fun toggleDetails() {
                 val start = tabsTop()
-                assertNotNull(find("预计输入")).config[SemanticsActions.OnClick].action!!.invoke()
+                assertTrue(assertNotNull(find("预计输入")).config[SemanticsActions.OnClick].action!!.invoke())
                 repeat(6) { find("预计输入") }
                 val middle = tabsTop()
                 repeat(18) { find("预计输入") }
@@ -130,7 +130,7 @@ class PromptCacheTest {
             assertNotNull(find("可用 7.653K"))
             assertNotNull(find("预留输出 512"))
             val row = assertNotNull(find("预计可复用 22 Token / 81%"))
-            row.config[SemanticsActions.OnClick].action!!.invoke()
+            assertTrue(row.config[SemanticsActions.OnClick].action!!.invoke())
             withTimeout(5000) { while (find("本轮输入") == null) delay(10) }
             assertNotNull(find("首个变化 · 本轮输入"))
             assertNotNull(find("本轮输入"))

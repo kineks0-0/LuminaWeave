@@ -98,8 +98,8 @@ class AvatarCropTest {
             fun zoom() = slider()[SemanticsProperties.ProgressBarRangeInfo].current
             fun finalCrop(): IntRect {
                 advance(20)
-                nodes().single { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == "完成" } == true }
-                    .config[SemanticsActions.OnClick].action!!.invoke()
+                assertTrue(nodes().single { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == "完成" } == true }
+                    .config[SemanticsActions.OnClick].action!!.invoke())
                 return checkNotNull(result)
             }
             doubleTap()
@@ -115,7 +115,7 @@ class AvatarCropTest {
 
             doubleTap()
             advance(4)
-            slider()[SemanticsActions.SetProgress].action!!.invoke(1.5f)
+            assertTrue(slider()[SemanticsActions.SetProgress].action!!.invoke(1.5f))
             advance(20)
             assertEquals(1.5f, zoom())
         }
@@ -133,7 +133,7 @@ class AvatarCropTest {
             fun click(label: String) {
                 val node = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                     .single { it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true }
-                node.config[SemanticsActions.OnClick].action!!()
+                assertTrue(node.config[SemanticsActions.OnClick].action!!())
             }
             scene.render(0L).close()
             click("取消")
@@ -143,7 +143,7 @@ class AvatarCropTest {
             assertNull(results.single())
             val slider = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                 .single { SemanticsActions.SetProgress in it.config }
-            slider.config[SemanticsActions.SetProgress].action!!(2f)
+            assertTrue(slider.config[SemanticsActions.SetProgress].action!!(2f))
             Snapshot.sendApplyNotifications()
             scene.render(16_666_667L).close()
             click("完成")
@@ -158,7 +158,7 @@ class AvatarCropTest {
             assertEquals(IntRect(33, 70, 93, 130), results.last())
             val canvas = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                 .single { SemanticsActions.CustomActions in it.config }.config
-            canvas[SemanticsActions.RequestFocus].action!!.invoke()
+            assertTrue(canvas[SemanticsActions.RequestFocus].action!!.invoke())
             scene.sendKeyEvent(KeyEvent(Key.DirectionRight, KeyEventType.KeyDown))
             Snapshot.sendApplyNotifications()
             scene.render(30_000_000L).close()

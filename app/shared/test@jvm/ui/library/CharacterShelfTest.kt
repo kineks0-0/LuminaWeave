@@ -32,7 +32,7 @@ class CharacterShelfTest {
                     scene.frames(28)
                     val node = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                         .single { it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true }
-                    node.config[SemanticsActions.OnClick].action!!()
+                    assertTrue(node.config[SemanticsActions.OnClick].action!!())
                 }
             }
             return assertNotNull(result)
@@ -109,14 +109,14 @@ class CharacterShelfTest {
         ImageComposeScene(440, 650) { Library(state) }.use { scene ->
             scene.frames(2)
             val list = scene.nodes().single { SemanticsProperties.VerticalScrollAxisRange in it.config }
-            list.config[SemanticsActions.ScrollToIndex].action!!(10)
+            assertTrue(list.config[SemanticsActions.ScrollToIndex].action!!(10))
             scene.frames(4)
             val initial = scene.row(title)
             fun select(label: String) {
                 val tab = scene.nodes().single {
                     it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == label
                 }
-                tab.config[SemanticsActions.OnClick].action!!()
+                assertTrue(tab.config[SemanticsActions.OnClick].action!!())
                 scene.frames(20)
             }
             select("我的插件")
@@ -136,14 +136,14 @@ class CharacterShelfTest {
         ImageComposeScene(440, 650) { Library(state) }.use { scene ->
             scene.frames(2)
             val list = scene.nodes().single { SemanticsProperties.VerticalScrollAxisRange in it.config }
-            list.config[SemanticsActions.ScrollToIndex].action!!(10)
+            assertTrue(list.config[SemanticsActions.ScrollToIndex].action!!(10))
             scene.frames(4)
             val initial = scene.row(title)
             fun toggle() {
                 val button = scene.nodes().single {
                     it.config.getOrNull(SemanticsProperties.ContentDescription)?.any { label -> label.startsWith("切换到") } == true
                 }
-                button.config[SemanticsActions.OnClick].action!!()
+                assertTrue(button.config[SemanticsActions.OnClick].action!!())
             }
             toggle()
             scene.frames(20)

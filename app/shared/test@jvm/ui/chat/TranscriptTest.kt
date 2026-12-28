@@ -73,7 +73,7 @@ class TranscriptTest {
                         node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
                 }
             fun click(label: String) {
-                assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!()
+                assertTrue(assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!())
                 settle()
             }
             settle()
@@ -104,7 +104,7 @@ class TranscriptTest {
             settle()
             val node = generateSequence(assertNotNull(find("交还钥匙"))) { it.parent }
                 .first { SemanticsActions.OnLongClick in it.config }
-            node.config[SemanticsActions.OnLongClick].action!!()
+            assertTrue(node.config[SemanticsActions.OnLongClick].action!!())
             settle()
             click("查看关联摘要")
             assertEquals(Panel.Memory, state.panel)
@@ -150,7 +150,7 @@ class TranscriptTest {
                 assertTrue(label.boundsInRoot.left >= menu.right, name)
                 assertTrue(label.boundsInRoot.right <= preview.left, name)
                 val layouts = mutableListOf<TextLayoutResult>()
-                label.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+                assertTrue(label.config[SemanticsActions.GetTextLayoutResult].action!!(layouts))
                 assertTrue(layouts.single().getLineEnd(0, visibleEnd = true) > 0, name)
             }
             assertTrue(labels("自动").isEmpty())
@@ -203,7 +203,7 @@ class TranscriptTest {
             settle()
 
             fun click(label: String) {
-                assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!.invoke()
+                assertTrue(assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!.invoke())
                 settle()
             }
             click("请求详情")
@@ -233,7 +233,7 @@ class TranscriptTest {
             click("搜索当前内容")
             val search = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                 .single { SemanticsActions.SetText in it.config }
-            search.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("second"))
+            assertTrue(search.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("second")))
             settle()
             assertNotNull(find("data: first"))
             click("复制匹配行")
@@ -412,7 +412,7 @@ class TranscriptTest {
             fun longClick(label: String) {
                 val target = generateSequence(nodeWithText(label)) { it.parent }
                     .first { SemanticsActions.OnLongClick in it.config }
-                target.config[SemanticsActions.OnLongClick].action!!()
+                assertTrue(target.config[SemanticsActions.OnLongClick].action!!())
             }
             fun menuLabels() = allNodes().mapNotNull { node ->
                 if (node.config.getOrNull(SemanticsProperties.Role) != androidx.compose.ui.semantics.Role.Button) return@mapNotNull null
@@ -423,20 +423,20 @@ class TranscriptTest {
             longClick("渲染后回复内容")
             settle()
             assertEquals(listOf("复制", "编辑", "重新生成", "回到这里", "查看分支"), menuLabels())
-            nodeWithText("复制").config[SemanticsActions.OnClick].action!!()
+            assertTrue(nodeWithText("复制").config[SemanticsActions.OnClick].action!!())
             settle()
             assertEquals("渲染后回复内容", copied)
 
             longClick("渲染后用户输入")
             settle()
             assertEquals(listOf("复制", "编辑", "重新生成", "回到这里", "回到这里编辑输入", "查看分支"), menuLabels())
-            nodeWithText("复制").config[SemanticsActions.OnClick].action!!()
+            assertTrue(nodeWithText("复制").config[SemanticsActions.OnClick].action!!())
             settle()
             assertEquals("渲染后用户输入", copied)
 
             longClick("渲染后用户输入")
             settle()
-            nodeWithText("重新生成").config[SemanticsActions.OnClick].action!!()
+            assertTrue(nodeWithText("重新生成").config[SemanticsActions.OnClick].action!!())
             settle()
             assertEquals(user.id, regenerated?.id)
         }
@@ -481,14 +481,14 @@ class TranscriptTest {
             fun longClick(label: String) {
                 val target = generateSequence(nodeWithText(label)) { it.parent }
                     .first { SemanticsActions.OnLongClick in it.config }
-                target.config[SemanticsActions.OnLongClick].action!!()
+                assertTrue(target.config[SemanticsActions.OnLongClick].action!!())
             }
 
             settle()
             assertFalse(composer().getOrNull(SemanticsProperties.Focused) == true)
             longClick("显示输入")
             settle()
-            nodeWithText("回到这里编辑输入").config[SemanticsActions.OnClick].action!!()
+            assertTrue(nodeWithText("回到这里编辑输入").config[SemanticsActions.OnClick].action!!())
             settle()
 
             assertTrue(chat.inHistory)
@@ -526,13 +526,13 @@ class TranscriptTest {
             fun longClick(label: String) {
                 val target = generateSequence(nodeWithText(label)) { it.parent }
                     .first { SemanticsActions.OnLongClick in it.config }
-                target.config[SemanticsActions.OnLongClick].action!!()
+                assertTrue(target.config[SemanticsActions.OnLongClick].action!!())
             }
 
             settle()
             longClick("周末去哪儿？")
             settle()
-            nodeWithText("回到这里编辑输入").config[SemanticsActions.OnClick].action!!()
+            assertTrue(nodeWithText("回到这里编辑输入").config[SemanticsActions.OnClick].action!!())
             settle()
 
             assertTrue(chat.inHistory)
@@ -716,7 +716,7 @@ class TranscriptTest {
             val anchorAfter = assertNotNull(nodeContaining(anchorText)).positionInRoot.y
             assertTrue(kotlin.math.abs(anchorAfter - anchorBefore) <= 2f, "anchor drifted from $anchorBefore to $anchorAfter")
 
-            assertNotNull(jumpButton()).config[SemanticsActions.OnClick].action!!()
+            assertTrue(assertNotNull(jumpButton()).config[SemanticsActions.OnClick].action!!())
             settle(40)
             assertNull(jumpButton(), "expected jump-to-bottom button to hide after jumping back")
             assertNotNull(nodeContaining("中段新增内容"))
@@ -893,7 +893,7 @@ class TranscriptTest {
             val jump = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                 .first { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("回到底部") }
             val from = streamingNode().positionInRoot.y
-            jump.config[SemanticsActions.OnClick].action!!()
+            assertTrue(jump.config[SemanticsActions.OnClick].action!!())
             settle(5)
             val during = streamingNode().positionInRoot.y
             settle(24)
@@ -1013,7 +1013,7 @@ class TranscriptTest {
             scene.sendPointerEvent(PointerEventType.Release, outside, type = PointerType.Touch)
             settle()
             assertTrue(bodyVisible("深度推理第 1 步"))
-            thinkingHeaders().single().config[SemanticsActions.OnClick].action!!()
+            assertTrue(thinkingHeaders().single().config[SemanticsActions.OnClick].action!!())
             settle(24)
             assertFalse(bodyVisible("深度推理第 1 步"))
             assertTrue(thinkingHeaders().none { it.positionInRoot.y in 0f..2f })
@@ -1051,10 +1051,10 @@ class TranscriptTest {
             settle(24)
             assertFalse(bodyVisible("第二轮思考细节。"), "expanded reasoning should auto-collapse on first chunk")
 
-            mergedNodes().filter {
+            assertTrue(mergedNodes().filter {
                 it.config.getOrNull(SemanticsProperties.Text)?.any { s -> s.text.startsWith("已思考") } == true &&
                     SemanticsActions.OnClick in it.config
-            }.maxBy { it.positionInRoot.y }.config[SemanticsActions.OnClick].action!!()
+            }.maxBy { it.positionInRoot.y }.config[SemanticsActions.OnClick].action!!())
             settle(24)
             assertTrue(bodyVisible("第二轮思考细节。"))
 
@@ -1096,15 +1096,15 @@ class TranscriptTest {
                 .map { it.text }
 
             advance(2, 16L)
-            mergedNodes().first {
+            assertTrue(mergedNodes().first {
                 it.config.getOrNull(SemanticsProperties.Text)?.any { s -> s.text == StreamingAnimation.Typewriter.label } == true &&
                     SemanticsActions.OnClick in it.config
-            }.config[SemanticsActions.OnClick].action!!()
+            }.config[SemanticsActions.OnClick].action!!())
             assertEquals(StreamingAnimation.Typewriter, state.streamingAnimation)
-            mergedNodes().first {
+            assertTrue(mergedNodes().first {
                 it.config.getOrNull(SemanticsProperties.Text)?.any { s -> s.text == "平滑输出" } == true &&
                     SemanticsActions.OnClick in it.config
-            }.config[SemanticsActions.OnClick].action!!()
+            }.config[SemanticsActions.OnClick].action!!())
             assertTrue(state.smoothStreaming)
 
             withTimeout(4000) {

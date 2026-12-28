@@ -50,12 +50,12 @@ class IllustrationPanelTest {
         fun click(text: String) {
             val node = labels(text).single()
             assertFalse(SemanticsProperties.Disabled in node.config)
-            node.config[SemanticsActions.OnClick].action!!.invoke()
+            assertTrue(node.config[SemanticsActions.OnClick].action!!.invoke())
             settle()
         }
         fun replace(value: String, text: String) {
-            nodes().single { it.config.getOrNull(SemanticsProperties.EditableText)?.text == value }
-                .config[SemanticsActions.SetText].action!!(AnnotatedString(text))
+            assertTrue(nodes().single { it.config.getOrNull(SemanticsProperties.EditableText)?.text == value }
+                .config[SemanticsActions.SetText].action!!(AnnotatedString(text)))
             settle()
         }
         init { settle() }
@@ -111,8 +111,8 @@ class IllustrationPanelTest {
                     click("使用画风")
                     click("墨色")
                     replace("墨色", "临时草稿")
-                    nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("管理画风预设") == true }
-                        .config[SemanticsActions.OnClick].action!!.invoke()
+                    assertTrue(nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("管理画风预设") == true }
+                        .config[SemanticsActions.OnClick].action!!.invoke())
                     settle()
                     click("删除预设")
                     assertTrue(labels("删除预设「雨」？").isNotEmpty())
@@ -339,7 +339,7 @@ class IllustrationPanelTest {
                 }
                 fun shortcut() = button("生成插图")
                 settle()
-                button("对话插图").config[SemanticsActions.OnClick].action!!.invoke()
+                assertTrue(button("对话插图").config[SemanticsActions.OnClick].action!!.invoke())
                 settle()
                 assertTrue(SemanticsProperties.Disabled in shortcut().config)
                 messages.add(ChatMessage(1, 0, false, "海边的灯塔"))
@@ -347,7 +347,7 @@ class IllustrationPanelTest {
                 settle()
                 assertFalse(state.imageTasks.automatic(state.current))
                 assertFalse(SemanticsProperties.Disabled in shortcut().config)
-                shortcut().config[SemanticsActions.OnClick].action!!.invoke()
+                assertTrue(shortcut().config[SemanticsActions.OnClick].action!!.invoke())
                 settle()
                 assertTrue(nodes().any { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == "图片比例" } == true })
                 assertTrue(nodes().any { it.config.getOrNull(SemanticsProperties.EditableText)?.text == "海边的灯塔" })

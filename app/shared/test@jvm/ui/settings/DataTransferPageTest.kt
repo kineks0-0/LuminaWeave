@@ -43,7 +43,7 @@ class DataTransferPageTest {
                 fun label(text: String) = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                     .singleOrNull { it.config.getOrNull(SemanticsProperties.Text)?.any { value -> value.text == text } == true }
                 fun click(text: String) {
-                    assertNotNull(label(text)).config[SemanticsActions.OnClick].action!!()
+                    assertTrue(assertNotNull(label(text)).config[SemanticsActions.OnClick].action!!())
                     settle()
                 }
                 settle()
@@ -74,7 +74,7 @@ class DataTransferPageTest {
             fun label(text: String) = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
                 .singleOrNull { it.config.getOrNull(SemanticsProperties.Text)?.any { value -> value.text == text } == true }
             fun click(text: String) {
-                assertNotNull(label(text)).config[SemanticsActions.OnClick].action!!()
+                assertTrue(assertNotNull(label(text)).config[SemanticsActions.OnClick].action!!())
                 settle()
             }
             settle()
@@ -115,7 +115,7 @@ class DataTransferPageTest {
                 it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("角色卡与头像") == true
             }
             fun click(node: SemanticsNode) {
-                node.config[SemanticsActions.OnClick].action!!()
+                assertTrue(node.config[SemanticsActions.OnClick].action!!())
                 settle()
             }
             settle()

@@ -55,7 +55,7 @@ class LibraryDetailsTest {
             it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
     }
     private fun ImageComposeScene.click(label: String) {
-        assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!()
+        assertTrue(assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!())
         settle()
     }
 
@@ -63,7 +63,7 @@ class LibraryDetailsTest {
         click("MVU 物品路径")
         val title = assertNotNull(find("编辑MVU 物品路径"))
         val layouts = mutableListOf<TextLayoutResult>()
-        title.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        assertTrue(title.config[SemanticsActions.GetTextLayoutResult].action!!(layouts))
         assertFalse(layouts.single().isLineEllipsized(0))
         val input = nodes().single {
             it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("MVU 物品路径") == true
@@ -136,7 +136,7 @@ class LibraryDetailsTest {
                 }
                 fun layout(node: SemanticsNode): TextLayoutResult {
                     val layouts = mutableListOf<TextLayoutResult>()
-                    node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+                    assertTrue(node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts))
                     return layouts.single()
                 }
                 val heading = exact(title)
@@ -359,7 +359,7 @@ class LibraryDetailsTest {
             it.settle()
             it.click("查找条目")
             val search = it.nodes().single { node -> SemanticsActions.SetText in node.config }
-            search.config[SemanticsActions.SetText].action!!(AnnotatedString("天气"))
+            assertTrue(search.config[SemanticsActions.SetText].action!!(AnnotatedString("天气")))
             it.settle()
             fun searchBottom() = it.nodes().single { node -> SemanticsActions.SetText in node.config }.boundsInRoot.bottom
             val gap = it.find("天气预报")!!.boundsInRoot.top - searchBottom()
@@ -384,15 +384,15 @@ class LibraryDetailsTest {
             it.settle()
             assertNull(it.find("顺序 200"))
             it.click("查找条目")
-            it.nodes().single { node -> SemanticsActions.SetText in node.config }
-                .config[SemanticsActions.SetText].action!!(AnnotatedString("港口"))
+            assertTrue(it.nodes().single { node -> SemanticsActions.SetText in node.config }
+                .config[SemanticsActions.SetText].action!!(AnnotatedString("港口")))
             it.settle()
             val match = it.find("港口")!!.config[SemanticsProperties.Text].single { text -> text.text == "港口" }
             assertTrue(match.spanStyles.any { span -> span.start == 0 && span.end == 2 })
             it.click("世界基础设定")
             assertNotNull(it.find("顺序 200"))
-            it.nodes().first { node -> SemanticsProperties.ToggleableState in node.config }
-                .config[SemanticsActions.OnClick].action!!()
+            assertTrue(it.nodes().first { node -> SemanticsProperties.ToggleableState in node.config }
+                .config[SemanticsActions.OnClick].action!!())
             it.settle()
             assertFalse(state.library.worldBooks.getValue("port").entries.first().enabled)
             assertNotNull(it.find("顺序 200"))
@@ -414,7 +414,7 @@ class LibraryDetailsTest {
         state.library.worldBooks["port"] = WorldBook("port", "港城设定")
         scene { BookPage(state, "port", {}, {}) }.use { scene ->
             fun type(label: String, text: String) {
-                scene.find(label)!!.config[SemanticsActions.SetText].action!!(AnnotatedString(text))
+                assertTrue(scene.find(label)!!.config[SemanticsActions.SetText].action!!(AnnotatedString(text)))
                 scene.settle()
             }
             scene.settle()
@@ -460,8 +460,8 @@ class LibraryDetailsTest {
             assertEquals(entry, state.library.worldBooks.getValue("port").entries.single())
             it.click("编辑天气")
             it.click("请填写主关键词")
-            it.nodes().single { node -> node.config.getOrNull(SemanticsProperties.Focused) == true }
-                .config[SemanticsActions.SetText].action!!(AnnotatedString("多云"))
+            assertTrue(it.nodes().single { node -> node.config.getOrNull(SemanticsProperties.Focused) == true }
+                .config[SemanticsActions.SetText].action!!(AnnotatedString("多云")))
             back.press()
             it.settle()
             assertEquals(listOf("多云"), state.library.worldBooks.getValue("port").entries.single().keys)
@@ -487,7 +487,7 @@ class LibraryDetailsTest {
                 assertEquals(chat.right, text.right)
                 assertEquals(chat.right - 24f, pencil.center.x)
                 val layouts = mutableListOf<TextLayoutResult>()
-                paragraph.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+                assertTrue(paragraph.config[SemanticsActions.GetTextLayoutResult].action!!(layouts))
                 val layout = layouts.single()
                 if (prefix.isEmpty()) {
                     assertTrue(pencil.center.y in text.top..text.top + layout.getLineBottom(0))
@@ -527,8 +527,8 @@ class LibraryDetailsTest {
             assertNull(it.find("编辑开场白"))
             assertTrue(it.find("设定")!!.boundsInRoot.top < 100)
             it.click("编辑性格")
-            it.nodes().single { node -> SemanticsActions.SetText in node.config }
-                .config[SemanticsActions.SetText].action!!(AnnotatedString("沉着"))
+            assertTrue(it.nodes().single { node -> SemanticsActions.SetText in node.config }
+                .config[SemanticsActions.SetText].action!!(AnnotatedString("沉着")))
             back.press()
             it.settle()
             assertEquals("沉着", state.roleDetail.personality)
@@ -549,8 +549,8 @@ class LibraryDetailsTest {
             it.click("编辑天气")
             it.click("触发")
             it.click("概率与时效")
-            it.nodes().first { node -> node.config.getOrNull(SemanticsProperties.EditableText)?.text == "100" }
-                .config[SemanticsActions.SetText].action!!(AnnotatedString(""))
+            assertTrue(it.nodes().first { node -> node.config.getOrNull(SemanticsProperties.EditableText)?.text == "100" }
+                .config[SemanticsActions.SetText].action!!(AnnotatedString("")))
             it.settle()
             it.click("插入")
             back.press()
@@ -572,8 +572,8 @@ class LibraryDetailsTest {
             DetailOverlay(state.characterDraft) { CharacterEditor(state, it) }
         }.use {
             it.settle()
-            it.nodes().single { node -> SemanticsActions.SetText in node.config }
-                .config[SemanticsActions.SetText].action!!(AnnotatedString(""))
+            assertTrue(it.nodes().single { node -> SemanticsActions.SetText in node.config }
+                .config[SemanticsActions.SetText].action!!(AnnotatedString("")))
             back.press()
             it.settle()
             assertNull(state.characterDraft)
@@ -581,8 +581,8 @@ class LibraryDetailsTest {
             state.editCharacter(state.library.role(role.id))
             it.settle()
             assertEquals("", state.characterDraft!!.role.title)
-            it.nodes().single { node -> SemanticsActions.SetText in node.config }
-                .config[SemanticsActions.SetText].action!!(AnnotatedString("岚"))
+            assertTrue(it.nodes().single { node -> SemanticsActions.SetText in node.config }
+                .config[SemanticsActions.SetText].action!!(AnnotatedString("岚")))
             back.press()
             it.settle()
             assertEquals("岚", state.library.role(role.id).title)
@@ -591,8 +591,8 @@ class LibraryDetailsTest {
         scene { BookPage(state, "port", {}, {}) }.use {
             it.settle()
             it.click("编辑世界书")
-            it.nodes().single { node -> SemanticsActions.SetText in node.config }
-                .config[SemanticsActions.SetText].action!!(AnnotatedString("信使行会"))
+            assertTrue(it.nodes().single { node -> SemanticsActions.SetText in node.config }
+                .config[SemanticsActions.SetText].action!!(AnnotatedString("信使行会")))
             back.press()
             it.settle()
             assertEquals("港城设定", state.library.book("port").title)

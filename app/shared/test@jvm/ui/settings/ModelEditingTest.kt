@@ -41,12 +41,12 @@ class ModelEditingTest {
             it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
     }
     private fun ImageComposeScene.click(label: String) {
-        assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!()
+        assertTrue(assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!())
         settle()
     }
     private fun ImageComposeScene.replace(previous: String, text: String) {
-        nodes().last { it.config.getOrNull(SemanticsProperties.EditableText)?.text == previous }
-            .config[SemanticsActions.SetText].action!!(AnnotatedString(text))
+        assertTrue(nodes().last { it.config.getOrNull(SemanticsProperties.EditableText)?.text == previous }
+            .config[SemanticsActions.SetText].action!!(AnnotatedString(text)))
         settle()
     }
 
@@ -310,9 +310,9 @@ class ModelEditingTest {
                 scene.settle()
                 open()
                 assertEquals(protocol == ServiceProtocol.ChatCompletions, scene.find("频率惩罚") != null)
-                scene.nodes().last { node ->
+                assertTrue(scene.nodes().last { node ->
                     node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "温度" } == true
-                }.config[SemanticsActions.OnClick].action!!()
+                }.config[SemanticsActions.OnClick].action!!())
                 scene.settle()
                 scene.replace("", "0.83")
                 scene.click("确定")
@@ -426,8 +426,8 @@ class ModelEditingTest {
                 for ((tab, body) in listOf("原始请求" to "底图", "原始响应" to "结果")) {
                     scene.click(tab)
                     await(body)
-                    scene.nodes().last { it.config.getOrNull(SemanticsActions.OnClick)?.label == "预览图片 1" }
-                        .config[SemanticsActions.OnClick].action!!()
+                    assertTrue(scene.nodes().last { it.config.getOrNull(SemanticsActions.OnClick)?.label == "预览图片 1" }
+                        .config[SemanticsActions.OnClick].action!!())
                     scene.settle()
                     assertNotNull(scene.find("图片预览"))
                     scene.click("关闭")

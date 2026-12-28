@@ -40,11 +40,11 @@ class PluginShelfTest {
             for (name in listOf("角色书架", "剧情阅读")) {
                 assertEquals(ToggleableState.Off, toggle(name)[SemanticsProperties.ToggleableState])
             }
-            toggle("角色书架")[SemanticsActions.OnClick].action!!()
+            assertTrue(toggle("角色书架")[SemanticsActions.OnClick].action!!())
             settle()
             assertEquals(ToggleableState.On, toggle("角色书架")[SemanticsProperties.ToggleableState])
             assertNull(state.plugins.selected())
-            assertNotNull(label("角色书架")).config[SemanticsActions.OnClick].action!!()
+            assertTrue(assertNotNull(label("角色书架")).config[SemanticsActions.OnClick].action!!())
             settle()
             assertNotNull(label("设为应用首页"))
             assertNull(label("卸载"))

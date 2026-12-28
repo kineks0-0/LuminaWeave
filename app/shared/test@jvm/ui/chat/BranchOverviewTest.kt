@@ -38,7 +38,7 @@ class BranchOverviewTest {
                 it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
         }
     private fun ImageComposeScene.click(label: String) {
-        assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!()
+        assertTrue(assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!())
         settle()
     }
     // 退回时总览需要保留滚动位置，只检查最上层原文列表。

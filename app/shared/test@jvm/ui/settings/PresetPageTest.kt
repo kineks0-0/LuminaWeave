@@ -28,10 +28,10 @@ class PresetPageTest {
                 }
             }
             assertEquals(2, buttons("恢复默认").size)
-            buttons("启用提示词").single().config[SemanticsActions.OnClick].action!!()
+            assertTrue(buttons("启用提示词").single().config[SemanticsActions.OnClick].action!!())
             assertEquals(defaults.replyBlocks.reversed(), app.library.settingsFor(preset).replyBlocks)
             assertTrue(app.library.settingsFor(preset).suffixBlocks.isEmpty())
-            buttons("恢复默认").single().config[SemanticsActions.OnClick].action!!()
+            assertTrue(buttons("恢复默认").single().config[SemanticsActions.OnClick].action!!())
             assertTrue(buttons("恢复默认").isEmpty())
             assertEquals(defaults.suffixBlocks, app.library.settingsFor(preset).suffixBlocks)
             assertTrue(app.library.predictReply && app.library.predictSuffix)
@@ -49,9 +49,9 @@ class PresetPageTest {
                     it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true
                 }
             }
-            node("输入预测").config[SemanticsActions.OnClick].action!!()
+            assertTrue(node("输入预测").config[SemanticsActions.OnClick].action!!())
             node("整句预测指令")
-            node("输入后预测").config[SemanticsActions.OnClick].action!!()
+            assertTrue(node("输入后预测").config[SemanticsActions.OnClick].action!!())
             node("草稿续写指令")
             node("预测输出要求")
         }
@@ -71,9 +71,9 @@ class PresetPageTest {
                 fun row() = scroll.layoutInfo.visibleItemsInfo.single { it.index == 1 }
                 settle()
                 val top = row().offset
-                scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true).single {
+                assertTrue(scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true).single {
                     it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == "视角" } == true
-                }.config[SemanticsActions.OnClick].action!!()
+                }.config[SemanticsActions.OnClick].action!!())
                 settle()
                 val expected = (250 - row().size).coerceIn(0, top)
                 assertEquals(expected.toFloat(), row().offset.toFloat(), 1f, "lines=$lines")
@@ -98,7 +98,7 @@ class PresetPageTest {
                     it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true ||
                         it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
                 }
-                node.config[SemanticsActions.OnClick].action!!()
+                assertTrue(node.config[SemanticsActions.OnClick].action!!())
             }
             click("排序")
             click("下移主提示词")
@@ -111,8 +111,8 @@ class PresetPageTest {
             click("撤销")
             assertEquals(before, order())
             click("查找提示词")
-            nodes().single { SemanticsActions.SetText in it.config }
-                .config[SemanticsActions.SetText].action!!(AnnotatedString("主提示"))
+            assertTrue(nodes().single { SemanticsActions.SetText in it.config }
+                .config[SemanticsActions.SetText].action!!(AnnotatedString("主提示")))
             click("编辑主提示词")
             click("全屏编辑")
             click("{{char}}")
@@ -143,12 +143,12 @@ class PresetPageTest {
             fun click(label: String) = item(label).config[SemanticsActions.OnClick].action!!()
             click("添加提示词")
             click("新建提示词")
-            item("提示词名称").config[SemanticsActions.SetText].action!!(AnnotatedString("视角"))
+            assertTrue(item("提示词名称").config[SemanticsActions.SetText].action!!(AnnotatedString("视角")))
             click("返回")
             click("编辑视角")
             assertEquals("视角", settings().drafts.last().title)
             click("用户")
-            item("提示词正文").config[SemanticsActions.SetText].action!!(AnnotatedString("第三人称"))
+            assertTrue(item("提示词正文").config[SemanticsActions.SetText].action!!(AnnotatedString("第三人称")))
             click("返回")
             item("编辑视角")
             assertEquals(previous, settings().drafts)
@@ -172,7 +172,7 @@ class PresetPageTest {
                 config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true ||
                     config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
             fun click(node: SemanticsNode) {
-                node.config[SemanticsActions.OnClick].action!!()
+                assertTrue(node.config[SemanticsActions.OnClick].action!!())
                 settle()
             }
 

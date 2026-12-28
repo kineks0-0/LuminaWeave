@@ -22,7 +22,7 @@ class TokenResourceSettingsTest {
             fun SemanticsNode.hasText(text: String) =
                 config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
             settle()
-            nodes().single { it.hasText("分词资源") }.config[SemanticsActions.OnClick].action!!()
+            assertTrue(nodes().single { it.hasText("分词资源") }.config[SemanticsActions.OnClick].action!!())
             settle()
             for (resource in TokenResource.entries) {
                 assertTrue(nodes().any { it.hasText(resource.label) }, resource.label)

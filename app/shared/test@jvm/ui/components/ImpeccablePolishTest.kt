@@ -78,8 +78,8 @@ class ImpeccablePolishTest {
             repeat(4) { scene.frame() }
             assertTrue(scene.label("最近会话").positionInRoot.x < 0)
             fun search(query: String): List<String> {
-                scene.nodes().single { SemanticsActions.SetText in it.config }
-                    .config[SemanticsActions.SetText].action!!(AnnotatedString(query))
+                assertTrue(scene.nodes().single { SemanticsActions.SetText in it.config }
+                    .config[SemanticsActions.SetText].action!!(AnnotatedString(query)))
                 repeat(3) { scene.frame() }
                 return scene.nodes().filter { it.boundsInRoot.width > 0 && it.positionInRoot.x >= 0 }
                     .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text }
@@ -177,7 +177,7 @@ class ImpeccablePolishTest {
                 SemanticsActions.ScrollToIndex in it.config && it.positionInRoot.x >= 0 &&
                     SemanticsProperties.VerticalScrollAxisRange in it.config
             }
-            transcript().config[SemanticsActions.ScrollToIndex].action!!(5)
+            assertTrue(transcript().config[SemanticsActions.ScrollToIndex].action!!(5))
             repeat(6) { scene.frame() }
             val chat = transcript().id
             val offset = transcript().config[SemanticsProperties.VerticalScrollAxisRange].value()
@@ -268,7 +268,7 @@ class ImpeccablePolishTest {
                     SemanticsProperties.VerticalScrollAxisRange in it.config
             }
             settle()
-            transcript().config[SemanticsActions.ScrollToIndex].action!!(5)
+            assertTrue(transcript().config[SemanticsActions.ScrollToIndex].action!!(5))
             settle()
             val chat = transcript().id
             val offset = transcript().config[SemanticsProperties.VerticalScrollAxisRange].value()
@@ -302,12 +302,12 @@ class ImpeccablePolishTest {
                     SemanticsProperties.VerticalScrollAxisRange in it.config
             }
             fun search(text: String) {
-                scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true)
+                assertTrue(scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true)
                     .single { SemanticsActions.SetText in it.config }
-                    .config[SemanticsActions.SetText].action!!(AnnotatedString(text))
+                    .config[SemanticsActions.SetText].action!!(AnnotatedString(text)))
             }
             settle()
-            list().config[SemanticsActions.ScrollToIndex].action!!(23)
+            assertTrue(list().config[SemanticsActions.ScrollToIndex].action!!(23))
             settle()
             val id = list().id
             val offset = list().config[SemanticsProperties.VerticalScrollAxisRange].value()
@@ -495,7 +495,7 @@ class ImpeccablePolishTest {
             val last = scene.label(labels.last())
             assertTrue(last.config[SemanticsProperties.Selected])
             assertEquals(310f, last.boundsInRoot.right)
-            scene.label(labels.first()).config[SemanticsActions.RequestFocus].action!!()
+            assertTrue(scene.label(labels.first()).config[SemanticsActions.RequestFocus].action!!())
             repeat(30) { scene.frame() }
             scene.click(scene.label(labels.first()))
             repeat(42) { scene.frame() }

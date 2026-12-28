@@ -143,11 +143,11 @@ class AppearanceSettingsTest {
             }
             fun click(text: String) {
                 val nodes = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
-                nodes.last { node ->
+                assertTrue(nodes.last { node ->
                     SemanticsActions.OnClick in node.config &&
                         (node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true ||
                             node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(text) == true)
-                }.config[SemanticsActions.OnClick].action!!()
+                }.config[SemanticsActions.OnClick].action!!())
                 settle()
             }
             settle()
@@ -223,7 +223,7 @@ class AppearanceSettingsTest {
                 it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == text } == true
             }
             fun click(text: String) {
-                assertNotNull(label(text), text).config[SemanticsActions.OnClick].action!!()
+                assertTrue(assertNotNull(label(text), text).config[SemanticsActions.OnClick].action!!())
                 settle()
             }
             settle()
@@ -244,7 +244,7 @@ class AppearanceSettingsTest {
             val swatch = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }.single {
                 it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("#7355BC") == true
             }
-            swatch.config[SemanticsActions.OnClick].action!!()
+            assertTrue(swatch.config[SemanticsActions.OnClick].action!!())
             settle()
             click("完成")
             assertEquals(0xff7355bc.toInt(), state.styles.dark[Paint.Reply])

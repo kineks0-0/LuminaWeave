@@ -69,12 +69,12 @@ class CardConversationTest {
                         it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
                 }
                 fun click(label: String) {
-                    find(label).config[SemanticsActions.OnClick].action!!()
+                    assertTrue(find(label).config[SemanticsActions.OnClick].action!!())
                     settle()
                 }
                 fun input() = nodes().single { SemanticsActions.SetText in it.config }.config
                 fun send(text: String) {
-                    input()[SemanticsActions.SetText].action!!(AnnotatedString(text))
+                    assertTrue(input()[SemanticsActions.SetText].action!!(AnnotatedString(text)))
                     settle()
                     requests.clear()
                     click("发送")

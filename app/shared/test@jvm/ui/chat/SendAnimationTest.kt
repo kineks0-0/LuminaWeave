@@ -82,13 +82,13 @@ class SendAnimationTest {
             }
             repeat(4) { frame() }
             fun nodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
-            nodes().single {
+            assertTrue(nodes().single {
                 it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("展开编辑") == true
-            }.config[SemanticsActions.OnClick].action!!()
+            }.config[SemanticsActions.OnClick].action!!())
             repeat(26) { frame() }
-            nodes().single {
+            assertTrue(nodes().single {
                 it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == "发送"
-            }.config[SemanticsActions.OnClick].action!!()
+            }.config[SemanticsActions.OnClick].action!!())
             repeat(26) { frame() }
             assertEquals("", chat.draft)
             assertEquals(draft, chat.messages.single { it.fromUser }.text)
@@ -109,9 +109,9 @@ class SendAnimationTest {
             }
             fun nodes() = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = true)
             fun click(label: String) {
-                nodes().first { node -> SemanticsActions.OnClick in node.config &&
+                assertTrue(nodes().first { node -> SemanticsActions.OnClick in node.config &&
                     node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label }
-                }.config[SemanticsActions.OnClick].action!!()
+                }.config[SemanticsActions.OnClick].action!!())
                 repeat(3) { render() }
             }
             fun sent() = nodes().any { node ->

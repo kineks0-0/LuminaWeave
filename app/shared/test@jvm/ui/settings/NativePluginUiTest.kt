@@ -58,7 +58,7 @@ class NativePluginUiTest {
                     it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
             }
             fun click(label: String) {
-                assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!.invoke()
+                assertTrue(assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!.invoke())
                 settle()
             }
             settle()
@@ -93,7 +93,7 @@ class NativePluginUiTest {
             open("插图分组", "添加分组", 1)
             open("添加分组", "分组名称", 1)
             val draft = AnnotatedString("夜景")
-            nodes().first { SemanticsActions.SetText in it.config }.config[SemanticsActions.SetText].action!!(draft)
+            assertTrue(nodes().first { SemanticsActions.SetText in it.config }.config[SemanticsActions.SetText].action!!(draft))
             settle()
             open("绘画提示词", "新建提示词", 2)
             open("新建提示词", "名称", 2)
@@ -130,7 +130,7 @@ class NativePluginUiTest {
             val next = text("继续").boundsInRoot
             assertTrue(scroll.boundsInRoot.top >= 640 * .45f)
             assertTrue(scroll.boundsInRoot.bottom <= next.top)
-            scroll.config[SemanticsActions.ScrollBy].action!!(0f, 2000f)
+            assertTrue(scroll.config[SemanticsActions.ScrollBy].action!!(0f, 2000f))
             repeat(30) { scene.render((it + 1) * 16_666_667L).close() }
             assertTrue(text("等待").boundsInRoot.height > 0)
             assertEquals(next, text("继续").boundsInRoot)
@@ -154,11 +154,11 @@ class NativePluginUiTest {
                 it.config.getOrNull(SemanticsProperties.Text)?.any { label -> label.text == name } == true
             }
             scene.render(frame++).close()
-            tab("剧情阅读").config[SemanticsActions.OnClick].action!!()
+            assertTrue(tab("剧情阅读").config[SemanticsActions.OnClick].action!!())
             repeat(20) { scene.render(frame++ * 16_666_667L).close() }
             assertTrue(tab("普通对话").config[SemanticsProperties.Selected])
             for (label in listOf("对白卡片", "视觉小说", "对白卡片", "普通对话")) {
-                tab(label).config[SemanticsActions.OnClick].action!!()
+                assertTrue(tab(label).config[SemanticsActions.OnClick].action!!())
                 repeat(3) { scene.render(frame++ * 16_666_667L).close() }
                 assertEquals(modes.getValue(label), state.plugins.selected(state.current)?.slot)
                 assertEquals(listOf(label), modes.keys.filter { tab(it).config[SemanticsProperties.Selected] })
@@ -177,7 +177,7 @@ class NativePluginUiTest {
             }
             val third = choice("转身离开")
             assertTrue(third.boundsInRoot.top >= choice("敲门").boundsInRoot.bottom)
-            third.config[SemanticsActions.OnClick].action!!()
+            assertTrue(third.config[SemanticsActions.OnClick].action!!())
             assertEquals("转身离开", selected)
         }
     }
@@ -194,15 +194,15 @@ class NativePluginUiTest {
                         it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
                 }
             }
-            buttons("主聊天设置").single().config[SemanticsActions.OnClick].action!!()
-            buttons("回复格式要求").single().config[SemanticsActions.OnClick].action!!()
+            assertTrue(buttons("主聊天设置").single().config[SemanticsActions.OnClick].action!!())
+            assertTrue(buttons("回复格式要求").single().config[SemanticsActions.OnClick].action!!())
             assertEquals(1, buttons("当前会话预览").size)
             val judge = buttons("先判断，再单独提取").single().config
             assertEquals(ToggleableState.On, judge[SemanticsProperties.ToggleableState])
             assertEquals(1, buttons("独立模型").size)
-            judge[SemanticsActions.OnClick].action!!()
+            assertTrue(judge[SemanticsActions.OnClick].action!!())
             assertTrue(buttons("独立模型").isEmpty())
-            buttons("独立请求").first().config[SemanticsActions.OnClick].action!!()
+            assertTrue(buttons("独立请求").first().config[SemanticsActions.OnClick].action!!())
             assertEquals(OutputMode.Independent, state.plugins.native.mode(Galgame.id, preset.id))
             assertEquals(OutputMode.Main, state.plugins.native.mode(Galgame.id, "other"))
             assertEquals(1, buttons("独立模型").size)
