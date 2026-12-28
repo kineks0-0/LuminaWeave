@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.app
 
+import androidx.compose.runtime.snapshots.Snapshot
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
 import io.github.kineks0_0.luminaweave.data.local.importPreset
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
@@ -143,6 +144,42 @@ class TavernVariablesTest {
         assertEquals("""{"n":3}""", TavernStory(listOf(changed), 1).data(changed).toString())
         val edited = first.copy(contentRevision = 1)
         assertEquals("{}", TavernStory(listOf(edited), 1).data(edited).toString())
+    }
+
+    @Test
+    fun storyObservesCompletedRowsOnlyWhileStreaming() {
+        val chat = AppState(false).current
+        val branch = chat.active
+        val greeting = ChatMessage(1, 0, false, "{{setvar::n::2}}")
+        val user = ChatMessage(2, 1, true, "{{getvar::n}}")
+        branch.messages.addAll(listOf(greeting, user))
+        val path = chat.storyPath
+        val first = ChatMessage(3, 2, false, "回复", interrupted = true)
+        branch.startReply(first)
+        val story = assertNotNull(chat.story)
+        branch.messages[2] = first.copy(text = "回复{{incvar::n}}")
+        var reads = 0
+        Snapshot.observe(readObserver = { if (it === branch.messages) reads++ }) {
+            assertSame(path, chat.storyPath)
+            assertSame(story, chat.memory.history(path = chat.transcriptPath).context.input.story)
+        }
+        assertEquals(0, reads)
+        assertEquals("2", chat.storyVariables["n"])
+
+        branch.replaceMessage(0, greeting.copy(text = "{{setvar::n::4}}"))
+        assertEquals("4", chat.displayText(user, 1))
+        branch.messages[2] = branch.messages.last().copy(interrupted = false).withVariableCommands()
+        branch.endReply()
+        assertEquals("5", chat.storyVariables["n"])
+        assertSame(branch.messages.last(), chat.storyPath.last())
+
+        branch.startReply(ChatMessage(4, 3, false, "中断", interrupted = true))
+        branch.endReply()
+        assertEquals(3, chat.storyPath.size)
+        assertEquals("中断", chat.transcriptPath.last().text)
+        chat.select(branch, 1)
+        assertEquals(listOf(1), chat.storyPath.map { it.id })
+        assertEquals("4", chat.storyVariables["n"])
     }
 
     @Test

@@ -16,7 +16,7 @@ internal val Conversation.restrictsPrompts get() = scripts.any {
 
 internal fun Conversation.storyAt(path: List<ChatMessage>, branch: Branch) = when {
     !variablesEnabled -> null
-    branch == active && path == messages -> story
+    branch == active && (path === transcriptPath || path == messages) -> story
     else -> TavernStory(path.filterNot { it.interrupted }, branch.id, branch.tavernFrames)
 }
 

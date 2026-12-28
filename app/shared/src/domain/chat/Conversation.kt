@@ -130,7 +130,8 @@ internal class Conversation(
     val separateMvu get() = mvuEnabled && chatFeatures.separateMvu && supportsMvuAnalysis()
     val variablesEnabled get() = tavernEnabled || mvuEnabled
     val tavernFrontend get() = if (tavernEnabled) chatFeatures.frontend else null
-    val storyPath by derivedStateOf(structuralEqualityPolicy()) { messages.filterNot { it.interrupted } }
+    // 正文增量只改变未完成的末行，不参与变量回放和历史筛选。
+    val storyPath by derivedStateOf(structuralEqualityPolicy()) { transcriptPath.filterNot { it.interrupted } }
     val story by derivedStateOf { if (variablesEnabled) TavernStory(storyPath, active.id, active.tavernFrames) else null }
 
     private class StoryLoading {
@@ -538,6 +539,7 @@ internal class Conversation(
             val result = if (stopped) completed.copy(extensions = completed.extensions +
                 (StoppedReply to MessageExtension(completed.contentRevision, "1"))) else completed
             branch.messages[branch.messages.lastIndex] = result
+            branch.endReply()
             store?.updateReply(id, result)
             replyScope?.let { checkAfterReply(it, branch) }
         }
@@ -546,7 +548,6 @@ internal class Conversation(
 
     private fun clearReply(completed: Boolean = false) {
         closeLiveReply(completed)
-        generatingBranch?.endReply()
         generatingBranch = null
         replyJob = null
         replyScope = null
@@ -768,7 +769,9 @@ internal class Conversation(
     }
 
     private val ChatMessage.displayTarget get() = if (fromUser) Target.User else Target.Reply
-    private val displayUser by derivedStateOf(structuralEqualityPolicy()) { library.name(library.persona(this)) }
+    private val displayUser by derivedStateOf(structuralEqualityPolicy()) {
+        library.name(library.persona(this, transcriptPath))
+    }
 
     // 先准备末条缓存需要的规则签名，正文仍在显示时按最新状态校验。
     fun prepareDisplay() {
@@ -1332,7 +1335,7 @@ internal class Conversation(
 
     private fun handleFailure(branch: Branch, userMessageId: Int, originalDraft: String?, failure: ChatFailure, firstSend: Boolean) {
         // 已有正文时保留中断标记。首段前失败则保留用户消息供重试，只有新输入超限才退回草稿。
-        if (!branch.awaitingFirstChunk) return
+        if (!branch.awaitingFirstChunk) return branch.endReply()
         // 等待首条回复期间可能已经另开草稿。此时保留原消息供重试。
         if (!failure.overLimit || originalDraft == null || (firstSend && hasDraft(role.id))) {
             branch.error = failure.hint

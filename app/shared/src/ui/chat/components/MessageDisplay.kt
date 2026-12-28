@@ -50,7 +50,7 @@ internal class MessageDisplay(
 
     // 摘要有效性校验可能读取当前分页窗口外的原文。
     val history = snapshotFlow {
-        if (chat.active.summaries.isEmpty()) null else chat.memory.history()
+        if (chat.active.summaries.isEmpty()) null else chat.memory.history(path = chat.transcriptPath)
     }.flowOn(Dispatchers.Default)
 
     data class Request(
