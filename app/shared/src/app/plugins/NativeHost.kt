@@ -11,6 +11,7 @@ import io.github.kineks0_0.luminaweave.domain.summary.recent
 import io.github.kineks0_0.luminaweave.domain.summary.SummaryHistory
 import io.github.kineks0_0.luminaweave.plugins.LongTermMemory
 import io.github.kineks0_0.luminaweave.sdk.*
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
@@ -30,7 +31,7 @@ internal class NativeHost(
         values(row.name)[Triple(row.chat, row.plugin, row.name)] = row.value
     }
 
-    private val logs = mutableMapOf<Int, MemoryLog>()
+    private val logs = ConcurrentHashMap<Int, MemoryLog>()
     val providers get() = plugins.installed.filter { it.native is MemoryPlugin && it.enabled }
     private val memoryKey = LongTermMemory.id
 

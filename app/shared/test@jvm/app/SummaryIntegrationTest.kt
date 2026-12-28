@@ -22,6 +22,7 @@ import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
 import kotlin.test.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 class SummaryIntegrationTest {
     private val service = ChatService("s", "本地", "http://localhost", "")
@@ -65,6 +66,37 @@ class SummaryIntegrationTest {
         chat.send(this)
         withTimeout(3000) { while (chat.busy) delay(1) }
         chat.active.backgroundCheck?.join()
+    }
+
+    @Test
+    fun draftBudgetWaitsForStableInputAndPreparesHistoryOffThread() = runBlocking {
+        val state = AppState(false, client = client)
+        state.plugins.enableTavern(false)
+        val chat = state.setup()
+        val caller = Thread.currentThread()
+        val read = CompletableDeferred<Thread>()
+        val page = object : MessagePage {
+            override val loaded = true
+            override fun body(id: Int): MessageBody {
+                read.complete(Thread.currentThread())
+                return MessageBody("历史正文", emptyMap())
+            }
+            override suspend fun preload() = Unit
+            override fun release() = Unit
+        }
+        chat.active.messages.add(ChatMessage(1, 0, false, null, false, 0, page, null, null))
+        chat.draft = "旧草稿"
+        val old = async(start = CoroutineStart.UNDISPATCHED) {
+            chat.draftBudget(chat.draft, chatModel, chatModel).first()
+        }
+        delay(50)
+        assertFalse(read.isCompleted)
+        chat.draft = "新的草稿"
+        assertNull(old.await())
+        assertFalse(read.isCompleted)
+        val budget = assertNotNull(chat.draftBudget(chat.draft, chatModel, chatModel).first())
+        assertNotSame(caller, withTimeout(3000) { read.await() })
+        assertEquals(countInput(chatModel, chat.preview.parts), budget.tokens)
     }
 
     @Test

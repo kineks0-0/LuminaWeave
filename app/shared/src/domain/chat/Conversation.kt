@@ -60,6 +60,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Clock
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -836,6 +839,15 @@ internal class Conversation(
         promptPlan(turnData = active.draftData)
     }
     val preview by derivedStateOf { draftPlan.compose() }
+
+    // 停止输入后再订阅计划，预设、记忆或变量变化仍会刷新同一份草稿的预算。
+    fun draftBudget(text: String, model: ChatModel, summaryModel: ChatModel) = snapshotFlow {
+        if (draft != text || busy || !storyReady) null else draftPlan to uncoveredIndices.size
+    }.onStart { delay(300) }.map { input ->
+        input?.let { (plan, remaining) ->
+            plan.input.checkBudget(plan.compose().parts, model, summaryModel, remaining)
+        }
+    }.flowOn(Dispatchers.Default)
 
     fun buildPrompt(path: List<ChatMessage> = messages, input: String? = null): List<PromptPart> =
         if (path == messages && input == null) preview.parts else promptPlan(path, input ?: draft.trim()).compose().parts

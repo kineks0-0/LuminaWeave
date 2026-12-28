@@ -132,7 +132,7 @@ internal class MemoryLog(
             }
         }
     }
-    private var snapshot: Snapshot? = null
+    @Volatile private var snapshot: Snapshot? = null
 
     fun at(path: List<ChatMessage>, version: Int = 0): List<Fact> = replay(path, version)?.facts.orEmpty()
 

@@ -9,7 +9,6 @@ import io.github.kineks0_0.luminaweave.ui.plugins.TavernPanelCard
 import io.github.kineks0_0.luminaweave.app.TavernPanelLayout
 import io.github.kineks0_0.luminaweave.ui.settings.TokenPrompt
 import io.github.kineks0_0.luminaweave.ui.settings.chatLabel
-import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.platform.FileKind
 import io.github.kineks0_0.luminaweave.platform.rememberFilePicker
@@ -60,9 +59,6 @@ import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.SelectedView
 import io.github.kineks0_0.luminaweave.domain.plugin.ViewSlot
 import io.github.kineks0_0.luminaweave.domain.summary.ContextBudget
-import io.github.kineks0_0.luminaweave.domain.summary.checkBudget
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import io.github.kineks0_0.luminaweave.ui.chat.components.ChatHint
 import io.github.kineks0_0.luminaweave.ui.chat.components.HintRow
 import io.github.kineks0_0.luminaweave.ui.chat.components.SendAnimationHost
@@ -423,20 +419,13 @@ private fun PluginReply(
 
 @Composable
 private fun rememberDraftBudget(chat: Conversation): ContextBudget? {
-    val model = chat.memory.chatModel
-    val summaryModel = chat.memory.model
-    val draft = if (model != null && chat.draft.isNotBlank() && !chat.busy) chat.draftPlan else null
-    val remaining = if (draft == null) 0 else chat.uncoveredIndices.size
-    val budget by produceState<ContextBudget?>(null, draft, model, summaryModel, remaining, Tokenizers.revision) {
-        value = null
-        if (draft != null && model != null && summaryModel != null) {
-            kotlinx.coroutines.delay(300)
-            value = withContext(Dispatchers.Default) {
-                draft.input.checkBudget(draft.compose().parts, model, summaryModel, remaining)
-            }
-        }
+    if (chat.busy) return null
+    val model = chat.memory.chatModel ?: return null
+    val summaryModel = chat.memory.model ?: return null
+    val text = chat.draft.takeIf { it.isNotBlank() } ?: return null
+    return key(chat, chat.active, chat.historyPosition, text, model, summaryModel) {
+        remember { chat.draftBudget(text, model, summaryModel) }.collectAsState(null).value
     }
-    return budget
 }
 
 @Composable
