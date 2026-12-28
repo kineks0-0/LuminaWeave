@@ -182,7 +182,7 @@ class TavernNativeMvuTest {
                 state.plugins.setScriptEnabled(chat, chat.role.tavernScripts.single(), false)
                 assertFalse(state.tavern.session!!.needsWorker)
                 state.assertPower(6)
-                assertContains(state.tavern.session!!.snapshot!!, """"stat_data":{"power":6}""")
+                assertContains(state.tavern.session!!.snapshot!!.json, """"stat_data":{"power":6}""")
             }
         }
     }

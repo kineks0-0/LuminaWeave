@@ -20,6 +20,7 @@ import io.github.kineks0_0.luminaweave.sdk.RenderCachePolicy
 import io.github.kineks0_0.luminaweave.sdk.RenderPoint
 import io.github.kineks0_0.luminaweave.ui.chat.components.staticPanel
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
+import io.github.kineks0_0.luminaweave.app.plugins.TavernSnapshot
 import io.github.kineks0_0.luminaweave.app.plugins.TavernRequests
 import io.github.kineks0_0.luminaweave.app.plugins.prepareTavernMessages
 import io.github.kineks0_0.luminaweave.app.plugins.lodashLibrary
@@ -63,6 +64,9 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
+import java.io.InputStream
+import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicReference
 
 internal actual val supportsWebPanels = true
 
@@ -142,7 +146,9 @@ private class WebPage(val web: WebView, val html: String, val scripts: Boolean, 
     var requests: TavernRequests? = null
     var prepareId = 0
     val pendingPrompts = mutableMapOf<Int, CompletableDeferred<JsonArray>>()
-    var data: String? = null
+    // 离屏网页只需识别是否已同步，完整快照由当前会话持有。
+    var delivered: WeakReference<TavernSnapshot>? = null
+    val initialScript = AtomicReference<InputStream?>()
     var waitingForPanel = false
     var savedPanel: Pair<String, String>? = null
     var displayedHtml: String? = null
@@ -423,6 +429,7 @@ private val libraries = mapOf(
     }
 )
 private val WebDependency.url get() = "$LibraryOrigin$name.js"
+private const val SnapshotUrl = "${LibraryOrigin}snapshot.js"
 
 private fun scriptTag(url: String) = """<script src="$url"></script>"""
 
@@ -468,11 +475,9 @@ private const val OffscreenThrottle = """<script>
 })();
 </script>"""
 
-private fun document(
-    html: String, scripts: Boolean, dark: Boolean, allowNetwork: Boolean,
-    dependencies: Set<WebDependency>, bridge: WebBridge?, throttle: Boolean, css: String, panel: String?
+private fun WebPage.document(
+    allowNetwork: Boolean, dependencies: Set<WebDependency>, bridge: WebBridge?, throttle: Boolean, css: String, panel: String?
 ): String {
-    val script = bridge?.script.takeIf { scripts }
     val source = if (bridge?.background == true) html else html.localTavernPage(dependencies)
     val body = when {
         // 使用与后续更新相同的 DOM 补丁，首帧不再先显示未替换的面板。
@@ -481,9 +486,9 @@ private fun document(
         else -> "</head><body>$source</body></html>"
     }
     val init = if (bridge == null || script == null) "" else {
-        """<script>window.__lwUpdate = (${script.replace("</", "<\\/")})(
-            ${bridge.data.asScriptData()},
-            action => {
+        // 每页只编码自己的绑定脚本，快照由资源请求顺序读取，不随 HTML 在主线程转码。
+        val bootstrap = """window.__lwUpdate = data => {
+            window.__lwUpdate = ($script)(data, action => {
                 if (action.display && action.renderNode && window.__lwDisplay && Object.keys(action).length === 2) {
                     window.__lwDisplay.postMessage(JSON.stringify(action));
                     return;
@@ -491,9 +496,11 @@ private fun document(
                 location.href = action.signal
                     ? "lumina://signal?event=" + encodeURIComponent(JSON.stringify(action.signal))
                     : "lumina://tavern?action=" + encodeURIComponent(JSON.stringify(action));
-            }
-        );
-        ${if (css.isEmpty()) "" else "window.__lwUpdate.styleDisplay?.(${css.asScriptLiteral()});"}</script>"""
+            });
+            ${if (css.isEmpty()) "" else "window.__lwUpdate.styleDisplay?.(${css.asScriptLiteral()});"}
+        };"""
+        initialScript.set(bridge.data.open(bootstrap))
+        scriptTag(SnapshotUrl)
     }
     val libs = buildString {
         if (scripts && throttle) append(OffscreenThrottle)
@@ -559,9 +566,10 @@ private fun LiveWebPanel(
     val log = "网页 · $source"
     val currentScripts by rememberUpdatedState(scripts)
     val script = bridge?.script.takeIf { scripts }
+    val background = bridge?.background == true
     val dependencies = when {
         !scripts || tavern == null -> emptySet()
-        bridge?.background == true -> tavern.dependencies - WebDependency.Tailwind
+        background -> tavern.dependencies - WebDependency.Tailwind
         else -> tavern.dependencies
     }
     var revision by remember(pageKey, html) { mutableIntStateOf(0) }
@@ -625,7 +633,7 @@ private fun LiveWebPanel(
     }
     if (page == null || page.failed.value) {
         LaunchedEffect(Unit) {
-            if (bridge?.background == true) tavern?.session?.allowInlinePages(failed = true)
+            if (background) tavern?.session?.allowInlinePages(failed = true)
             PluginLog.write(log, "网页加载失败，已回退", "ERROR")
             val address = pageKey?.frame
             if (address != null && tavern?.session?.frames?.sizes?.containsKey(address) == true) {
@@ -667,7 +675,7 @@ private fun LiveWebPanel(
                     if (page.retired) return
                     stats.visualNanos = System.nanoTime() - stats.start
                     page.visualReady.value = true
-                    if (bridge?.background == true) session?.allowInlinePages()
+                    if (background) session?.allowInlinePages()
                 }
             })
         }
@@ -695,7 +703,7 @@ private fun LiveWebPanel(
             val origin = if (session == null) "https://lumina.invalid/"
                 else "https://c${session.chat.id}-${session.branch.id}.lumina.invalid/"
             // 纯显示更新走当前角色脚本主文档的消息通道，避免每次刷新都发起网页导航。
-            if (bridge?.background == true && session != null && session.mirrorMessages &&
+            if (background && session != null && session.mirrorMessages &&
                 WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                 WebViewCompat.addWebMessageListener(web, "__lwDisplay", setOf(origin.removeSuffix("/"))) { _, event, _, main, _ ->
                     if (main && !page.retired && web.isAttachedToWindow) {
@@ -723,20 +731,20 @@ private fun LiveWebPanel(
             page.displayedHtml = firstHtml
             val content = withContext(Dispatchers.Default) {
                 val start = System.nanoTime()
-                document(html, scripts, dark, allowNetwork, dependencies, bridge, inlinePage && cache?.options?.throttle == true, css, firstHtml).also {
+                page.document(allowNetwork, dependencies, bridge, inlinePage && cache?.options?.throttle == true, css, firstHtml).also {
                     stats.buildNanos = System.nanoTime() - start
                     if (profile) stats.documentBytes = it.encodeToByteArray().size
                 }
             }
             stats.helper = script != null
             if (inlinePage && !preloading) WebStats.fresh++
-            page.data = bridge?.data
+            page.delivered = bridge?.data?.let(::WeakReference)
             if (scripts) session?.webErrors?.remove(source)
             val start = System.nanoTime()
             web.loadDataWithBaseURL(origin, content, "text/html", "UTF-8", null)
             stats.submitNanos = System.nanoTime() - start
         }
-        if (loaded && bridge?.background == true && scripts && session?.waitForBrowserHook == true) DisposableEffect(page, session) {
+        if (loaded && background && scripts && session?.waitForBrowserHook == true) DisposableEffect(page, session) {
             session.browserRequest = { data ->
                 val result = CompletableDeferred<JsonArray>()
                 val id = ++page.prepareId
@@ -757,9 +765,9 @@ private fun LiveWebPanel(
             }
         }
         if (!paused && loaded && bridge != null && scripts && session != null) LaunchedEffect(page, session) {
-            val events = if (bridge.background) session.branch.scriptEvents else session.branch.tavernEvents
+            val events = if (background) session.branch.scriptEvents else session.branch.tavernEvents
             events.collect { event ->
-                if (!bridge.background && event.firstOrNull() == JsonPrimitive("__lwDisplayClick")) return@collect
+                if (!background && event.firstOrNull() == JsonPrimitive("__lwDisplayClick")) return@collect
                 web.evaluateJavascript("window.__lwUpdate && window.__lwUpdate.emit && window.__lwUpdate.emit(...${event.toString().asScriptData()})", null)
             }
         }
@@ -803,11 +811,9 @@ private fun LiveWebPanel(
             }
         }
         if (loaded && bridge != null && scripts && !paused) LaunchedEffect(bridge.data) {
-            if (page.data != bridge.data) {
-                val update = withContext(Dispatchers.Default) {
-                    "window.__lwUpdate && window.__lwUpdate(${bridge.data.asScriptData()})"
-                }
-                page.data = bridge.data
+            if (page.delivered?.get() !== bridge.data) {
+                val update = withContext(Dispatchers.Default) { bridge.data.update }
+                page.delivered = WeakReference(bridge.data)
                 web.evaluateJavascript(update, null)
             }
         }
@@ -822,6 +828,7 @@ private fun LiveWebPanel(
         val size = if (pageKey != null) Modifier.fillMaxWidth().pageSize(pageKey, page.visualReady.value) else Modifier.fillMaxSize()
         // onPause 不会停止 Compose 录制 WebView 的绘制指令。
         val viewport = if (paused) size.drawWithContent { } else size
+        val onBounds = bridge?.onBounds
         AndroidView(factory = {
             WebStats.add(stats)
             if (loaded) {
@@ -833,7 +840,7 @@ private fun LiveWebPanel(
             } else web.apply {
                 stats.status = when {
                     preloading -> "预加载"
-                    bridge?.background == true -> "角色脚本"
+                    background -> "角色脚本"
                     inlinePage -> "可见"
                     else -> "全屏"
                 }
@@ -852,11 +859,11 @@ private fun LiveWebPanel(
                     override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                         if (page.retired) return true
                         val line = message.message()
-                        if (bridge?.onBounds != null && line.startsWith("lumina:bounds:")) {
+                        if (onBounds != null && line.startsWith("lumina:bounds:")) {
                             val edges = line.removePrefix("lumina:bounds:").split(',', limit = 5).map { it.toIntOrNull() ?: return true }
                             if (edges.size == 4) {
                                 val bounds = IntRect(edges[0], edges[1], edges[2], edges[3])
-                                bridge.onBounds.invoke(bounds.intersect(IntRect(0, 0, web.width, web.height)))
+                                onBounds(bounds.intersect(IntRect(0, 0, web.width, web.height)))
                             }
                             return true
                         }
@@ -868,7 +875,7 @@ private fun LiveWebPanel(
                         }
                         if (level == "ERROR") {
                             session?.reportScriptError(line, source)
-                            if (bridge?.background == true && session?.webErrors?.containsKey(source) == true) {
+                            if (background && session?.webErrors?.containsKey(source) == true) {
                                 session.allowInlinePages(failed = true)
                             }
                         }
@@ -900,20 +907,20 @@ private fun LiveWebPanel(
                                 runCatching { Json.parseToJsonElement(requireNotNull(uri.getQueryParameter("messages"))).jsonArray }
                                     .fold(result::complete, result::completeExceptionally)
                             }
-                        } else if (uri.scheme == "lumina" && uri.host == "signal" && bridge != null) {
+                        } else if (uri.scheme == "lumina" && uri.host == "signal" && page.script != null) {
                             uri.getQueryParameter("event")?.let { session?.relay(it) }
                         } else if (uri.scheme == "lumina" && uri.host == "tavern") {
                             val payload = uri.getQueryParameter("action") ?: return true
                             val values = runCatching { Json.parseToJsonElement(payload).jsonObject }.getOrNull() ?: return true
-                            val clicked = request.hasGesture() || (bridge?.background == true && session?.scriptsAuthorized == true)
+                            val clicked = request.hasGesture() || (background && session?.scriptsAuthorized == true)
                             val batch = values["requests"] as? JsonArray
                             if (batch != null) page.requests?.accept(batch, clicked)
                             val action = values - "requests"
-                            if (action.isNotEmpty() && (clicked || bridge?.background == true)) {
+                            if (action.isNotEmpty() && (clicked || background)) {
                                 val allowed = if (clicked) action else action - "draft" - "opening" - "send" - "trigger"
                                 page.action?.invoke(JsonObject(allowed).toString())
                             }
-                        } else if (request.hasGesture() || bridge?.background == true) {
+                        } else if (request.hasGesture() || background) {
                             parseViewAction(uri.toString())?.let { onClick?.invoke(it) }
                         }
                         return true
@@ -924,6 +931,13 @@ private fun LiveWebPanel(
                         if (page.retired || request.isForMainFrame) return null
                         val url = request.url.toString()
                         if (url.startsWith(LibraryOrigin)) {
+                            if (url == SnapshotUrl) {
+                                // 仅当前 WebView 的初始化脚本读取一次，后续请求走本地 404。
+                                page.initialScript.getAndSet(null)?.let { stream ->
+                                    return WebResourceResponse("application/javascript", "UTF-8", 200, "OK",
+                                        mapOf("Cache-Control" to "no-store"), stream)
+                                }
+                            }
                             val module = url.removePrefix("${LibraryOrigin}esm/")
                             if (moduleDependency(module) in dependencies) {
                                 tavernModuleSource(module)?.let { source ->

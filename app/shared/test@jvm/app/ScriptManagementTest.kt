@@ -36,6 +36,28 @@ class ScriptManagementTest {
     }
 
     private val rule = RegexScript(id = "dock", name = "码头", find = "渡口", replace = "码头")
+
+    @Test
+    fun wildcardCaptureKeepsMatchesBeforeAnUnfinishedTail() {
+        val tail = "未完\n".repeat(1000)
+        val text = "甲\n[结束]乙[结束]$tail"
+        val lazy = RegexScript(find = """/([\s\S]*?)\[结束\]/g""", replace = "<$1>")
+        assertEquals("<甲\n><乙>$tail", lazy.transform(text))
+        assertEquals("<甲\n>乙[结束]$tail", lazy.copy(find = """/([\s\S]*?)\[结束\]/""").transform(text))
+        val greedy = lazy.copy(find = """([\s\S]*)\[结束\]([\s\S]*)""", replace = "$2<$1>")
+        assertEquals("$tail<甲\n[结束]乙>", greedy.transform(text))
+        assertEquals(tail, greedy.transform(tail))
+    }
+
+    @Test
+    fun wildcardCapturePreservesSearchAndZeroLengthMatches() {
+        fun apply(pattern: String, text: String) = RegexScript(find = pattern, replace = "#").transform(text)
+        assertEquals("前#", apply("""([\s\S]*)\1!""", "前甲甲!"))
+        assertEquals("前#", apply("""([\s\S]*)X|Y""", "前Y"))
+        assertEquals("前#", apply("""([\s\S]*){0}X""", "前X"))
+        assertEquals("#甲#乙#", apply("""([\s\S]*?)(?=)""", "甲乙"))
+    }
+
     @Test
     fun variableLengthLookbehindSkipsCodeAndKeepsCaptures() {
         val script = RegexScript(find = """/^(?<!<code>\n(?:(?!</code>)[^\n]*\n)*)\[(?<tag>[A-Z]+)\]$/gm""",

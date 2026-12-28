@@ -20,6 +20,7 @@ internal enum class Target(val code: Int, val label: String) {
 }
 
 private val literal = Regex("""^/(.*)/([a-zA-Z]*)$""", RegexOption.DOT_MATCHES_ALL)
+private val anyTextPrefixes = listOf("""([\s\S]*)""", """([\s\S]*?)""")
 private val replacement = Regex("""\{\{match\}\}|\$\$|\$&|\$(\d+)|\$<([^>]+)>""", RegexOption.IGNORE_CASE)
 private val scriptBlock = Regex("""(?is)<script\b[^>]*>.*?</script\s*>""")
 private const val fence = """(?:\\?`){3}"""
@@ -74,6 +75,11 @@ internal class Expression(source: String, ignoreCase: Boolean = false) {
     private val parsed = literal.matchEntire(source)
     private val flags = parsed?.groupValues?.get(2)
     private val pattern = parsed?.groupValues?.get(1) ?: source
+    // 任意文本前缀能吸收起点到标记之间的全部字符，未命中时无需逐字符重试。
+    // 分支、首组量词和反向引用可能改变此前提。
+    private val fromCursor = anyTextPrefixes.any {
+        pattern.startsWith(it) && pattern.length > it.length && pattern[it.length] !in "?*+{"
+    } && '|' !in pattern && """\1""" !in pattern && """\G""" !in pattern
     val unsupportedFlags = flags.orEmpty().filterNot { it in "gimsu" }
     val global = flags == null || 'g' in flags
     val regex = runCatching {
@@ -92,7 +98,12 @@ internal class Expression(source: String, ignoreCase: Boolean = false) {
 
     fun matches(text: String): Sequence<ScriptMatch> {
         if (regex == null) return if (supported) jsMatches(pattern, flags ?: "g", text).asSequence() else emptySequence()
-        return regex.findAll(MatchInput(text)).map { match ->
+        val input = MatchInput(text)
+        val matches = if (!fromCursor) regex.findAll(input) else generateSequence(regex.matchAt(input, 0)) { match ->
+            val next = maxOf(match.range.first, match.range.last) + 1
+            if (next <= input.length) regex.matchAt(input, next) else null
+        }
+        return matches.map { match ->
             ScriptMatch(match.range.first, match.groupValues) { match.groups[it]?.value }
         }
     }

@@ -33,6 +33,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import kotlin.time.TimeSource
 import kotlinx.serialization.json.*
+import java.io.SequenceInputStream
 
 private const val PanelWaitMillis = 1500L
 private val profileAccess = Regex("SillyTavern|getChar(?:acter|Data)|RawCharacter|getPersona|TavernRegex|formatAsDisplayedMessage|ScriptTrees|ScriptInfo", RegexOption.IGNORE_CASE)
@@ -41,6 +42,15 @@ private val requestHook = Regex("chat_completion_(?:settings|prompt)_ready|gener
 private val bookAccess = Regex("(?:get|replace|update|set|create|delete|rebind)[a-z]*(?:worldbook|lorebook)|WorldInfo|RawCharacter|getCharacterBook", RegexOption.IGNORE_CASE)
 private val swipeAccess = Regex("swipe|getChatMessages|SillyTavern", RegexOption.IGNORE_CASE)
 private val macro = Regex("""\{\{(user|char|lastMessageId|lastMessage|lastUserMessage|lastCharMessage|messageId|getvar::([^{}]+))\}\}|<(user|char)>""", RegexOption.IGNORE_CASE)
+
+// 后台按需编码。脚本页和同一轮的内嵌网页共用更新指令，首次加载还可共用 UTF-8 字节。
+internal data class TavernSnapshot(private val data: JsonObject) {
+    val json get() = Json.encodeToString(data)
+    val update by lazy { "window.__lwUpdate && window.__lwUpdate(JSON.parse(${Json.encodeToString(json)}))" }
+    private val bytes by lazy { update.encodeToByteArray() }
+
+    fun open(bootstrap: String) = SequenceInputStream(bootstrap.byteInputStream(), bytes.inputStream())
+}
 
 /** 当前分支的网页共用一份已完成消息快照。楼层号只对应可见路径，不包含其他分支或生成中的文本。 */
 internal class TavernSession(
@@ -414,9 +424,9 @@ internal class TavernSession(
         prepared = data
     }
 
-    val snapshot by derivedStateOf {
+    val snapshot by derivedStateOf(structuralEqualityPolicy()) {
         if (!active()) return@derivedStateOf null
-        val data = prepared ?: return@derivedStateOf input?.let { Json.encodeToString(it) }
+        val data = prepared ?: return@derivedStateOf input?.let(::TavernSnapshot)
         val messages = data.getValue("messages").jsonArray.map { item ->
             val row = item.jsonObject
             val key = row.getValue("key").jsonPrimitive.content
@@ -424,8 +434,7 @@ internal class TavernSession(
             val vars = JsonObject(row.getValue("data").jsonObject + branch.tavernFrames.details[key].orEmpty() + ("stat_data" to stat))
             JsonObject(row + ("data" to vars))
         }
-        // 整份会话只写入一次，避免为每个嵌套对象生成中间字符串。
-        Json.encodeToString(buildJsonObject {
+        TavernSnapshot(buildJsonObject {
             data.forEach { (key, value) -> put(key, value) }
             put("analyzing", branch.analysis != null)
             put("revision", revision)

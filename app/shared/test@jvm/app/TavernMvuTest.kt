@@ -302,7 +302,7 @@ class TavernMvuTest {
                 assertTrue(chat.editMessage(chat.messages.first(), "<UpdateVariable>_.add('power', 2);</UpdateVariable>"))
                 chat.select(first)
                 assertEquals(9, state.power())
-                assertContains(state.tavern.session!!.snapshot!!, """"stat_data":{"power":9}""")
+                assertContains(state.tavern.session!!.snapshot!!.json, """"stat_data":{"power":9}""")
             }
             reopen(path) { state -> assertEquals(9, state.power()) }
         }

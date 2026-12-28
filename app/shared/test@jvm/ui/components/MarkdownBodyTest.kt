@@ -254,8 +254,10 @@ class MarkdownBodyTest {
         val source = "**前文**\n$html\n*后文*"
         val start = source.indexOf(html)
         val page = TavernPage(start until start + html.length, html)
+        var ready = 0
         ImageComposeScene(380, 640) {
-            TavernMessage(MessageDisplay.Prepared(source, listOf(page)), ChatMessage(1, 0, false, source), "测试", null, Modifier) { false }
+            TavernMessage(MessageDisplay.Prepared(source, listOf(page)), ChatMessage(1, 0, false, source), "测试", null,
+                Modifier, onReady = { ready++ }) { false }
         }.use { scene ->
             for (i in 1..100) {
                 val labels = scene.frame()
@@ -264,6 +266,7 @@ class MarkdownBodyTest {
             }
             val labels = scene.frame()
             assertTrue(labels.containsAll(listOf("前文", "查看页面", "后文")), labels.toString())
+            assertEquals(1, ready)
         }
     }
 

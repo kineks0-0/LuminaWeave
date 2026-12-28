@@ -174,14 +174,26 @@ class TavernPageSizesTest {
     fun replyTransitionStartsAtLastStreamHeightWithoutResizingContent() {
         var shown = 0
         var content = 0
+        val preparing = mutableStateOf(true)
+        val body = mutableStateOf(24.dp)
         ImageComposeScene(320, 600) {
             Column {
-                Spacer(Modifier.fillMaxWidth().onSizeChanged { shown = it.height }
-                    .replyTransition(160).height(360.dp).onSizeChanged { content = it.height })
+                Box(Modifier.fillMaxWidth().onSizeChanged { shown = it.height }) {
+                    if (preparing.value) Spacer(Modifier.height(160.dp))
+                    Spacer(replyTransition(160, preparing.value).height(body.value).onSizeChanged { content = it.height })
+                }
             }
         }.use { scene ->
             var time = 0L
             fun frames(count: Int) = repeat(count) { scene.render(time++ * 16_666_667L).close() }
+            frames(24)
+            assertEquals(160, shown)
+            assertEquals(24, content)
+            body.value = 360.dp
+            frames(4)
+            assertEquals(160, shown)
+            assertEquals(360, content)
+            preparing.value = false
             frames(1)
             assertEquals(160, shown)
             assertEquals(360, content)

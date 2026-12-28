@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
+import io.github.kineks0_0.luminaweave.app.plugins.TavernSnapshot
 import io.github.kineks0_0.luminaweave.app.plugins.TavernWorker
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
 import io.github.kineks0_0.luminaweave.app.plugins.runScript
@@ -14,6 +15,31 @@ import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class TavernHelperTest {
+    @Test
+    fun pagesShareTheInitialSnapshotAndApplyLaterUpdatesInPlace() = runBlocking {
+        val plugin = readTavernFrontend()
+        val helper = assertNotNull(plugin.tavernPages("<div>船票</div>", "测试").single().helper)
+        fun snapshot(text: String) = TavernSnapshot(buildJsonObject {
+            putJsonArray("messages") {
+                addJsonObject { put("id", 4); put("name", "向导"); put("text", text); putJsonObject("data") {} }
+            }
+        })
+        val text = "船票 \"甲板\"\n</script> \\ 🚢"
+        val first = snapshot(text)
+        val next = snapshot("到站")
+        val bootstrap = "window.__lwUpdate = data => { window.__lwUpdate = ($helper)(data, 4, () => {}) };"
+        val source = first.open(bootstrap).bufferedReader().use { it.readText() }
+        assertEquals(first.update, first.open("").bufferedReader().use { it.readText() })
+        val result = plugin.runScript("测试", """
+            const window = {addEventListener() {}}
+            $source;
+            const initial = window.getChatMessages(0)[0].message
+            ${next.update};
+            JSON.stringify([initial, window.getChatMessages(0)[0].message])
+        """)
+        assertEquals(buildJsonArray { add(text); add("到站") }, Json.parseToJsonElement(result))
+    }
+
     @Test
     fun bundledPageReadsSelectedFloorAndEmitsOneAction() = runBlocking {
         val plugin = readTavernFrontend()
@@ -118,10 +144,10 @@ class TavernHelperTest {
             assertTrue(state.saveCharacter(card, true))
             state.plugins.enableTavern(true)
             val session = TavernSession(state)
-            assertContains(session.snapshot!!, "days: 1")
-            assertFalse("隐藏信息" in session.snapshot!!)
+            assertContains(session.snapshot!!.json, "days: 1")
+            assertFalse("隐藏信息" in session.snapshot!!.json)
             state.updateChatBooks(ChatBooks(disabled = setOf(card.book!!.id)))
-            assertFalse("days: 1" in session.snapshot!!)
+            assertFalse("days: 1" in session.snapshot!!.json)
         }
     }
 
@@ -140,8 +166,8 @@ class TavernHelperTest {
             assertNull(session.snapshot)
             assertFalse(session.apply(start, """{"draft":"不应写入"}"""))
             state.plugins.enableTavernHelper(true)
-            assertContains(session.snapshot!!, "出发。")
-            assertFalse("下山。" in session.snapshot!!)
+            assertContains(session.snapshot!!.json, "出发。")
+            assertFalse("下山。" in session.snapshot!!.json)
             assertTrue(session.apply(start, """{"chat":{"体力":8},"messages":{"0":{"路线":"东"}},"draft":"向东"}"""))
             assertEquals("向东", chat.draft)
             assertTrue(session.apply(start, """{"draft":"过桥\n"}"""))
@@ -156,8 +182,8 @@ class TavernHelperTest {
             val session = TavernSession(state)
             val start = chat.messages.first()
             assertEquals("向东\n过桥\n上山", chat.draft)
-            assertContains(session.snapshot!!, """"体力":8""")
-            assertContains(session.snapshot!!, """"路线":"东"""")
+            assertContains(session.snapshot!!.json, """"体力":8""")
+            assertContains(session.snapshot!!.json, """"路线":"东"""")
             chat.selectOpening(chat.openings.last())
             assertNull(session.snapshot)
             assertFalse(session.apply(start, """{"draft":"旧网页"}"""))

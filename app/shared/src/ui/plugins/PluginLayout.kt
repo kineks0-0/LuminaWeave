@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
+import io.github.kineks0_0.luminaweave.app.plugins.TavernSnapshot
 import io.github.kineks0_0.luminaweave.app.plugins.render
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
@@ -64,7 +65,7 @@ internal expect fun WebMonitor(preferences: WebPreferences, developer: Boolean)
 internal expect fun WebStatsButton(source: String, fullScreen: Boolean)
 
 internal class WebBridge(
-    val script: String, val data: String, val background: Boolean = false,
+    val script: String, val data: TavernSnapshot, val background: Boolean = false,
     val message: ChatMessage? = null, val pageIndex: Int = 0, val onBounds: ((IntRect) -> Unit)? = null, val action: (String) -> Unit
 )
 internal val LocalTavernWeb = staticCompositionLocalOf { TavernWebSettings(null, true) }

@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -59,7 +60,7 @@ internal fun HtmlCodeLine() {
 @Composable
 internal fun TavernMessage(
     prepared: MessageDisplay.Prepared, message: ChatMessage, source: String,
-    replyKey: PageKey?, modifier: Modifier, scrolling: () -> Boolean
+    replyKey: PageKey?, modifier: Modifier, onReady: (() -> Unit)? = null, scrolling: () -> Boolean
 ) {
     val web = LocalTavernWeb.current
     SideEffect { web.hasPages = true }
@@ -75,11 +76,13 @@ internal fun TavernMessage(
     @Composable fun part(index: Int) {
         val text = parts[index]
         if (text.isEmpty()) return
-        val block = Modifier.blockTransition(replyKey?.reply?.transitions, web.performance.animate).then(paragraph)
+        val block = Modifier.blockTransition(replyKey?.reply?.transitions, web.performance.animate && onReady == null).then(paragraph)
         val cache = LocalRenderCache.current
         if (index in prepared.markdownParts) CompositionLocalProvider(LocalMessageSegment provides index) {
             MarkdownBody(text, block, style,
-                onReady = if (replyKey != null && index in pending) ({ pending.remove(index) }) else null)
+                onReady = if ((replyKey != null || onReady != null) && index in pending) ({
+                    if (pending.remove(index) && pending.isEmpty()) onReady?.invoke()
+                }) else null)
         } else if (text.length > MessageBlockSize && cache != null) {
             LongMessage(cache, text, block, rememberTextMeasurer(), style)
         } else ParagraphText(text, block, style)
@@ -159,7 +162,10 @@ private fun InlinePage(
     }
     val animate = web.performance.animate && visible
     val viewport = Modifier.fillMaxWidth().onGloballyPositioned {
-        visible = !it.boundsInWindow().isEmpty
+        val inWindow = !it.boundsInWindow().isEmpty
+        // 流式交接的高度过渡会短暂裁掉已开始加载的网页。首帧前仅在滚动时回收。
+        if (!inWindow && visible && folded && !scrolling()) return@onGloballyPositioned
+        visible = inWindow
         if (!visible && mounted) {
             // 已保留的末条网页在半屏内仅暂停，避免短距离折返重建绘制层。
             val height = it.findRootCoordinates().size.height
@@ -204,19 +210,21 @@ internal fun PageSlot(
     }
 }
 
-// 首次交接时只过渡整条回复的可见高度，正文和网页直接按最终约束测量。
+// 分块排版期间由流式末帧占位，正式正文按实际高度测量，就绪后再过渡整条回复。
 @Composable
-internal fun Modifier.replyTransition(initial: Int): Modifier {
+internal fun BoxScope.replyTransition(initial: Int, preparing: Boolean): Modifier {
+    if (preparing) return Modifier.matchParentSize().wrapContentHeight(Alignment.Top, unbounded = true)
+        .drawWithContent { }.clearAndSetSemantics { }
     val duration = TransitionMillis * LocalMotionScale.current
-    if (initial == 0 || duration <= 0) return this
+    if (initial == 0 || duration <= 0) return Modifier
     var finished by remember { mutableStateOf(false) }
-    if (finished) return this
+    if (finished) return Modifier
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         progress.animateTo(1f, tween(duration, easing = MotionEasing))
         finished = true
     }
-    return clipToBounds().layout { measurable, constraints ->
+    return Modifier.clipToBounds().layout { measurable, constraints ->
         val reply = measurable.measure(constraints)
         val height = lerp(initial, reply.height, progress.value)
         layout(reply.width, constraints.constrainHeight(height)) { reply.place(0, 0) }

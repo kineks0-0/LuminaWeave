@@ -204,7 +204,11 @@ internal fun ColumnScope.MessageItem(
                 remember(display.cache, text) { display.cache.isMarkdown(text) }
             // 网页和正文就绪前保留最后一帧，避免把展开的 HTML 送入文本排版。
             if (streaming) SideEffect { preview.text = text }
-            val retain = !streaming && preview.text != null && (pages == null || markdown)
+            val retain = !streaming && preview.text != null && when {
+                pages == null -> true
+                pages.isEmpty() -> markdown
+                else -> prepared.markdownParts.any { prepared.parts[it].length > MessageBlockSize }
+            }
             if (streaming || retain) {
                 val visible = if (retain) requireNotNull(preview.text) else text
                 StreamingReplyText(
@@ -219,6 +223,7 @@ internal fun ColumnScope.MessageItem(
             }
             if (streaming || retain && pages == null) return@Box
             if (preview.text != null && !retain) SideEffect { preview.text = null }
+            val onReady: (() -> Unit)? = if (retain) ({ preview.text = null }) else null
             val style = LocalTextStyle.current.merge(messageStyle)
             val height = if (markdown || frontend != null && '<' in text && pages.isNullOrEmpty()) {
                 rememberMessageHeight(display.cache, chat.id, message, text, style)
@@ -240,16 +245,16 @@ internal fun ColumnScope.MessageItem(
                     }
                     Spacer(placeholder.height(32.dp))
                 } else key(message.id, message.contentRevision) {
-                    val initial = remember { if (preview.text != null && web.performance.animate) preview.height else 0 }
-                    val body = Modifier.replyTransition(initial).then(modifier)
-                    TavernMessage(requireNotNull(prepared), message, source, id, body) { scroll.isScrollInProgress }
+                    val animate = remember { preview.text != null && web.performance.animate }
+                    val body = replyTransition(if (animate) preview.height else 0, retain).then(modifier)
+                    TavernMessage(requireNotNull(prepared), message, source, id, body, onReady) { scroll.isScrollInProgress }
                 }
             } else if (markdown) {
                 val limit = with(LocalDensity.current) { style.lineHeight.toPx() * 3 }
                 val body = if (retain) Modifier.drawWithContent { }.clearAndSetSemantics { }.then(bubble) else bubble
                 MarkdownBody(text, body.onSizeChanged { size ->
                     shortHeight = size.height.takeIf { it <= limit }
-                }, style, display.cache, height, onReady = if (retain) ({ preview.text = null }) else null)
+                }, style, display.cache, height, onReady = onReady)
             } else {
                 // 网页识别也可能返回纯文本，下次识别期间沿用本次尺寸。
                 val content = if (message.fromUser) bubble else Modifier.blockTransition().then(bubble)

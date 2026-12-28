@@ -344,7 +344,7 @@ class TavernRealCardTest {
         suspend fun AppState.floor(): JsonObject {
             tavern.refresh()
             assertNull(tavern.error)
-            val snapshot = assertNotNull(tavern.session?.snapshot)
+            val snapshot = assertNotNull(tavern.session?.snapshot).json
             val data = plugin.runScript("查看时钟", """
                 const window = {addEventListener() {}}
                 const snapshot = JSON.parse(readFixture())
@@ -371,7 +371,7 @@ class TavernRealCardTest {
                 val start = state.floor()
                 assertEquals("09:00", start.getValue("stat_data").jsonObject.getValue("时间").jsonArray[0].jsonPrimitive.content)
                 val session = assertNotNull(state.tavern.session)
-                val snapshot = assertNotNull(session.snapshot)
+                val snapshot = assertNotNull(session.snapshot).json
                 val action = plugin.runScript("推进时间", """
                     const window = {addEventListener() {}}, actions = []
                     const snapshot = JSON.parse(readFixture())
