@@ -40,14 +40,101 @@ import kotlin.test.*
 
 class RenderCacheTest {
     @Test
-    fun evictsLeastRecentlyUsedAndSkipsOversizedEntries() {
+    fun renderStateLoadsOffTheCompositionThread() = runBlocking {
+        val loaded = CompletableDeferred<Boolean>()
+        ImageComposeScene(360, 640) {
+            val ui = Thread.currentThread()
+            val result = renderState(Unit, "key") { Thread.currentThread() !== ui }
+            result.value?.let { loaded.complete(it) }
+        }.use { scene ->
+            var time = 0L
+            withTimeout(3000) {
+                while (!loaded.isCompleted) {
+                    scene.render(time++ * 16_666_667L).close()
+                    delay(2)
+                }
+            }
+            assertTrue(loaded.await())
+        }
+    }
+
+    @Test
+    fun publishedResultsTrackReplacementAndMultipleEvictions() = runBlocking {
+        val stage = RenderStage<String, String>(4, publish = true) { _, value -> value.length }
+        for (key in listOf("a", "b", "c", "d")) stage.store(key, key, 0)
+        stage.read("b")
+        stage.store("a", "new", 0)
+        assertEquals("new", stage.prepared("a"))
+        assertEquals("b", stage.prepared("b"))
+        assertNull(stage.prepared("c"))
+        assertNull(stage.prepared("d"))
+    }
+
+    @Test
+    fun busyStageDoesNotBlockSnapshotsOrOtherStages() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val stage = RenderStage<String, String>(4, publish = true) { _, value ->
+            if (value == "new") {
+                started.complete(Unit)
+                release.await()
+            }
+            1
+        }
+        val other = RenderStage<String, String>(4) { _, _ -> 1 }
+        stage.store("key", "old", 0)
+        val writer = launch { stage.store("key", "new", 0) }
+        try {
+            started.await()
+            assertEquals("old", stage.prepared("key"))
+            withTimeout(3000) {
+                other.store("key", "other", 0)
+                assertEquals("other", other.read("key"))
+            }
+        } finally {
+            release.countDown()
+        }
+        writer.join()
+        assertEquals("new", stage.prepared("key"))
+    }
+
+    @Test
+    fun evictsLeastRecentlyUsedAndSkipsOversizedEntries() = runBlocking {
         val stage = RenderStage<String, String>(4) { key, _ -> key.length }
-        for (key in listOf("aa", "bb", "aa", "cc", "too large")) stage.getOrCompute(key) { key }
+        for (key in listOf("aa", "bb", "aa", "cc", "too large")) stage.compute(key) { key }
         assertEquals(1, stage.hits)
-        assertEquals("aa", stage["aa"])
-        assertNull(stage["bb"])
-        assertEquals("cc", stage["cc"])
-        assertNull(stage["too large"])
+        assertEquals("aa", stage.read("aa"))
+        assertNull(stage.read("bb"))
+        assertEquals("cc", stage.read("cc"))
+        assertNull(stage.read("too large"))
+    }
+
+    @Test
+    fun backgroundCacheSharesWorkAndPublishesOnlyCompletedResults() = runBlocking {
+        val caller = Thread.currentThread()
+        val stage = RenderStage<String, String>(32, publish = true) { _, value ->
+            assertNotSame(caller, Thread.currentThread())
+            value.length
+        }
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val owner = async {
+            stage.compute("a") {
+                assertNotSame(caller, Thread.currentThread())
+                started.complete(Unit)
+                release.await()
+                "第一条"
+            }
+        }
+        started.await()
+        val followers = List(12) { async(Dispatchers.Default) { stage.compute("a") { error("重复计算") } } }
+        assertNull(stage.prepared("a"))
+        assertEquals("第二条", withTimeout(3000) { stage.compute("b") { "第二条" } })
+        release.complete(Unit)
+        assertEquals("第一条", owner.await())
+        assertTrue(followers.awaitAll().all { it == "第一条" })
+        assertEquals("第一条", stage.prepared("a"))
+        assertEquals(2, stage.misses)
     }
 
     @Test
@@ -81,7 +168,7 @@ class RenderCacheTest {
     }
 
     @Test
-    fun firstFrameReusesFormattedTextAndEditsNeverShowOldText() {
+    fun firstFrameReusesFormattedTextAndEditsNeverShowOldText() = runBlocking {
         val cache = RenderCache()
         var visible by mutableStateOf(true)
         var text by mutableStateOf("**正文**")
@@ -106,6 +193,7 @@ class RenderCacheTest {
             frame()
             visible = true
             assertEquals(listOf("正文"), frame())
+            withTimeout(3000) { while (cache.markdown.hits == 0) { frame(); delay(2) } }
             assertEquals(1, cache.markdown.hits)
             text = "**新消息**"
             assertTrue(frame().none { it == "正文" || it == text })
@@ -116,20 +204,29 @@ class RenderCacheTest {
         .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
 
     @Test
-    fun onlyMatchingTextAndLayoutReuseSize() {
+    fun onlyMatchingTextAndLayoutReuseSize() = runBlocking {
         val cache = RenderCache()
         val message = ChatMessage(1, 0, false, "**原文**")
+        var restored by mutableStateOf(false)
         ImageComposeScene(360, 640) {
             val original = rememberMessageHeight(cache, 1, message, message.text, ReplyMessageStyle)
-            original.record(320, 180, 120)
-            original.record(320, 200, 120)
+            if (!restored) {
+                original.record(320, 180, 120)
+                original.record(320, 200, 120)
+                return@ImageComposeScene
+            }
             val size = assertNotNull(rememberMessageHeight(cache, 1, message, message.text, ReplyMessageStyle).get(320))
             assertEquals(200, size.width)
             assertEquals(120, size.pixels)
             assertNull(original.get(300))
             assertNull(rememberMessageHeight(cache, 1, message, "**替换后**", ReplyMessageStyle).get(320))
             assertNull(rememberMessageHeight(cache, 1, message, message.text, ReplyMessageStyle.copy(fontSize = 24.sp)).get(320))
-        }.use { it.render(0).close() }
+        }.use { scene ->
+            scene.render(0).close()
+            assertEquals(200, cache.heights.read(1 to message.id)?.width)
+            restored = true
+            scene.render(16_666_667L).close()
+        }
     }
 
     @Test
@@ -362,8 +459,9 @@ class RenderCacheTest {
     fun simultaneousMessagesShareParsingAndMeasurement() {
         val cache = RenderCache()
         val text = "**重复**" + "正文".repeat(850)
+        var visible by mutableStateOf(true)
         ImageComposeScene(360, 640) {
-            Box {
+            if (visible) Box {
                 repeat(15) { MarkdownBody(text, Modifier, ReplyMessageStyle, cache) }
             }
         }.use { scene ->
@@ -372,6 +470,12 @@ class RenderCacheTest {
                 if (scene.texts().size == 15) break
                 Thread.sleep(5)
             }
+            assertEquals(15, scene.texts().size)
+            visible = false
+            scene.render(151 * 16_666_667L).close()
+            assertTrue(scene.texts().isEmpty())
+            visible = true
+            scene.render(152 * 16_666_667L).close()
             assertEquals(15, scene.texts().size)
             assertEquals(1, cache.markdown.misses)
             assertEquals(1, cache.markdownSizes.misses)

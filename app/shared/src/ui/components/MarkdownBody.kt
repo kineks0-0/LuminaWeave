@@ -18,10 +18,8 @@ import io.github.kineks0_0.luminaweave.ui.chat.components.LocalMessageBlocks
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalParagraphGap
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
-import com.mikepenz.markdown.model.State as MarkdownState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.time.TimeSource
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -67,7 +65,7 @@ private class RemoteImages(private val width: Int, private val cache: RenderCach
         link: String, density: Density, containerSize: Size, imageWidth: ImageWidth, imageSize: Size,
         imageSizeChanged: ((String, Size) -> Unit)?
     ) = Coil3ImageTransformerImpl.placeholderConfig(link, density, containerSize, imageWidth,
-        if (imageSize.isSpecified) imageSize else cache?.imageSizes?.get(link) ?: imageSize, imageSizeChanged)
+        if (imageSize.isSpecified) imageSize else cache?.imageSizes?.prepared(link) ?: imageSize, imageSizeChanged)
 
     @Composable
     override fun transform(link: String): ImageData? {
@@ -79,12 +77,12 @@ private class RemoteImages(private val width: Int, private val cache: RenderCach
         val painter = rememberAsyncImagePainter(request)
         val size = intrinsicSize(painter)
         if (size.isSpecified && size.width > 0 && size.height > 0) {
-            if (cache != null && cache.imageSizes[link] != size) LaunchedEffect(cache, link, size) {
+            if (cache != null && cache.imageSizes.prepared(link) != size) LaunchedEffect(cache, link, size) {
                 cache.imageSizes.store(link, size, 0)
             }
             return ImageData(painter)
         }
-        val known = cache?.imageSizes?.get(link)
+        val known = cache?.imageSizes?.prepared(link)
         val max = with(LocalDensity.current) { known?.width?.toDp() } ?: ImageTransformer.DEFAULT_IMAGE_SIDE_LENGTH_DP.dp
         return ImageData(painter, Modifier.widthIn(max = max).aspectRatio(if (known == null) 1f else known.width / known.height))
     }
@@ -228,27 +226,16 @@ internal fun tableDisplayText(source: String): String {
     return result.toString()
 }
 
-internal suspend fun prepareMarkdown(text: String, cache: RenderCache?): MarkdownState {
-    suspend fun parse(): MarkdownState {
-        val start = TimeSource.Monotonic.markNow()
-        val result = withContext(Dispatchers.Default) { parseMarkdown(tableDisplayText(text)) }
-        if (result is MarkdownState.Success) cache?.markdown?.store(text, result, start.elapsedNow().inWholeNanoseconds)
-        return result
-    }
-    return cache?.markdown?.load(text) { parse() } ?: parse()
-}
-
 @Composable
 internal fun MarkdownBody(
     text: String, modifier: Modifier, style: TextStyle, cache: RenderCache? = LocalRenderCache.current,
     height: MessageHeight? = null, compactHeadings: Boolean = false,
     firstLineAction: (@Composable () -> Unit)? = null, behindPreview: Boolean = false, onReady: (() -> Unit)? = null
 ) {
-    var state by remember(cache, text) { mutableStateOf<MarkdownState?>(cache?.markdown?.get(text)) }
+    val state by markdownState(cache, text)
     val parsed = state
     if (parsed == null) {
         Spacer(modifier.messageHeight(height, ready = false).height(24.dp))
-        LaunchedEffect(cache, text) { state = prepareMarkdown(text, cache) }
         return
     }
     WithImages(text, modifier, cache) { layout, images ->

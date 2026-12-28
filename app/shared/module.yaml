@@ -10,6 +10,7 @@ dependencies:
   - //plugins/mvu
   - //plugins/memory
   - $compose.runtime
+  - org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2
   - $compose.foundation
   - $compose.material3
   - $compose.ui

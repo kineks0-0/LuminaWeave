@@ -79,7 +79,7 @@ internal fun pageReady(page: MessagePage?): Boolean {
 internal fun displayedText(input: DisplayInput, cache: RenderCache): String {
     if (input.rules.isEmpty()) return input.text
     val current by rememberUpdatedState(input)
-    val initial = remember(cache) { cache.regex[input].orEmpty() }
+    val initial = remember(cache) { cache.regex.prepared(input).orEmpty() }
     val text by produceState(initial, cache) {
         snapshotFlow { current }.collect { value = cache.render(it) }
     }

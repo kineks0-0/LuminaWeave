@@ -115,7 +115,7 @@ class MarkdownBlockTest {
             assertNotNull(find("仍可阅读"))
             assertNull(find(source))
             assertEquals(setOf("type-mismatch", "parse-failed"), trace.renderErrors.values.toSet())
-            fun cards() = assertNotNull(cache.heights[chat.id to reply.id]).cards
+            suspend fun cards() = assertNotNull(cache.heights.read(chat.id to reply.id)).cards
             val collapsed = cards()
             val second = chat.messages.first().text.lastIndexOf("```openui-lang")
             assertEquals(setOf(0, second), collapsed.keys)
@@ -145,7 +145,7 @@ class MarkdownBlockTest {
         val blocks = MessageBlocks(chat, chat.active, reply, plugin, false, mutableStateOf(false))
         val cache = RenderCache()
         var shown = 0
-        fun saved() = cache.heights[chat.id to reply.id]
+        suspend fun saved() = cache.heights.read(chat.id to reply.id)
         ImageComposeScene(320, 640) {
             Column(Modifier.onSizeChanged { shown = it.height }) {
                 CompositionLocalProvider(LocalMessageBlocks provides blocks) {

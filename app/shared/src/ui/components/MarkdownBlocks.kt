@@ -50,12 +50,13 @@ import io.github.kineks0_0.luminaweave.ui.theme.TouchTarget
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.MarkdownElementTypes as Elements
 import org.intellij.markdown.MarkdownTokenTypes
+import kotlinx.collections.immutable.PersistentList
+import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlin.time.TimeSource
 
 internal data class LayoutInput(
     val text: String, val width: Int, val style: TextStyle, val density: Density,
@@ -110,7 +111,7 @@ private fun State.Success.blocks(typography: MarkdownTypography) = buildList {
 private suspend fun LayoutInput.measureParagraphs(
     blocks: List<Block>, typography: MarkdownTypography, settings: AnnotatorSettings, spacing: Int,
     cards: Map<Int, CardSize>, behindPreview: Boolean
-): Array<IntSize?> = withContext(Dispatchers.Default) {
+): PersistentList<IntSize?> = withContext(Dispatchers.Default) {
     val measurer = TextMeasurer(resolver, locales, density, direction, cacheSize = 0)
     val bounds = Constraints(maxWidth = width)
     val sizes = arrayOfNulls<IntSize>(blocks.size)
@@ -147,7 +148,7 @@ private suspend fun LayoutInput.measureParagraphs(
         }
         sizes[index] = IntSize(widest, height)
     }
-    sizes
+    sizes.asList().toPersistentList()
 }
 
 @Composable
@@ -257,23 +258,15 @@ internal fun MarkdownBlocks(
     val staged = remember(state.content) { behindPreview }
     BoxWithConstraints(modifier) {
         val input = layoutInput(state.content, constraints.maxWidth, style, LocalMarkdownImages.current, height?.cardLayout)
-        var measured by remember(cache, input) { mutableStateOf(cache?.markdownSizes?.get(input)) }
-        // 同一篇正文改变窗口宽度或字号时，继续使用上一次的尺寸，避免滚动范围归零。
-        var previous by remember(state.content) { mutableStateOf<Array<IntSize?>?>(null) }
-        if (measured == null) {
-            val settings = annotatorSettings()
-            val cards = height?.get(input.width)?.cards.orEmpty()
-            LaunchedEffect(cache, input) {
-                suspend fun measure(): Array<IntSize?> {
-                    val start = TimeSource.Monotonic.markNow()
-                    val result = input.measureParagraphs(blocks, typography, settings, spacing, cards, staged)
-                    cache?.markdownSizes?.store(input, result, start.elapsedNow().inWholeNanoseconds)
-                    return result
-                }
-                measured = cache?.markdownSizes?.load(input) { measure() } ?: measure()
-            }
+        val settings = annotatorSettings()
+        val cards = height?.get(input.width)?.cards.orEmpty()
+        val measured by renderState(cache, input, { cache?.markdownSizes?.prepared(input) }) {
+            suspend fun measure() = input.measureParagraphs(blocks, typography, settings, spacing, cards, staged)
+            cache?.markdownSizes?.compute(input) { measure() } ?: measure()
         }
-        val sizes = measured ?: previous
+        // 每个视图独立修正尺寸。宽度或字号变化时沿用上一版，避免滚动范围归零。
+        var previous by remember(state.content) { mutableStateOf<MutableList<IntSize?>?>(null) }
+        val sizes = remember(input, measured) { measured?.builder() } ?: previous
         if (sizes == null) {
             Spacer(Modifier.messageHeight(height, ready = false).height(24.dp))
             return@BoxWithConstraints
@@ -320,7 +313,12 @@ internal fun MarkdownBlocks(
                 }
                 if (nearby || size == null) {
                     val body = if (height != null && block.complex) position.blockTransition(height.transitions) else position
-                    Column(body.onSizeChanged { measured?.set(index, it) }) {
+                    Column(body.onSizeChanged { actual ->
+                        if (measured != null && sizes[index] != actual) {
+                            sizes[index] = actual
+                            cache?.markdownSizes?.update(input) { it.replacingAt(index, actual) }
+                        }
+                    }) {
                         block.nodes.forEach { render(it) }
                     }
                 } else {

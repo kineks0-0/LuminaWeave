@@ -212,12 +212,12 @@ class MarkdownBodyTest {
                 assertEquals(0, requests.get())
                 enabled = true
                 for (i in 1..150) {
-                    if (render.imageSizes[url] != null) break
+                    if (render.imageSizes.prepared(url) != null) break
                     scene.frame()
                     Thread.sleep(10)
                 }
                 assertTrue(requests.get() > 0)
-                assertEquals(androidx.compose.ui.geometry.Size(360f, 180f), render.imageSizes[url])
+                assertEquals(androidx.compose.ui.geometry.Size(360f, 180f), render.imageSizes.prepared(url))
                 assertEquals(360, decoded()?.width)
                 assertEquals(180, decoded()?.height)
                 assertTrue("正文" in scene.frame())

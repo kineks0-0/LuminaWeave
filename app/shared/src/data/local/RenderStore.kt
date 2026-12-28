@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.data.local
 
 import androidx.room.*
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.CachedHeight
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.signature
@@ -85,6 +86,16 @@ internal class RenderStore(private val writer: StorageWriter) {
 
     fun save(chat: Int, message: ChatMessage, stage: String, signature: String, output: String) =
         save(chat, message, stage, output, null) { signature }
+
+    fun saveHeight(chat: Int, message: ChatMessage, height: CachedHeight) = writer.writeTransaction {
+        val output = buildString {
+            append("${height.width}x${height.pixels}")
+            for ((offset, size) in height.cards) append(";$offset:${size.width}x${size.height}")
+        }
+        if (output.length > 256_000) return@writeTransaction
+        renders().save(chat, message.id, message.contentRevision, "height", height.layout, output, null)
+        renders().trim()
+    }
 
     fun saveDisplay(chat: Int, message: ChatMessage, input: DisplayInput, signature: String?, output: String, markdown: Boolean) =
         save(chat, message, "regex", output, markdown) { signature ?: input.signature() }

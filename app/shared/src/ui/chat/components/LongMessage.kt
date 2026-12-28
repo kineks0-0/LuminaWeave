@@ -21,7 +21,7 @@ import io.github.kineks0_0.luminaweave.ui.components.MessageHeight
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import io.github.kineks0_0.luminaweave.ui.components.layoutInput
 import io.github.kineks0_0.luminaweave.ui.components.messageHeight
-import kotlin.time.TimeSource
+import io.github.kineks0_0.luminaweave.ui.components.plainLayoutState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -66,20 +66,7 @@ internal fun LongMessage(
             produceState<List<TextLayoutResult>?>(null) {
                 snapshotFlow { current }.collect { this.value = it.measurePlain() }
             }
-        } else {
-            val state = remember(cache, input) { mutableStateOf(cache.plainSizes[input]) }
-            if (state.value == null) LaunchedEffect(cache, input) {
-                state.value = cache.plainSizes.load(input) {
-                    val start = TimeSource.Monotonic.markNow()
-                    val result = input.measurePlain()
-                    val nanos = start.elapsedNow().inWholeNanoseconds
-                    if (MessageStats.enabled) MessageStats.blockNanos = nanos
-                    cache.plainSizes.store(input, result, nanos)
-                    result
-                }
-            }
-            state
-        }
+        } else plainLayoutState(cache, input) { input.measurePlain() }
         var previous by remember(if (streaming) null else value) { mutableStateOf<List<TextLayoutResult>?>(null) }
         val layouts = measured ?: previous
         if (layouts == null) {

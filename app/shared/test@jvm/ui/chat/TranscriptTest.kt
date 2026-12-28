@@ -416,7 +416,7 @@ class TranscriptTest {
 
     @Suppress("DEPRECATION")
     @Test
-    fun messageMenuCopiesDisplayTextAndDiffersForUserAndReply() {
+    fun messageMenuCopiesDisplayTextAndDiffersForUserAndReply() = runBlocking {
         val state = AppState(false)
         val chat = state.current
         chat.library.globalScripts = listOf(
@@ -447,14 +447,22 @@ class TranscriptTest {
             }
         }.use { scene ->
             var time = 0L
-            fun settle() = repeat(24) {
-                scene.render(time).close()
-                time += 16_666_667L
+            suspend fun settle(ready: () -> Boolean = { true }) = withTimeout(3000) {
+                fun frame() {
+                    scene.render(time).close()
+                    time += 16_666_667L
+                }
+                repeat(24) { frame() }
+                while (!ready()) {
+                    delay(2)
+                    frame()
+                }
             }
             fun allNodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
-            fun nodeWithText(label: String) = allNodes().single {
+            fun findText(label: String) = allNodes().singleOrNull {
                 it.config.getOrNull(SemanticsProperties.Text)?.any { item -> item.text == label } == true
             }
+            fun nodeWithText(label: String) = assertNotNull(findText(label))
             fun longClick(label: String) {
                 val target = generateSequence(nodeWithText(label)) { it.parent }
                     .first { SemanticsActions.OnLongClick in it.config }
@@ -465,19 +473,19 @@ class TranscriptTest {
                 node.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text
             }
 
-            settle()
+            settle { findText("渲染后回复内容") != null && findText("渲染后用户输入") != null }
             longClick("渲染后回复内容")
             settle()
             assertEquals(listOf("复制", "编辑", "重新生成", "回到这里", "查看分支"), menuLabels())
             assertTrue(nodeWithText("复制").config[SemanticsActions.OnClick].action!!())
-            settle()
+            settle { copied != null }
             assertEquals("渲染后回复内容", copied)
 
             longClick("渲染后用户输入")
             settle()
             assertEquals(listOf("复制", "编辑", "重新生成", "回到这里", "回到这里编辑输入", "查看分支"), menuLabels())
             assertTrue(nodeWithText("复制").config[SemanticsActions.OnClick].action!!())
-            settle()
+            settle { copied != "渲染后回复内容" }
             assertEquals("渲染后用户输入", copied)
 
             longClick("渲染后用户输入")

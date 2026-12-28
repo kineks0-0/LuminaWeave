@@ -18,7 +18,9 @@ import io.github.kineks0_0.luminaweave.domain.regex.foldStreamingHtml
 import io.github.kineks0_0.luminaweave.sdk.RenderPoint
 import io.github.kineks0_0.luminaweave.ui.components.PageInput
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
+import io.github.kineks0_0.luminaweave.ui.components.RenderStage
 import io.github.kineks0_0.luminaweave.ui.components.hasMarkdown
+import io.github.kineks0_0.luminaweave.ui.components.prepareMarkdown
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -29,16 +31,16 @@ private val standalonePage = Regex("""<(?:!doctype|html|head|body|script|iframe|
 internal fun String.staticPanel() = !standalonePage.containsMatchIn(this)
 
 internal object MessageStats {
-    var enabled = false
-    var textNanos = 0L
-    var blockNanos = 0L
+    @Volatile var enabled = false
+    @Volatile var textNanos = 0L
+    @Volatile var blockNanos = 0L
 }
 
-// 消息引用只在当前分支保留，跨页面仅复用各阶段的输入和结果。
+// 当前分支保留最近显示的正文。跨页面复用各阶段的输入和结果。
 internal class MessageDisplay(
     private val chat: Conversation, val cache: RenderCache = RenderCache(), live: () -> Boolean = { false }
 ) {
-    private val entries = linkedMapOf<Int, Entry>()
+    private val shown = RenderStage<Pair<Int, Int>, Pair<Request, Prepared>>(64, publish = true) { _, _ -> 1 }
     val pending = mutableSetOf<Int>()
 
     suspend fun prepareStory() {
@@ -110,18 +112,21 @@ internal class MessageDisplay(
             if (!streaming && !message.interrupted && chat.renderers.isNotEmpty()) pipeline.value else null
         )
 
-        fun cachedText(request: Request): String? {
-            if (streaming) return null
-            val input = request.input
-            return request.replacement ?: if (input.rules.isEmpty()) input.text else cache.cachedDisplay(input, chat.id, message)
+        private val key = message.id to message.contentRevision
+        fun ready(request: Request) = shown.prepared(key)?.takeIf { it.first == request }?.second
+
+        suspend fun present(request: Request, source: String, replacing: Boolean, behindPreview: Boolean): Prepared {
+            shown.read(key)?.takeIf { it.first == request }?.let { return it.second }
+            val next = content(request, source)
+            if (next.pages.isNotEmpty() && (replacing || behindPreview)) {
+                for (index in next.markdownParts) prepareMarkdown(next.parts[index], cache)
+            } else if (replacing && next.markdown) prepareMarkdown(next.text, cache)
+            // 动态节点重新进入时需要重跑。分支条目只保留已经显示的普通正文。
+            if (request.pipeline == null && next.pages.isEmpty()) shown.store(key, request to next, 0)
+            return next
         }
 
-        fun cachedContent(request: Request, raw: String?): Prepared? {
-            if (raw == null || request.pipeline != null || (request.hideTags || request.frontend != null) && '<' in raw) return null
-            return cache.detection[raw]?.let { Prepared(raw, emptyList(), it) }
-        }
-
-        suspend fun content(request: Request, source: String): Prepared {
+        private suspend fun content(request: Request, source: String): Prepared {
             val raw = request.replacement ?: text(request.input)
             val value = if (request.hideTags && '<' in raw) withContext(Dispatchers.Default) {
                 ImageTags.replace(raw, "").trimEnd()
@@ -160,7 +165,7 @@ internal class MessageDisplay(
             return prepared
         }
 
-        fun cached(frontend: PluginPackage, value: String) = cache.pages[PageInput(frontend, value)]
+        suspend fun cached(frontend: PluginPackage, value: String) = cache.pages.read(PageInput(frontend, value))
 
         suspend fun pages(frontend: PluginPackage, value: String, source: String): List<TavernPage> {
             val key = PageInput(frontend, value)
@@ -175,12 +180,5 @@ internal class MessageDisplay(
         }
     }
 
-    fun entry(message: ChatMessage, depth: Int, streaming: Boolean = false): Entry {
-        val old = entries.remove(message.id)
-        val entry = if (old?.message == message && old.depth == depth && old.streaming == streaming) old
-            else Entry(message, depth, streaming)
-        entries[message.id] = entry
-        if (entries.size > 64) entries.remove(entries.keys.first())
-        return entry
-    }
+    fun entry(message: ChatMessage, depth: Int, streaming: Boolean = false) = Entry(message, depth, streaming)
 }

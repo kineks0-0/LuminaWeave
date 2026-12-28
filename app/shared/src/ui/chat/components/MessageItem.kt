@@ -36,7 +36,7 @@ import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
 import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import io.github.kineks0_0.luminaweave.ui.components.blockTransition
-import io.github.kineks0_0.luminaweave.ui.components.prepareMarkdown
+import io.github.kineks0_0.luminaweave.ui.components.renderState
 import io.github.kineks0_0.luminaweave.ui.components.messageHeight
 import io.github.kineks0_0.luminaweave.ui.components.rememberMessageHeight
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
@@ -172,15 +172,16 @@ internal fun ColumnScope.MessageItem(
             Modifier.userBubble(message.id)
         } else Modifier.replyBubble()
         if (replyContent != null) replyContent() else {
-            val entry = display.entry(message, depth, streaming)
+            val entry = remember(display, message, depth, streaming) { display.entry(message, depth, streaming) }
             val request = entry.request(hideTags, supportsWebPanels)
             val frontend = request.frontend
             val source = "酒馆 · 会话 ${chat.id} · 消息 ${message.id}"
             val preview = remember(message.id, message.contentRevision) { StreamPreview() }
             // 同一条消息再次经过渲染节点时，保留上一版内容，直到新块准备好。
             var previous by remember(entry, frontend, request.pipeline) { mutableStateOf<MessageDisplay.Prepared?>(null) }
-            val raw = remember(entry, request) { entry.cachedText(request) }
-            var result by remember(entry, request) { mutableStateOf(entry.cachedContent(request, raw)) }
+            val result = if (streaming) null else renderState(entry, request, { entry.ready(request) }) {
+                entry.present(request, source, previous != null, preview.text != null)
+            }.value
             if (streaming) {
                 val webPreview = entry.preview
                 val current by rememberUpdatedState(request.input)
@@ -192,17 +193,10 @@ internal fun ColumnScope.MessageItem(
                     display.pending.add(message.id)
                     onDispose { display.pending.remove(message.id) }
                 }
-                LaunchedEffect(entry, request) {
-                    val next = entry.content(request, source)
-                    if (next.pages.isNotEmpty() && (previous != null || preview.text != null)) {
-                        for (index in next.markdownParts) prepareMarkdown(next.parts[index], display.cache)
-                    } else if (previous != null && next.markdown) prepareMarkdown(next.text, display.cache)
-                    result = next
-                }
             }
             val prepared = result ?: previous
             if (!streaming && prepared != null) SideEffect { previous = prepared }
-            val text = prepared?.text ?: preview.text ?: raw ?: request.input.text
+            val text = prepared?.text ?: preview.text ?: request.replacement ?: request.input.text
             val pages = prepared?.pages
             val markdown = prepared?.markdown == true
             // 网页和正文就绪前保留最后一帧，避免把展开的 HTML 送入文本排版。

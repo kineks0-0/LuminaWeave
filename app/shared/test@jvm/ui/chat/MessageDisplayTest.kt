@@ -28,9 +28,12 @@ class MessageDisplayTest {
         val message = ChatMessage(1, 0, false, "原始正文")
         val entry = display.entry(message, 0)
         assertEquals(message.text, entry.text())
+        val request = entry.request(hideTags = false, web = false)
+        val prepared = entry.present(request, "测试", replacing = false, behindPreview = false)
+        assertSame(prepared, display.entry(message, 0).ready(request))
         chat.library.globalScripts = listOf(RegexScript(name = "替换", find = "原始", replace = "最新",
             targets = listOf(Target.Reply.code), markdownOnly = true, maxDepth = 0))
-        assertSame(entry, display.entry(message, 0))
+        assertNull(entry.ready(entry.request(hideTags = false, web = false)))
         assertEquals("最新正文", entry.text())
         assertEquals(message.text, display.entry(message, 1).text())
         assertEquals("编辑", display.entry(message.copy(text = "编辑"), 1).text())

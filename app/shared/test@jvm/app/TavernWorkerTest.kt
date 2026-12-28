@@ -274,6 +274,7 @@ class TavernWorkerTest {
                 session.apply(message, buildJsonObject { put("displayStyle", css) }.toString())
                 assertEquals("", session.displayStyle)
                 val entry = session.display.entry(message, 0)
+                assertEquals(original, state.renderCache.regex.read(entry.input.value))
                 val misses = state.renderCache.regex.misses
                 assertEquals(original, entry.visibleText())
                 assertEquals(misses, state.renderCache.regex.misses)

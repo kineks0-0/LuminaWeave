@@ -101,7 +101,7 @@ internal class MessageHeight(
     val cardLanguage: String? = null
 ) {
     private val key = chat to message.id
-    private var saved = cache.heights[key] ?: message.cachedHeight
+    private var saved = cache.heights.prepared(key) ?: message.cachedHeight
     val cardLayout = profile.takeIf { cardLanguage != null }
     val transitions = BlockTransitions()
     private var cards = emptyMap<Int, CardSize>()
@@ -128,11 +128,7 @@ internal class MessageHeight(
         val value = CachedHeight("$profile/$maxWidth", height, width = width, cards = sizes)
         if (value == saved) return
         saved = value
-        cache.heights.store(key, value, 0)
-        cache.store?.save(chat, message, "height", value.layout, buildString {
-            append("${width}x$height")
-            for ((offset, size) in sizes) append(";$offset:${size.width}x${size.height}")
-        })
+        cache.recordHeight(chat, message, value)
     }
 }
 
