@@ -80,7 +80,7 @@ internal fun MvuActions(session: TavernSession) {
     }
     var editing by remember(message) { mutableStateOf(false) }
     val preview = branch.analysisPreview?.takeIf { branch.matchesMvuTarget(it.target) && chat.preset.id == it.preset }
-    val parsed = chat.story?.update(message) != null
+    val parsed = chat.storyReplay?.update(message) != null
     Row {
         TextButton({ engine.start(chat) }, enabled = !chat.busy) { Text(if (parsed) "重新解析" else "解析本轮") }
         TextButton({ editing = true }, enabled = !chat.busy) { Text(if (preview == null) "增量校正" else "查看校正") }

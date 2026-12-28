@@ -136,6 +136,49 @@ class TavernHelperTest {
     }
 
     @Test
+    fun publishingFloorChangesReusesTheDisplayAndKeepsPromptSnapshots() = withDatabase { path ->
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path) { state ->
+                val card = readCharacterCard("""{"name":"向导","first_mes":"{{setvar::n::2}}出发{{getglobalvar::港口}}标记"}""".encodeToByteArray())
+                assertTrue(state.saveCharacter(card, true))
+                state.plugins.enableTavern(true)
+                val chat = state.current
+                val message = chat.messages.first()
+                val session = TavernSession(state)
+                val data = assertNotNull(session.prepareInput())
+                val draft = assertNotNull(session.draft)
+                val replay = assertNotNull(chat.storyReplay)
+                val variables = chat.storyVariables
+                val before = assertNotNull(chat.story)
+                val first = Json.parseToJsonElement("""{"0":{"power":4}}""").jsonObject
+                session.publish(session.preparePublication(data, first))
+                val page = assertNotNull(session.snapshot)
+                val power = "{{get_message_variable::stat_data.power}}"
+                assertEquals("4", chat.story?.expand(power))
+                assertContains(page.json, """"stat_data":{"power":4}""")
+
+                val applied = Json.parseToJsonElement("""{"0":{"power":4},"applied":{"0":["标记"]}}""").jsonObject
+                session.publish(session.preparePublication(data, applied))
+                assertSame(page, session.snapshot)
+                assertSame(replay, chat.storyReplay)
+                assertSame(variables, chat.storyVariables)
+                assertSame(draft, session.draft)
+                assertEquals("出发标记", before.prompt(message))
+                assertEquals("出发", chat.story?.prompt(message))
+
+                val scopes = Json.parseToJsonElement("""{"global":{"港口":"东岸"}}""")
+                val next = session.preparePublication(JsonObject(data + ("scopes" to scopes)), applied)
+                session.publish(next)
+                assertSame(assertNotNull(next.replay), chat.storyReplay)
+                assertEquals("出发东岸标记", chat.displayText(message, 0))
+                assertEquals("出发东岸", chat.story?.prompt(message))
+                assertEquals("出发标记", before.prompt(message))
+                assertEquals("2", chat.storyVariables["n"])
+            }
+        }
+    }
+
+    @Test
     fun scriptFailureKeepsTheLastUsablePageSnapshot() = withDatabase { path ->
         withContext(Dispatchers.Main.immediate) {
             reopen(path) { state ->

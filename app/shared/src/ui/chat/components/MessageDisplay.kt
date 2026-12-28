@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.ui.chat.components
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
 import io.github.kineks0_0.luminaweave.app.plugins.ImageTags
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.RenderPipeline
@@ -89,7 +90,7 @@ internal class MessageDisplay(
         live() && !hasDisplay(message) && (!chat.storyReady || loading())
 
     inner class Entry(val message: ChatMessage, val depth: Int, val streaming: Boolean) {
-        val input = derivedStateOf { chat.displayInput(message, depth) }
+        val input = derivedStateOf(structuralEqualityPolicy()) { chat.displayInput(message, depth) }
         val preview get() = streaming && chat.tavernFrontend != null
 
         suspend fun text(): String {

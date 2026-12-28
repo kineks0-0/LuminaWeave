@@ -33,7 +33,9 @@ internal val LocalTavernPanel = compositionLocalOf<TavernPanel?> { null }
 
 internal class TavernPanel(private val state: AppState, val session: TavernSession, val scripts: Boolean) {
     val layout get() = state.tavernPanelLayout
-    val variables get() = session.branch.tavernFrames.run { initial != null || stats.isNotEmpty() }
+    val variables by derivedStateOf(structuralEqualityPolicy()) {
+        session.branch.tavernFrames.run { initial != null || stats.isNotEmpty() }
+    }
     val available get() = layout != TavernPanelLayout.Hidden && (scripts || variables)
     var collapsed by mutableStateOf(false)
     var tools by mutableStateOf(false)
@@ -187,7 +189,9 @@ internal fun MessageTavernPanel(panel: TavernPanel, message: ChatMessage, latest
         TavernPanelCard(panel, Modifier.padding(top = 8.dp).size(size))
         return
     }
-    val data = panel.session.branch.tavernFrames.stat(message) ?: return
+    val data = remember(panel, message) {
+        derivedStateOf(structuralEqualityPolicy()) { panel.session.branch.tavernFrames.stat(message) }
+    }.value ?: return
     val rows = remember(data) { variableRows(data, null, false) }
     if (rows.isEmpty()) return
     var expanded by remember(message.contentRevision) { mutableStateOf(false) }

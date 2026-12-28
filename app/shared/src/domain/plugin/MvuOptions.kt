@@ -17,7 +17,7 @@ private fun WorldBook.tagged() = entries.any {
 internal fun Conversation.supportsMvuAnalysis(): Boolean {
     val primary = library.bookUses(this).firstOrNull { BookSource.Character in it.sources && !it.disabled }
     val book = library.worldBooks[primary?.id] ?: return false
-    return book.withTavernEntries(story?.books?.get(book.id)).tagged()
+    return book.withTavernEntries(storyReplay?.books?.get(book.id)).tagged()
 }
 
 internal data class MvuPreview(

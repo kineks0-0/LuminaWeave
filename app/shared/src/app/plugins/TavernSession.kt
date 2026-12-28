@@ -225,7 +225,7 @@ internal class TavernSession(
     val draft by derivedStateOf {
         if (background == null && (!currentPath() || engine == null && !bridge)) return@derivedStateOf null
         val path = background ?: chat.storyPath
-        val story = if (background != null) TavernStory(path, branch.id) else chat.story ?: return@derivedStateOf null
+        val story = if (background != null) TavernReplay(path, branch.id, null) else chat.storyReplay ?: return@derivedStateOf null
         val library = chat.library
         val persona = profilePersona
         val user = userName
@@ -448,13 +448,14 @@ internal class TavernSession(
         }
     }
 
-    val loading get() = active() && prepared == null && runtimeError == null
+    val loading by derivedStateOf(structuralEqualityPolicy()) { active() && prepared == null && runtimeError == null }
 
     private var revision by mutableIntStateOf(0)
-    private var prepared by mutableStateOf<Publication?>(null)
+    private var prepared by mutableStateOf<PageState?>(null)
     val input get() = if (currentPath()) prepared?.input else null
 
-    class Publication(val input: JsonObject, val frames: TavernFrames, val page: JsonObject?)
+    class PageState(val input: JsonObject, val page: JsonObject?)
+    class Publication(val frames: TavernFrames, val replay: TavernReplay?, val web: PageState)
 
     suspend fun preparePublication(data: JsonObject, changes: JsonObject) = withContext(Dispatchers.Default) {
         val initial = changes["initial"]?.jsonObject
@@ -473,8 +474,16 @@ internal class TavernSession(
         val details = changes["details"]?.jsonObject.orEmpty().entries.associate { (index, extra) ->
             data.getValue("messages").jsonArray[index.toInt()].jsonObject.getValue("key").jsonPrimitive.content to extra.jsonObject
         }
-        val frames = TavernFrames(initial, stats, data.getValue("scopes").jsonObject, applied, details)
-        if (background != null || !bridge) return@withContext Publication(data, frames, null)
+        val next = TavernFrames(initial, stats, data.getValue("scopes").jsonObject, applied, details)
+        val frames = branch.tavernFrames.takeIf { it == next } ?: next
+        // 全局变量参与历史正文展开。楼层状态、脚本作用域等更新只需替换各自的快照。
+        val replay = if (background == null && frames.global != branch.tavernGlobals && currentPath() && chat.storyReady)
+            TavernReplay(chat.storyPath, branch.id, frames.global) else null
+        fun publication(page: JsonObject?): Publication {
+            val web = prepared?.takeIf { it.input == data && it.page == page } ?: PageState(data, page)
+            return Publication(frames, replay, web)
+        }
+        if (background != null || !bridge) return@withContext publication(null)
         val rows = data.getValue("messages").jsonArray
         val messages = if (stats.isEmpty()) rows else JsonArray(rows.map { item ->
             val row = item.jsonObject
@@ -483,7 +492,7 @@ internal class TavernSession(
             val vars = JsonObject(row.getValue("data").jsonObject + frames.details[key].orEmpty() + ("stat_data" to stat))
             JsonObject(row + ("data" to vars))
         })
-        Publication(data, frames, buildJsonObject {
+        publication(buildJsonObject {
             data.forEach { (key, value) -> put(key, value) }
             put("prepared", true)
             put("relay", true)
@@ -494,13 +503,14 @@ internal class TavernSession(
 
     fun publish(result: Publication) {
         branch.tavernFrames = result.frames
-        prepared = result
+        result.replay?.let(chat::publishReplay)
+        prepared = result.web
         runtimeError = null
     }
 
     // 脚本启动失败时，网页仍可使用已完成正则处理的输入，不覆盖上次成功的变量结果。
     fun publishFailure(data: JsonObject, reason: String) {
-        if (bridge && prepared?.page == null) prepared = Publication(data, branch.tavernFrames, null)
+        if (bridge && prepared?.page == null) prepared = PageState(data, null)
         runtimeError = reason
     }
 
@@ -650,7 +660,7 @@ internal class TavernSession(
             }
             // 后续楼层可能保存了对前一楼层的修改。旋转后按原消息取最终值，再绑定到新分支。
             if (rows != null && edits?.any { "middle" in it.jsonObject } == true) {
-                val story = requireNotNull(chat.story)
+                val story = requireNotNull(chat.storyReplay)
                 for ((index, row) in rows.withIndex()) {
                     val original = row.original ?: continue
                     if (path.getOrNull(index) === original || "data" in row.patch) continue

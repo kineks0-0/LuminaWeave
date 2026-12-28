@@ -22,6 +22,7 @@ import io.github.kineks0_0.luminaweave.domain.plugin.RecallTrace
 import io.github.kineks0_0.luminaweave.domain.plugin.ReplyExtensions
 import io.github.kineks0_0.luminaweave.domain.plugin.ReplyOutput
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernReplay
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernRow
 import io.github.kineks0_0.luminaweave.domain.plugin.cardEvents
@@ -132,17 +133,25 @@ internal class Conversation(
     val tavernFrontend get() = if (tavernEnabled) chatFeatures.frontend else null
     // 正文增量只改变未完成的末行，不参与变量回放和历史筛选。
     val storyPath by derivedStateOf(structuralEqualityPolicy()) { transcriptPath.filterNot { it.interrupted } }
-    val story by derivedStateOf { if (variablesEnabled) TavernStory(storyPath, active.id, active.tavernFrames) else null }
+    val storyReplay by derivedStateOf(referentialEqualityPolicy()) {
+        if (!variablesEnabled) return@derivedStateOf null
+        val path = storyPath
+        val branch = active
+        val global = branch.tavernGlobals
+        storyLoading.prepared?.takeIf { it.path === path && it.branch == branch.id && it.global == global }
+            ?: TavernReplay(path, branch.id, global)
+    }
+    val story by derivedStateOf { storyReplay?.let { TavernStory(it, active.tavernFrames) } }
 
     private class StoryLoading {
         val lock = Mutex()
-        var prepared by mutableStateOf<List<ChatMessage>?>(null, referentialEqualityPolicy())
+        var prepared by mutableStateOf<TavernReplay?>(null)
     }
     private var storyLoading by mutableStateOf(StoryLoading())
 
     val storyReady by derivedStateOf(structuralEqualityPolicy()) {
         if (!variablesEnabled) return@derivedStateOf true
-        val prepared = storyLoading.prepared
+        val prepared = storyLoading.prepared?.path
         // 首次进入分页会话等后台构建剧情。之后追加消息时，已有的热页可直接复用。
         prepared === storyPath || storyPath.none { it.page != null && (prepared == null || !it.page.loaded) }
     }
@@ -153,16 +162,19 @@ internal class Conversation(
         loading.lock.withLock {
             while (variablesEnabled && loading === storyLoading) {
                 val path = storyPath
-                if (loading.prepared !== path) load(path)
+                if (loading.prepared?.path !== path) load(path)
                 if (loading !== storyLoading || path !== storyPath) continue
-                story
-                loading.prepared = path
+                loading.prepared = storyReplay
                 return@withLock
             }
         }
     }
 
-    val storyVariables get() = story?.values.orEmpty()
+    fun publishReplay(replay: TavernReplay) {
+        if (active.id == replay.branch && replay.path === storyPath && storyReady) storyLoading.prepared = replay
+    }
+
+    val storyVariables by derivedStateOf(structuralEqualityPolicy()) { storyReplay?.values.orEmpty() }
     val memory = ConversationMemory(this, client, store)
     val summary get() = memory.active(active, messages.size)
     val uncoveredIndices by derivedStateOf { messages.visibleIndices(summary?.covered ?: 0) }
@@ -788,7 +800,7 @@ internal class Conversation(
     }
 
     fun displayInput(message: ChatMessage, depth: Int): DisplayInput {
-        val text = if (variablesEnabled && message.needsStoryForDisplay()) story?.text(message) else null
+        val text = if (variablesEnabled && message.needsStoryForDisplay()) storyReplay?.text(message) else null
         return displayInput(text ?: message.text, message.displayTarget, depth, message.senderId)
     }
 

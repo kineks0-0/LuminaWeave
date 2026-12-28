@@ -14,6 +14,7 @@ internal data class TavernFrames(
     val applied: Map<String, List<String>> = emptyMap(),
     val details: Map<String, JsonObject> = emptyMap()
 ) {
+    val global get() = scopes["global"]?.jsonObject
     fun stat(message: ChatMessage?) = if (message == null) initial else stats[message.variableKey]
 }
 
@@ -42,7 +43,7 @@ internal fun String.variableUsage(): VariableUsage {
     return usage
 }
 
-// 与 TavernStory.render 保持一致。普通回复只执行当前版本记录的命令，开场白允许直接解析。
+// 与 TavernReplay.render 保持一致。普通回复只执行当前版本记录的命令，开场白允许直接解析。
 internal fun ChatMessage.needsStoryForDisplay(): Boolean = when {
     interrupted -> false
     fromUser -> variableUsage == VariableUsage.Read
@@ -124,10 +125,10 @@ internal val ChatMessage.variableKey get() = "$id:$contentRevision"
 private fun JsonElement.variableText() = if (this is JsonPrimitive) content else toString()
 
 /** 只沿给定路径读取已完成的回复。历史正文按当时的值展开，当前值供状态栏和下一轮提示词使用。 */
-internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val frames: TavernFrames = TavernFrames()) {
-    private val latest = path.lastOrNull { !it.interrupted && !it.hiddenFromPrompt }
-    val globals = frames.scopes["global"]?.jsonObject.orEmpty().mapValues { it.value.variableText() }.toMutableMap()
-    private val globalTypes = frames.scopes["global"]?.jsonObject.orEmpty().toMutableMap()
+internal class TavernReplay(val path: List<ChatMessage>, val branch: Int, val global: JsonObject?) {
+    val latest = path.lastOrNull { !it.interrupted && !it.hiddenFromPrompt }
+    val globals = global.orEmpty().mapValues { it.value.variableText() }.toMutableMap()
+    private val globalTypes = global.orEmpty().toMutableMap()
     val pendingGlobals = mutableListOf<Triple<ChatMessage, MessageExtension, JsonObject>>()
     private val typed = mutableMapOf<String, JsonElement>()
     private val updates = mutableMapOf<String, String>()
@@ -200,20 +201,35 @@ internal class TavernStory(path: List<ChatMessage>, branch: Int = 0, private val
     }
 
     fun text(message: ChatMessage) = rendered[message.id] ?: message.text
+}
 
-    fun expandTyped(text: String, message: ChatMessage? = latest) = expandTavernVariables(text) { type ->
+// 提示词保留生成计划时的楼层状态。只更新 MVU 数据时，正文和变量命令复用同一次回放。
+internal class TavernStory(private val replay: TavernReplay, private val frames: TavernFrames) {
+    constructor(path: List<ChatMessage>, branch: Int = 0, frames: TavernFrames = TavernFrames()) :
+        this(TavernReplay(path, branch, frames.global), frames)
+
+    val values get() = replay.values
+    val globals get() = replay.globals
+    val books get() = replay.books
+    val metadata get() = replay.metadata
+    val pendingGlobals get() = replay.pendingGlobals
+    fun data(message: ChatMessage) = replay.data(message)
+    fun update(message: ChatMessage) = replay.update(message)
+    fun text(message: ChatMessage) = replay.text(message)
+
+    fun expandTyped(text: String, message: ChatMessage? = replay.latest) = expandTavernVariables(text) { type ->
         when (type) {
             "message" -> {
                 val data = message?.let { data(it).jsonObject + frames.details[it.variableKey].orEmpty() }.orEmpty()
                 val stat = frames.stat(message)
                 JsonObject(if (stat == null) data else data + ("stat_data" to stat))
             }
-            "chat" -> variables
+            "chat" -> replay.variables
             else -> frames.scopes[type]?.jsonObject ?: JsonObject(emptyMap())
         }
     }
 
-    fun expand(text: String, message: ChatMessage? = latest) = expandTyped(values.expandReads(text, globals), message)
+    fun expand(text: String, message: ChatMessage? = replay.latest) = expandTyped(values.expandReads(text, globals), message)
 
     // 模型输入和剧情对白只移除成功处理的更新。正则仍然可以命中完整回复，原始消息始终保留。
     fun clean(message: ChatMessage, body: String): String {

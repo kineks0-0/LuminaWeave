@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 // 消息 ID 唯一且父节点固定，同一末端对应同一条路径。树只从快照读取 ID 和父子关系。
@@ -59,7 +60,15 @@ internal class Branch(
         return row?.takeIf { it.id == original.id } ?: original
     }
 
-    var tavernFrames by mutableStateOf(TavernFrames())
+    private var frames by mutableStateOf(TavernFrames(), referentialEqualityPolicy())
+    var tavernGlobals by mutableStateOf<JsonObject?>(null)
+        private set
+    var tavernFrames: TavernFrames
+        get() = frames
+        set(value) {
+            frames = value
+            tavernGlobals = value.global
+        }
     val tavernEvents = MutableSharedFlow<JsonArray>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     var cardChanges: JsonArray? = null
