@@ -31,6 +31,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.ui.settings.appVersionName
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.LiveGeneration
 import io.github.kineks0_0.luminaweave.app.StartupState
 import coil3.compose.LocalPlatformContext
 import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
@@ -56,6 +57,7 @@ fun LuminaApp(
     cacheDirectory: java.io.File? = null,
     recoveryActions: (@Composable () -> Unit)? = null,
     beginModelTask: (() -> () -> Unit)? = null,
+    beginLiveGeneration: ((LiveGeneration) -> () -> Unit)? = null,
     onReady: () -> Unit = {},
     onDarkThemeChanged: (Boolean) -> Unit = {}, onStatusBarIconsChanged: (Boolean?) -> Unit = {},
     onWelcomeClosed: () -> Unit = {}
@@ -75,9 +77,13 @@ fun LuminaApp(
     val context = LocalPlatformContext.current
     val images = remember(context) { lazy { libraryImageLoader(context) } }
     DisposableEffect(images) { onDispose { if (images.isInitialized()) images.value.shutdown() } }
-    DisposableEffect(state, beginModelTask) {
+    DisposableEffect(state, beginModelTask, beginLiveGeneration) {
         state.beginModelTask = beginModelTask
-        onDispose { state.beginModelTask = null }
+        state.beginLiveGeneration = beginLiveGeneration
+        onDispose {
+            state.beginModelTask = null
+            state.beginLiveGeneration = null
+        }
     }
     if (state.startup == StartupState.Ready && databasePath != null) {
         LaunchedEffect(state) {

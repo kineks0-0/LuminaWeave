@@ -89,6 +89,7 @@ internal class Conversation(
     status: ChatStatus = ChatStatus.Saved,
     val onReplyCompleted: (Conversation, Branch, ChatMessage, RequestSnapshot?) -> Unit = { _, _, _, _ -> },
     val trackModelTask: (Job) -> Unit = {},
+    private val beginReply: (Conversation) -> (() -> Unit)? = { null },
     val replyExtensions: ReplyExtensions? = null,
     private val prepareTavern: suspend (Conversation, Branch, List<PromptPart>) -> List<PromptPart> = { _, _, parts -> parts }
 ) {
@@ -246,6 +247,7 @@ internal class Conversation(
     var reasoningStart = TimeSource.Monotonic.markNow()
         private set
     private var replyJob: Job? = null
+    private var endLiveReply: (() -> Unit)? = null
     private var replyScope: CoroutineScope? = null
     private var budgetJob: Job? = null
     var savingMessage by mutableStateOf(false)
@@ -505,9 +507,15 @@ internal class Conversation(
     }
 
     private fun clearReply() {
+        closeLiveReply()
         generatingBranch = null
         replyJob = null
         replyScope = null
+    }
+
+    private fun closeLiveReply() {
+        endLiveReply?.invoke()
+        endLiveReply = null
     }
 
     private var pendingPrediction: ChatMessage? = null
@@ -1146,6 +1154,8 @@ internal class Conversation(
             val envelope = if (request?.output?.main?.isNotEmpty() == true) ReplyEnvelope(body) else null
             val log = requestLog()
             var trace: RequestTrace? = null
+            val endUpdate = if (request != null) beginReply(this@Conversation) else null
+            endLiveReply = endUpdate
             try {
                 if (request == null) {
                     role.streamSimulatedReply(userMessage?.text.orEmpty(), onText)
@@ -1216,6 +1226,8 @@ internal class Conversation(
                 clearReply()
                 if (branch.messages.lastOrNull()?.interrupted == true) checkAfterReply(scope, branch)
             } finally {
+                // 停止后旧请求可能仍在写诊断，不能关闭下一轮的实况。
+                if (endLiveReply === endUpdate) closeLiveReply()
                 // 正文出现前的错误按分支记录，成功或中断的回复按消息记录。
                 if (log != null && requestLog() === log) trace?.let { log[id, replyId] = it }
             }

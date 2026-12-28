@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
@@ -15,6 +16,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        GenerationService.open(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         var darkBars = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         var lightStatusIcons: Boolean? = null
@@ -23,6 +29,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(status, navigation)
         val preferences = getSharedPreferences("onboarding", MODE_PRIVATE)
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) GenerationService.open(intent)
         // 列表回收聚焦的 WebView 时，由容器接收回退焦点，避免在测量中再次搜索列表。
         findViewById<ViewGroup>(android.R.id.content).apply {
             descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
@@ -42,6 +49,7 @@ class MainActivity : ComponentActivity() {
                     }
                     finish
                 },
+                beginLiveGeneration = GenerationService::show,
                 onReady = { reportFullyDrawn() },
                 onDarkThemeChanged = { dark ->
                     if (darkBars != dark) {

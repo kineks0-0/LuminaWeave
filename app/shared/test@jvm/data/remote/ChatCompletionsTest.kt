@@ -4,6 +4,7 @@ import io.github.kineks0_0.luminaweave.app.Lan
 import io.github.kineks0_0.luminaweave.app.Nan
 import com.sun.net.httpserver.HttpServer
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.LiveGeneration
 import io.github.kineks0_0.luminaweave.app.sampleState
 import io.github.kineks0_0.luminaweave.app.reopen
 import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
@@ -836,6 +837,45 @@ class ChatCompletionsTest {
         state.current.submit(this, "收到")
         assertEquals("保留这个名字", state.current.title)
         assertEquals(2, titleCalls.size)
+    }
+
+    @Test
+    fun liveReplyTracksOnlyBodyAndStopsTheOriginalChat() = runBlocking {
+        val streaming = CompletableDeferred<Unit>()
+        var live: LiveGeneration? = null
+        val client = object : ChatClient by ChatCompletions {
+            override suspend fun stream(
+                service: ChatService, model: ChatModel, parts: List<PromptPart>, retries: Int,
+                onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?, onReasoning: ((String) -> Unit)?
+            ): Int? {
+                onSent()
+                assertEquals(0, live?.characters?.invoke())
+                onText("码头见")
+                streaming.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        val state = AppState(false, client = client)
+        state.beginLiveGeneration = { generation ->
+            live = generation
+            { live = null }
+        }
+        val service = ChatService("demo", "本地", "http://localhost", "")
+        state.configureModel(LibraryItem("one", Kind.Model, "test"), service,
+            ChatModel("one", service.id, "test", 8192, 1024))
+        val chat = state.current
+        coroutineScope {
+            chat.draft = "去哪？"
+            chat.send(this)
+            withTimeout(5000) { streaming.await() }
+            assertEquals(3, live?.characters?.invoke())
+            state.start(Role.Nan)
+            assertNotSame(chat, state.current)
+            assertNotNull(live).stop()
+            assertNull(live)
+        }
+        assertFalse(chat.generating)
+        assertEquals("码头见", chat.messages.last().text)
     }
 
     @Test

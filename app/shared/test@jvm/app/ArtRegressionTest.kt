@@ -129,6 +129,35 @@ class ArtRegressionTest {
     }
 
     @Test
+    fun liveIllustrationsFollowTheDrawingQueue() = runBlocking {
+        val state = sampleState()
+        state.addImageModel()
+        var live: LiveGeneration? = null
+        var started = 0
+        state.beginLiveGeneration = { generation ->
+            assertNull(live)
+            assertNull(generation.characters)
+            live = generation
+            started++
+            { live = null }
+        }
+        val tasks = ImageTasks(state, this, ChatCompletions, {}, ImageClient { _, _, _ ->
+            if (started == 1) awaitCancellation()
+            byteArrayOf(1)
+        })
+        val item = Illustration(state.current.id, 2, 0, "风景")
+        tasks.submit(item, emptyList(), count = 2)
+        withTimeout(5000) {
+            while (live == null) yield()
+            assertNotNull(live).stop()
+            while (tasks.busy) yield()
+        }
+        assertEquals(2, started)
+        assertNull(live)
+        assertTrue(state.art.list(item.chat, item.message).single().image.isNotEmpty())
+    }
+
+    @Test
     fun retryKeepsBaseAndReferencesAndRequiresMissingInputsAfterRestart() = runBlocking {
         val state = sampleState()
         state.addImageModel()

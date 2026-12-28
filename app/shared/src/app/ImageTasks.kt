@@ -78,10 +78,20 @@ internal class ImageTasks(
             return ImageEndpoint(service, model.modelId, state.requestLog)
         }
 
-        suspend fun generate(prompt: String, refs: List<LibraryImage>, ratio: ImageRatio) = queue.withPermit {
+        suspend fun generate(prompt: String, refs: List<LibraryImage>, ratio: ImageRatio, manual: Illustration? = null) = queue.withPermit {
             val pictures = refs.map { checkNotNull(it.read()) { "无法读取参考图，请重新选择" } }
             check(refs.all { art.available(it, state.library) }) { "角色图片已更改，请重新选择" }
-            api.generate(endpoint(pictures.size).copy(ratio = ratio), prompt, pictures)
+            val endUpdate = manual?.let { item ->
+                state.beginLiveGeneration?.invoke(LiveGeneration(
+                    open = { state.chats.find { it.id == item.chat }?.let(state::requestOpen) },
+                    stop = { cancel(item) }
+                ))
+            }
+            try {
+                api.generate(endpoint(pictures.size).copy(ratio = ratio), prompt, pictures)
+            } finally {
+                endUpdate?.invoke()
+            }
         }
     }
 
@@ -133,7 +143,7 @@ internal class ImageTasks(
         val task = art.update(item.copy(error = "", image = "", inputs = refs, inputCount = refs.size))
         launch(task.id) {
             val result = try {
-                val bytes = this@enqueue.generate(task.drawingPrompt, refs + task.styleInputs, task.ratio)
+                val bytes = this@enqueue.generate(task.drawingPrompt, refs + task.styleInputs, task.ratio, task.takeIf { plugin == null })
                 currentCoroutineContext().ensureActive()
                 art.update(task.copy(inputs = emptyList(), styleInputs = emptyList(), inputCount = 0, hasBase = false), bytes)
             } catch (e: CancellationException) {
