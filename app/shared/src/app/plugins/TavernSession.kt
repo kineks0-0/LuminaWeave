@@ -112,7 +112,7 @@ internal class TavernSession(
     var displayStyle by mutableStateOf("")
         private set
     val display by lazy {
-        MessageDisplay(chat, state.renderCache, loading = { loading }) {
+        MessageDisplay(chat, state.renderCache, loading = { loading }, scriptProfile = { scriptProfile }) {
             mirrorMessages && scriptsAuthorized && WebDependency.Helper in state.webPreferences.dependencies
         }
     }
@@ -169,9 +169,6 @@ internal class TavernSession(
                 add(script.data ?: JsonNull)
             }
         })
-    }
-    val panelProfile by derivedStateOf {
-        if (chat.renderers.isEmpty()) scriptProfile else scriptProfile.orEmpty() + "/" + display.pipeline.value.profile
     }
     private val includePreset = bridge && uses(presetAccess)
     private val includeProfile = bridge && (uses(profileAccess) || scripts.any { it.browser })

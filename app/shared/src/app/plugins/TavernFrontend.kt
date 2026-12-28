@@ -16,10 +16,11 @@ internal suspend fun PluginPackage.tavernPages(
     onDiskHit: () -> Unit = {}
 ): List<TavernPage> = withContext(Dispatchers.Default) {
     require(tavernPages)
-    val signature = if (store != null && message != null) signature(text) else null
+    // 脚本替换的页面不读写识别缓存，仍需同一份签名校验高度和面板。
+    val signature = if (message != null) signature(text) else null
     if (store != null && message != null && signature != null) {
         store.pages(chat, message.id, signature)?.let { saved ->
-            runCatching { decodePages(saved, text) }.getOrNull()?.let {
+            runCatching { decodePages(saved, text, signature) }.getOrNull()?.let {
                 onDiskHit()
                 return@withContext it
             }
@@ -34,12 +35,12 @@ internal suspend fun PluginPackage.tavernPages(
             ? { helper, pages: list.map(({start, end, html}) => ({start, end, html})) }
             : list)
     """) { function("displayText") { text } }
-    decodePages(result, text).also {
+    decodePages(result, text, signature).also {
         if (store != null && message != null && signature != null) store.save(chat, message, "pages", signature, result)
     }
 }
 
-private fun decodePages(result: String, text: String): List<TavernPage> {
+private fun decodePages(result: String, text: String, signature: String?): List<TavernPage> {
     val value = Json.parseToJsonElement(result)
     val shared = value as? JsonObject
     val helper = shared?.getValue("helper")?.jsonPrimitive?.content
@@ -53,6 +54,6 @@ private fun decodePages(result: String, text: String): List<TavernPage> {
             "网页片段或位置无效。"
         }
         cursor = end
-        TavernPage(start until end, html.content, helper ?: page["helper"]?.jsonPrimitive?.content)
+        TavernPage(start until end, html.content, helper ?: page["helper"]?.jsonPrimitive?.content, sourceSignature = signature)
     }
 }

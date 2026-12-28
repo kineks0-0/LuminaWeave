@@ -152,6 +152,7 @@ class RenderCacheTest {
         val second = MessageDisplay(chat, cache).entry(message, 2)
         assertEquals(rule.replace, second.text())
         assertEquals(1, cache.regex.hits)
+        assertEquals(frontend.signature(rule.replace), pages.single().sourceSignature)
         assertSame(pages, second.cached(frontend, second.text()))
         chat.library.globalScripts = listOf(rule.copy(find = "正[文]"))
         assertSame(pages, second.cached(frontend, second.text()))
@@ -707,7 +708,9 @@ class RenderCacheTest {
             val cache = RenderCache(store)
             val restored = MessageDisplay(chat, cache).entry(message, 0)
             assertEquals(output, restored.text())
-            assertEquals("<div>小径</div>", restored.pages(frontend, output, "测试").single().html)
+            val page = restored.pages(frontend, output, "测试").single()
+            assertEquals("<div>小径</div>", page.html)
+            assertEquals(frontend.signature(output), page.sourceSignature)
             for (stage in listOf(cache.regex, cache.detection, cache.pages)) {
                 assertEquals(1, stage.diskHits)
                 assertEquals(0, stage.misses)

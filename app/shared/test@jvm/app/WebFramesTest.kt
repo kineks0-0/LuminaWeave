@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.app
 import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
+import io.github.kineks0_0.luminaweave.data.local.signature
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
@@ -155,12 +156,13 @@ class WebFramesTest {
     fun mixedReplyRestoresMeasuredHeightsWithoutPictures() = withDatabase { path ->
         val layout = TavernPageSizes.Layout(readTavernFrontend(), 64..460, 1f, 1f)
         val text = "$html 正文 $html"
+        val signature = layout.frontend.signature(text)
         reopen(path) { state ->
             state.changeWebPreferences(WebPreferences(preview = WebPreview(enabled = false)))
             val chat = state.chats.single { it.id == frame.chat }
             state.open(chat)
             assertTrue(chat.editMessage(chat.messages.last(), text))
-            val reply = state.tavern.pageSizes.reply(chat.id, chat.active.id, chat.messages.last(), text, layout)
+            val reply = state.tavern.pageSizes.reply(chat.id, chat.active.id, chat.messages.last(), text, layout, signature = signature)
             reply.record(0, IntSize(320, 140))
             reply.record(1, IntSize(320, 270))
             reply.transitions.update(1, 50)
@@ -175,17 +177,20 @@ class WebFramesTest {
             val sizes = state.tavern.pageSizes
             val branch = chat.active.id
             val pending = sizes.reply(chat.id, branch, message, text, layout, recognized = false)
-            assertEquals(500, pending.height(null, 320))
-            val reply = sizes.reply(chat.id, branch, message, text, layout)
+            assertEquals(500, pending.placeholder(null, 320))
+            assertNull(pending.height(null, 320))
+            assertNull(pending.placeholder(null, 480))
+            assertNull(pending.placeholder(0, 320))
+            val reply = sizes.reply(chat.id, branch, message, text, layout, signature = signature)
             assertEquals(140, reply.height(0, 320))
             assertEquals(270, reply.height(1, 320))
             assertNull(reply.height(0, 480))
-            assertNull(sizes.reply(chat.id, branch + 1, message, text, layout).height(0, 320))
-            assertNull(sizes.reply(chat.id, branch, message, text + "!", layout).height(0, 320))
-            assertNull(sizes.reply(chat.id, branch, message, text, layout.copy(fontScale = 2f)).height(0, 320))
+            assertNull(sizes.reply(chat.id, branch + 1, message, text, layout, signature = signature).height(0, 320))
+            assertNull(sizes.reply(chat.id, branch, message, text + "!", layout, signature = layout.frontend.signature(text + "!")).height(0, 320))
+            assertNull(sizes.reply(chat.id, branch, message, text, layout.copy(fontScale = 2f), signature = signature).height(0, 320))
             val scripted = layout.copy(scriptPanel = "active")
             assertNotEquals(layout.profile, scripted.profile)
-            assertNull(sizes.reply(chat.id, branch, message, text, scripted).height(0, 320))
+            assertNull(sizes.reply(chat.id, branch, message, text, scripted, signature = signature).height(0, 320))
             assertTrue(state.renderStore!!.clear())
         }
         reopen(path) { state ->
@@ -202,7 +207,8 @@ class WebFramesTest {
         reopen(path) { state ->
             val chat = state.chats.single { it.id == frame.chat }
             state.open(chat)
-            val reply = state.tavern.pageSizes.reply(chat.id, chat.active.id, chat.messages.last(), html, layout)
+            val reply = state.tavern.pageSizes.reply(chat.id, chat.active.id, chat.messages.last(), html, layout,
+                signature = layout.frontend.signature(html))
             reply.savePanel(0, updated)
             reply.savePanel(1, "另一页" to "")
         }
@@ -211,7 +217,8 @@ class WebFramesTest {
             state.open(chat)
             val message = chat.messages.last()
             fun reply(branch: Int = chat.active.id, text: String = html, script: String? = layout.scriptPanel) =
-                state.tavern.pageSizes.reply(chat.id, branch, message, text, layout.copy(scriptPanel = script))
+                state.tavern.pageSizes.reply(chat.id, branch, message, text, layout.copy(scriptPanel = script),
+                    signature = layout.frontend.signature(text))
             assertEquals(updated, reply().panel(0))
             assertEquals("另一页" to "", reply().panel(1))
             assertNull(reply().panel(2))

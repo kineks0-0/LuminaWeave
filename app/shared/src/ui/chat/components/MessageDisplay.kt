@@ -40,7 +40,8 @@ internal object MessageStats {
 // 当前分支保留最近显示的正文。跨页面复用各阶段的输入和结果。
 internal class MessageDisplay(
     private val chat: Conversation, val cache: RenderCache = RenderCache(),
-    private val loading: () -> Boolean = { false }, private val live: () -> Boolean = { false }
+    private val loading: () -> Boolean = { false }, private val scriptProfile: () -> String? = { null },
+    private val live: () -> Boolean = { false }
 ) {
     private val shown = RenderStage<Pair<Int, Int>, Pair<Request, Prepared>>(64, publish = true) { _, _ -> 1 }
     val pending = mutableSetOf<Int>()
@@ -58,7 +59,9 @@ internal class MessageDisplay(
     )
 
     val pipeline = derivedStateOf { RenderPipeline(chat.renderers, chat.tavernFrontend.takeIf { live() }) }
-    data class Prepared(val text: String, val pages: List<TavernPage>, val markdown: Boolean = false) {
+    data class Prepared(
+        val text: String, val pages: List<TavernPage>, val markdown: Boolean = false, val panelProfile: String? = null
+    ) {
         val parts by lazy {
             (0..pages.size).map { i ->
                 val start = if (i == 0) 0 else pages[i - 1].range.last + 1
@@ -157,15 +160,18 @@ internal class MessageDisplay(
                 nodes.render(RenderPoint.AfterParse, value, chat.id, branch, message, cache), emptyList()
             )
             val originals = if (value == raw) pages else recognize(raw)
-            val prepared = Prepared(value, pages.mapIndexed { index, page ->
+            val rendered = pages.mapIndexed { index, page ->
                 val unchanged = originals.getOrNull(index)?.html == page.html
                 val html = nodes.render(RenderPoint.AfterParse, page.html, chat.id, branch, message, cache, index,
                     deferUpdates = unchanged && nodes.hasIncrementalConsumers && page.helper != null && page.html.staticPanel())
                 // 普通插件生成的网页不能继承角色脚本的会话权限。
                 if (unchanged && html == page.html) page else page.copy(html = html, helper = null, isolated = true)
-            })
-            withContext(Dispatchers.Default) { prepared.markdownParts }
-            return prepared
+            }
+            return withContext(Dispatchers.Default) {
+                val script = scriptProfile()
+                val profile = if (chat.renderers.isEmpty()) script else script.orEmpty() + "/" + nodes.profile
+                Prepared(value, rendered, panelProfile = profile).also { it.markdownParts }
+            }
         }
 
         suspend fun cached(frontend: PluginPackage, value: String) = cache.pages.read(PageInput(frontend, value))

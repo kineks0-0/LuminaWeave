@@ -243,9 +243,10 @@ internal fun ColumnScope.MessageItem(
                 val web = LocalTavernWeb.current
                 val id = if (web.height != null && web.session != null && frontend != null) {
                     val density = LocalDensity.current
-                    val layout = TavernPageSizes.Layout(frontend, web.height, density.density, density.fontScale, web.dependencies, web.restrictNetwork, web.session.active(), ChatStyles.webLayout(), web.session.panelProfile)
+                    val layout = TavernPageSizes.Layout(frontend, web.height, density.density, density.fontScale, web.dependencies, web.restrictNetwork, web.session.active(), ChatStyles.webLayout(), prepared?.panelProfile)
                     PageKey(web.session.pageSizes.reply(chat.id, web.session.branch.id, message, text, layout,
-                        recognized = pages != null, fromStream = preview.text != null), preview = web.preview.enabled)
+                        recognized = pages != null, fromStream = preview.text != null,
+                        signature = pages?.firstOrNull()?.sourceSignature), preview = web.preview.enabled)
                 } else null
                 val modifier = if (id == null) Modifier.webReply() else Modifier.webReply().fillMaxWidth()
                 if (pages == null) {

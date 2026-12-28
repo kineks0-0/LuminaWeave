@@ -110,7 +110,7 @@ internal fun TavernMessage(
             }
             if (inline) {
                 val id = replyKey.copy(index = index, pageCount = pages.size)
-                InlinePage(id, pages, message, "$source · 第 ${index + 1} 页", scrolling) { actions() }
+                InlinePage(id, prepared, message, "$source · 第 ${index + 1} 页", scrolling) { actions() }
             } else actions()
         }
         part(pages.size)
@@ -145,18 +145,18 @@ internal fun TavernPage.bridge(message: ChatMessage, index: Int = 0, filled: () 
 // 一条回复可能有多个网页。离屏后保留实际高度，避免回收 WebView 时滚动位置跳动。
 @Composable
 private fun InlinePage(
-    id: PageKey, pages: List<TavernPage>, message: ChatMessage, source: String, scrolling: () -> Boolean,
+    id: PageKey, prepared: MessageDisplay.Prepared, message: ChatMessage, source: String, scrolling: () -> Boolean,
     actions: @Composable () -> Unit
 ) {
     val index = requireNotNull(id.index)
-    val page = pages[index]
+    val page = prepared.pages[index]
     var visible by remember { mutableStateOf(false) }
     var mounted by remember(id, page.html) { mutableStateOf(false) }
     val web = LocalTavernWeb.current
     val limits = requireNotNull(web.height)
-    if (visible && web.performance.preload > 0) DisposableEffect(web, id, pages) {
+    if (visible && web.performance.preload > 0) DisposableEffect(web, id, prepared) {
         val position = message.id to index
-        web.visiblePages[position] = pages
+        web.visiblePages[position] = prepared
         onDispose { web.visiblePages.remove(position) }
     }
     var folded by remember(id) {

@@ -65,6 +65,16 @@ class TavernPageSizesTest {
     }
 
     @Test
+    fun pendingRecognitionKeepsOtherScriptedMeasurements() {
+        val scripted = layout.copy(scriptPanel = "script")
+        val first = sizes.reply(1, 1, message, "网页", scripted)
+        first.record(0, IntSize(320, 345))
+        sizes.reply(1, 1, message.copy(id = 3), "另一条", layout, recognized = false)
+        assertSame(first, sizes.reply(1, 1, message, "网页", scripted))
+        assertEquals(345, first.height(0, 320))
+    }
+
+    @Test
     fun replacementUsesOldMeasurementsOnlyWhileLoadingAtTheSameWidth() {
         val first = sizes.reply(1, 1, message, "原文", layout)
         first.record(0, IntSize(320, 345))

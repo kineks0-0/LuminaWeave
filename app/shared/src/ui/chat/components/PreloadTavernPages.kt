@@ -28,7 +28,7 @@ internal fun PreloadTavernPages(chat: Conversation, scroll: LazyListState, displ
     if (count == 0 || !web.preview.canPreload || session.loading || scroll.isScrollInProgress) return
     val frontend = chat.tavernFrontend ?: return
     val density = LocalDensity.current
-    val layout = TavernPageSizes.Layout(frontend, limits, density.density, density.fontScale, web.dependencies, web.restrictNetwork, session.active(), ChatStyles.webLayout(), session.panelProfile)
+    val layout = TavernPageSizes.Layout(frontend, limits, density.density, density.fontScale, web.dependencies, web.restrictNetwork, session.active(), ChatStyles.webLayout())
     val visible = web.visiblePages.toMap()
     val range by remember(scroll) {
         derivedStateOf {
@@ -52,10 +52,12 @@ internal fun PreloadTavernPages(chat: Conversation, scroll: LazyListState, displ
             if ('<' !in input && chat.renderers.isEmpty()) return@getOrPut emptyList()
             val source = "酒馆 · 会话 ${chat.id} · 消息 ${message.id}"
             val shown = visible.entries.firstOrNull { it.key.first == message.id }?.value
-            val (text, pages) = if (shown != null && chat.renderers.isEmpty()) MessageDisplay.Prepared(input, shown)
+            val prepared = if (shown != null && shown.text == input && chat.renderers.isEmpty()) shown
                 else entry.prepare(input, frontend, source)
+            val (text, pages) = prepared
             if (pages.isEmpty()) return@getOrPut emptyList()
-            val reply = session.pageSizes.reply(chat.id, session.branch.id, message, text, layout)
+            val reply = session.pageSizes.reply(chat.id, session.branch.id, message, text,
+                layout.copy(scriptPanel = prepared.panelProfile), signature = pages.first().sourceSignature)
             pages.mapIndexed { i, page -> Neighbor(PageKey(reply, i, pages.size, web.preview.enabled), message, page, "$source · 第 ${i + 1} 页") }
         }
         // 先查视口边缘回复中的其余网页，再看相邻的一轮对话。

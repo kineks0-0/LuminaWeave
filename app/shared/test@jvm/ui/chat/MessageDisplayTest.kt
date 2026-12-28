@@ -23,6 +23,19 @@ import kotlin.test.*
 
 class MessageDisplayTest {
     @Test
+    fun preparesPanelProfileWithWebContentOffCallerThread() = runBlocking<Unit> {
+        val caller = Thread.currentThread()
+        val display = MessageDisplay(AppState(false).current, scriptProfile = {
+            assertNotSame(caller, Thread.currentThread())
+            "脚本版本"
+        })
+        val message = ChatMessage(1, 0, false, "<div>湖边</div>")
+        val result = display.entry(message, 0).prepare(message.text, readTavernFrontend(), "测试")
+        assertEquals("脚本版本", result.panelProfile)
+        assertNotNull(result.pages.single().sourceSignature)
+    }
+
+    @Test
     fun onlyUnresolvedMirroredRepliesWaitForScripts() {
         val chat = AppState(false).current
         val reply = ChatMessage(2, 1, false, "正文")
