@@ -119,13 +119,9 @@ internal fun Transcript(
     }
     val offset = first.coerceAtMost(path.size)
     val messages = path.subList(offset, path.size)
-    // 酒馆变量依赖整条分支，跳转到冷分支时先准备其余页。
-    var storyReady by remember(chat, chat.active, chat.historyPosition, chat.variablesEnabled) {
-        mutableStateOf(!chat.variablesEnabled || path.none { !it.interrupted && it.page?.loaded == false })
-    }
+    val storyReady = chat.storyReady
     if (!storyReady) LaunchedEffect(display, chat.active, chat.historyPosition) {
         display.prepareStory()
-        storyReady = true
     }
     val receiving = chat.generatingBranch == chat.active && !inHistory
     val awaiting = chat.active.awaitingFirstChunk && !inHistory
@@ -136,7 +132,7 @@ internal fun Transcript(
     val dragging by scroll.interactionSource.collectIsDraggedAsState()
     val firstMount = remember(scroll) { Mutex() }
     val flinging = remember(scroll) { derivedStateOf { scroll.isScrollInProgress && !dragging } }
-    if (storyReady && offset > 0) LaunchedEffect(chat, chat.active, chat.historyPosition, offset) {
+    if (offset > 0) LaunchedEffect(chat, chat.active, chat.historyPosition, offset) {
         snapshotFlow { scroll.layoutInfo.visibleItemsInfo.firstOrNull()?.index }.first { it != null && it <= 5 }
         val start = (offset - HistoryPageSize).coerceAtLeast(0)
         path.subList(start, offset).mapNotNull { it.page }.distinct().forEach { it.preload() }
@@ -251,7 +247,7 @@ internal fun Transcript(
             contentPadding = PaddingValues(TranscriptInset, top + 22.dp, TranscriptInset, bottom + 22.dp)
         ) {
             itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
-                if (!storyReady || !pageReady(message.page)) {
+                if (!pageReady(message.page)) {
                     Spacer(Modifier.fillMaxWidth().height(TouchTarget))
                     return@itemsIndexed
                 }
@@ -301,7 +297,7 @@ internal fun Transcript(
                                 expand, content, display, progress)
                         }
                         if (!message.fromUser && !streaming) ReplyArt(chat, message)
-                        if (panel != null && !message.fromUser && !message.interrupted && !streaming) {
+                        if (storyReady && panel != null && !message.fromUser && !message.interrupted && !streaming) {
                             MessageTavernPanel(panel, message, message.id == latest?.id)
                         }
                         if (!message.fromUser && !streaming && requestLog != null) {
@@ -313,7 +309,7 @@ internal fun Transcript(
                     if (message.interrupted && !streaming) {
                         HintRow {
                             Text("生成中断", color = Muted)
-                            TextButton({ regenerate(message) }, enabled = !chat.busy) { Text("重新生成") }
+                            TextButton({ regenerate(message) }, enabled = storyReady && !chat.busy) { Text("重新生成") }
                         }
                     }
                     if (openingPicker) {
@@ -365,7 +361,7 @@ internal fun Transcript(
                     }
                 } else HintRow {
                     Text(chat.active.error ?: "未收到回复", color = Muted, modifier = Modifier.weight(1f, fill = false))
-                    TextButton(retry, enabled = !chat.generating) { Text("重试") }
+                    TextButton(retry, enabled = storyReady && !chat.generating) { Text("重试") }
                 }
                 if (!receiving) requestLog?.get(chat.id, -chat.active.id)?.let {
                     RequestDetails(it.overview, it, chat.library.requestTimeInMs, availableHeight)

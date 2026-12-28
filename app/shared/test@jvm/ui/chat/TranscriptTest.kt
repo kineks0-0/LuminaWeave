@@ -295,8 +295,13 @@ class TranscriptTest {
 
     @Test
     fun coldPageDoesNotDelayLoadedRowsOrReadBeforePreload() = runBlocking {
+        checkColdPage(false)
+        checkColdPage(true)
+    }
+
+    private suspend fun checkColdPage(tavern: Boolean) {
         val state = AppState(false)
-        state.plugins.enableTavern(false)
+        state.plugins.enableTavern(tavern)
         val chat = state.current
         val gate = CompletableDeferred<Unit>()
         val page = object : MessagePage {
@@ -304,12 +309,13 @@ class TranscriptTest {
             override suspend fun preload() { gate.await(); loaded = true }
             override fun body(id: Int): MessageBody {
                 check(loaded)
-                return MessageBody("旧消息", emptyMap())
+                return MessageBody(if (tavern) "旧消息{{setvar::地点::湖边}}" else "旧消息", emptyMap())
             }
             override fun release() = Unit
         }
-        chat.active.messages.add(ChatMessage(1, 0, true, null, false, 0, page, null, null, false))
-        chat.active.messages.add(ChatMessage(2, 1, true, "新消息"))
+        chat.active.messages.add(ChatMessage(1, 0, false, null, false, 0, page, null, null, false))
+        if (tavern) chat.active.messages.add(ChatMessage(2, 1, true, "抵达{{getvar::地点}}"))
+        chat.active.messages.add(ChatMessage(3, if (tavern) 2 else 1, false, "新消息"))
         ImageComposeScene(360, 640) { Transcript(chat, {}, {}, {}, {}) }.use { scene ->
             var time = 0L
             suspend fun awaitText(text: String) = withTimeout(3000) {
@@ -321,8 +327,15 @@ class TranscriptTest {
             }
             awaitText("新消息")
             assertFalse(page.loaded)
+            if (tavern) {
+                assertFalse(chat.storyReady)
+                val lines = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                    .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+                assertFalse(lines.any { "抵达" in it.text })
+            }
             gate.complete(Unit)
             awaitText("旧消息")
+            if (tavern) awaitText("抵达湖边")
         }
     }
 

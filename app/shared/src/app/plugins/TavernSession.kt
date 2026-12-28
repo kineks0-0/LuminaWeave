@@ -112,7 +112,7 @@ internal class TavernSession(
     var displayStyle by mutableStateOf("")
         private set
     val display by lazy {
-        MessageDisplay(chat, state.renderCache) {
+        MessageDisplay(chat, state.renderCache, loading = { loading }) {
             mirrorMessages && scriptsAuthorized && WebDependency.Helper in state.webPreferences.dependencies
         }
     }

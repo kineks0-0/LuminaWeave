@@ -11,6 +11,7 @@ import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.plugin.variableKey
 import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.Target
@@ -21,6 +22,22 @@ import org.jetbrains.skia.Bitmap
 import kotlin.test.*
 
 class MessageDisplayTest {
+    @Test
+    fun onlyUnresolvedMirroredRepliesWaitForScripts() {
+        val chat = AppState(false).current
+        val reply = ChatMessage(2, 1, false, "正文")
+        var loading = true
+        val display = MessageDisplay(chat, loading = { loading }) { true }
+        assertTrue(display.waitingForMirror(reply))
+        assertFalse(display.waitingForMirror(reply.copy(fromUser = true)))
+        assertFalse(display.waitingForMirror(reply.copy(interrupted = true)))
+        loading = false
+        assertFalse(display.waitingForMirror(reply))
+        loading = true
+        display.replace(reply.variableKey, null, null)
+        assertFalse(display.waitingForMirror(reply))
+    }
+
     @Test
     fun displayTracksTextRulesAndDepth() = runBlocking {
         val chat = AppState(false).current

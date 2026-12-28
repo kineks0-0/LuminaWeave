@@ -29,6 +29,7 @@ import io.github.kineks0_0.luminaweave.ui.art.ArtSheet
 import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.plugin.needsStoryForDisplay
 import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
 import io.github.kineks0_0.luminaweave.ui.art.ArtEditor
 import io.github.kineks0_0.luminaweave.ui.art.LocalArtState
@@ -37,6 +38,7 @@ import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import io.github.kineks0_0.luminaweave.ui.components.blockTransition
 import io.github.kineks0_0.luminaweave.ui.components.renderState
+import io.github.kineks0_0.luminaweave.ui.components.MessageHeight
 import io.github.kineks0_0.luminaweave.ui.components.messageHeight
 import io.github.kineks0_0.luminaweave.ui.components.rememberMessageHeight
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
@@ -130,6 +132,14 @@ internal fun ReasoningSection(
     }
 }
 
+@Composable
+private fun MessageDisplay.Pending(id: Int) {
+    DisposableEffect(this, id) {
+        pending.add(id)
+        onDispose { pending.remove(id) }
+    }
+}
+
 private class StreamPreview {
     var text by mutableStateOf<String?>(null)
     var height = 0
@@ -143,6 +153,15 @@ internal fun ColumnScope.MessageItem(
     editInComposer: (ChatMessage) -> Unit, branches: () -> Unit,
     replyContent: (@Composable () -> Unit)?, display: MessageDisplay, progress: MutableIntState
 ) {
+    val alignment = if (message.fromUser) Alignment.End else Alignment.Start
+    val bubble = if (message.fromUser) Modifier.userBubble(message.id) else Modifier.replyBubble()
+    val waiting = !chat.storyReady && (replyContent != null || remember(message) { message.needsStoryForDisplay() })
+    if (waiting || !streaming && display.waitingForMirror(message)) {
+        display.Pending(message.id)
+        val size = remember(display, message) { MessageHeight(display.cache, chat.id, message, null) }
+        Spacer(Modifier.align(alignment).then(bubble).messageHeight(size, ready = false).height(32.dp))
+        return
+    }
     val state = LocalArtState.current
     val canDraw = !streaming && !message.fromUser && !message.interrupted && state?.imageTasks?.enabled() == true
     val hideTags = canDraw && state.imageTasks.automatic(chat) && state.art.groups.any { it.enabled && it.tag }
@@ -158,7 +177,7 @@ internal fun ColumnScope.MessageItem(
     var shortHeight by remember(replyContent != null) { mutableStateOf<Int?>(null) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    val actions = Modifier.align(if (message.fromUser) Alignment.End else Alignment.Start)
+    val actions = Modifier.align(alignment)
         .pointerInput(message.id) {
             detectTapGestures(onLongPress = {
                 press = it.round()
@@ -168,9 +187,6 @@ internal fun ColumnScope.MessageItem(
         .semantics { onLongClick("消息操作") { press = null; menu = true; true } }
     Box(actions) {
         val messageStyle = LocalStyles.current.message(message.fromUser)
-        val bubble = if (message.fromUser) {
-            Modifier.userBubble(message.id)
-        } else Modifier.replyBubble()
         if (replyContent != null) replyContent() else {
             val entry = remember(display, message, depth, streaming) { display.entry(message, depth, streaming) }
             val request = entry.request(hideTags, supportsWebPanels)
@@ -189,10 +205,7 @@ internal fun ColumnScope.MessageItem(
                     snapshotFlow { current }.collect { preview.text = entry.text(it, webPreview) }
                 }
             } else if (result == null) {
-                DisposableEffect(display, message.id) {
-                    display.pending.add(message.id)
-                    onDispose { display.pending.remove(message.id) }
-                }
+                display.Pending(message.id)
             }
             val prepared = result ?: previous
             if (!streaming && prepared != null) SideEffect { previous = prepared }
@@ -287,7 +300,7 @@ internal fun ColumnScope.MessageItem(
                 if (hasTags) ActionItem("查看原文", AppIcons.Document) { original = true }
             }
             if (canDraw) ActionItem("生成插图", AppIcons.Camera) { draw = true }
-            ActionItem("重新生成", AppIcons.Retry, enabled = !chat.busy) { regenerate(message) }
+            ActionItem("重新生成", AppIcons.Retry, enabled = chat.storyReady && !chat.busy) { regenerate(message) }
             ActionItem("回到这里", AppIcons.Rewind) { chat.select(chat.active, message.id) }
             if (message.fromUser) {
                 ActionItem("回到这里编辑输入", AppIcons.Rewind) { editInComposer(message) }

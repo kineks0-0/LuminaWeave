@@ -12,6 +12,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
+import io.github.kineks0_0.luminaweave.domain.plugin.needsStoryForDisplay
 import io.github.kineks0_0.luminaweave.domain.plugin.variableKey
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.regex.foldStreamingHtml
@@ -38,7 +39,8 @@ internal object MessageStats {
 
 // 当前分支保留最近显示的正文。跨页面复用各阶段的输入和结果。
 internal class MessageDisplay(
-    private val chat: Conversation, val cache: RenderCache = RenderCache(), live: () -> Boolean = { false }
+    private val chat: Conversation, val cache: RenderCache = RenderCache(),
+    private val loading: () -> Boolean = { false }, private val live: () -> Boolean = { false }
 ) {
     private val shown = RenderStage<Pair<Int, Int>, Pair<Request, Prepared>>(64, publish = true) { _, _ -> 1 }
     val pending = mutableSetOf<Int>()
@@ -80,12 +82,16 @@ internal class MessageDisplay(
     fun hasDisplay(message: ChatMessage) = message.variableKey in panels
     fun panel(message: ChatMessage, index: Int) = panels[message.variableKey]?.getOrNull(index)
 
+    fun waitingForMirror(message: ChatMessage) = !message.fromUser && !message.interrupted &&
+        live() && !hasDisplay(message) && (!chat.storyReady || loading())
+
     inner class Entry(val message: ChatMessage, val depth: Int, val streaming: Boolean) {
         val input = derivedStateOf { chat.displayInput(message, depth) }
         val preview get() = streaming && chat.tavernFrontend != null
 
         suspend fun text(): String {
             message.page?.preload()
+            if (!chat.storyReady && message.needsStoryForDisplay()) prepareStory()
             return text(input.value)
         }
 
