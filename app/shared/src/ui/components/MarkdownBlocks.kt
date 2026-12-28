@@ -193,10 +193,7 @@ private fun CardBlock(height: MessageHeight, offset: Int, spacing: Int, modifier
             layout(constraints.constrainWidth(size.width), constraints.constrainHeight(size.height)) { child.place(0, 0) }
         }) { content() }
     }
-    // 首次实测和已经显示的控件保持挂载，只有尺寸匹配的历史卡片才用占位。
-    val flinging = LocalMessageBlocks.current?.flinging
-    val defer = remember(height.cardLayout, offset) { height.available }
-    if (!defer || flinging == null) return card()
+    val blocks = LocalMessageBlocks.current ?: return card()
     val color = Quiet
     fun Modifier.placeholder(opacity: () -> Float = { 1f }) = drawBehind {
         drawRoundRect(color, cornerRadius = CornerRadius(Radius.Sm.toPx()), alpha = opacity())
@@ -205,8 +202,16 @@ private fun CardBlock(height: MessageHeight, offset: Int, spacing: Int, modifier
         var mounted by remember { mutableStateOf(false) }
         var placeholderVisible by remember { mutableStateOf(false) }
         val cached = if (mounted) null else height.get(constraints.maxWidth)?.cards?.get(offset)
-        if (cached != null && (!placeholderVisible || flinging.value)) {
-            val size = with(LocalDensity.current) { Modifier.size(cached.width.toDp(), cached.height.toDp()) }
+        if (!mounted && (cached == null || !placeholderVisible || blocks.flinging.value)) {
+            val size = if (cached != null) with(LocalDensity.current) {
+                Modifier.size(cached.width.toDp(), cached.height.toDp())
+            } else {
+                // 同屏历史卡片一起恢复，只有缺少实测尺寸的卡片逐帧挂载。
+                if (placeholderVisible && !blocks.flinging.value) LaunchedEffect(blocks.firstMount) {
+                    blocks.firstMount.withLock { withFrameNanos { mounted = true } }
+                }
+                Modifier.fillMaxWidth().height(TouchTarget * 2)
+            }
             Spacer(size.placeholder().onGloballyPositioned {
                 placeholderVisible = !it.boundsInWindow().isEmpty
             })

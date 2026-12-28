@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.chat.components
 
 import androidx.compose.foundation.layout.*
+import kotlinx.coroutines.sync.Mutex
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Surface
@@ -24,7 +25,8 @@ internal class MessageBlocks(
     private val message: ChatMessage,
     val plugin: MarkdownBlockPlugin,
     private val streaming: Boolean,
-    val flinging: State<Boolean>
+    val flinging: State<Boolean>,
+    val firstMount: Mutex = Mutex()
 ) {
     val branchId get() = branch.id
 

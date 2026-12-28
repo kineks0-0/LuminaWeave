@@ -38,6 +38,7 @@ import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
 import io.github.kineks0_0.luminaweave.sdk.LocalBlockDiagnostics
 import io.github.kineks0_0.luminaweave.sdk.MarkdownBlockPlugin
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalMessageBlocks
@@ -155,7 +156,7 @@ class MarkdownBlockTest {
         }.use { scene ->
             var frame = 0L
             fun frames(count: Int) = repeat(count) { scene.render(frame++ * 16_666_667L).close() }
-            withTimeout(5000) { while (saved() == null) { frames(1); delay(5) } }
+            withTimeout(5000) { while (saved()?.cards.isNullOrEmpty()) { frames(1); delay(5) } }
             frames(3)
             val initial = shown
             val card = assertNotNull(saved()).cards.values.single()
@@ -181,6 +182,7 @@ class MarkdownBlockTest {
         var attached by mutableStateOf(true)
         var top by mutableIntStateOf(0)
         val flinging = mutableStateOf(true)
+        val firstMount = Mutex()
         val plugin = object : MarkdownBlockPlugin by Card {
             @Composable
             override fun Render(
@@ -200,7 +202,7 @@ class MarkdownBlockTest {
         ImageComposeScene(320, 640) {
             if (attached) Column(Modifier.offset { IntOffset(0, top) }.onSizeChanged { size = it }) {
                 for (message in messages) {
-                    val blocks = remember { MessageBlocks(chat, chat.active, message, plugin, false, flinging) }
+                    val blocks = remember { MessageBlocks(chat, chat.active, message, plugin, false, flinging, firstMount) }
                     CompositionLocalProvider(LocalMessageBlocks provides blocks) {
                         val height = rememberMessageHeight(cache, chat.id, message, message.text, ReplyMessageStyle)
                         MarkdownBody(message.text, Modifier, ReplyMessageStyle, cache, height)
@@ -215,7 +217,20 @@ class MarkdownBlockTest {
                     it.toComposeImageBitmap().toPixelMap()[center.x, center.y].green
                 }
             }
-            withTimeout(5000) { while (mounts < 3) { render(); delay(5) } }
+            withTimeout(5000) { while (cache.markdown.misses < 2) { render(); delay(5) } }
+            repeat(5) { render() }
+            assertEquals(0, mounts)
+            flinging.value = false
+            withTimeout(5000) {
+                while (mounts < 3) {
+                    val before = mounts
+                    render()
+                    assertTrue(mounts - before <= 1)
+                    delay(5)
+                }
+            }
+            flinging.value = true
+            repeat(3) { render() }
             val measured = size
             attached = false
             render()
@@ -244,7 +259,10 @@ class MarkdownBlockTest {
             render()
             scene.constraints = Constraints(maxWidth = 280, maxHeight = 640)
             attached = true
-            render()
+            repeat(4) { render() }
+            assertEquals(6, mounts)
+            flinging.value = false
+            withTimeout(5000) { while (mounts < 9) { render(); delay(5) } }
             assertEquals(9, mounts)
         }
     }
