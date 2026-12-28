@@ -53,25 +53,34 @@ private suspend fun LayoutInput.measurePlain() = withContext(Dispatchers.Default
 
 @Composable
 internal fun LongMessage(
-    cache: RenderCache, value: String, modifier: Modifier, style: TextStyle, height: MessageHeight? = null, onReady: (() -> Unit)? = null
+    cache: RenderCache, value: String, modifier: Modifier, style: TextStyle, height: MessageHeight? = null,
+    onReady: (() -> Unit)? = null, streaming: Boolean = false
 ) {
     val merged = LocalTextStyle.current.merge(style)
     val color = merged.color.takeOrElse { LocalContentColor.current }
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
         val input = layoutInput(value, constraints.maxWidth, merged)
-        var measured by remember(cache, input) { mutableStateOf(cache.plainSizes[input]) }
-        var previous by remember(value) { mutableStateOf<List<TextLayoutResult>?>(null) }
-        if (measured == null) LaunchedEffect(cache, input) {
-            measured = cache.plainSizes.load(input) {
-                val start = TimeSource.Monotonic.markNow()
-                val result = input.measurePlain()
-                val nanos = start.elapsedNow().inWholeNanoseconds
-                if (MessageStats.enabled) MessageStats.blockNanos = nanos
-                cache.plainSizes.store(input, result, nanos)
-                result
+        val measured by if (streaming) {
+            val current by rememberUpdatedState(input)
+            produceState<List<TextLayoutResult>?>(null) {
+                snapshotFlow { current }.collect { this.value = it.measurePlain() }
             }
+        } else {
+            val state = remember(cache, input) { mutableStateOf(cache.plainSizes[input]) }
+            if (state.value == null) LaunchedEffect(cache, input) {
+                state.value = cache.plainSizes.load(input) {
+                    val start = TimeSource.Monotonic.markNow()
+                    val result = input.measurePlain()
+                    val nanos = start.elapsedNow().inWholeNanoseconds
+                    if (MessageStats.enabled) MessageStats.blockNanos = nanos
+                    cache.plainSizes.store(input, result, nanos)
+                    result
+                }
+            }
+            state
         }
+        var previous by remember(if (streaming) null else value) { mutableStateOf<List<TextLayoutResult>?>(null) }
         val layouts = measured ?: previous
         if (layouts == null) {
             Spacer(Modifier.messageHeight(height, ready = false).height(24.dp))

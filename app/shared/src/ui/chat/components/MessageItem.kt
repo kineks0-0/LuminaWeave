@@ -33,6 +33,8 @@ import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
 import io.github.kineks0_0.luminaweave.ui.art.ArtEditor
 import io.github.kineks0_0.luminaweave.ui.art.LocalArtState
 import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
+import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
+import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import io.github.kineks0_0.luminaweave.ui.components.blockTransition
 import io.github.kineks0_0.luminaweave.ui.components.prepareMarkdown
 import io.github.kineks0_0.luminaweave.ui.components.messageHeight
@@ -98,7 +100,8 @@ internal fun ReasoningSection(
     seconds: Long? = null,
     started: TimeMark? = null,
     headerPinned: Boolean = false,
-    onPositioned: ((LayoutCoordinates) -> Unit)? = null
+    onPositioned: ((LayoutCoordinates) -> Unit)? = null,
+    cache: RenderCache? = LocalRenderCache.current
 ) {
     val label = when (seconds) {
         null -> "正在思考…"
@@ -116,7 +119,12 @@ internal fun ReasoningSection(
         Expandable(expanded) {
             val body = if (seconds == null) Modifier.streamingHeight() else Modifier
             Box(body.padding(bottom = RowPadding)) {
-                ChatHint(block = true) { Text(text, style = SummaryTextStyle, color = Muted) }
+                ChatHint(block = true) {
+                    if (text.length > MessageBlockSize) {
+                        val layouts = cache ?: remember { RenderCache() }
+                        LongMessage(layouts, text, Modifier, SummaryTextStyle.copy(color = Muted), streaming = seconds == null)
+                    } else Text(text, style = SummaryTextStyle, color = Muted)
+                }
             }
         }
     }

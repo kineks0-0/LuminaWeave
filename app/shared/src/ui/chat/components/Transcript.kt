@@ -281,7 +281,7 @@ internal fun Transcript(
                                     text = thought,
                                     expanded = isExpanded,
                                     onToggle = { expandedReasonings[message.id] = !isExpanded },
-                                    seconds = reasoning.seconds
+                                    cache = cache, seconds = reasoning.seconds
                                 )
                             }
                         }
@@ -341,7 +341,7 @@ internal fun Transcript(
                         }
                         ReasoningSection(
                             text = thought,
-                            expanded = pendingReasoningExpanded,
+                            cache = cache, expanded = pendingReasoningExpanded,
                             headerPinned = showStickyHeader,
                             onToggle = togglePendingReasoning,
                             seconds = null,

@@ -6,7 +6,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextMeasurer
+import io.github.kineks0_0.luminaweave.ui.components.layoutInput
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
@@ -25,24 +28,41 @@ internal fun MemoryEntry(record: MemorySummary, height: State<Int>, showVersion:
         if (showVersion) append(" · 版本 ${record.version}")
         if (record.stale) append(" · 已停用")
     }
-    var open by remember(record.version) { mutableStateOf(false) }
-    val measure = rememberTextMeasurer()
     val style = LocalTextStyle.current.merge(SummaryTextStyle)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = RowPadding)) {
-        val width = constraints.maxWidth
-        val lines = measure.measure(record.text, style, constraints = Constraints(maxWidth = width))
-        val inline = lines.size.height * 3 <= height.value
+        val input = layoutInput(record.text, constraints.maxWidth, style)
+        var open by remember(record.version, input) { mutableStateOf(false) }
+        var inline by remember(record.version, input) { mutableStateOf<Boolean?>(null) }
+        var checkedLimit by remember(record.version, input) { mutableIntStateOf(0) }
+        if (open) {
+            val limit = (height.value / 3).coerceAtLeast(1)
+            if (checkedLimit != limit) LaunchedEffect(input, limit, record.version) {
+                val fits = withContext(Dispatchers.Default) {
+                    val measure = TextMeasurer(input.resolver, input.locales, input.density, input.direction, cacheSize = 0)
+                    !measure.measure(input.text, input.style,
+                        constraints = Constraints(maxWidth = input.width, maxHeight = limit)).didOverflowHeight
+                }
+                if (!fits) {
+                    if (inline != true) source()
+                    open = false
+                }
+                checkedLimit = limit
+                inline = fits
+            }
+        }
         Column {
-            Row(Modifier.fillMaxWidth().clickable { if (inline) open = !open else source() }.heightIn(min = TouchTarget),
+            Row(Modifier.fillMaxWidth().clickable {
+                if (inline == false && checkedLimit == height.value / 3) source() else open = !open
+            }.heightIn(min = TouchTarget),
                 verticalAlignment = Alignment.CenterVertically) {
                 val compact = LocalChatBars.current?.hintStyle != null
                 HintRow {
                     Text(label, Modifier.weight(1f, fill = !compact), color = Muted, fontSize = SectionTextStyle.fontSize)
                     if (compact) Spacer(Modifier.width(Spacing.Xs.size))
-                    if (inline) DisclosureArrow(open) else Glyph(AppIcons.ChevronRight, size = IconSizes.Compact)
+                    if (inline != false) DisclosureArrow(open && inline == true) else Glyph(AppIcons.ChevronRight, size = IconSizes.Compact)
                 }
             }
-            Expandable(open && inline) {
+            Expandable(open && inline == true) {
                 ChatHint(block = true) {
                     Column {
                         Text(record.text, style = style)
