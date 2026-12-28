@@ -106,6 +106,7 @@ internal class RenderCache(val store: RenderStore? = null) {
 
     val markdownSizes = RenderStage<LayoutInput, Array<IntSize?>>(512_000) { input, _ -> input.text.length }
     val plainSizes = RenderStage<LayoutInput, List<TextLayoutResult>>(128_000) { input, _ -> input.text.length }
+    val imageSizes = RenderStage<String, androidx.compose.ui.geometry.Size>(256) { _, _ -> 1 }
     val heights = RenderStage<Pair<Int, Int>, CachedHeight>(256) { _, _ -> 1 }
 
     fun display(input: DisplayInput) = regex.getOrCompute(input) { input.render() }

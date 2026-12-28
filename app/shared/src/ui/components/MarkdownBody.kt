@@ -1,6 +1,12 @@
 package io.github.kineks0_0.luminaweave.ui.components
 
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
@@ -56,7 +62,13 @@ import org.intellij.markdown.parser.MarkdownParser
 
 internal val LocalMarkdownImages = compositionLocalOf { true }
 
-private class RemoteImages(private val width: Int) : ImageTransformer by Coil3ImageTransformerImpl {
+private class RemoteImages(private val width: Int, private val cache: RenderCache?) : ImageTransformer by Coil3ImageTransformerImpl {
+    override fun placeholderConfig(
+        link: String, density: Density, containerSize: Size, imageWidth: ImageWidth, imageSize: Size,
+        imageSizeChanged: ((String, Size) -> Unit)?
+    ) = Coil3ImageTransformerImpl.placeholderConfig(link, density, containerSize, imageWidth,
+        if (imageSize.isSpecified) imageSize else cache?.imageSizes?.get(link) ?: imageSize, imageSizeChanged)
+
     @Composable
     override fun transform(link: String): ImageData? {
         if (!link.startsWith("https://", true) && !link.startsWith("http://", true)) return null
@@ -64,7 +76,17 @@ private class RemoteImages(private val width: Int) : ImageTransformer by Coil3Im
         val request = remember(context, link, width) {
             ImageRequest.Builder(context).data(link).size(width).scale(Scale.FIT).build()
         }
-        return ImageData(rememberAsyncImagePainter(request))
+        val painter = rememberAsyncImagePainter(request)
+        val size = intrinsicSize(painter)
+        if (size.isSpecified && size.width > 0 && size.height > 0) {
+            if (cache != null && cache.imageSizes[link] != size) LaunchedEffect(cache, link, size) {
+                cache.imageSizes.store(link, size, 0)
+            }
+            return ImageData(painter)
+        }
+        val known = cache?.imageSizes?.get(link)
+        val max = with(LocalDensity.current) { known?.width?.toDp() } ?: ImageTransformer.DEFAULT_IMAGE_SIDE_LENGTH_DP.dp
+        return ImageData(painter, Modifier.widthIn(max = max).aspectRatio(if (known == null) 1f else known.width / known.height))
     }
 }
 
@@ -157,14 +179,14 @@ private fun bodyTypography(style: TextStyle, compactHeadings: Boolean = false) =
 )
 
 @Composable
-private fun WithImages(text: String, modifier: Modifier, content: @Composable (Modifier, ImageTransformer) -> Unit) {
+private fun WithImages(text: String, modifier: Modifier, cache: RenderCache?, content: @Composable (Modifier, ImageTransformer) -> Unit) {
     if ("![" !in text || !LocalMarkdownImages.current) {
         content(modifier, noImages)
         return
     }
     BoxWithConstraints(modifier) {
         val width = constraints.maxWidth
-        content(Modifier, remember(width) { RemoteImages(width) })
+        content(Modifier, remember(width, cache) { RemoteImages(width, cache) })
     }
 }
 
@@ -229,7 +251,7 @@ internal fun MarkdownBody(
         LaunchedEffect(cache, text) { state = prepareMarkdown(text, cache) }
         return
     }
-    WithImages(text, modifier) { layout, images ->
+    WithImages(text, modifier, cache) { layout, images ->
         Markdown(
             state = parsed,
             modifier = layout,
@@ -301,7 +323,7 @@ internal fun StreamingMarkdownPrefix(text: String, visible: Int, style: TextStyl
         }
     }
     if (prefix.isEmpty()) return 0
-    WithImages(input, Modifier) { layout, images ->
+    WithImages(input, Modifier, LocalRenderCache.current) { layout, images ->
         Markdown(
             streamingMarkdownState = stream,
             modifier = layout,

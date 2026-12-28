@@ -84,7 +84,7 @@ internal data class Illustration(
     val detail: String = "", val plugin: String = "",
     val inputs: List<LibraryImage> = emptyList(), val inputCount: Int = 0, val hasBase: Boolean = false,
     val ratio: ImageRatio = ImageRatio.Auto, val style: String = "",
-    val styleInputs: List<LibraryImage> = emptyList()
+    val styleInputs: List<LibraryImage> = emptyList(), val aspect: Float? = null
 ) {
     val drawingPrompt get() = prompt.withArtStyle(style)
     val base get() = if (hasBase) inputs.firstOrNull() else null
@@ -98,6 +98,7 @@ internal data class Illustration(
         put("inputCount", inputCount + styleInputs.size); put("hasBase", hasBase)
         put("error", error); put("detail", detail); put("plugin", plugin)
         put("ratio", ratio.name)
+        aspect?.let { put("aspect", it) }
         if (style.isNotBlank()) put("style", style)
     }.toString())
 
@@ -107,7 +108,8 @@ internal data class Illustration(
             Illustration(row.owner.toInt(), string("message").toInt(), string("revision").toInt(), string("prompt"),
                 string("group"), row.id, row.image, error, string("detail"), string("plugin"),
                 inputCount = string("inputCount").toIntOrNull() ?: 0, hasBase = flag("hasBase"),
-                ratio = ImageRatio.read(string("ratio")), style = string("style"))
+                ratio = ImageRatio.read(string("ratio")), style = string("style"),
+                aspect = string("aspect").toFloatOrNull()?.takeIf { it > 0f })
         }
     }
 }
@@ -274,8 +276,14 @@ internal class Artwork(private val store: ChatStore?) {
         drawings[item.chat to item.message] = if (i == -1) old + item else old.toMutableList().apply { set(i, item) }
     }
 
+    fun rememberAspect(item: Illustration, width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val current = list(item.chat, item.message).firstOrNull { it.id == item.id && it.image == item.image } ?: return
+        if (current.aspect == null) update(current.copy(aspect = width.toFloat() / height))
+    }
+
     fun update(item: Illustration, bytes: ByteArray? = null): Illustration {
-        val result = if (bytes == null) item else item.copy(image = save(LibraryImage.Bytes(bytes)))
+        val result = if (bytes == null) item else item.copy(image = save(LibraryImage.Bytes(bytes)), aspect = null)
         index(result)
         put(result.record(), bytes)
         return result

@@ -201,9 +201,10 @@ class MarkdownBodyTest {
             val url = "http://127.0.0.1:${server.address.port}/image.png"
             val body = "正文\n\n![示例]($url)"
             val cache = requireNotNull(SingletonImageLoader.get(PlatformContext.INSTANCE).memoryCache)
+            val render = RenderCache()
             fun decoded() = cache.keys.firstOrNull { it.key == url }?.let { cache[it]?.image }
             ImageComposeScene(360, 480) {
-                CompositionLocalProvider(LocalMarkdownImages provides enabled) {
+                CompositionLocalProvider(LocalMarkdownImages provides enabled, LocalRenderCache provides render) {
                     MarkdownBody(body, Modifier, ReplyMessageStyle)
                 }
             }.use { scene ->
@@ -211,11 +212,12 @@ class MarkdownBodyTest {
                 assertEquals(0, requests.get())
                 enabled = true
                 for (i in 1..150) {
-                    if (decoded() != null) break
+                    if (render.imageSizes[url] != null) break
                     scene.frame()
                     Thread.sleep(10)
                 }
                 assertTrue(requests.get() > 0)
+                assertEquals(androidx.compose.ui.geometry.Size(360f, 180f), render.imageSizes[url])
                 assertEquals(360, decoded()?.width)
                 assertEquals(180, decoded()?.height)
                 assertTrue("正文" in scene.frame())

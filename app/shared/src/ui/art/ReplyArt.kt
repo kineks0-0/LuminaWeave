@@ -25,6 +25,13 @@ import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
 
+internal fun Illustration.displayAspect(display: ImageRatio): Float = when {
+    display != ImageRatio.Auto -> display.width.toFloat() / display.height
+    aspect != null -> aspect
+    ratio != ImageRatio.Auto -> ratio.width.toFloat() / ratio.height
+    else -> 1f
+}
+
 @Composable
 internal fun ReplyArt(chat: Conversation, message: ChatMessage) {
     val state = LocalArtState.current ?: return
@@ -49,23 +56,22 @@ internal fun ReplyArt(chat: Conversation, message: ChatMessage) {
     val visible = if (showOld && old.isNotEmpty()) old else current
     val fitHeight = state.fitArtHeight
     val ratio = state.artDisplayRatio
-    val scale = when {
-        ratio != ImageRatio.Auto -> ContentScale.Crop
-        fitHeight -> ContentScale.FillHeight
-        else -> ContentScale.FillWidth
-    }
+    val scale = if (ratio == ImageRatio.Auto) ContentScale.Fit else ContentScale.Crop
     if (visible.isNotEmpty()) LazyRow(Modifier.fillMaxWidth().padding(top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(visible, key = { it.id }) { item ->
             val width = Modifier.fillParentMaxWidth(if (visible.size == 1) 1f else .82f)
             val frame = Modifier.clip(RoundedCornerShape(PanelRadius)).background(Quiet)
+            val fit = if (fitHeight) Modifier.height(224.dp) else width
+            val size = fit.aspectRatio(item.displayAspect(ratio), matchHeightConstraintsFirst = fitHeight)
             if (item.image.isNotBlank()) {
-                val fit = if (fitHeight) Modifier.height(224.dp) else width
-                val size = if (ratio == ImageRatio.Auto) fit else
-                    fit.aspectRatio(ratio.width.toFloat() / ratio.height, matchHeightConstraintsFirst = fitHeight)
                 AsyncImage(art.image(item.image), "插图", imageLoader = LocalLibraryImages.current,
-                    modifier = size.then(frame).clickable { selected = item }, contentScale = scale)
-            } else Column(width.height(224.dp).then(frame), horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = size.then(frame).clickable { selected = item }, contentScale = scale,
+                    onSuccess = { result ->
+                        val image = result.result.image
+                        if (item.aspect == null) art.rememberAspect(item, image.width, image.height)
+                    })
+            } else Column((if (item.pending) size else width.height(224.dp)).then(frame), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
                 if (item.pending) {
                     CircularProgressIndicator(Modifier.size(24.dp))
