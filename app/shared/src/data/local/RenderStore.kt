@@ -87,14 +87,22 @@ internal class RenderStore(private val writer: StorageWriter) {
     fun save(chat: Int, message: ChatMessage, stage: String, signature: String, output: String) =
         save(chat, message, stage, output, null) { signature }
 
-    fun saveHeight(chat: Int, message: ChatMessage, height: CachedHeight) = writer.writeTransaction {
-        val output = buildString {
-            append("${height.width}x${height.pixels}")
-            for ((offset, size) in height.cards) append(";$offset:${size.width}x${size.height}")
+    // 同一版本连续修正高度时，只保存写入队列中最新的实测值。
+    private val pendingHeights = java.util.concurrent.ConcurrentHashMap<Triple<Int, Int, Int>, CachedHeight>()
+
+    fun saveHeight(chat: Int, message: ChatMessage, height: CachedHeight) {
+        val key = Triple(chat, message.id, message.contentRevision)
+        pendingHeights[key] = height
+        writer.writeTransaction {
+            if (!pendingHeights.remove(key, height)) return@writeTransaction
+            val output = buildString {
+                append("${height.width}x${height.pixels}")
+                for ((offset, size) in height.cards) append(";$offset:${size.width}x${size.height}")
+            }
+            if (output.length > 256_000) return@writeTransaction
+            renders().save(chat, message.id, message.contentRevision, "height", height.layout, output, null)
+            renders().trim()
         }
-        if (output.length > 256_000) return@writeTransaction
-        renders().save(chat, message.id, message.contentRevision, "height", height.layout, output, null)
-        renders().trim()
     }
 
     fun saveDisplay(chat: Int, message: ChatMessage, input: DisplayInput, signature: String?, output: String, markdown: Boolean) =

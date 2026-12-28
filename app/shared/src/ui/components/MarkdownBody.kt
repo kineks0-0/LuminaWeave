@@ -60,7 +60,7 @@ import org.intellij.markdown.parser.MarkdownParser
 
 internal val LocalMarkdownImages = compositionLocalOf { true }
 
-private class RemoteImages(private val width: Int, private val cache: RenderCache?) : ImageTransformer by Coil3ImageTransformerImpl {
+private class RemoteImages(private val width: Int, private val cache: RenderCache?, private val height: MessageHeight?) : ImageTransformer by Coil3ImageTransformerImpl {
     override fun placeholderConfig(
         link: String, density: Density, containerSize: Size, imageWidth: ImageWidth, imageSize: Size,
         imageSizeChanged: ((String, Size) -> Unit)?
@@ -82,6 +82,7 @@ private class RemoteImages(private val width: Int, private val cache: RenderCach
             }
             return ImageData(painter)
         }
+        height?.pendingSize()
         val known = cache?.imageSizes?.prepared(link)
         val max = with(LocalDensity.current) { known?.width?.toDp() } ?: ImageTransformer.DEFAULT_IMAGE_SIDE_LENGTH_DP.dp
         return ImageData(painter, Modifier.widthIn(max = max).aspectRatio(if (known == null) 1f else known.width / known.height))
@@ -177,14 +178,14 @@ private fun bodyTypography(style: TextStyle, compactHeadings: Boolean = false) =
 )
 
 @Composable
-private fun WithImages(text: String, modifier: Modifier, cache: RenderCache?, content: @Composable (Modifier, ImageTransformer) -> Unit) {
+private fun WithImages(text: String, modifier: Modifier, cache: RenderCache?, height: MessageHeight?, content: @Composable (Modifier, ImageTransformer) -> Unit) {
     if ("![" !in text || !LocalMarkdownImages.current) {
         content(modifier, noImages)
         return
     }
     BoxWithConstraints(modifier) {
         val width = constraints.maxWidth
-        content(Modifier, remember(width, cache) { RemoteImages(width, cache) })
+        content(Modifier, remember(width, cache, height) { RemoteImages(width, cache, height) })
     }
 }
 
@@ -238,7 +239,7 @@ internal fun MarkdownBody(
         Spacer(modifier.messageHeight(height, ready = false).height(24.dp))
         return
     }
-    WithImages(text, modifier, cache) { layout, images ->
+    WithImages(text, modifier, cache, height) { layout, images ->
         Markdown(
             state = parsed,
             modifier = layout,
@@ -318,7 +319,7 @@ internal fun StreamingMarkdownPrefix(text: String, visible: Int, style: TextStyl
         }
     }
     if (prefix.isEmpty()) return 0
-    WithImages(input, Modifier, LocalRenderCache.current) { layout, images ->
+    WithImages(input, Modifier, LocalRenderCache.current, null) { layout, images ->
         Markdown(
             streamingMarkdownState = stream,
             modifier = layout,

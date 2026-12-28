@@ -239,6 +239,25 @@ class RenderCacheTest {
     }
 
     @Test
+    fun provisionalSizesNeverReplaceMeasuredHeight() = runBlocking {
+        val cache = RenderCache()
+        val message = ChatMessage(1, 0, false, "正文")
+        val height = MessageHeight(cache, 1, message, "layout")
+        height.record(360, 360, 240)
+        var pending by mutableStateOf(true)
+        ImageComposeScene(360, 640) {
+            if (pending) height.pendingSize()
+            Spacer(Modifier.messageHeight(height, true).height(80.dp))
+        }.use { scene ->
+            scene.render(0).close()
+            assertEquals(240, cache.heights.read(1 to 1)?.pixels)
+            pending = false
+            repeat(3) { scene.render((it + 1) * 16_666_667L).close() }
+            assertEquals(80, cache.heights.read(1 to 1)?.pixels)
+        }
+    }
+
+    @Test
     fun onlyMatchingTextAndLayoutReuseSize() = runBlocking {
         val cache = RenderCache()
         val message = ChatMessage(1, 0, false, "**原文**")
@@ -283,6 +302,9 @@ class RenderCacheTest {
                 val message = chat.messages.last()
                 val height = MessageHeight(RenderCache(state.renderStore), chat.id, message, "cards", "openui-lang")
                 if (pass == 0) {
+                    height.card(320, 0, pending, 8)
+                    height.record(320, 320, 8)
+                    assertNull(height.get(320))
                     height.card(320, 0, first, 8)
                     height.card(320, 80, second, 8)
                     height.record(320, 320, 240)

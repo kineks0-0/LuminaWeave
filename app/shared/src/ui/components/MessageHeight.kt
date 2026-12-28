@@ -124,6 +124,7 @@ internal class MessageHeight(
     val transitions = BlockTransitions()
     private var cards = emptyMap<Int, CardSize>()
     private var cardWidth = 0
+    private val emptyCards = if (cardLanguage != null) mutableSetOf<Int>() else null
 
     val preparing get() = profile == null
     val available get() = if (preparing) saved?.width != null
@@ -133,19 +134,35 @@ internal class MessageHeight(
         else get(width)
     fun get(maxWidth: Int) = saved?.takeIf { it.layout == "$profile/$maxWidth" }
 
+    fun cardSize(maxWidth: Int, offset: Int) =
+        if (maxWidth == cardWidth) cards[offset] else get(maxWidth)?.cards?.get(offset)
+
     fun card(maxWidth: Int, offset: Int, measured: CardSize, spacing: Int): CardSize {
         if (cardWidth != maxWidth) {
             cardWidth = maxWidth
+            emptyCards?.clear()
             cards = get(maxWidth)?.cards.orEmpty()
         }
         // 卡片首帧可能只有 Markdown 的段间距，先沿用上次实测尺寸。
-        if (measured.height <= spacing) return cards[offset] ?: measured
+        if (measured.height <= spacing) return cards[offset] ?: measured.also { emptyCards?.add(offset) }
+        emptyCards?.remove(offset)
         if (cards[offset] != measured) cards = cards + (offset to measured)
         return measured
     }
 
+    private var pending by mutableIntStateOf(0)
+    val provisional get() = preparing || pending > 0 || !emptyCards.isNullOrEmpty()
+
+    @Composable
+    fun pendingSize() {
+        DisposableEffect(this) {
+            pending++
+            onDispose { pending-- }
+        }
+    }
+
     fun record(maxWidth: Int, width: Int, measured: Int) {
-        if (preparing) return
+        if (provisional) return
         val height = transitions.target(measured)
         if (height <= 0) return
         val sizes = if (cardWidth == maxWidth) cards else get(maxWidth)?.cards.orEmpty()
@@ -157,11 +174,11 @@ internal class MessageHeight(
 }
 
 // 用气泡内的可用宽度校验缓存，加载时按正文实测宽高占位。
-internal fun Modifier.messageHeight(size: MessageHeight?, ready: Boolean): Modifier {
+internal fun Modifier.messageHeight(size: MessageHeight?, ready: Boolean, estimates: Set<Int> = emptySet()): Modifier {
     if (size == null) return this
     return layout { measurable, constraints ->
         val child = measurable.measure(constraints)
-        if (ready) size.record(constraints.maxWidth, child.width, child.height)
+        if (ready && estimates.isEmpty()) size.record(constraints.maxWidth, child.width, child.height)
         val cached = if (ready) null else size.placeholder(constraints.maxWidth)
         val width = constraints.constrainWidth(cached?.width ?: child.width)
         val height = constraints.constrainHeight(cached?.pixels ?: child.height)

@@ -11,7 +11,6 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
@@ -87,7 +86,7 @@ private fun ASTNode.textNode() = if (type == Elements.PARAGRAPH) this else child
 
 internal class Block(val start: Int, val end: Int, val complex: Boolean = false)
 internal data class MarkdownLayout(
-    val blocks: List<Block>, val sizes: PersistentList<IntSize?>
+    val blocks: List<Block>, val sizes: PersistentList<IntSize?>, val estimates: Set<Int>
 )
 
 // 只在顶层节点之间分块。表格、引用和图片单独实测，不影响相邻段落的后台测量。
@@ -119,6 +118,7 @@ private suspend fun LayoutInput.measureParagraphs(
     val measurer = TextMeasurer(resolver, locales, density, direction, cacheSize = 0)
     val bounds = Constraints(maxWidth = width)
     val sizes = arrayOfNulls<IntSize>(blocks.size)
+    val estimates = mutableSetOf<Int>()
     // 普通阅读首尾立即显示。预览交接时还不知道可见位置，首尾文字也需要占位尺寸。
     val range = if (behindPreview) blocks.indices else 1 until blocks.lastIndex
     for (index in range) {
@@ -134,6 +134,7 @@ private suspend fun LayoutInput.measureParagraphs(
                 continue
             }
             // 没有实测尺寸的屏外复杂块先按原文预留空间。
+            estimates.add(index)
             val source = AnnotatedString(text.substring(node.startOffset, node.endOffset))
             val size = measurer.measure(source, style, constraints = bounds).size
             sizes[index] = IntSize(size.width, size.height + spacing)
@@ -152,7 +153,7 @@ private suspend fun LayoutInput.measureParagraphs(
         }
         sizes[index] = IntSize(widest, height)
     }
-    MarkdownLayout(blocks, sizes.asList().toPersistentList())
+    MarkdownLayout(blocks, sizes.asList().toPersistentList(), estimates)
 }
 
 @Composable
@@ -206,11 +207,12 @@ private fun CardBlock(height: MessageHeight, offset: Int, spacing: Int, modifier
     BoxWithConstraints {
         var mounted by remember { mutableStateOf(false) }
         var placeholderVisible by remember { mutableStateOf(false) }
-        val cached = if (mounted) null else height.get(constraints.maxWidth)?.cards?.get(offset)
+        val cached = if (mounted) null else height.cardSize(constraints.maxWidth, offset)
         if (!mounted && (cached == null || !placeholderVisible || blocks.flinging.value)) {
             val size = if (cached != null) with(LocalDensity.current) {
                 Modifier.size(cached.width.toDp(), cached.height.toDp())
             } else {
+                height.pendingSize()
                 // 同屏历史卡片一起恢复，只有缺少实测尺寸的卡片逐帧挂载。
                 if (placeholderVisible && !blocks.flinging.value) LaunchedEffect(blocks.firstMount) {
                     blocks.firstMount.withLock { withFrameNanos { mounted = true } }
@@ -277,6 +279,7 @@ internal fun MarkdownBlocks(
         SideEffect { previous = layout }
         val blocks = layout.blocks
         val sizes = remember(layout) { layout.sizes.builder() }
+        val estimates = remember(layout) { layout.estimates.toMutableSet() }
         // 预览仍覆盖正文时，先按块高定位，再实测可见段落。
         var positioned by remember(state.content) { mutableStateOf(false) }
         val viewport = LocalWindowInfo.current.containerSize.height
@@ -299,7 +302,7 @@ internal fun MarkdownBlocks(
             else -> Modifier.onGloballyPositioned { onReady() }
         }
         val queue = remember(state.content) { Mutex() }
-        Column(placement.messageHeight(height, ready = measured != null)) {
+        Column(placement.messageHeight(height, ready = measured != null, estimates = estimates)) {
             for ((index, block) in blocks.withIndex()) {
                 val size = sizes[index]
                 var nearby by remember(state.content) { mutableStateOf(size == null || edges?.get(index) == true) }
@@ -318,11 +321,18 @@ internal fun MarkdownBlocks(
                 }
                 if (nearby || size == null) {
                     val body = if (height != null && block.complex) position.blockTransition(height.transitions) else position
-                    Column(body.onSizeChanged { actual ->
-                        if (measured != null && sizes[index] != actual) {
+                    Column(body.layout { measurable, constraints ->
+                        val child = measurable.measure(constraints)
+                        val actual = IntSize(child.width, child.height)
+                        val ready = measured != null && (!block.complex || height?.provisional != true)
+                        if (ready && (estimates.remove(index) || sizes[index] != actual)) {
                             sizes[index] = actual
-                            cache?.markdownSizes?.update(input) { it.copy(sizes = it.sizes.replacingAt(index, actual)) }
+                            cache?.markdownSizes?.update(input) {
+                                it.copy(sizes = it.sizes.replacingAt(index, actual),
+                                    estimates = if (index in it.estimates) it.estimates - index else it.estimates)
+                            }
                         }
+                        layout(child.width, child.height) { child.place(0, 0) }
                     }) {
                         for (i in block.start until block.end) render(state.node.children[i])
                     }

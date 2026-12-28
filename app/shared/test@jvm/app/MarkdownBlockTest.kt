@@ -220,6 +220,7 @@ class MarkdownBlockTest {
             withTimeout(5000) { while (cache.markdown.misses < 2) { render(); delay(5) } }
             repeat(5) { render() }
             assertEquals(0, mounts)
+            for (message in messages) assertNull(cache.heights.read(chat.id to message.id))
             flinging.value = false
             withTimeout(5000) {
                 while (mounts < 3) {
