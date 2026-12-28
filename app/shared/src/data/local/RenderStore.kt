@@ -5,6 +5,8 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.signature
+import kotlinx.serialization.builtins.PairSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.*
 
 @Entity(tableName = "render_cache", primaryKeys = ["chat", "message", "stage"])
@@ -58,6 +60,8 @@ internal fun PluginPackage.signature(text: String) = signature(text, buildJsonAr
     add(script)
 })
 
+private val panelSerializer = PairSerializer(String.serializer(), String.serializer())
+
 internal class RenderStore(private val writer: StorageWriter) {
     suspend fun pages(chat: Int, message: Int, signature: String) =
         writer.awaitResult { renders().pages(chat, message, signature) }
@@ -67,13 +71,13 @@ internal class RenderStore(private val writer: StorageWriter) {
 
     suspend fun panel(chat: Int, message: Int, stage: String, input: String) = writer.awaitResult {
         renders().cached(chat, message, stage, input)?.takeIf { it.isNotEmpty() }?.let {
-            runCatching { Json.decodeFromString<Pair<String, String>>(it) }.getOrNull()
+            runCatching { Json.decodeFromString(panelSerializer, it) }.getOrNull()
         }
     }
 
     fun savePanel(chat: Int, message: ChatMessage, stage: String, input: String, panel: Pair<String, String>?) {
         writer.writeTransaction {
-            val output = panel?.let { Json.encodeToString(it) }.orEmpty()
+            val output = panel?.let { Json.encodeToString(panelSerializer, it) }.orEmpty()
             renders().save(chat, message.id, message.contentRevision, stage, input, output.takeIf { it.length <= 256_000 }.orEmpty(), null)
             renders().trim()
         }
