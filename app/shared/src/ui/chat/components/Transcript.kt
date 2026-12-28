@@ -58,11 +58,30 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.chat.MessagePage
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryPageSize
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 private val JumpThreshold = 48.dp
+
+internal class ReplyReplay(val message: ChatMessage, private val source: String) {
+    val progress = mutableIntStateOf(0)
+    var text by mutableStateOf("")
+        private set
+
+    suspend fun play() {
+        var end = 0
+        while (end < source.length) {
+            end = (end + Random.nextInt(1, 8)).coerceAtMost(source.length)
+            if (end < source.length && source[end - 1].isHighSurrogate()) end++
+            text = source.take(end)
+            delay(Random.nextLong(35, 145))
+        }
+        delay(TransitionMillis.toLong())
+    }
+}
 
 @Composable
 internal fun pageReady(page: MessagePage?): Boolean {
@@ -125,6 +144,15 @@ internal fun Transcript(
         display.prepareStory()
     }
     val receiving = chat.generatingBranch == chat.active && !inHistory
+    var replay by remember(branch, chat.historyPosition, requestLog, receiving, editing) {
+        mutableStateOf<ReplyReplay?>(null)
+    }
+    replay?.let { current ->
+        LaunchedEffect(current) {
+            current.play()
+            replay = null
+        }
+    }
     val awaiting = chat.active.awaitingFirstChunk && !inHistory
     val bottomIndex = messages.size + if (awaiting) 1 else 0
     // 相邻回复刚离屏时保留排版，折返不必重新组合整条消息。
@@ -219,7 +247,7 @@ internal fun Transcript(
                 if (index >= 0) scroll.requestScrollToItem(index)
             }
         }
-    } else FollowBottomEffect(scroll, bottomIndex, receiving) { autoFollow }
+    } else FollowBottomEffect(scroll, bottomIndex, receiving || replay != null) { autoFollow }
 
     val edit: (ChatMessage, Int?) -> Unit = { message, shortHeight ->
         expanded = null
@@ -285,18 +313,20 @@ internal fun Transcript(
                                 )
                             }
                         }
-                        val content = if (message.fromUser || streaming) null else replyContent(message)
+                        val playback = replay?.takeIf { it.message == message }
+                        val showStream = streaming || playback != null
+                        val content = if (message.fromUser || showStream) null else replyContent(message)
                         val blocks = chat.markdownPlugin?.takeUnless { message.fromUser }?.let { plugin ->
-                            remember(chat, chat.active, message, plugin, streaming, flinging) {
-                                MessageBlocks(chat, chat.active, message, plugin, streaming, flinging, firstMount)
+                            remember(chat, chat.active, message, plugin, showStream, flinging) {
+                                MessageBlocks(chat, chat.active, message, plugin, showStream, flinging, firstMount)
                             }
                         }
                         CompositionLocalProvider(
                             LocalParagraphGap provides ChatStyles.type(message.fromUser).paragraph,
                             LocalMessageBlocks provides blocks
                         ) {
-                            MessageItem(chat, message, depth, streaming, scroll, edit, regenerate, editInComposer,
-                                expand, content, display, progress)
+                            MessageItem(chat, message, depth, showStream, scroll, edit, regenerate, editInComposer,
+                                expand, content, display, progress, playback)
                         }
                         if (!message.fromUser && !streaming) ReplyArt(chat, message)
                         if (storyReady && panel != null && !message.fromUser && !message.interrupted && !streaming) {
@@ -305,7 +335,17 @@ internal fun Transcript(
                         if (!message.fromUser && !streaming && requestLog != null) {
                             val trace = requestLog[chat.id, message.id]
                             val overview = message.extension(DiagnosticsOwner) ?: trace?.overview?.takeIf { message.contentRevision == 0 }
-                            if (overview != null) RequestDetails(overview, trace, chat.library.requestTimeInMs, availableHeight)
+                            if (overview != null) {
+                                val replaying = if (receiving || message.interrupted || message.text.isBlank()) null else playback != null
+                                RequestDetails(overview, trace, chat.library.requestTimeInMs, availableHeight, replaying) {
+                                    if (playback != null) replay = null else {
+                                        autoFollow = depth == 0 && !awaiting
+                                        // 长回复缩回首行时，清掉列表保留的旧偏移。
+                                        if (scroll.firstVisibleItemIndex == index) scroll.requestScrollToItem(index)
+                                        replay = ReplyReplay(message, chat.displayInput(message, depth).text)
+                                    }
+                                }
+                            }
                         }
                     }
                     if (message.interrupted && !streaming) {

@@ -33,10 +33,25 @@ import kotlin.math.roundToInt
 internal expect fun RequestDialog(close: () -> Unit, content: @Composable () -> Unit)
 
 @Composable
-internal fun RequestDetails(payload: String, trace: RequestTrace?, inMs: Boolean, availableHeight: State<Int>) {
+internal fun RequestDetails(
+    payload: String, trace: RequestTrace?, inMs: Boolean, availableHeight: State<Int>,
+    replaying: Boolean? = null, toggleReplay: () -> Unit = {}
+) {
     var expanded by remember(payload) { mutableStateOf(false) }
-    TextButton({ expanded = !expanded }) {
-        ChatHint { Text(if (expanded) "收起请求详情" else "请求详情", style = NoteTextStyle) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton({ expanded = !expanded }) {
+            ChatHint { Text(if (expanded) "收起请求详情" else "请求详情", style = NoteTextStyle) }
+        }
+        if (replaying != null) TextButton({
+            expanded = false
+            toggleReplay()
+        }) {
+            HintRow {
+                Glyph(if (replaying) AppIcons.Stop else AppIcons.Retry, size = IconSizes.Small, tint = LocalContentColor.current)
+                Spacer(Modifier.width(Spacing.Xs.size))
+                Text(if (replaying) "停止" else "回放", style = NoteTextStyle)
+            }
+        }
     }
     if (expanded) {
         // 聊天贴底时也要露出页签和收起按钮。

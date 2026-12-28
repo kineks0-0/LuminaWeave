@@ -258,6 +258,72 @@ class TranscriptTest {
     }
 
     @Test
+    fun developerReplayStreamsOnlyTheSelectedReplyAndRestoresIt() = runBlocking {
+        val state = AppState(false)
+        val chat = state.current
+        val reply = ChatMessage(1, 0, false, "雨停了。🌧️我们沿着石板路继续往前走。", extensions =
+            mapOf(DiagnosticsOwner to MessageExtension(0, "{}")))
+        val next = ChatMessage(2, 1, true, "下一条消息")
+        chat.active.messages.addAll(listOf(reply, next))
+        ImageComposeScene(320, 480) {
+            CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.Typewriter,
+                LocalSmoothStreaming provides true) {
+                Transcript(chat, {}, {}, {}, {})
+            }
+        }.use { scene ->
+            var time = 0L
+            fun render() {
+                Snapshot.sendApplyNotifications()
+                scene.render(time++ * 16_666_667L).close()
+            }
+            fun nodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+            fun find(label: String) = nodes().firstOrNull { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true
+            }
+            fun click(label: String) {
+                assertTrue(assertNotNull(find(label), label).config[SemanticsActions.OnClick].action!!())
+                repeat(4) { render() }
+            }
+            repeat(8) { render() }
+            assertNull(find("回放"))
+            state.changeDeveloperMode(true)
+            repeat(8) { render() }
+            assertTrue(assertNotNull(find("回放")).boundsInRoot.left >= assertNotNull(find("请求详情")).boundsInRoot.right)
+            click("回放")
+            withTimeout(2000) {
+                while (nodes().none { node ->
+                    node.config.getOrNull(SemanticsProperties.Text)?.any { it.text.startsWith("雨") && it.text.endsWith("▏") } == true
+                }) {
+                    delay(5)
+                    render()
+                }
+            }
+            assertNull(find(reply.text))
+            assertNotNull(find(next.text))
+            assertSame(reply, chat.messages.first())
+            assertFalse(chat.busy)
+            click("停止")
+            assertNotNull(find(reply.text))
+            click("回放")
+            withTimeout(5000) {
+                while (find("停止") != null) {
+                    delay(10)
+                    render()
+                }
+            }
+            assertNotNull(find(reply.text))
+            assertNotNull(find("回放"))
+            click("回放")
+            state.changeDeveloperMode(false)
+            repeat(8) { render() }
+            assertNull(find("回放"))
+            assertNull(find("停止"))
+            assertNotNull(find(reply.text))
+            assertEquals(listOf(reply, next), chat.messages)
+        }
+    }
+
+    @Test
     fun sendingNextMessageKeepsVisibleReplyMounted() {
         val chat = AppState(false).current
         chat.active.messages.add(ChatMessage(1, 0, false, "网页选项"))

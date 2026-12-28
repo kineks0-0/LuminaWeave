@@ -151,7 +151,7 @@ internal fun ColumnScope.MessageItem(
     chat: Conversation, message: ChatMessage, depth: Int, streaming: Boolean, scroll: LazyListState,
     edit: (ChatMessage, Int?) -> Unit, regenerate: (ChatMessage) -> Unit,
     editInComposer: (ChatMessage) -> Unit, branches: () -> Unit,
-    replyContent: (@Composable () -> Unit)?, display: MessageDisplay, progress: MutableIntState
+    replyContent: (@Composable () -> Unit)?, display: MessageDisplay, progress: MutableIntState, replay: ReplyReplay? = null
 ) {
     val alignment = if (message.fromUser) Alignment.End else Alignment.Start
     val bubble = if (message.fromUser) Modifier.userBubble(message.id) else Modifier.replyBubble()
@@ -199,12 +199,13 @@ internal fun ColumnScope.MessageItem(
                 entry.present(request, source, previous != null, preview.text != null)
             }.value
             // 普通正文直接参与本帧测量，只有网页预览和正则替换才需要异步处理。
-            val direct = if (streaming && !entry.preview && request.input.rules.isEmpty()) request.input.text else null
+            val input = if (replay == null) request.input else request.input.copy(text = replay.text)
+            val direct = if (streaming && !entry.preview && input.rules.isEmpty()) input.text else null
             if (direct != null) {
                 SideEffect { preview.text = direct }
             } else if (streaming) {
                 val webPreview = entry.preview
-                val current by rememberUpdatedState(request.input)
+                val current by rememberUpdatedState(input)
                 LaunchedEffect(message.id, webPreview) {
                     snapshotFlow { current }.collect { preview.text = entry.text(it, webPreview) }
                 }
@@ -227,7 +228,7 @@ internal fun ColumnScope.MessageItem(
                 StreamingReplyText(
                     text = visible,
                     messageId = message.id,
-                    progress = remember(message.id) { progress },
+                    progress = remember(message.id) { replay?.progress ?: progress },
                     modifier = Modifier.onSizeChanged { preview.height = it.height }.then(
                         if (HtmlSlot in visible) Modifier.webReply().fillMaxWidth() else bubble
                     ),
