@@ -59,6 +59,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Clock
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 // 负游标用于回到无开场会话的首条消息之前准备分叉；对应的待生效身份使用独立哨兵，避免与消息 ID 1 冲突。
 internal const val HistoryStart = -1
@@ -126,6 +128,28 @@ internal class Conversation(
     val tavernFrontend get() = if (tavernEnabled) chatFeatures.frontend else null
     val storyPath by derivedStateOf(structuralEqualityPolicy()) { messages.filterNot { it.interrupted } }
     val story by derivedStateOf { if (variablesEnabled) TavernStory(storyPath, active.id, active.tavernFrames) else null }
+
+    private class StoryLoading {
+        val lock = Mutex()
+        var prepared: List<ChatMessage>? = null
+    }
+    @Volatile private var storyLoading = StoryLoading()
+
+    // 列表和酒馆脚本共用当前路径的准备结果。分支或回看位置变化后重新取路径。
+    suspend fun prepareStory(load: suspend (List<ChatMessage>) -> Unit) = withContext(Dispatchers.Default) {
+        val loading = storyLoading
+        loading.lock.withLock {
+            while (variablesEnabled && loading === storyLoading) {
+                val path = storyPath
+                if (loading.prepared !== path) load(path)
+                if (loading !== storyLoading || path !== storyPath) continue
+                story
+                loading.prepared = path
+                return@withLock
+            }
+        }
+    }
+
     val storyVariables get() = story?.values.orEmpty()
     val memory = ConversationMemory(this, client, store)
     val summary get() = memory.active(active, messages.size)
@@ -171,6 +195,7 @@ internal class Conversation(
         ?: messages.lastOrNull()?.takeUnless { it.page?.loaded == false }?.text?.take(120)
 
     fun releasePages() {
+        storyLoading = StoryLoading()
         branches.forEach { branch ->
             branch.messages.forEach { it.page?.release() }
         }

@@ -8,6 +8,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.CancellationException
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.data.local.preloadTavernHistory
+import io.github.kineks0_0.luminaweave.data.local.prepareTavernHistory
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
@@ -322,7 +324,15 @@ internal class TavernSession(
         Draft(raw, mirrors, worker)
     }
 
-    suspend fun prepareInput() = withContext(Dispatchers.Default) { draft?.resolve() }
+    suspend fun prepareHistory() {
+        if (background != null) withContext(Dispatchers.Default) { preloadTavernHistory(background) }
+        else if (currentPath()) chat.prepareTavernHistory()
+    }
+
+    suspend fun prepareInput() = withContext(Dispatchers.Default) {
+        prepareHistory()
+        draft?.resolve()
+    }
     suspend fun needsWorker() = withContext(Dispatchers.Default) { draft?.needsWorker == true }
 
     suspend fun variableFrames(data: JsonObject): JsonObject {

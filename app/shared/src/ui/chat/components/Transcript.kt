@@ -121,7 +121,7 @@ internal fun Transcript(
     val messages = path.subList(offset, path.size)
     // 酒馆变量依赖整条分支，跳转到冷分支时先准备其余页。
     var storyReady by remember(chat, chat.active, chat.historyPosition, chat.variablesEnabled) {
-        mutableStateOf(!chat.variablesEnabled || chat.storyPath.none { it.page?.loaded == false })
+        mutableStateOf(!chat.variablesEnabled || path.none { !it.interrupted && it.page?.loaded == false })
     }
     if (!storyReady) LaunchedEffect(display, chat.active, chat.historyPosition) {
         display.prepareStory()
@@ -136,7 +136,7 @@ internal fun Transcript(
     val dragging by scroll.interactionSource.collectIsDraggedAsState()
     val firstMount = remember(scroll) { Mutex() }
     val flinging = remember(scroll) { derivedStateOf { scroll.isScrollInProgress && !dragging } }
-    if (offset > 0) LaunchedEffect(chat, chat.active, chat.historyPosition, offset) {
+    if (storyReady && offset > 0) LaunchedEffect(chat, chat.active, chat.historyPosition, offset) {
         snapshotFlow { scroll.layoutInfo.visibleItemsInfo.firstOrNull()?.index }.first { it != null && it <= 5 }
         val start = (offset - HistoryPageSize).coerceAtLeast(0)
         path.subList(start, offset).mapNotNull { it.page }.distinct().forEach { it.preload() }
@@ -153,7 +153,9 @@ internal fun Transcript(
     val jumpThresholdPx = with(density) { JumpThreshold.roundToPx() }
     val headerHeightPx = with(density) { TouchTarget.roundToPx() }
 
-    val history = key(display, chat.active, chat.historyPosition) { display.history.collectAsState(null) }
+    val history = key(display, chat.active, chat.historyPosition) {
+        if (storyReady) display.history.collectAsState(null) else remember { mutableStateOf(null) }
+    }
     val summaries by remember(history) {
         derivedStateOf { history.value?.selected.orEmpty().groupBy { it.at } }
     }

@@ -65,6 +65,7 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         try {
             // 会话由宿主线程选定。切换会话或修改正文时只取消预处理，脚本执行仍按顺序完成。
             snapshotFlow { session }.flatMapLatest { current ->
+                current?.prepareHistory()
                 snapshotFlow { current?.draft }
                     .mapLatest { it?.resolve() }
                     .flowOn(Dispatchers.Default)
@@ -258,11 +259,13 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         if (current == null) return@withLock
         // 全局增减与楼层执行结果一同保存，重放、预览和切换分支都不重复执行。
         val globals = withContext(Dispatchers.Default) {
+            current.prepareHistory()
             if (!current.active() || current.chat.story?.pendingGlobals.isNullOrEmpty()) return@withContext emptyList()
             val frames = current.branch.tavernFrames
             val latest = frames.copy(scopes = buildJsonObject { scopes["global"]?.let { put("global", it) } })
             TavernStory(current.chat.storyPath, current.branch.id, latest).pendingGlobals
         }
+        if (current !== session) return@withLock
         for ((message, marker, next) in globals) {
             if (current !== session || !current.active() ||
                 !current.chat.saveExtension(message.id, GlobalResults, marker, next.toString())) return@withLock

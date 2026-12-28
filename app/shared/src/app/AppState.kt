@@ -454,7 +454,7 @@ internal class AppState(
         val chat = currentOrNull ?: return@coroutineScope
         withContext(Dispatchers.Default) {
             val helper = if (chat.tavernFrontend != null) launch { chat.role.tavernHelper } else null
-            if (chat.variablesEnabled) preloadTavernHistory(chat.storyPath)
+            if (chat.variablesEnabled) chat.prepareTavernHistory()
             rules.join()
             chat.prepareDisplay()
             helper?.join()
@@ -651,10 +651,7 @@ internal class AppState(
             if (chat.messages.size <= HistoryPageSize) {
                 val _ = chat.role.openings.size
             }
-            if (chat.variablesEnabled) {
-                preloadTavernHistory(chat.storyPath)
-                chat.story
-            }
+            if (chat.variablesEnabled) chat.prepareTavernHistory()
         }
         if (chat in chats) selectChat(chat)
     }

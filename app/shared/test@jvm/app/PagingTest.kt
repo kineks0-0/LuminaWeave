@@ -15,6 +15,14 @@ import io.github.kineks0_0.luminaweave.ui.AppContent
 import io.github.kineks0_0.luminaweave.ui.chatSettled
 import io.github.kineks0_0.luminaweave.ui.components.TabPages
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.MessageBody
+import io.github.kineks0_0.luminaweave.domain.chat.MessagePage
+import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
+import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
@@ -98,6 +106,59 @@ class PagingTest {
             scene.sendPointerEvent(PointerEventType.Scroll, Offset(180f, 320f), scrollDelta = Offset(0f, -5f))
             settle()
             assertTrue(visible().any { it.startsWith("消息-7") }, visible().toString())
+        }
+    }
+
+    @Test
+    fun transcriptAndTavernShareColdHistoryAndReloadAfterRelease() = runBlocking {
+        val state = AppState(false)
+        val chat = state.current
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val page = object : MessagePage {
+            var loads = 0
+            override var loaded = false
+            override suspend fun preload() {
+                loads++
+                started.complete(Unit)
+                resume.await()
+                loaded = true
+            }
+            override fun body(id: Int): MessageBody {
+                check(loaded)
+                return MessageBody("楼层$id", emptyMap())
+            }
+            override fun release() { loaded = false }
+        }
+        chat.active.messages.addAll((1..2).map { ChatMessage(it, it - 1, true, null, false, 0, page, null, null, false) })
+        val session = TavernSession(state, chat)
+        val display = MessageDisplay(chat)
+        withTimeout(5000) {
+            val view = async { display.prepareStory() }
+            started.await()
+            val script = async(start = CoroutineStart.UNDISPATCHED) { session.prepareInput() }
+            try {
+                assertFalse(view.isCompleted)
+                assertFalse(script.isCompleted)
+            } finally {
+                resume.complete(Unit)
+            }
+            view.await()
+            script.await()
+            assertEquals(1, page.loads)
+            assertEquals("楼层2", chat.story?.text(chat.messages.last()))
+            chat.releasePages()
+            session.prepareHistory()
+            assertTrue(page.loaded)
+            assertEquals(2, page.loads)
+            chat.releasePages()
+            chat.select(chat.active, 1)
+            session.prepareHistory()
+            assertFalse(page.loaded)
+            display.prepareStory()
+            assertTrue(page.loaded)
+            assertEquals(3, page.loads)
+            assertEquals(listOf(1), chat.storyPath.map { it.id })
         }
     }
 

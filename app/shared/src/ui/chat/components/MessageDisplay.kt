@@ -7,7 +7,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.ImageTags
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.RenderPipeline
 import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
-import io.github.kineks0_0.luminaweave.data.local.preloadTavernHistory
+import io.github.kineks0_0.luminaweave.data.local.prepareTavernHistory
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
@@ -43,10 +43,7 @@ internal class MessageDisplay(
     private val shown = RenderStage<Pair<Int, Int>, Pair<Request, Prepared>>(64, publish = true) { _, _ -> 1 }
     val pending = mutableSetOf<Int>()
 
-    suspend fun prepareStory() {
-        val path = chat.storyPath
-        withContext(Dispatchers.Default) { preloadTavernHistory(path) }
-    }
+    suspend fun prepareStory() = chat.prepareTavernHistory()
 
     // 摘要有效性校验可能读取当前分页窗口外的原文。
     val history = snapshotFlow {

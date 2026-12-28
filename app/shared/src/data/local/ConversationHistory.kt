@@ -163,8 +163,18 @@ private class HistoryPage(
     }
 
     suspend fun preloadBatch(pages: List<HistoryPage>) {
-        val data = read(pages.flatMap { it.ids })
-        for (page in pages) page.bodies = data
+        // 批量查询与单页滚动共用同一把锁。先释放本批锁，再等待其他调用正在读取的页。
+        val owned = pages.filter { it.loading.tryLock() }
+        try {
+            val missing = owned.filterNot { it.loaded }
+            if (missing.isNotEmpty()) {
+                val data = read(missing.flatMap { it.ids })
+                for (page in missing) page.bodies = data
+            }
+        } finally {
+            owned.forEach { it.loading.unlock() }
+        }
+        for (page in pages) if (!page.loaded) page.preload()
     }
 
     override suspend fun preload() {
@@ -183,9 +193,12 @@ private class HistoryPage(
 
 // 酒馆变量和脚本读取当前路径的完整历史。合并查询，避免同步接口逐页等待。
 internal suspend fun preloadTavernHistory(path: List<ChatMessage>) {
-    val pages = path.mapNotNullTo(linkedSetOf()) { (it.page as? HistoryPage)?.takeUnless { page -> page.loaded } }
-    for (batch in pages.chunked(900 / HistoryPageSize)) batch.first().preloadBatch(batch)
+    val pages = path.mapNotNullTo(linkedSetOf()) { it.page?.takeUnless { page -> page.loaded } }
+    for (batch in pages.filterIsInstance<HistoryPage>().chunked(900 / HistoryPageSize)) batch.first().preloadBatch(batch)
+    for (page in pages) if (page !is HistoryPage) page.preload()
 }
+
+internal suspend fun Conversation.prepareTavernHistory() = prepareStory(::preloadTavernHistory)
 
 private fun MessageNode.message(page: MessagePage) =
     ChatMessage(id, parent, fromUser, null, interrupted, revision, page, sender, sentAt, hidden)
