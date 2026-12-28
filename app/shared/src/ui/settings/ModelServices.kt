@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.ModelBatch
 import io.github.kineks0_0.luminaweave.domain.library.Kind
@@ -76,7 +77,8 @@ internal fun ModelServicesPage(state: AppState) {
             for (service in state.library.services.values) key(service) {
                 LaunchedEffect(service) { state.refreshBalance(service) }
             }
-            SearchRow("搜索服务或模型", query, { query = it }) {
+            val hint = if (LocalCompactLayout.current && LocalDensity.current.fontScale > 1f) "服务或模型" else "搜索服务或模型"
+            SearchRow(hint, query, { query = it }) {
                 ModelOutputFilter(output) { output = it }
             }
             val groups = state.library.modelGroups(query, output).sortedByDescending { it.id == state.initialServiceId }

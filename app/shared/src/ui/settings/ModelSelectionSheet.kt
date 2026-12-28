@@ -46,9 +46,10 @@ internal fun ModelOutputFilter(output: Modality?, select: (Modality?) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         TextButton({ expanded = true }, Modifier.heightIn(min = TouchTarget),
-            contentPadding = PaddingValues(horizontal = Spacing.Xs.size)) {
-            Text(output.filterLabel)
-            MenuArrow(expanded, "筛选模型类型", IconSizes.Small)
+            contentPadding = PaddingValues(start = Spacing.Lg.size, end = Spacing.Sm.size)) {
+            Text(output.filterLabel, fontSize = ValueTextSize)
+            Spacer(Modifier.width(Spacing.Xs.size))
+            MenuArrow(expanded, "筛选模型类型", IconSizes.Compact)
         }
         PopupMenu(expanded, { expanded = false }) {
             for (type in outputFilters) Option(type.filterLabel, output == type) { select(type) }
