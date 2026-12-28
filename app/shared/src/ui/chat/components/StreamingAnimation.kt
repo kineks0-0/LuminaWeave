@@ -139,12 +139,12 @@ internal fun StreamingReplyText(
         var start = key(messageId) { StreamingMarkdownPrefix(text, paced.length, baseStyle) }
         val gap = LocalParagraphGap.current
         val first = start
-        while (gap > 0 || paced.length - start > StreamBlockSize) {
-            val end = blockEnd(paced, start, StreamBlockSize, gap > 0)
-            if (end < 0) break
+        val blocks = remember(messageId, gap) { StreamBlocks(StreamBlockSize, gap > 0) }
+        blocks.update(paced, first)
+        for (block in blocks.complete) {
             val style = if (gap > 0) baseStyle.blockStyle(start == first, false) else baseStyle
-            Text(paced.substring(start, end), style = style)
-            start = end + 1
+            Text(block, style = style)
+            start += block.length + 1
             if (gap > 0 && paced.getOrNull(start) == '\n') Spacer(Modifier.height(gap.dp))
         }
         val tail = if (gap > 0 && start != first) baseStyle.blockStyle(false, true) else baseStyle

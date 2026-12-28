@@ -40,12 +40,58 @@ internal fun messageBlocks(value: String, paragraphs: Boolean = false) = buildLi
     add(value.substring(start))
 }
 
-private suspend fun LayoutInput.measurePlain() = withContext(Dispatchers.Default) {
+// 只保留已由换行封闭的前缀。末段的行高、尾部留白仍会随追加内容变化。
+internal class StreamBlocks(private val limit: Int, private val paragraphs: Boolean) {
+    val complete = mutableListOf<String>()
+    var tail = 0
+        private set
+    private var origin = 0
+    private var previous = ""
+
+    fun update(text: String, start: Int = 0): Int {
+        if (origin != start || !text.regionMatches(start, previous, start, tail - start) ||
+            paragraphs && previous.getOrNull(tail) == '\n' && text.getOrNull(tail) != '\n') {
+            complete.clear()
+            origin = start
+            tail = start
+        }
+        val reused = complete.size
+        while (paragraphs || text.length - tail > limit) {
+            val end = blockEnd(text, tail, limit, paragraphs)
+            if (end < 0) break
+            complete.add(text.substring(tail, end))
+            tail = end + 1
+        }
+        previous = text
+        return reused
+    }
+}
+
+internal class StreamLayout {
+    private var format: LayoutInput? = null
+    private lateinit var blocks: StreamBlocks
+    private var results = emptyList<TextLayoutResult>()
+
+    suspend fun measure(input: LayoutInput): List<TextLayoutResult> = withContext(Dispatchers.Default) {
+        val next = input.copy(text = "")
+        if (next != format) {
+            format = next
+            blocks = StreamBlocks(MessageBlockSize, input.paragraph > 0)
+        }
+        val reused = blocks.update(input.text)
+        results = input.measurePlain(blocks.complete + input.text.substring(blocks.tail), results, reused)
+        results
+    }
+}
+
+private suspend fun LayoutInput.measurePlain(
+    blocks: List<String>, previous: List<TextLayoutResult> = emptyList(), reused: Int = 0
+) = withContext(Dispatchers.Default) {
     val measurer = TextMeasurer(resolver, locales, density, direction, cacheSize = 0)
     val bounds = Constraints(maxWidth = width)
-    val blocks = messageBlocks(text, paragraph > 0)
     blocks.mapIndexed { index, block ->
         ensureActive()
+        if (index < reused) return@mapIndexed previous[index]
         val effective = if (paragraph > 0) style.blockStyle(index == 0, index == blocks.lastIndex) else style
         measurer.measure(AnnotatedString(block), effective, constraints = bounds)
     }
@@ -64,9 +110,10 @@ internal fun LongMessage(
         val measured by if (streaming) {
             val current by rememberUpdatedState(input)
             produceState<List<TextLayoutResult>?>(null) {
-                snapshotFlow { current }.collect { this.value = it.measurePlain() }
+                val layout = StreamLayout()
+                snapshotFlow { current }.collect { this.value = layout.measure(it) }
             }
-        } else plainLayoutState(cache, input) { input.measurePlain() }
+        } else plainLayoutState(cache, input) { input.measurePlain(messageBlocks(input.text, input.paragraph > 0)) }
         var previous by remember(if (streaming) null else value) { mutableStateOf<List<TextLayoutResult>?>(null) }
         val layouts = measured ?: previous
         if (layouts == null) {

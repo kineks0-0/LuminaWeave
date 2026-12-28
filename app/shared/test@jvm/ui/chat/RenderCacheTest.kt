@@ -33,6 +33,8 @@ import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.ui.chat.components.LongMessage
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageItem
+import io.github.kineks0_0.luminaweave.ui.chat.components.StreamBlocks
+import io.github.kineks0_0.luminaweave.ui.chat.components.StreamLayout
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.ReplyMessageStyle
 import kotlinx.coroutines.*
@@ -202,6 +204,39 @@ class RenderCacheTest {
 
     private fun ImageComposeScene.texts() = semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
         .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
+
+    @Test
+    fun streamingReusesOnlyCompleteBlocksWithTheSameLayout() = runBlocking {
+        val prefix = "山路".repeat(800) + "\n"
+        lateinit var input: LayoutInput
+        ImageComposeScene(360, 640) {
+            input = layoutInput(prefix + "走", 320, ReplyMessageStyle)
+        }.use { scene ->
+            scene.render(0).close()
+            val layout = StreamLayout()
+            val initial = layout.measure(input)
+            val appended = layout.measure(input.copy(text = prefix + "走到山顶"))
+            assertSame(initial.first(), appended.first())
+            assertEquals("走到山顶", appended.last().layoutInput.text.text)
+            val resized = layout.measure(input.copy(width = 240))
+            assertNotSame(appended.first(), resized.first())
+            val rewritten = layout.measure(input.copy(width = 240, text = "新" + input.text))
+            assertEquals("新" + prefix.trimEnd(), rewritten.first().layoutInput.text.text)
+            assertEquals("走", layout.measure(input.copy(text = "走")).single().layoutInput.text.text)
+        }
+    }
+
+    @Test
+    fun streamingResetsAfterMarkdownBoundaryOrParagraphChanges() {
+        val blocks = StreamBlocks(768, true)
+        blocks.update("标题\n正文\n\n末段", 3)
+        assertEquals(listOf("正文"), blocks.complete)
+        assertEquals(1, blocks.update("标题\n正文\n\n末段续写", 3))
+        blocks.update("标题\n正文\n下一行", 3)
+        assertTrue(blocks.complete.isEmpty())
+        blocks.update("标题\n正文\n\n末段")
+        assertEquals(listOf("标题\n正文"), blocks.complete)
+    }
 
     @Test
     fun onlyMatchingTextAndLayoutReuseSize() = runBlocking {
