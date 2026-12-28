@@ -7,6 +7,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
@@ -53,7 +54,6 @@ import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
@@ -238,6 +238,55 @@ private fun CardBlock(height: MessageHeight, offset: Int, spacing: Int, modifier
     }
 }
 
+// 分块的实测高度包含当前动画进度，持久化尺寸仍由内部布局记录最终值。
+private class MarkdownViewport(val layout: MarkdownLayout, viewport: Int, previous: List<Int>?) {
+    val sizes = layout.sizes.builder()
+    val estimates = layout.estimates.toMutableSet()
+    val ends = IntArray(sizes.size)
+    var shown by mutableStateOf(buildList {
+        if (previous != null) addAll(previous.filter { it in sizes.indices })
+        var top = 0
+        var bottom = 0
+        for (index in sizes.indices) {
+            val last = sizes.lastIndex - index
+            if (sizes[index] == null || top < viewport) add(index)
+            if (bottom < viewport) add(last)
+            top += sizes[index]?.height ?: 0
+            bottom += sizes[last]?.height ?: 0
+        }
+    }.distinct().sorted())
+        private set
+    var preload by mutableStateOf(IntRange.EMPTY)
+        private set
+    private var visible: IntRange? = null
+    private var retained = IntRange.EMPTY
+
+    private fun range(top: Int, bottom: Int): IntRange {
+        if (bottom <= 0 || ends.isEmpty() || top >= ends.last()) return IntRange.EMPTY
+        fun after(y: Int) = ends.binarySearch(y).let { if (it < 0) it.inv() else it + 1 }
+        return after(top)..after(bottom - 1).coerceAtMost(ends.lastIndex)
+    }
+
+    // 滚动只定位区间边界。复杂块离屏一屏后释放，普通段落多保留一屏。
+    fun position(scroll: Int, height: Int): Boolean {
+        val current = range(scroll, scroll + height)
+        val near = range(scroll - height, scroll + 2 * height)
+        val keep = range(scroll - 2 * height, scroll + 3 * height)
+        if (current == visible && near == preload && keep == retained) return true
+        visible = current
+        preload = near
+        retained = keep
+        val ready = current.all { it in shown }
+        val previous = shown.filter { sizes[it] == null || it in near || !layout.blocks[it].complex && it in keep }
+        shown = (previous + current).distinct().sorted()
+        return ready
+    }
+
+    fun restore(index: Int) {
+        if (index in preload && index !in shown) shown = (shown + index).sorted()
+    }
+}
+
 @Composable
 internal fun MarkdownBlocks(
     state: State.Success, components: MarkdownComponents, modifier: Modifier, style: TextStyle, cache: RenderCache?,
@@ -270,75 +319,68 @@ internal fun MarkdownBlocks(
             cache?.markdownSizes?.compute(input) { measure() } ?: measure()
         }
         // 每个视图独立修正尺寸。宽度或字号变化时沿用上一版，避免滚动范围归零。
-        var previous by remember(state.content) { mutableStateOf<MarkdownLayout?>(null) }
-        val layout = measured ?: previous
+        var previous by remember(state.content) { mutableStateOf<MarkdownViewport?>(null) }
+        val layout = measured ?: previous?.layout
         if (layout == null) {
             Spacer(Modifier.messageHeight(height, ready = false).height(24.dp))
             return@BoxWithConstraints
         }
-        SideEffect { previous = layout }
-        val blocks = layout.blocks
-        val sizes = remember(layout) { layout.sizes.builder() }
-        val estimates = remember(layout) { layout.estimates.toMutableSet() }
-        // 预览仍覆盖正文时，先按块高定位，再实测可见段落。
-        var positioned by remember(state.content) { mutableStateOf(false) }
         val viewport = LocalWindowInfo.current.containerSize.height
-        val edges = if (staged) null else remember(sizes, viewport) {
-            var top = 0
-            var bottom = 0
-            BooleanArray(sizes.size).apply {
-                for (i in sizes.indices) {
-                    val last = sizes.lastIndex - i
-                    if (top < viewport) this[i] = true
-                    if (bottom < viewport) this[last] = true
-                    top += sizes[i]?.height ?: 0
-                    bottom += sizes[last]?.height ?: 0
-                }
+        val window = remember(layout) {
+            val edge = if (staged || previous != null) 0 else viewport
+            MarkdownViewport(layout, edge, previous?.shown)
+        }
+        SideEffect { previous = window }
+        val sizes = window.sizes
+        val estimates = window.estimates
+        // 可见块立即挂载。预览交接后，每帧最多预装一块，区间改变时取消旧任务。
+        if (!behindPreview) LaunchedEffect(window, window.preload) {
+            for (index in window.preload) if (index !in window.shown) {
+                withFrameNanos { window.restore(index) }
             }
         }
-        val placement = when {
-            onReady == null -> Modifier
-            !positioned -> Modifier.onGloballyPositioned { positioned = true }
-            else -> Modifier.onGloballyPositioned { onReady() }
+        var positioned by remember(window) { mutableStateOf(false) }
+        val ready = if (positioned && measured != null) onReady else null
+        val placement = Modifier.onGloballyPositioned {
+            val complete = window.position(-it.positionInRoot().y.toInt(), it.findRootCoordinates().size.height)
+            if (onReady != null) positioned = true
+            if (complete) ready?.invoke()
         }
-        val queue = remember(state.content) { Mutex() }
-        Column(placement.messageHeight(height, ready = measured != null, estimates = estimates)) {
-            for ((index, block) in blocks.withIndex()) {
-                val size = sizes[index]
-                var nearby by remember(state.content) { mutableStateOf(size == null || edges?.get(index) == true) }
-                var preload by remember(state.content) { mutableStateOf(false) }
-                val position = Modifier.onGloballyPositioned {
-                    val top = it.positionInRoot().y
-                    val height = it.findRootCoordinates().size.height
-                    val distance = maxOf(top - height, -top - it.size.height)
-                    val margin = if (block.complex) height else 2 * height
-                    nearby = distance < 0 || nearby && distance < margin
-                    preload = !nearby && distance < height
-                }
-                // 可见块不排队。屏外一屏内的块每帧最多补一个，滚远时取消。
-                if (!behindPreview && preload && !nearby) LaunchedEffect(queue) {
-                    queue.withLock { withFrameNanos { if (preload) nearby = true } }
-                }
-                if (nearby || size == null) {
-                    val body = if (height != null && block.complex) position.blockTransition(height.transitions) else position
-                    Column(body.layout { measurable, constraints ->
-                        val child = measurable.measure(constraints)
-                        val actual = IntSize(child.width, child.height)
-                        val ready = measured != null && (!block.complex || height?.provisional != true)
-                        if (ready && (estimates.remove(index) || sizes[index] != actual)) {
-                            sizes[index] = actual
-                            cache?.markdownSizes?.update(input) {
-                                it.copy(sizes = it.sizes.replacingAt(index, actual),
-                                    estimates = if (index in it.estimates) it.estimates - index else it.estimates)
-                            }
+        val shown = window.shown
+        Layout(modifier = placement.messageHeight(height, ready = measured != null, estimates = estimates), content = {
+            for (index in shown) key(index) {
+                val block = layout.blocks[index]
+                val body = if (height != null && block.complex) Modifier.blockTransition(height.transitions) else Modifier
+                Column(body.layout { measurable, constraints ->
+                    val child = measurable.measure(constraints)
+                    val actual = IntSize(child.width, child.height)
+                    val canRecord = measured != null && (!block.complex || height?.provisional != true)
+                    if (canRecord && (estimates.remove(index) || sizes[index] != actual)) {
+                        sizes[index] = actual
+                        cache?.markdownSizes?.update(input) {
+                            it.copy(sizes = it.sizes.replacingAt(index, actual),
+                                estimates = if (index in it.estimates) it.estimates - index else it.estimates)
                         }
-                        layout(child.width, child.height) { child.place(0, 0) }
-                    }) {
-                        for (i in block.start until block.end) render(state.node.children[i])
                     }
-                } else {
-                    Spacer(position.size(with(input.density) { size.width.toDp() }, with(input.density) { size.height.toDp() }))
+                    layout(child.width, child.height) { child.place(0, 0) }
+                }) {
+                    for (i in block.start until block.end) render(state.node.children[i])
                 }
+            }
+        }) { children, bounds ->
+            val childBounds = bounds.copy(minWidth = 0, minHeight = 0)
+            val placed = children.map { it.measure(childBounds) }
+            var width = 0
+            var pixels = 0
+            var next = 0
+            for (index in sizes.indices) {
+                val child = if (shown.getOrNull(next) == index) placed[next++] else null
+                width = maxOf(width, child?.width ?: sizes[index]!!.width)
+                pixels += child?.height ?: sizes[index]!!.height
+                window.ends[index] = pixels
+            }
+            layout(bounds.constrainWidth(width), bounds.constrainHeight(pixels)) {
+                placed.forEachIndexed { i, child -> child.placeRelative(0, window.ends[shown[i]] - child.height) }
             }
         }
     }

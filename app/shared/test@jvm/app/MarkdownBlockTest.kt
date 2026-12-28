@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
@@ -173,6 +175,83 @@ class MarkdownBlockTest {
             assertEquals(initial, saved()?.pixels)
             frames(20)
             assertEquals(initial, shown)
+        }
+    }
+
+    @Test fun longMarkdownKeepsCardHeightAcrossViewportChanges() = runBlocking {
+        var target by mutableIntStateOf(64)
+        var mounts = 0
+        var active = false
+        val plugin = object : MarkdownBlockPlugin by Card {
+            @Composable
+            override fun Render(
+                source: String, streaming: Boolean, images: Boolean, saved: String?, save: (String) -> Unit,
+                choose: (String, JsonObject?) -> Unit, fallback: @Composable () -> Unit
+            ) {
+                DisposableEffect(Unit) {
+                    mounts++
+                    active = true
+                    onDispose { active = false }
+                }
+                Spacer(Modifier.size(120.dp, target.dp))
+            }
+        }
+        val paragraphs = (1..50).joinToString("\n\n") { "**段落 $it**" + "山间松林".repeat(16) }
+        val text = paragraphs + "\n\n" + reply.text + "\n\n" + paragraphs
+        val message = reply.copy(text = text)
+        val chat = conversation()
+        val blocks = MessageBlocks(chat, chat.active, message, plugin, false, mutableStateOf(false))
+        val cache = RenderCache()
+        lateinit var scroll: androidx.compose.foundation.ScrollState
+        ImageComposeScene(320, 640) {
+            scroll = rememberScrollState()
+            CompositionLocalProvider(LocalMessageBlocks provides blocks) {
+                val height = rememberMessageHeight(cache, chat.id, message, text, ReplyMessageStyle)
+                MarkdownBody(text, Modifier.verticalScroll(scroll), ReplyMessageStyle, cache, height)
+            }
+        }.use { scene ->
+            var time = 0L
+            fun frames(n: Int) = repeat(n) { scene.render(time++ * 16_666_667L).close() }
+            withTimeout(5000) {
+                while (scroll.maxValue == Int.MAX_VALUE || scroll.maxValue < 2000) {
+                    frames(1)
+                    delay(3)
+                }
+                scroll.scrollTo(scroll.maxValue / 2)
+                while (!active || cache.heights.read(chat.id to message.id)?.cards.isNullOrEmpty()) {
+                    frames(1)
+                    delay(3)
+                }
+            }
+            frames(24)
+            val before = scroll.maxValue
+            target = 184
+            frames(6)
+            assertTrue(scroll.maxValue in before + 1 until before + 120)
+            frames(24)
+            val full = scroll.maxValue
+            assertEquals(before + 120, full)
+            assertEquals(1, mounts)
+            scroll.scrollTo(full)
+            frames(5)
+            assertFalse(active)
+            assertEquals(full, scroll.maxValue)
+            scroll.scrollTo(full / 2)
+            frames(6)
+            assertTrue(active)
+            assertEquals(2, mounts)
+            assertEquals(full, scroll.maxValue)
+            scene.constraints = Constraints(maxWidth = 319, maxHeight = 640)
+            withTimeout(5000) {
+                while (cache.markdownSizes.misses < 2) {
+                    frames(1)
+                    assertTrue(active)
+                    delay(3)
+                }
+            }
+            frames(5)
+            assertTrue(active)
+            assertEquals(2, mounts)
         }
     }
 
