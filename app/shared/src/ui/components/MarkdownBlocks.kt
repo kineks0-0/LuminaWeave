@@ -85,7 +85,10 @@ private fun ASTNode.textNode() = if (type == Elements.PARAGRAPH) this else child
     it.type == MarkdownTokenTypes.ATX_CONTENT || it.type == MarkdownTokenTypes.SETEXT_CONTENT
 } ?: this
 
-private class Block(val nodes: List<ASTNode>, val complex: Boolean = false)
+internal class Block(val start: Int, val end: Int, val complex: Boolean = false)
+internal data class MarkdownLayout(
+    val blocks: List<Block>, val sizes: PersistentList<IntSize?>
+)
 
 // 只在顶层节点之间分块。表格、引用和图片单独实测，不影响相邻段落的后台测量。
 private fun State.Success.blocks(typography: MarkdownTypography) = buildList {
@@ -97,21 +100,22 @@ private fun State.Success.blocks(typography: MarkdownTypography) = buildList {
         val complex = node.type != MarkdownTokenTypes.EOL &&
             (typography.styleFor(node) == null || image in node.startOffset until node.endOffset)
         if (complex) {
-            if (start < index) add(Block(nodes.subList(start, index)))
-            add(Block(listOf(node), complex = true))
+            if (start < index) add(Block(start, index))
+            add(Block(index, index + 1, complex = true))
             start = index + 1
         } else if (node.endOffset - nodes[start].startOffset >= MessageBlockSize / 2 || index - start >= 31) {
-            add(Block(nodes.subList(start, index + 1)))
+            add(Block(start, index + 1))
             start = index + 1
         }
     }
-    if (start < nodes.size) add(Block(nodes.subList(start, nodes.size)))
+    if (start < nodes.size) add(Block(start, nodes.size))
 }
 
 private suspend fun LayoutInput.measureParagraphs(
-    blocks: List<Block>, typography: MarkdownTypography, settings: AnnotatorSettings, spacing: Int,
+    state: State.Success, typography: MarkdownTypography, settings: AnnotatorSettings, spacing: Int,
     cards: Map<Int, CardSize>, behindPreview: Boolean
-): PersistentList<IntSize?> = withContext(Dispatchers.Default) {
+): MarkdownLayout = withContext(Dispatchers.Default) {
+    val blocks = state.blocks(typography)
     val measurer = TextMeasurer(resolver, locales, density, direction, cacheSize = 0)
     val bounds = Constraints(maxWidth = width)
     val sizes = arrayOfNulls<IntSize>(blocks.size)
@@ -119,7 +123,7 @@ private suspend fun LayoutInput.measureParagraphs(
     val range = if (behindPreview) blocks.indices else 1 until blocks.lastIndex
     for (index in range) {
         ensureActive()
-        val nodes = blocks[index].nodes
+        val nodes = state.node.children.subList(blocks[index].start, blocks[index].end)
         if (blocks[index].complex) {
             // 首尾的图片、表格和卡片仍直接实测，避免用源码高度交接。
             if (index == 0 || index == blocks.lastIndex) continue
@@ -148,7 +152,7 @@ private suspend fun LayoutInput.measureParagraphs(
         }
         sizes[index] = IntSize(widest, height)
     }
-    sizes.asList().toPersistentList()
+    MarkdownLayout(blocks, sizes.asList().toPersistentList())
 }
 
 @Composable
@@ -254,24 +258,25 @@ internal fun MarkdownBlocks(
         return
     }
     val typography = LocalMarkdownTypography.current
-    val blocks = remember(state) { state.blocks(typography) }
     val staged = remember(state.content) { behindPreview }
     BoxWithConstraints(modifier) {
         val input = layoutInput(state.content, constraints.maxWidth, style, LocalMarkdownImages.current, height?.cardLayout)
         val settings = annotatorSettings()
         val cards = height?.get(input.width)?.cards.orEmpty()
         val measured by renderState(cache, input, { cache?.markdownSizes?.prepared(input) }) {
-            suspend fun measure() = input.measureParagraphs(blocks, typography, settings, spacing, cards, staged)
+            suspend fun measure() = input.measureParagraphs(state, typography, settings, spacing, cards, staged)
             cache?.markdownSizes?.compute(input) { measure() } ?: measure()
         }
         // 每个视图独立修正尺寸。宽度或字号变化时沿用上一版，避免滚动范围归零。
-        var previous by remember(state.content) { mutableStateOf<MutableList<IntSize?>?>(null) }
-        val sizes = remember(input, measured) { measured?.builder() } ?: previous
-        if (sizes == null) {
+        var previous by remember(state.content) { mutableStateOf<MarkdownLayout?>(null) }
+        val layout = measured ?: previous
+        if (layout == null) {
             Spacer(Modifier.messageHeight(height, ready = false).height(24.dp))
             return@BoxWithConstraints
         }
-        SideEffect { previous = sizes }
+        SideEffect { previous = layout }
+        val blocks = layout.blocks
+        val sizes = remember(layout) { layout.sizes.builder() }
         // 预览仍覆盖正文时，先按块高定位，再实测可见段落。
         var positioned by remember(state.content) { mutableStateOf(false) }
         val viewport = LocalWindowInfo.current.containerSize.height
@@ -316,10 +321,10 @@ internal fun MarkdownBlocks(
                     Column(body.onSizeChanged { actual ->
                         if (measured != null && sizes[index] != actual) {
                             sizes[index] = actual
-                            cache?.markdownSizes?.update(input) { it.replacingAt(index, actual) }
+                            cache?.markdownSizes?.update(input) { it.copy(sizes = it.sizes.replacingAt(index, actual)) }
                         }
                     }) {
-                        block.nodes.forEach { render(it) }
+                        for (i in block.start until block.end) render(state.node.children[i])
                     }
                 } else {
                     Spacer(position.size(with(input.density) { size.width.toDp() }, with(input.density) { size.height.toDp() }))

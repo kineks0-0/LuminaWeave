@@ -210,6 +210,7 @@ class RenderCacheTest {
         var restored by mutableStateOf(false)
         ImageComposeScene(360, 640) {
             val original = rememberMessageHeight(cache, 1, message, message.text, ReplyMessageStyle)
+            if (original.preparing) return@ImageComposeScene
             if (!restored) {
                 original.record(320, 180, 120)
                 original.record(320, 200, 120)
@@ -222,10 +223,16 @@ class RenderCacheTest {
             assertNull(rememberMessageHeight(cache, 1, message, "**替换后**", ReplyMessageStyle).get(320))
             assertNull(rememberMessageHeight(cache, 1, message, message.text, ReplyMessageStyle.copy(fontSize = 24.sp)).get(320))
         }.use { scene ->
-            scene.render(0).close()
+            var frame = 0L
+            withTimeout(3000) {
+                do {
+                    scene.render(frame++ * 16_666_667L).close()
+                    delay(2)
+                } while (cache.heights.read(1 to message.id) == null)
+            }
             assertEquals(200, cache.heights.read(1 to message.id)?.width)
             restored = true
-            scene.render(16_666_667L).close()
+            scene.render(frame * 16_666_667L).close()
         }
     }
 

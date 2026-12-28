@@ -10,6 +10,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import io.github.kineks0_0.luminaweave.domain.signature
@@ -64,40 +67,55 @@ internal fun Modifier.blockTransition(transitions: BlockTransitions? = null, ena
     }
 }
 
-@Composable
-internal fun rememberMessageHeight(
-    cache: RenderCache, chat: Int, message: ChatMessage, text: String, style: TextStyle
-): MessageHeight {
-    val density = LocalDensity.current
-    val direction = LocalLayoutDirection.current
-    val images = LocalMarkdownImages.current
-    val gap = LocalParagraphGap.current
-    val blocks = LocalMessageBlocks.current?.takeIf { it.plugin.language in text }
-    return remember(cache, chat, message, text, style, density, direction, images, gap, blocks) {
+internal data class HeightInput(
+    val text: String, val fontSize: TextUnit, val lineHeight: TextUnit, val letterSpacing: TextUnit, val density: Density,
+    val direction: LayoutDirection, val images: Boolean, val gap: Int,
+    val language: String?, val chat: Int, val branch: Int, val id: Int, val revision: Int
+) {
+    fun prepare(): HeightProfile {
+        val cards = language?.takeIf { it in text }
         val profile = signature(text, buildJsonArray {
             add("height1")
-            add(style.fontSize.toString())
-            add(style.lineHeight.toString())
-            add(style.letterSpacing.toString())
+            add(fontSize.toString())
+            add(lineHeight.toString())
+            add(letterSpacing.toString())
             add(density.density)
             add(density.fontScale)
             add(direction.name)
             add(images)
             add(gap)
-            if (blocks != null) {
-                add(blocks.plugin.language)
+            if (cards != null) {
+                add(cards)
                 add(chat)
-                add(blocks.branchId)
-                add(message.id)
-                add(message.contentRevision)
+                add(branch)
+                add(id)
+                add(revision)
             }
         })
-        MessageHeight(cache, chat, message, profile, blocks?.plugin?.language)
+        return HeightProfile(profile, cards)
+    }
+}
+
+internal data class HeightProfile(val key: String, val cards: String?)
+
+@Composable
+internal fun rememberMessageHeight(
+    cache: RenderCache, chat: Int, message: ChatMessage, text: String, style: TextStyle
+): MessageHeight {
+    val blocks = LocalMessageBlocks.current
+    val input = HeightInput(text, style.fontSize, style.lineHeight, style.letterSpacing, LocalDensity.current,
+        LocalLayoutDirection.current, LocalMarkdownImages.current, LocalParagraphGap.current, blocks?.plugin?.language,
+        chat, blocks?.branchId ?: 0, message.id, message.contentRevision)
+    val profile by renderState(cache, input, { cache.profiles.prepared(input) }) {
+        cache.profiles.compute(input) { input.prepare() }
+    }
+    return remember(cache, message, input, profile) {
+        MessageHeight(cache, chat, message, profile?.key, profile?.cards)
     }
 }
 
 internal class MessageHeight(
-    private val cache: RenderCache, private val chat: Int, private val message: ChatMessage, private val profile: String,
+    private val cache: RenderCache, private val chat: Int, private val message: ChatMessage, private val profile: String?,
     val cardLanguage: String? = null
 ) {
     private val key = chat to message.id
@@ -107,7 +125,12 @@ internal class MessageHeight(
     private var cards = emptyMap<Int, CardSize>()
     private var cardWidth = 0
 
-    val available get() = saved?.layout?.startsWith("$profile/") == true
+    val preparing get() = profile == null
+    val available get() = if (preparing) saved?.width != null
+        else saved?.layout?.startsWith("$profile/") == true
+    // 签名就绪前只用于整条消息占位，不能用来恢复卡片或写回。
+    fun placeholder(width: Int) = if (preparing) saved?.takeIf { it.width != null && it.layout.endsWith("/$width") }
+        else get(width)
     fun get(maxWidth: Int) = saved?.takeIf { it.layout == "$profile/$maxWidth" }
 
     fun card(maxWidth: Int, offset: Int, measured: CardSize, spacing: Int): CardSize {
@@ -122,6 +145,7 @@ internal class MessageHeight(
     }
 
     fun record(maxWidth: Int, width: Int, measured: Int) {
+        if (preparing) return
         val height = transitions.target(measured)
         if (height <= 0) return
         val sizes = if (cardWidth == maxWidth) cards else get(maxWidth)?.cards.orEmpty()
@@ -138,7 +162,7 @@ internal fun Modifier.messageHeight(size: MessageHeight?, ready: Boolean): Modif
     return layout { measurable, constraints ->
         val child = measurable.measure(constraints)
         if (ready) size.record(constraints.maxWidth, child.width, child.height)
-        val cached = if (ready) null else size.get(constraints.maxWidth)
+        val cached = if (ready) null else size.placeholder(constraints.maxWidth)
         val width = constraints.constrainWidth(cached?.width ?: child.width)
         val height = constraints.constrainHeight(cached?.pixels ?: child.height)
         layout(width, height) { child.place(0, 0) }

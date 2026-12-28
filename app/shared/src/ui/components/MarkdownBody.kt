@@ -234,7 +234,7 @@ internal fun MarkdownBody(
 ) {
     val state by markdownState(cache, text)
     val parsed = state
-    if (parsed == null) {
+    if (parsed == null || height?.preparing == true) {
         Spacer(modifier.messageHeight(height, ready = false).height(24.dp))
         return
     }

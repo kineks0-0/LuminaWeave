@@ -1,7 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.components
 
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.IntSize
 import com.mikepenz.markdown.model.State
 import io.github.kineks0_0.luminaweave.data.local.RenderStore
 import io.github.kineks0_0.luminaweave.data.local.signature
@@ -11,7 +10,6 @@ import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import kotlin.time.TimeSource
-import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentHashMapOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -125,7 +123,8 @@ internal class RenderCache(val store: RenderStore? = null) {
     val detection = RenderStage<String, Boolean>(512_000) { text, _ -> text.length }
     val markdown = RenderStage<String, State>(256_000, publish = true) { text, _ -> text.length }
 
-    val markdownSizes = RenderStage<LayoutInput, PersistentList<IntSize?>>(512_000, publish = true) { input, _ -> input.text.length }
+    val profiles = RenderStage<HeightInput, HeightProfile>(512_000, publish = true) { input, _ -> input.text.length }
+    val markdownSizes = RenderStage<LayoutInput, MarkdownLayout>(512_000, publish = true) { input, _ -> input.text.length }
     val plainSizes = RenderStage<LayoutInput, List<TextLayoutResult>>(128_000, publish = true) { input, _ -> input.text.length }
     val imageSizes = RenderStage<String, androidx.compose.ui.geometry.Size>(256, publish = true) { _, _ -> 1 }
     val heights = RenderStage<Pair<Int, Int>, CachedHeight>(256, publish = true) { _, _ -> 1 }
