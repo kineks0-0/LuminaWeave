@@ -119,7 +119,6 @@ internal fun cropCenter(
     return Offset(next.x.coerceIn(half, image.width - half), next.y.coerceIn(half, image.height - half))
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AvatarCrop(
     bitmap: ImageBitmap, dismiss: () -> Unit, fullscreen: Boolean = false, saving: Boolean = false,
@@ -243,7 +242,7 @@ internal fun AvatarCrop(
             Canvas(Modifier.size(56.dp).clip(CircleShape)) {
                 drawImage(bitmap, srcOffset = crop.topLeft, srcSize = crop.size, dstSize = size.toIntSize())
             }
-            Slider(zoom, { adjusting = true; adjust(it) }, enabled = !saving, valueRange = 1f..3f,
+            Slider(sliderState(zoom, 1f..3f), { adjusting = true; adjust(it) }, enabled = !saving,
                 onValueChangeFinished = { adjusting = false },
                 modifier = Modifier.weight(1f).heightIn(min = TouchTarget).semantics {
                     contentDescription = "缩放"

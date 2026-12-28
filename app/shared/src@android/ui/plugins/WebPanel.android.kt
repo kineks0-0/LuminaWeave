@@ -416,7 +416,7 @@ internal actual fun WebPanelScope(settings: TavernWebSettings, content: @Composa
 
 // 每个库独立延迟读取。关闭的库既不写入文档，也不响应网页的资源请求。
 private val libraries = mapOf(
-    WebDependency.JQuery to lazy { webLibrary("jquery/3.7.1/jquery.min.js").encodeToByteArray() },
+    WebDependency.JQuery to lazy { webLibrary("jquery/3.8.0/jquery.min.js").encodeToByteArray() },
     WebDependency.Lodash to lazy { lodashLibrary.encodeToByteArray() },
     WebDependency.Yaml to lazy { yamlLibrary.encodeToByteArray() },
     WebDependency.Patch to lazy { patchLibrary.encodeToByteArray() },

@@ -6,7 +6,7 @@
     "test": "npm run build && node --test test/*.test.mjs"
   },
   "devDependencies": {
-    "@types/lodash": "4.17.21",
+    "@types/lodash": "4.17.28",
     "esbuild": "0.28.2",
     "typescript": "7.1.2"
   }

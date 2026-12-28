@@ -35,6 +35,15 @@ class MarkdownBodyTest {
             .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
     }
 
+    private fun ImageComposeScene.awaitLine(expected: String): List<String> {
+        repeat(100) {
+            val lines = frame()
+            if (expected in lines) return lines
+            Thread.sleep(10)
+        }
+        return frame()
+    }
+
     @Test
     fun quoteMarkersAreHiddenAndHtmlStaysLiteral() {
         val html = "<div>原文</div>"
@@ -42,12 +51,7 @@ class MarkdownBodyTest {
         ImageComposeScene(380, 600) {
             MarkdownBody(source, Modifier, ReplyMessageStyle)
         }.use { scene ->
-            var lines = scene.frame()
-            for (i in 1..100) {
-                if ("嵌套引用" in lines) break
-                Thread.sleep(10)
-                lines = scene.frame()
-            }
+            val lines = scene.awaitLine("嵌套引用")
             assertEquals(listOf("第一行\n第二行", "嵌套引用", html), lines)
         }
     }
@@ -61,14 +65,12 @@ class MarkdownBodyTest {
                     StreamingReplyText(text, 1)
                 }
             }.use { scene ->
-                repeat(5) { scene.frame() }
-                val shown = scene.frame()
+                val shown = scene.awaitLine("第一段")
                 assertTrue("第一段" in shown, shown.toString())
                 assertFalse(shown.any { '>' in it })
                 assertEquals("第一段第二段末尾", shown.joinToString("").filter { it.isLetter() })
                 text = "**改**\n\n新段落\n\n新的末尾"
-                repeat(5) { scene.frame() }
-                val updated = scene.frame()
+                val updated = scene.awaitLine("改")
                 assertTrue("改" in updated, updated.toString())
                 assertEquals("改新段落新的末尾", updated.joinToString("").filter { it.isLetter() })
             }

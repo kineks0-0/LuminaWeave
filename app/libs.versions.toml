@@ -1,7 +1,7 @@
 [versions]
-logback = "1.6.8"
-androidx-activity = "1.13.0"
-androidx-room = "2.8.4"
+logback = "1.6.10"
+androidx-activity = "1.13.1"
+androidx-room = "2.8.5"
 androidx-lifecycle = "2.11.1"
 kotlinx-coroutines = "1.11.0"
 

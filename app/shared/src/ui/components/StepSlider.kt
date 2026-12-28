@@ -4,8 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -22,7 +22,13 @@ import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun sliderState(value: Float, range: ClosedFloatingPointRange<Float>, steps: Int = 0): SliderState {
+    val state = remember(steps, range) { SliderState(value, steps, range) }
+    state.value = value
+    return state
+}
+
 @Composable
 internal fun StepSlider(
     label: String, options: List<String>, index: Int, modifier: Modifier = Modifier, enabled: Boolean = true, select: (Int) -> Unit
@@ -36,7 +42,7 @@ internal fun StepSlider(
     Box(modifier.fillMaxWidth().height(TouchTarget)) {
         StepTrack(options.size, index, Modifier.fillMaxSize().padding(vertical = 2.dp), focused)
         Slider(
-            value = index.coerceAtLeast(0).toFloat(), valueRange = 0f..options.lastIndex.toFloat(), steps = options.size - 2,
+            state = sliderState(index.coerceAtLeast(0).toFloat(), 0f..options.lastIndex.toFloat(), options.size - 2),
             onValueChange = { value ->
                 unselected = false
                 val next = value.roundToInt()

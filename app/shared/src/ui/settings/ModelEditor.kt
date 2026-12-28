@@ -292,7 +292,6 @@ private fun ModalityRow(label: String, selected: Set<Modality>, output: Boolean 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OutputSlider(
     capacity: Int, output: Int, ceiling: Int?, maxInput: Int?, unit: TokenUnit, change: (Int) -> Unit
@@ -309,7 +308,7 @@ private fun OutputSlider(
         Text(unit.format(reserved), style = RowTextStyle)
     }
     // 分界点表示输入与输出在总容量中的位置，左移增加输出预留。
-    Slider(value = (capacity - reserved).toFloat(), valueRange = 0f..capacity.toFloat(),
+    Slider(state = sliderState((capacity - reserved).toFloat(), 0f..capacity.toFloat()),
         onValueChange = { change((capacity - it.roundToInt()).coerceIn(1, limit)) },
         modifier = Modifier.fillMaxWidth().semantics {
             contentDescription = "分配上下文"

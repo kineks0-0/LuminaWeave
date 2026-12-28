@@ -13,33 +13,33 @@ dependencies:
   - $compose.foundation
   - $compose.material3
   - $compose.ui
-  - io.coil-kt.coil3:coil-compose-core:3.6.3
-  - com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0
-  - com.mikepenz:multiplatform-markdown-renderer-coil3:0.46.0
-  - io.coil-kt.coil3:coil-network-okhttp:3.6.3
+  - io.coil-kt.coil3:coil-compose-core:3.7.0
+  - com.mikepenz:multiplatform-markdown-renderer-m3:0.47.0
+  - com.mikepenz:multiplatform-markdown-renderer-coil3:0.47.0
+  - io.coil-kt.coil3:coil-network-okhttp:3.7.0
   - $compose.components.resources
   - $compose.preview
   - $compose.hotReload.runtimeApi
   - $libs.androidx.lifecycle.viewmodel.compose
   - $libs.androidx.lifecycle.runtime.compose
-  - androidx.navigationevent:navigationevent-compose:1.1.1
+  - androidx.navigationevent:navigationevent-compose:1.2.0
   - $libs.androidx.room.runtime
-  - androidx.sqlite:sqlite-bundled:2.6.2
-  - ai.koog:prompt-executor-openai-client:1.4.0
-  - ai.koog:http-client-ktor:1.4.0
-  - io.ktor:ktor-client-okhttp:3.3.3
+  - androidx.sqlite:sqlite-bundled:2.7.1
+  - ai.koog:prompt-executor-openai-client:1.5.0
+  - ai.koog:http-client-ktor:1.5.0
+  - io.ktor:ktor-client-okhttp:3.6.3
   - io.github.tspstudio:kotensor:1.2.0
-  - io.github.dokar3:quickjs-kt:1.1.3
+  - io.github.dokar3:quickjs-kt:1.1.4
 
-  - org.webjars.npm:zod:4.6.5
+  - org.webjars.npm:zod:4.6.7
   - org.webjars.npm:lodash:4.18.1
   - org.webjars.npm:js-yaml:4.3.3
-  - org.webjars.npm:fast-json-patch:3.1.1
+  - org.webjars.npm:fast-json-patch:3.1.2
 
 dependencies@android:
   - //plugins/openui
-  - androidx.webkit:webkit:1.16.0
-  - org.webjars:jquery:3.7.1
+  - androidx.webkit:webkit:1.18.0
+  - org.webjars:jquery:3.8.0
   - $libs.androidx.activity.compose
   - $compose.uiTooling
 

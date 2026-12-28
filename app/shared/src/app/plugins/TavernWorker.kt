@@ -19,7 +19,7 @@ internal fun webLibrary(file: String) = requireNotNull(
 
 internal val lodashLibrary get() = MvuSyntax.lodash
 internal val yamlLibrary get() = MvuSyntax.library
-internal val patchLibrary by lazy { webLibrary("fast-json-patch/3.1.1/dist/fast-json-patch.min.js") }
+internal val patchLibrary by lazy { webLibrary("fast-json-patch/3.1.2/dist/fast-json-patch.min.js") }
 internal val tavernLibraries by lazy { listOf(lodashLibrary, yamlLibrary, patchLibrary) }
 
 // 来源只在宿主和脚本运行环境间传递。脚本枚举或序列化消息时仍只看到 role 和 content。
@@ -52,7 +52,7 @@ internal val zodWebLibrary by lazy {
     while (queue.isNotEmpty()) {
         val current = queue.removeFirst()
         if (current in loaded) continue
-        val body = webLibrary("zod/4.6.5/$current")
+        val body = webLibrary("zod/4.6.7/$current")
         loaded[current] = body
         val dir = current.substringBeforeLast('/', "")
         for (match in req.findAll(body)) {
@@ -82,7 +82,7 @@ private val zodScript = Regex("""\bz\s*\.|\bwindow\.z\b|\bzod\b|mvu_zod\.js|regi
 
 /** 每个会话独享模块、事件和全局变量。QuickJS 只能导入随应用提供的依赖。 */
 private fun resolveModule(name: String): String? {
-    if (zodFile.matches(name)) return webLibrary("zod/4.6.5/" + name.removePrefix("zod/"))
+    if (zodFile.matches(name)) return webLibrary("zod/4.6.7/" + name.removePrefix("zod/"))
     return when (val module = tavernModule(name)) {
         "zod" -> "export * from 'zod/index.js'; export {default} from 'zod/index.js'"
         else -> tavernModuleSource(module)
