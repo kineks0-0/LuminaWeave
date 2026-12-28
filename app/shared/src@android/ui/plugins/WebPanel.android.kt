@@ -238,20 +238,20 @@ private class WebPanelCache(val options: WebPerformance, private val latestLimit
         updateRunning()
     }
 
-    private var lastCreationFrame = -1L
+    private var lastPageFrame = -1L
 
-    suspend fun awaitCreationFrame() {
+    suspend fun awaitPageFrame() {
         if (!options.stagger) return
         var frame = withFrameNanos { it }
-        while (frame == lastCreationFrame) frame = withFrameNanos { it }
-        lastCreationFrame = frame
+        while (frame == lastPageFrame) frame = withFrameNanos { it }
+        lastPageFrame = frame
     }
 
     suspend fun prewarm(context: Context, minimum: Int) {
         if (options.warm > 0) awaitWebStartup(context)
         repeat((options.warm - warm.size).coerceAtLeast(0)) {
             withFrameNanos { }
-            awaitCreationFrame()
+            awaitPageFrame()
             val view = runCatching { InlineWebView(context, minimum) }.getOrNull() ?: return
             warm.add(view)
             view.stats.status = "预热"
@@ -596,7 +596,7 @@ private fun LiveWebPanel(
                 cache.loads.withPermit {
                     awaitWebStartup(context)
                     if (cache.options.stagger && panel?.scripts == true) panel.session.awaitScriptFrame()
-                    cache.awaitCreationFrame()
+                    cache.awaitPageFrame()
                     granted = true
                     complete.await()
                 }
@@ -694,9 +694,19 @@ private fun LiveWebPanel(
                 }
             }
         }
+        val staggerReveal = remember(page) {
+            !page.visualReady.value && pageKey?.reply?.fromStream == true && pageKey.pageCount > 1
+        }
         if (!preloading && page.visualReady.value) {
             if (pageKey?.frame != null && session != null) SideEffect { page.bindFrame(pageKey, session) }
-            if (onReady != null) LaunchedEffect(page) { onReady() }
+            if (onReady != null) {
+                val notifyReady by rememberUpdatedState(onReady)
+                LaunchedEffect(page) {
+                    // 分帧创建的网页仍可能同时就绪，展开折叠行时也要错开首次绘制。
+                    if (staggerReveal) cache?.awaitPageFrame()
+                    notifyReady()
+                }
+            }
         }
         LaunchedEffect(web) {
             if (loaded) return@LaunchedEffect
