@@ -220,7 +220,7 @@ internal suspend fun prepareMarkdown(text: String, cache: RenderCache?): Markdow
 internal fun MarkdownBody(
     text: String, modifier: Modifier, style: TextStyle, cache: RenderCache? = LocalRenderCache.current,
     height: MessageHeight? = null, compactHeadings: Boolean = false,
-    firstLineAction: (@Composable () -> Unit)? = null, onReady: (() -> Unit)? = null
+    firstLineAction: (@Composable () -> Unit)? = null, behindPreview: Boolean = false, onReady: (() -> Unit)? = null
 ) {
     var state by remember(cache, text) { mutableStateOf<MarkdownState?>(cache?.markdown?.get(text)) }
     val parsed = state
@@ -240,7 +240,7 @@ internal fun MarkdownBody(
             annotator = annotator,
             success = { document, elements, body ->
                 if (text.length > MessageBlockSize || firstLineAction != null || height?.cardLanguage != null) {
-                    MarkdownBlocks(document, elements, body, style, cache, height, onReady, firstLineAction)
+                    MarkdownBlocks(document, elements, body, style, cache, height, onReady, firstLineAction, behindPreview)
                 } else {
                     // 从首次实测开始过渡，异步解析的占位高度不参与动画。
                     val block = if (height != null) body.blockTransition() else body

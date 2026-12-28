@@ -52,6 +52,8 @@ import org.intellij.markdown.MarkdownElementTypes as Elements
 import org.intellij.markdown.MarkdownTokenTypes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.TimeSource
 
@@ -105,15 +107,20 @@ private fun State.Success.blocks(typography: MarkdownTypography) = buildList {
 }
 
 private suspend fun LayoutInput.measureParagraphs(
-    blocks: List<Block>, typography: MarkdownTypography, settings: AnnotatorSettings, spacing: Int, cards: Map<Int, CardSize>
+    blocks: List<Block>, typography: MarkdownTypography, settings: AnnotatorSettings, spacing: Int,
+    cards: Map<Int, CardSize>, behindPreview: Boolean
 ): Array<IntSize?> = withContext(Dispatchers.Default) {
     val measurer = TextMeasurer(resolver, density, direction, cacheSize = 0)
     val bounds = Constraints(maxWidth = width)
     val sizes = arrayOfNulls<IntSize>(blocks.size)
-    for (index in 1 until blocks.lastIndex) {
+    // 普通阅读首尾立即显示。预览交接时还不知道可见位置，首尾文字也需要占位尺寸。
+    val range = if (behindPreview) blocks.indices else 1 until blocks.lastIndex
+    for (index in range) {
         ensureActive()
         val nodes = blocks[index].nodes
         if (blocks[index].complex) {
+            // 首尾的图片、表格和卡片仍直接实测，避免用源码高度交接。
+            if (index == 0 || index == blocks.lastIndex) continue
             val node = nodes.single()
             val cached = cards[node.startOffset]
             if (cached != null) {
@@ -246,7 +253,7 @@ private fun CardBlock(height: MessageHeight, offset: Int, spacing: Int, modifier
 @Composable
 internal fun MarkdownBlocks(
     state: State.Success, components: MarkdownComponents, modifier: Modifier, style: TextStyle, cache: RenderCache?,
-    height: MessageHeight?, onReady: (() -> Unit)?, firstLineAction: (@Composable () -> Unit)?
+    height: MessageHeight?, onReady: (() -> Unit)?, firstLineAction: (@Composable () -> Unit)?, behindPreview: Boolean
 ) {
     val first = if (firstLineAction == null) null else state.node.children.firstOrNull { it.type != MarkdownTokenTypes.EOL }
     val spacing = with(LocalDensity.current) { LocalMarkdownPadding.current.block.roundToPx() }
@@ -266,6 +273,7 @@ internal fun MarkdownBlocks(
     }
     val typography = LocalMarkdownTypography.current
     val blocks = remember(state) { state.blocks(typography) }
+    val staged = remember(state.content) { behindPreview }
     BoxWithConstraints(modifier) {
         val input = layoutInput(state.content, constraints.maxWidth, style, LocalMarkdownImages.current, height?.cardLayout)
         var measured by remember(cache, input) { mutableStateOf(cache?.markdownSizes?.get(input)) }
@@ -277,7 +285,7 @@ internal fun MarkdownBlocks(
             LaunchedEffect(cache, input) {
                 suspend fun measure(): Array<IntSize?> {
                     val start = TimeSource.Monotonic.markNow()
-                    val result = input.measureParagraphs(blocks, typography, settings, spacing, cards)
+                    val result = input.measureParagraphs(blocks, typography, settings, spacing, cards, staged)
                     cache?.markdownSizes?.store(input, result, start.elapsedNow().inWholeNanoseconds)
                     return result
                 }
@@ -290,11 +298,10 @@ internal fun MarkdownBlocks(
             return@BoxWithConstraints
         }
         SideEffect { previous = sizes }
-        // 定位回调会激活视口中部的分块，等这些分块组合后再撤下流式内容。
+        // 预览仍覆盖正文时，先按块高定位，再实测可见段落。
         var positioned by remember(state.content) { mutableStateOf(false) }
-        if (onReady != null && positioned) SideEffect(onReady)
         val viewport = LocalWindowInfo.current.containerSize.height
-        val edges = remember(sizes, viewport) {
+        val edges = if (staged) null else remember(sizes, viewport) {
             var top = 0
             var bottom = 0
             BooleanArray(sizes.size).apply {
@@ -307,17 +314,28 @@ internal fun MarkdownBlocks(
                 }
             }
         }
-        val placement = if (onReady != null && !positioned) Modifier.onGloballyPositioned { positioned = true } else Modifier
+        val placement = when {
+            onReady == null -> Modifier
+            !positioned -> Modifier.onGloballyPositioned { positioned = true }
+            else -> Modifier.onGloballyPositioned { onReady() }
+        }
+        val queue = remember(state.content) { Mutex() }
         Column(placement.messageHeight(height, ready = measured != null)) {
             for ((index, block) in blocks.withIndex()) {
                 val size = sizes[index]
-                var nearby by remember(state.content) { mutableStateOf(size == null || edges[index]) }
+                var nearby by remember(state.content) { mutableStateOf(size == null || edges?.get(index) == true) }
+                var preload by remember(state.content) { mutableStateOf(false) }
                 val position = Modifier.onGloballyPositioned {
                     val top = it.positionInRoot().y
                     val height = it.findRootCoordinates().size.height
-                    // 提前一屏排版，已排版的段落离开两屏后才回收，避免折返时反复创建。
-                    val margin = if (nearby && !block.complex) 2 * height else height
-                    nearby = top < height + margin && top + it.size.height > -margin
+                    val distance = maxOf(top - height, -top - it.size.height)
+                    val margin = if (block.complex) height else 2 * height
+                    nearby = distance < 0 || nearby && distance < margin
+                    preload = !nearby && distance < height
+                }
+                // 可见块不排队。屏外一屏内的块每帧最多补一个，滚远时取消。
+                if (!behindPreview && preload && !nearby) LaunchedEffect(queue) {
+                    queue.withLock { withFrameNanos { if (preload) nearby = true } }
                 }
                 if (nearby || size == null) {
                     val body = if (height != null && block.complex) position.blockTransition(height.transitions) else position

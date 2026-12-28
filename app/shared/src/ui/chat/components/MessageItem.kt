@@ -254,7 +254,7 @@ internal fun ColumnScope.MessageItem(
                 val body = if (retain) Modifier.drawWithContent { }.clearAndSetSemantics { }.then(bubble) else bubble
                 MarkdownBody(text, body.onSizeChanged { size ->
                     shortHeight = size.height.takeIf { it <= limit }
-                }, style, display.cache, height, onReady = onReady)
+                }, style, display.cache, height, behindPreview = retain, onReady = onReady)
             } else {
                 // 网页识别也可能返回纯文本，下次识别期间沿用本次尺寸。
                 val content = if (message.fromUser) bubble else Modifier.blockTransition().then(bubble)

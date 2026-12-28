@@ -79,7 +79,7 @@ internal fun TavernMessage(
         val block = Modifier.blockTransition(replyKey?.reply?.transitions, web.performance.animate && onReady == null).then(paragraph)
         val cache = LocalRenderCache.current
         if (index in prepared.markdownParts) CompositionLocalProvider(LocalMessageSegment provides index) {
-            MarkdownBody(text, block, style,
+            MarkdownBody(text, block, style, behindPreview = onReady != null,
                 onReady = if ((replyKey != null || onReady != null) && index in pending) ({
                     if (pending.remove(index) && pending.isEmpty()) onReady?.invoke()
                 }) else null)

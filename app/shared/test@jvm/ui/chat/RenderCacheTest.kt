@@ -2,6 +2,8 @@ package io.github.kineks0_0.luminaweave.ui.chat
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +16,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.use
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -196,6 +199,65 @@ class RenderCacheTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    fun streamingHandoffMeasuresVisibleParagraphsBeforeReleasingPreview() = runBlocking {
+        val text = (1..60).joinToString("\n\n") { "**第${it}段** 海风轻拂码头，远处的船只正缓缓驶向岸边，人们正在等待日出。" }
+        val cache = RenderCache()
+        for (bottom in listOf(false, true)) {
+            var preview by mutableStateOf(true)
+            lateinit var scroll: androidx.compose.foundation.ScrollState
+            ImageComposeScene(360, 640) {
+                scroll = rememberScrollState()
+                MarkdownBody(text, Modifier.verticalScroll(scroll, reverseScrolling = bottom), ReplyMessageStyle,
+                    cache, behindPreview = preview, onReady = if (preview) ({ preview = false }) else null)
+            }.use { scene ->
+                var time = 0L
+                fun frame() = scene.render(time++ * 16_666_667L).close()
+                for (i in 1..120) {
+                    frame()
+                    if (!preview) break
+                    delay(5)
+                }
+                assertFalse(preview)
+                val visible = scene.texts()
+                assertTrue(visible.any { it.startsWith(if (bottom) "第60段" else "第1段") })
+                assertFalse(visible.any { it.startsWith(if (bottom) "第1段" else "第60段") })
+                val height = scroll.maxValue
+                repeat(5) { frame() }
+                assertEquals(height, scroll.maxValue)
+                scroll.scrollTo(height)
+                repeat(3) { frame() }
+                assertTrue(scene.texts().any { it.startsWith(if (bottom) "第1段" else "第60段") })
+                assertEquals(height, scroll.maxValue)
+            }
+        }
+    }
+
+    @Test
+    fun offscreenMarkdownReleasesPreviewBeforePreloading() = runBlocking {
+        val text = "**开头**" + "清风拂面".repeat(420)
+        var preview by mutableStateOf(true)
+        ImageComposeScene(360, 640) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Spacer(Modifier.height(960.dp))
+                MarkdownBody(text, Modifier, ReplyMessageStyle, behindPreview = preview,
+                    onReady = if (preview) ({ preview = false }) else null)
+            }
+        }.use { scene ->
+            var time = 0L
+            fun frame() = scene.render(time++ * 16_666_667L).close()
+            for (i in 1..120) {
+                frame()
+                if (!preview) break
+                delay(5)
+            }
+            assertFalse(preview)
+            assertTrue(scene.texts().isEmpty())
+            repeat(5) { frame() }
+            assertTrue(scene.texts().any { it.startsWith("开头") })
         }
     }
 
