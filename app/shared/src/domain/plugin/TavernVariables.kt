@@ -30,15 +30,24 @@ private fun Map<String, String>.readVariable(action: String, key: String): Strin
     else -> null
 }
 
-// 与 TavernStory.render 保持一致。普通回复只执行当前版本记录的命令，开场白允许直接解析。
-internal fun ChatMessage.needsStoryForDisplay(): Boolean {
-    if (interrupted) return false
-    if (!fromUser) {
-        if (extension(VariablesOwner) != null) return true
-        return parentId == 0 && "{{" in text && variableMacro.containsMatchIn(text)
+internal enum class VariableUsage { None, WriteOnly, Read }
+
+internal fun String.variableUsage(): VariableUsage {
+    if ("{{" !in this) return VariableUsage.None
+    var usage = VariableUsage.None
+    for (match in variableMacro.findAll(this)) {
+        if (match.readValue(emptyMap(), emptyMap()) != null) return VariableUsage.Read
+        usage = VariableUsage.WriteOnly
     }
-    if ("{{" !in text) return false
-    return variableMacro.findAll(text).any { it.readValue(emptyMap(), emptyMap()) != null }
+    return usage
+}
+
+// 与 TavernStory.render 保持一致。普通回复只执行当前版本记录的命令，开场白允许直接解析。
+internal fun ChatMessage.needsStoryForDisplay(): Boolean = when {
+    interrupted -> false
+    fromUser -> variableUsage == VariableUsage.Read
+    extension(VariablesOwner) != null -> true
+    else -> parentId == 0 && variableUsage != VariableUsage.None
 }
 
 private fun MatchResult.readValue(local: Map<String, String>, globals: Map<String, String>): String? {

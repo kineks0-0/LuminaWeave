@@ -19,6 +19,8 @@ class TavernVariablesTest {
         assertTrue(user.needsStoryForDisplay())
         assertTrue(user.copy(text = "{{varexists::地点}}").needsStoryForDisplay())
         assertFalse(user.copy(text = "{{setvar::地点::山顶}}").needsStoryForDisplay())
+        assertTrue(user.copy(text = "{{setvar::地点::山顶}}{{getvar::地点}}").needsStoryForDisplay())
+        assertFalse(user.copy(text = "普通消息").needsStoryForDisplay())
         val reply = ChatMessage(3, 2, false, "{{setvar::地点::山顶}}")
         assertFalse(reply.needsStoryForDisplay())
         assertTrue(reply.copy(parentId = 0).needsStoryForDisplay())

@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.chat
 
+import io.github.kineks0_0.luminaweave.domain.plugin.variableUsage
 import io.github.kineks0_0.luminaweave.domain.regex.PromptFilter
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -25,6 +26,7 @@ internal data class MessageBody(
 ) {
     // 历史分页释放正文时一并释放，避免在消息索引里常驻整段文本。
     val promptFilter = PromptFilter()
+    val variableUsage by lazy { text.variableUsage() }
 }
 
 internal interface MessagePage {
@@ -55,6 +57,7 @@ internal data class ChatMessage(
 
     private val body get() = content ?: checkNotNull(page).body(id)
     val promptFilter get() = body.promptFilter
+    val variableUsage get() = body.variableUsage
     val cachedDisplay get() = body.display
     val cachedHeight get() = body.height
     val text get() = body.text

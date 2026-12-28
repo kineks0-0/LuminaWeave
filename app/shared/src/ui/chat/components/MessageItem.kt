@@ -155,7 +155,7 @@ internal fun ColumnScope.MessageItem(
 ) {
     val alignment = if (message.fromUser) Alignment.End else Alignment.Start
     val bubble = if (message.fromUser) Modifier.userBubble(message.id) else Modifier.replyBubble()
-    val waiting = !chat.storyReady && (replyContent != null || remember(message) { message.needsStoryForDisplay() })
+    val waiting = !chat.storyReady && (replyContent != null || message.needsStoryForDisplay())
     if (waiting || !streaming && display.waitingForMirror(message)) {
         display.Pending(message.id)
         val size = remember(display, message) { MessageHeight(display.cache, chat.id, message, null) }
