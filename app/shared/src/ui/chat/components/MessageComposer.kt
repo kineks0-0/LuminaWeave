@@ -83,7 +83,7 @@ internal fun MessageComposer(
 ) {
     val focus = LocalFocusManager.current
     var fieldFocused by remember(chat.active) { mutableStateOf(false) }
-    val canSend = ready && !chat.busy
+    val canSend = ready && chat.storyReady && !chat.busy
     val enabled = chat.canStop || canSend
     fun send(candidate: String?) {
         if (candidate != null && !chat.busy && chat.draft.isEmpty()) chat.draft = candidate
@@ -115,7 +115,7 @@ internal fun MessageComposer(
             }
             var draftHeight by remember { mutableIntStateOf(0) }
             val value = TextFieldValue(field.text.toString(), field.selection, field.composition)
-            val prediction = rememberPrediction(chat, value, ready, fieldFocused, predictionScope)
+            val prediction = rememberPrediction(chat, value, ready && chat.storyReady, fieldFocused, predictionScope)
             val hint = if (prediction.pendingSpace) prediction.suffix.removePrefix(" ") else prediction.suffix
             val showFullHint = fieldFocused && hint.isNotEmpty() && predictionKeyboardActive()
             val reply = hint.takeIf { value.text.isEmpty() && it.isNotBlank() && chat.library.sendCandidate }

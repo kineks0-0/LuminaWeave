@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.ui.chat
 
 import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.art.LocalArtState
+import io.github.kineks0_0.luminaweave.data.local.prepareTavernHistory
 import io.github.kineks0_0.luminaweave.ui.plugins.FloatingTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.TavernPanelCard
@@ -120,7 +121,8 @@ private fun ChatBody(
         onDispose { chat.releasePages() }
     }
     val ready = state.startup == StartupState.Ready
-    if (ready && state.panel == null && chat.draft.isNotBlank()) {
+    val storyReady = ready && chat.storyReady
+    if (storyReady && state.panel == null && chat.draft.isNotBlank()) {
         chat.memory.chatModel?.let { TokenPrompt(it) }
     }
     val focus = LocalFocusManager.current
@@ -142,14 +144,14 @@ private fun ChatBody(
             val backdrop = Modifier.barBackdrop(true, barColors, source)
             Column(backdrop.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
                 ChatHeader(state, chat, ready, openDrawer, ::panel)
-                if (ready) key(chat.id, chat.active.id) { StoryStatus(chat.storyVariables) }
+                if (storyReady) key(chat.id, chat.active.id) { StoryStatus(chat.storyVariables) }
             }
         },
         bottomBar = {
             val backdrop = Modifier.barBackdrop(false, barColors, source)
             Column(backdrop.padding(LocalChatNavigationPadding.current)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
-                val budget = if (ready) rememberDraftBudget(chat) else null
+                val budget = if (storyReady) rememberDraftBudget(chat) else null
                 if (ready) ComposerNotices(chat, budget) { panel(Panel.Usage) }
                 MessageComposer(chat, ready, state.compactComposer, state.viewModelScope,
                     onOptions = if (state.showComposerOptions) ({ panel(Panel.Options) }) else null,
@@ -170,7 +172,7 @@ private fun ChatBody(
         }
         val top = bars.calculateTopPadding()
         val bottom = bars.calculateBottomPadding()
-        val mvu = LocalTavernPanel.current?.takeIf { it.available }
+        val mvu = LocalTavernPanel.current?.takeIf { storyReady && it.available }
         val fixed = mvu?.takeIf { it.layout == TavernPanelLayout.Fixed }
         val pageHeight = state.pageHeight.takeIf { state.inlinePages && chat.tavernEnabled }
         val web = state.webPreferences
@@ -288,7 +290,7 @@ private fun ChatHeader(
             }
         }
         Row(pill) {
-            IconButton({ panel(Panel.Preview) }, enabled = ready) {
+            IconButton({ panel(Panel.Preview) }, enabled = ready && chat.storyReady) {
                 Box(Modifier.offset(x = 2.dp)) { Glyph(AppIcons.Document, "提示词预览", 23, ComposerInk) }
             }
             IconButton({ panel(Panel.Options) }, enabled = ready) {
@@ -350,6 +352,10 @@ private fun ConversationContent(
     fun choose(message: ChatMessage, text: String) =
         state.applyViewAction(chat, branch, message, view, ViewAction.FillDraft(text))
     val portrait: @Composable (Modifier) -> Unit = { Portrait(chat.role, it) }
+    if (!raw && page != null && !chat.storyReady) {
+        LaunchedEffect(chat, chat.active, chat.historyPosition) { chat.prepareTavernHistory() }
+        return
+    }
     if (native != null && !raw && page != null) {
         Box(Modifier.fillMaxSize().padding(bars)) {
             val session = state.plugins.native.session(native, chat, chat.active, chat.messages.toList())

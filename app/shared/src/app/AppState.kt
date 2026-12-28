@@ -651,9 +651,10 @@ internal class AppState(
             if (chat.messages.size <= HistoryPageSize) {
                 val _ = chat.role.openings.size
             }
-            if (chat.variablesEnabled) chat.prepareTavernHistory()
         }
-        if (chat in chats) selectChat(chat)
+        if (chat !in chats) return
+        selectChat(chat)
+        if (chat.variablesEnabled) chat.prepareTavernHistory()
     }
 
     private fun selectChat(chat: Conversation) {

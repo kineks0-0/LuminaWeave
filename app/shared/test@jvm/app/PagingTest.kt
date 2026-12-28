@@ -14,6 +14,7 @@ import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.ui.AppContent
 import io.github.kineks0_0.luminaweave.ui.chatSettled
 import io.github.kineks0_0.luminaweave.ui.components.TabPages
+import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.MessageBody
 import io.github.kineks0_0.luminaweave.domain.chat.MessagePage
@@ -106,6 +107,52 @@ class PagingTest {
             scene.sendPointerEvent(PointerEventType.Scroll, Offset(180f, 320f), scrollDelta = Offset(0f, -5f))
             settle()
             assertTrue(visible().any { it.startsWith("消息-7") }, visible().toString())
+        }
+    }
+
+    @Test
+    fun openingShowsRecentTextAndDraftBeforeStoryIsReady() = runBlocking {
+        val state = AppState(false)
+        state.tab = Tab.Sessions
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val page = object : MessagePage {
+            override var loaded = false
+            override suspend fun preload() {
+                started.complete(Unit)
+                resume.await()
+                loaded = true
+            }
+            override fun body(id: Int): MessageBody {
+                check(loaded)
+                return MessageBody("{{setvar::地点::山顶}}", emptyMap())
+            }
+            override fun release() { loaded = false }
+        }
+        val branch = Branch(1, listOf(
+            ChatMessage(1, 0, false, null, false, 0, page, null, null, false),
+            ChatMessage(2, 1, true, "最新消息")
+        ), draft = "未发送的草稿")
+        val chat = state.createChat(state.current.role, "", "", listOf(branch))
+        state.chats.add(chat)
+        val opening = async { state.open(chat) }
+        try {
+            withTimeout(5000) { started.await() }
+            assertSame(chat, state.current)
+            assertEquals(Tab.Chat, state.tab)
+            ImageComposeScene(360, 780) { AppContent(state, false) {} }.use { scene ->
+                repeat(12) { scene.render(it * 16_666_667L).close() }
+                val nodes = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                assertTrue(nodes.any { it.config.getOrNull(SemanticsProperties.EditableText)?.text == chat.draft })
+                assertTrue(nodes.any { it.config.getOrNull(SemanticsProperties.Text)?.any { line -> line.text == "最新消息" } == true })
+                assertFalse(chat.storyReady)
+                resume.complete(Unit)
+                opening.await()
+                assertTrue(chat.storyReady)
+                assertEquals("山顶", chat.storyVariables["地点"])
+            }
+        } finally {
+            resume.complete(Unit)
         }
     }
 
