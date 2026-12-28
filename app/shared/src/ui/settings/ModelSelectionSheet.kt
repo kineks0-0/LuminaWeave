@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,13 +39,19 @@ internal fun ManualModels(existing: Set<String>, close: () -> Unit, add: (List<S
 }
 
 private val outputFilters = listOf(null, Modality.Text, Modality.Image, Modality.Decisions)
+private val Modality?.filterLabel get() = if (this == Modality.Image) "图像" else this?.label ?: "全部"
 
 @Composable
 internal fun ModelOutputFilter(output: Modality?, select: (Modality?) -> Unit) {
-    SegmentedTabs(outputFilters.indexOf(output), outputFilters.size.toFloat(), Modifier) {
-        for (type in outputFilters) {
-            val label = if (type == Modality.Image) "图像" else type?.label ?: "全部"
-            SegmentTab(label, output == type) { select(type) }
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ expanded = true }, Modifier.heightIn(min = TouchTarget),
+            contentPadding = PaddingValues(horizontal = Spacing.Xs.size)) {
+            Text(output.filterLabel)
+            MenuArrow(expanded, "筛选模型类型", IconSizes.Small)
+        }
+        PopupMenu(expanded, { expanded = false }) {
+            for (type in outputFilters) Option(type.filterLabel, output == type) { select(type) }
         }
     }
 }
@@ -67,11 +74,8 @@ internal fun ModelSelectionSheet(
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     PanelSheet(onDismissRequest = close, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().padding(horizontal = SheetInset).padding(bottom = RowPadding)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("选择模型", Modifier.weight(1f), style = SheetTitleStyle)
-                if (direct) TextButton({ manual = true }) { Text("手动添加") }
-            }
-            ModelChoices(source, unit, existing, selected, single, initial) {
+            ModelChoices(source, unit, existing, selected, single, initial,
+                onManualAdd = if (direct) ({ manual = true }) else null) {
                 if (single) apply(it) else selected = it
             }
             Row(Modifier.padding(top = RowPadding), horizontalArrangement = Arrangement.spacedBy(IconGap)) {
@@ -98,7 +102,7 @@ internal fun ModelSelectionSheet(
 internal fun ColumnScope.ModelChoices(
     source: ModelSource, unit: TokenUnit, existing: Set<String>, selected: Set<String>,
     single: Boolean = false, initial: List<String> = emptyList(), drafts: Map<String, ModelDraft> = emptyMap(),
-    edit: ((ModelDraft) -> Unit)? = null, change: (Set<String>) -> Unit
+    edit: ((ModelDraft) -> Unit)? = null, onManualAdd: (() -> Unit)? = null, change: (Set<String>) -> Unit
 ) {
     val list = if (single) source.singleList else source.batchList
     val query = list.query
@@ -139,21 +143,33 @@ internal fun ColumnScope.ModelChoices(
         }
     }
     val selectable = remember(matches, existing) { matches.filterNot { it in existing } }
-    SearchRow("搜索模型", query, { list.query = it }) {
+    val count = if (filtered) "匹配 ${matches.size}" else "共 ${ids.size}"
+    val refresh: @Composable () -> Unit = {
         if (!builtIn && error == null) IconButton({ source.load(refresh = true) }, enabled = !loading) {
-            Glyph(AppIcons.Retry, "刷新模型列表", IconSizes.Medium)
+            Glyph(AppIcons.Retry, "刷新模型列表", IconSizes.Medium, LocalContentColor.current)
         }
     }
-    if (!options.imagesOnly && !options.decisionsOnly) {
-        ModelOutputFilter(output) {
+    if (!fullPage) Row(verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Spacing.Sm.size),
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            Text("选择模型", style = SheetTitleStyle)
+            if (ready) Text(count, style = NoteTextStyle)
+        }
+        refresh()
+        if (onManualAdd != null) TextButton(onManualAdd, contentPadding = PaddingValues(horizontal = Spacing.Xs.size)) {
+            Text("手动添加")
+        }
+    }
+    SearchRow("搜索模型", query, { list.query = it }) {
+        if (!options.imagesOnly && !options.decisionsOnly) ModelOutputFilter(output) {
             list.output = it
             list.scroll.requestScrollToItem(0)
         }
+        if (fullPage) refresh()
     }
-    if (!single) Row(verticalAlignment = Alignment.CenterVertically) {
-        val count = if (filtered) "匹配 ${matches.size}" else "共 ${ids.size}"
+    if (fullPage && !single) Row(verticalAlignment = Alignment.CenterVertically) {
         Text("已选 ${selected.size} / $count", Modifier.weight(1f), style = NoteTextStyle)
-        if (fullPage && selectable.isNotEmpty()) {
+        if (selectable.isNotEmpty()) {
             val all = selectable.all { it in selected }
             TextButton({ change(if (all) selected - selectable.toSet() else selected + selectable) }) {
                 Text(if (all) "取消全选" else if (filtered) "全选结果" else "全选")
@@ -209,13 +225,27 @@ internal fun ColumnScope.ModelChoices(
             }
         }
     }
-    if (!single && !fullPage && selectable.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(IconGap)) {
-        TextButton({ change(selected + selectable) }, enabled = selectable.any { it !in selected }) {
-            Text(if (filtered) "全选结果" else "全选")
+    if (!single && !fullPage) Row(verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(Modifier.weight(1f)) {
+            val padding = PaddingValues(horizontal = Spacing.Xs.size)
+            TextButton({ change(selected + selectable) }, enabled = selectable.any { it !in selected },
+                contentPadding = padding) {
+                Text(if (filtered) "全选结果" else "全选")
+            }
+            TextButton({ change(selected - selectable.toSet()) }, enabled = selectable.any { it in selected },
+                contentPadding = padding) {
+                Text(if (filtered) "取消选中结果" else "全不选")
+            }
         }
-        TextButton({ change(selected - selectable.toSet()) }, enabled = selectable.any { it in selected }) {
-            Text(if (filtered) "取消选中结果" else "全不选")
-        }
+        FilterChip(onlySelected, {
+            list.onlySelected = !onlySelected
+            list.scroll.requestScrollToItem(0)
+        }, label = { Text("只看已选 ${selected.size}") }, enabled = onlySelected || selected.isNotEmpty(),
+            leadingIcon = if (onlySelected) {
+                { Glyph(AppIcons.Check, size = IconSizes.Small, tint = LocalContentColor.current) }
+            } else null,
+            shape = CircleShape, border = null, colors = FilterChipDefaults.filterChipColors(containerColor = Soft),
+            contentPadding = PaddingValues(horizontal = Spacing.Xs.size))
     }
 }
 

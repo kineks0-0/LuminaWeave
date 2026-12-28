@@ -75,8 +75,9 @@ internal fun ModelServicesPage(state: AppState) {
             for (service in state.library.services.values) key(service) {
                 LaunchedEffect(service) { state.refreshBalance(service) }
             }
-            SearchRow("搜索服务或模型", query, { query = it })
-            ModelOutputFilter(output) { output = it }
+            SearchRow("搜索服务或模型", query, { query = it }) {
+                ModelOutputFilter(output) { output = it }
+            }
             val groups = state.library.modelGroups(query, output).sortedByDescending { it.id == state.initialServiceId }
             Column(Modifier.verticalScroll(scroll)) {
                 if (groups.isEmpty()) Text(if (query.isBlank() && output == null) "尚未配置模型服务" else "没有找到服务或模型",

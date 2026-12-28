@@ -195,7 +195,7 @@ class ModelSelectionSheetTest {
     }
 
     @Test
-    fun outputFilterCombinesWithSearchAndKeepsSelectionsAcrossTabs() = runBlocking {
+    fun outputMenuCombinesWithSearchAndKeepsSelectionsAcrossTypes() = runBlocking {
         val state = AppState(false, client = object : ChatClient by ChatCompletions {
             override suspend fun models(service: ChatService) = listOf(
                 ListedModel("vision", input = setOf(Modality.Text, Modality.Image)),
@@ -218,30 +218,43 @@ class ModelSelectionSheetTest {
                 Snapshot.sendApplyNotifications()
                 scene.render(time++ * 16_666_667L).close()
             }
+            fun node(label: String) = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+                .single { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true }
             fun click(label: String) {
-                scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }.single { node ->
-                    node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true
-                }.config[SemanticsActions.OnClick].action!!()
+                node(label).config[SemanticsActions.OnClick].action!!()
                 settle()
             }
             settle()
+            assertTrue(SemanticsProperties.Disabled in node("只看已选 0").config)
+            click("全部")
             click("图像")
             click("全选结果")
             assertEquals(setOf("art", "both"), source.pending.value)
+            click("图像")
             click("文本")
             click("取消选中结果")
             assertEquals(setOf("art"), source.pending.value)
             click("全选结果")
             assertEquals(setOf("art", "vision", "both"), source.pending.value)
+            click("文本")
             click("判别")
             click("全选结果")
             assertTrue("judge" in source.pending.value)
+            click("判别")
             click("全部")
-            click("只看已选")
+            click("只看已选 4")
             source.batchList.query = "JUD"
             settle()
+            assertTrue(node("匹配 1").positionInRoot.y < node("全部").positionInRoot.y)
             click("取消选中结果")
             assertEquals(setOf("art", "vision", "both"), source.pending.value)
+            source.batchList.query = ""
+            settle()
+            click("取消选中结果")
+            assertTrue(source.pending.value.isEmpty())
+            click("只看已选 0")
+            assertFalse(source.batchList.onlySelected)
+            assertTrue(node("只看已选 0").positionInRoot.y > node("judge").positionInRoot.y)
         }
     }
 
@@ -281,8 +294,12 @@ class ModelSelectionSheetTest {
             scroll.requestScrollToItem(5, 10)
             frames(2)
             response = CompletableDeferred()
-            source.load(refresh = true)
+            val refresh = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }
+                .single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("刷新模型列表") == true }
+            assertTrue(refresh.positionInRoot.y < top("全部"))
+            refresh.config[SemanticsActions.OnClick].action!!()
             frames(20)
+            assertTrue(source.loading)
             assertEquals(5, scroll.layoutInfo.visibleItemsInfo.first().index)
             response.complete(List(30) { ListedModel("model-$it") })
             yield()
