@@ -446,14 +446,14 @@ class DataBackupTest {
     }
 
     @Test
-    fun restoredPresetRequiresFreshScriptPermission() = withDatabase { path ->
+    fun restoredPresetUsesDefaultScriptPermission() = withDatabase { path ->
         reopen(path) { state ->
             val preset = state.copyPreset(state.current.preset, "海图")
-            state.plugins.allowPresetScripts(preset.id, true)
+            state.plugins.allowPresetScripts(preset.id, false)
             val bytes = state.archive(BackupGroup.Presets, BackupGroup.Preferences)
             val backup = DataBackup { bytes.inputStream() }
             assertTrue(state.importData(backup, backup.options))
-            assertFalse(state.plugins.presetPermission(preset.id))
+            assertTrue(state.plugins.presetPermission(preset.id))
         }
     }
 

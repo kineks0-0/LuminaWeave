@@ -102,8 +102,7 @@ class TavernWorkerTest {
                 val previous = state.current.preset
                 val preset = state.addPreset("海图", settings)
                 state.selectPreset(preset)
-                assertTrue(state.tavern.session!!.scripts.isEmpty())
-                state.plugins.allowPresetScripts(preset.id, true)
+                assertTrue(state.plugins.presetPermission(preset.id))
                 assertTrue(state.tavern.session!!.scriptsAuthorized)
                 state.tavern.refresh()
                 val current = state.tavern.session!!
@@ -131,7 +130,7 @@ class TavernWorkerTest {
                 assertEquals(JsonPrimitive("B"), exported.tavernHelper.variables?.get("port"))
                 assertTrue(exported.tavernHelper.scripts.single().data!!.isEmpty())
                 assertTrue(exported.tavernHelper.scripts.single().buttons!!.isEmpty())
-                assertFalse(state.plugins.presetPermission(state.copyPreset(preset, "副本").id))
+                assertTrue(state.plugins.presetPermission(state.copyPreset(preset, "副本").id))
             }
         }
     }
@@ -142,11 +141,9 @@ class TavernWorkerTest {
         val card = readCharacterCard("""{"name":"领航员","first_mes":"起点","extensions":$ext}""".encodeToByteArray())
         withContext(Dispatchers.Main.immediate) {
             reopen(path) { state ->
-                assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
+                assertTrue(state.saveCharacter(card, true))
                 val preset = state.addPreset("航线", importPreset("""{"main_prompt":"出海","extensions":$ext}""").defaults)
                 state.selectPreset(preset)
-                assertEquals("map", state.tavern.session!!.scripts.single().id)
-                state.plugins.allowPresetScripts(preset.id, true)
                 val session = state.tavern.session!!
                 assertEquals(listOf("preset:map", "map"), session.scripts.map { it.id })
                 session.apply(null, """{"buttons":{"map":[{"name":"角色"}],"preset:map":[{"name":"预设"}]},
@@ -234,7 +231,7 @@ class TavernWorkerTest {
         ]}}}""".encodeToByteArray())
         withContext(Dispatchers.Main.immediate) {
             reopen(path) { state ->
-                assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
+                assertTrue(state.saveCharacter(card, true))
                 state.tavern.refresh()
                 assertEquals("海岸线", state.current.role.tavernScripts.first().info)
             }

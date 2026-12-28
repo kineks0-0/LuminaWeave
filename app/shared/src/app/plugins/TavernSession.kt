@@ -627,7 +627,7 @@ internal class TavernSession(
             }
             // 保存预设会重建脚本环境，同批角色目录仍由原角色和当前授权决定。
             if (trees != null) {
-                if (!active() || chat.role !== role || state.plugins.cardPermission(role.id) != true) return false
+                if (!active() || chat.role !== role || !state.plugins.cardPermission(role.id)) return false
                 if (!state.saveScriptTrees(role, trees)) return false
             }
         }

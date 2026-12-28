@@ -78,7 +78,7 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
     }
     fun commit(value: CharacterDraft, start: Boolean) {
         scope.launch {
-            val card = if (importing && hasScripts) value.copy(allowCardScripts = draft.allowCardScripts == true) else value
+            val card = if (importing && hasScripts) value.copy(allowCardScripts = draft.allowCardScripts ?: true) else value
             if (!state.saveCharacter(card, start)) failure = "保存失败，请检查角色名和本地存储"
         }
     }
@@ -132,8 +132,8 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
                 }
             }
             if (hasScripts) {
-                val allowed = if (importing) draft.allowCardScripts else state.plugins.cardPermission(role.id)
-                SwitchRow("启用酒馆助手脚本", allowed == true) { enabled ->
+                val allowed = if (importing) draft.allowCardScripts ?: true else state.plugins.cardPermission(role.id)
+                SwitchRow("启用酒馆助手脚本", allowed) { enabled ->
                     if (importing) change { it.copy(allowCardScripts = enabled) }
                     else state.plugins.allowCardScripts(role.id, enabled)
                 }

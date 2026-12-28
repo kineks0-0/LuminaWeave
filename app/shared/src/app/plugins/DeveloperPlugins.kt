@@ -75,9 +75,9 @@ internal class DeveloperPlugins(
     }
 
     private val scriptPermissions = mutableStateMapOf<String, Boolean>()
-    fun cardPermission(roleId: String) = scriptPermissions[CardPermission + roleId]
+    fun cardPermission(roleId: String) = scriptPermissions[CardPermission + roleId] ?: true
 
-    fun presetPermission(id: String) = scriptPermissions[PresetPermission + id] == true
+    fun presetPermission(id: String) = scriptPermissions[PresetPermission + id] ?: true
 
     fun allowPresetScripts(id: String, enabled: Boolean) {
         store?.preference(PresetPermission + id, enabled)
@@ -96,7 +96,7 @@ internal class DeveloperPlugins(
     fun itemEnabled(chat: Conversation, item: TavernItem) = overrides[item.key(chat.preset.id) to chat.id] ?: item.enabled
 
     fun scriptEnabled(chat: Conversation, script: TavernScript) =
-        (if (script.preset) presetPermission(chat.preset.id) else cardPermission(chat.role.id) == true) &&
+        (if (script.preset) presetPermission(chat.preset.id) else cardPermission(chat.role.id)) &&
             itemEnabled(chat, script) && script.parents.all { itemEnabled(chat, it) }
 
     suspend fun setScriptEnabled(chat: Conversation, script: TavernItem, enabled: Boolean) {

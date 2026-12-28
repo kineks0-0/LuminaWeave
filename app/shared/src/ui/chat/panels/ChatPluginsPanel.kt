@@ -83,7 +83,7 @@ private fun ScriptSettings(state: AppState, preset: Boolean) {
     val title = if (preset) "预设脚本" else "角色卡脚本"
     val helper = if (preset) chat.presetHelper else chat.role.tavernHelper
     var show by remember(chat, chat.preset.id) { mutableStateOf(false) }
-    val allowed = if (preset) plugins.presetPermission(chat.preset.id) else plugins.cardPermission(chat.role.id) == true
+    val allowed = if (preset) plugins.presetPermission(chat.preset.id) else plugins.cardPermission(chat.role.id)
     SettingsLink(title, if (allowed) "已开启" else "已关闭", AppIcons.List) { show = true }
     if (show) SheetDetail(title, { show = false }) {
         SwitchRow("启用酒馆助手脚本", allowed) {

@@ -37,7 +37,7 @@ internal fun AppState.cardLimitations(webSupported: Boolean): List<String> = bui
         if (!plugins.tavernHelper) add("已限制酒馆网页访问对话。网页仍可显示，但无法读取或发送消息。")
         if (!frontend.allows(TavernSend)) add("当前适配包不允许网页发送消息。")
     }
-    if (chat.role.tavernScripts.isNotEmpty() && plugins.cardPermission(chat.role.id) != true) {
+    if (chat.role.tavernScripts.isNotEmpty() && !plugins.cardPermission(chat.role.id)) {
         add("该角色卡尚未启用酒馆助手脚本。")
     }
     if (chat.presetHelper.scripts.isNotEmpty() && !plugins.presetPermission(chat.preset.id)) {
