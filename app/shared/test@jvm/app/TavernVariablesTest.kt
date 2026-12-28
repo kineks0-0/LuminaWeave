@@ -14,6 +14,21 @@ import kotlin.test.*
 
 class TavernVariablesTest {
     @Test
+    fun displayUsesOnlyReadsAndRecordedCommands() {
+        val user = ChatMessage(2, 1, true, "{{GETGLOBALVAR::地点}}")
+        assertTrue(user.needsStoryForDisplay())
+        assertTrue(user.copy(text = "{{varexists::地点}}").needsStoryForDisplay())
+        assertFalse(user.copy(text = "{{setvar::地点::山顶}}").needsStoryForDisplay())
+        val reply = ChatMessage(3, 2, false, "{{setvar::地点::山顶}}")
+        assertFalse(reply.needsStoryForDisplay())
+        assertTrue(reply.copy(parentId = 0).needsStoryForDisplay())
+        val recorded = reply.withVariableCommands()
+        assertTrue(recorded.needsStoryForDisplay())
+        assertFalse(recorded.copy(contentRevision = 1).needsStoryForDisplay())
+        assertFalse(recorded.copy(interrupted = true).needsStoryForDisplay())
+    }
+
+    @Test
     fun branchStateSurvivesEditsAndRestartWithoutCountingPreviews() = withDatabase { path ->
         var reply = "爬坡。{{addvar::体力::-2}}还剩{{getvar::体力}}。"
         val calls = mutableListOf<List<PromptPart>>()

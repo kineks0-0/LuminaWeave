@@ -27,6 +27,7 @@ import io.github.kineks0_0.luminaweave.domain.plugin.TavernRow
 import io.github.kineks0_0.luminaweave.domain.plugin.cardEvents
 import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.domain.plugin.hiddenExtension
+import io.github.kineks0_0.luminaweave.domain.plugin.needsStoryForDisplay
 import io.github.kineks0_0.luminaweave.domain.plugin.visibleIndices
 import io.github.kineks0_0.luminaweave.domain.plugin.supportsMvuAnalysis
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernStopped
@@ -131,9 +132,16 @@ internal class Conversation(
 
     private class StoryLoading {
         val lock = Mutex()
-        var prepared: List<ChatMessage>? = null
+        var prepared by mutableStateOf<List<ChatMessage>?>(null, referentialEqualityPolicy())
     }
-    @Volatile private var storyLoading = StoryLoading()
+    private var storyLoading by mutableStateOf(StoryLoading())
+
+    val storyReady by derivedStateOf(structuralEqualityPolicy()) {
+        if (!variablesEnabled) return@derivedStateOf true
+        val prepared = storyLoading.prepared
+        // 首次进入分页会话等后台构建剧情。之后追加消息时，已有的热页可直接复用。
+        prepared === storyPath || storyPath.none { it.page != null && (prepared == null || !it.page.loaded) }
+    }
 
     // 列表和酒馆脚本共用当前路径的准备结果。分支或回看位置变化后重新取路径。
     suspend fun prepareStory(load: suspend (List<ChatMessage>) -> Unit) = withContext(Dispatchers.Default) {
@@ -770,8 +778,10 @@ internal class Conversation(
         return if (input.rules.isEmpty()) input.text else render(input)
     }
 
-    fun displayInput(message: ChatMessage, depth: Int) =
-        displayInput(story?.text(message) ?: message.text, message.displayTarget, depth, message.senderId)
+    fun displayInput(message: ChatMessage, depth: Int): DisplayInput {
+        val text = if (variablesEnabled && message.needsStoryForDisplay()) story?.text(message) else null
+        return displayInput(text ?: message.text, message.displayTarget, depth, message.senderId)
+    }
 
     fun reasoningInput(text: String, depth: Int) = displayInput(text, Target.Thought, depth, null)
 

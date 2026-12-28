@@ -30,14 +30,27 @@ private fun Map<String, String>.readVariable(action: String, key: String): Strin
     else -> null
 }
 
+// 与 TavernStory.render 保持一致。普通回复只执行当前版本记录的命令，开场白允许直接解析。
+internal fun ChatMessage.needsStoryForDisplay(): Boolean {
+    if (interrupted) return false
+    if (!fromUser) {
+        if (extension(VariablesOwner) != null) return true
+        return parentId == 0 && "{{" in text && variableMacro.containsMatchIn(text)
+    }
+    if ("{{" !in text) return false
+    return variableMacro.findAll(text).any { it.readValue(emptyMap(), emptyMap()) != null }
+}
+
+private fun MatchResult.readValue(local: Map<String, String>, globals: Map<String, String>): String? {
+    val token = value.substring(2, value.length - 2)
+    val op = token.substringBefore("::").lowercase()
+    val source = if ("global" in op) globals else local
+    return source.readVariable(op.replace("global", ""), token.substringAfter("::").trim())
+}
+
 private fun Map<String, String>.expandReads(text: String, globals: Map<String, String>): String {
     if ("{{" !in text) return text
-    return variableMacro.replace(text) {
-        val token = it.value.substring(2, it.value.length - 2)
-        val op = token.substringBefore("::").lowercase()
-        val source = if ("global" in op) globals else this
-        source.readVariable(op.replace("global", ""), token.substringAfter("::").trim()) ?: it.value
-    }
+    return variableMacro.replace(text) { it.readValue(this, globals) ?: it.value }
 }
 
 internal fun MutableMap<String, String>.applyVariable(token: String, typed: MutableMap<String, JsonElement>? = null): String? {

@@ -138,6 +138,7 @@ class PagingTest {
             started.await()
             val script = async(start = CoroutineStart.UNDISPATCHED) { session.prepareInput() }
             try {
+                assertFalse(chat.storyReady)
                 assertFalse(view.isCompleted)
                 assertFalse(script.isCompleted)
             } finally {
@@ -145,9 +146,11 @@ class PagingTest {
             }
             view.await()
             script.await()
+            assertTrue(chat.storyReady)
             assertEquals(1, page.loads)
             assertEquals("楼层2", chat.story?.text(chat.messages.last()))
             chat.releasePages()
+            assertFalse(chat.storyReady)
             session.prepareHistory()
             assertTrue(page.loaded)
             assertEquals(2, page.loads)
