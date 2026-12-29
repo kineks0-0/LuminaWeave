@@ -236,7 +236,7 @@ internal fun tableDisplayText(source: String): String {
 internal fun MarkdownBody(
     text: String, modifier: Modifier, style: TextStyle, cache: RenderCache? = LocalRenderCache.current,
     height: MessageHeight? = null, compactHeadings: Boolean = false,
-    firstLineAction: (@Composable () -> Unit)? = null, behindPreview: Boolean = false,
+    firstLineAction: (@Composable () -> Unit)? = null, behindPreview: Boolean = false, paceLayout: Boolean = false,
     document: MarkdownDocument? = null, onReady: (() -> Unit)? = null
 ) {
     val parsed = document ?: markdownState(cache, text).value
@@ -246,7 +246,7 @@ internal fun MarkdownBody(
     }
     MarkdownContent(parsed, text, modifier, style, cache, height, compactHeadings, onReady) { state, elements, body ->
         if (state.needsViewport || firstLineAction != null || height?.cardLanguage != null) {
-            MarkdownBlocks(state, elements, body, style, cache, height, onReady, firstLineAction, behindPreview)
+            MarkdownBlocks(state, elements, body, style, cache, height, onReady, firstLineAction, behindPreview, paceLayout)
         } else {
             MarkdownSuccess(state, elements, body.messageHeight(height, ready = true))
             if (onReady != null) SideEffect(onReady)

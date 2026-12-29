@@ -256,7 +256,8 @@ internal fun ColumnScope.MessageItem(
                 val body = if (retain) behindPreview().replyBubble() else bubble
                 MarkdownBody(text, body.onSizeChanged { size ->
                     shortHeight = size.height.takeIf { it <= limit }
-                }, style, display.cache, height, behindPreview = retain, document = prepared.parts.first().document, onReady = onReady)
+                }, style, display.cache, height, behindPreview = retain, paceLayout = content.paceLayout && !scroll.isScrollInProgress,
+                    document = prepared.parts.first().document, onReady = onReady)
             } else if (text.length > MessageBlockSize) {
                 // 首次排版直接使用实测高度，避免从占位高度逐帧展开整篇正文。
                 val body = if (retain) behindPreview().replyBubble() else bubble

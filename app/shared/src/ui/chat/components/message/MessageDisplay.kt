@@ -207,7 +207,7 @@ internal class MessageDisplay(
 
 internal class MessageContent(
     request: MessageDisplay.Request, val preview: MessageDisplay.Prepared?, val prepared: MessageDisplay.Prepared?,
-    val pending: Boolean, val fromStream: Boolean, val onReady: (() -> Unit)?
+    val pending: Boolean, val fromStream: Boolean, val onReady: (() -> Unit)?, val paceLayout: Boolean = false
 ) {
     val frontend = request.frontend
     val ready = preview != null || prepared != null && onReady == null
@@ -257,5 +257,7 @@ internal fun MessageDisplay.Entry.contentState(
         if (!retain) lastStream = null
     }
     val onReady: (() -> Unit)? = if (measuring) ({ measuring = false }) else null
-    return MessageContent(request, if (retain) preview else null, prepared, result == null, fromStream, onReady)
+    // 只借用尚未出完的文字时间，最后一组渐显可能随时结束。
+    val paceLayout = measuring && playing && playback.hasPendingText(request.input.text)
+    return MessageContent(request, if (retain) preview else null, prepared, result == null, fromStream, onReady, paceLayout)
 }

@@ -416,6 +416,30 @@ class RenderCacheTest {
     }
 
     @Test
+    fun prelayoutKeepsThePreviewUntilAllVisibleBlocksAreMeasured() = runBlocking {
+        val text = (1..20).joinToString("\n\n") { "**段落$it**\n\n> 引用$it" } + "\n\n结尾"
+        for (catchUp in listOf(false, true)) {
+            var preview by mutableStateOf(true)
+            var pacing by mutableStateOf(true)
+            ImageComposeScene(360, 640) {
+                MarkdownBody(text, Modifier.verticalScroll(rememberScrollState()), ReplyMessageStyle,
+                    behindPreview = preview, paceLayout = preview && pacing, onReady = if (preview) ({ preview = false }) else null)
+            }.use { scene ->
+                var time = 0L
+                fun frame() = scene.render(time++ * 16_666_667L).close()
+                withTimeout(3000) { do { frame(); delay(2) } while (scene.texts().isEmpty()) }
+                assertTrue(preview)
+                assertFalse("段落1" in scene.texts())
+                pacing = !catchUp
+                frame()
+                assertEquals(!catchUp, preview)
+                withTimeout(3000) { while (preview) { frame(); delay(2) } }
+                assertTrue("段落1" in scene.texts())
+            }
+        }
+    }
+
+    @Test
     fun denseTablesUseTheVisibleWindowEvenBelowTheTextLengthLimit() = runBlocking {
         val text = (1..12).joinToString("\n\n") {
             "**第${it}段**\n\n| 地点 | 时间 |\n| --- | --- |\n| 书架${it} | 入夜 |\n\n> 夜色渐深。"

@@ -71,7 +71,9 @@ internal class ReplyPlayback(val progress: MutableIntState = mutableIntStateOf(0
     val pendingReveals = mutableIntStateOf(0)
     private var displayedSource by mutableStateOf<String?>(null)
 
-    fun hasPendingReveal(source: String) = playToEnd && (displayedSource != source || pendingReveals.intValue > 0)
+    fun hasPendingText(source: String) = displayedSource != source
+
+    fun hasPendingReveal(source: String) = playToEnd && (hasPendingText(source) || pendingReveals.intValue > 0)
 
     var current: Prepared? = null
         private set

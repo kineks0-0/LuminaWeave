@@ -245,6 +245,7 @@ private fun CardBlock(height: MessageHeight, offset: Int, spacing: Int, content:
 
 // 分块的实测高度包含当前动画进度，持久化尺寸仍由内部布局记录最终值。
 private class MarkdownViewport(val layout: MarkdownLayout, viewport: Int, previous: List<Int>?) {
+    val firstLayout = previous == null
     val sizes = layout.sizes.builder()
     val estimates = layout.estimates.toMutableSet()
     val ends = IntArray(sizes.size)
@@ -295,7 +296,8 @@ private class MarkdownViewport(val layout: MarkdownLayout, viewport: Int, previo
 @Composable
 internal fun MarkdownBlocks(
     state: State.Success, components: MarkdownComponents, modifier: Modifier, style: TextStyle, cache: RenderCache?,
-    height: MessageHeight?, onReady: (() -> Unit)?, firstLineAction: (@Composable () -> Unit)?, behindPreview: Boolean
+    height: MessageHeight?, onReady: (() -> Unit)?, firstLineAction: (@Composable () -> Unit)?, behindPreview: Boolean,
+    paceLayout: Boolean
 ) {
     val first = if (firstLineAction == null) null else state.node.children.firstOrNull { it.type != MarkdownTokenTypes.EOL }
     val spacing = with(LocalDensity.current) { LocalMarkdownPadding.current.block.roundToPx() }
@@ -336,20 +338,30 @@ internal fun MarkdownBlocks(
         SideEffect { previous = window }
         val sizes = window.sizes
         val estimates = window.estimates
-        // 可见块立即挂载。预览交接后，每帧最多预装一块，区间改变时取消旧任务。
+        // 预览交接后，每帧最多预装一块，区间改变时取消旧任务。
         if (!behindPreview) LaunchedEffect(window, window.preload) {
             for (index in window.preload) if (index !in window.shown) {
                 withFrameNanos { window.restore(index) }
             }
         }
+        val target = window.shown
+        val shown = if (paceLayout && window.firstLayout && measured != null) {
+            var count by remember(window) { mutableIntStateOf(1) }
+            if (count >= target.size) target else {
+                LaunchedEffect(window, target.size) {
+                    while (count < target.size) withFrameNanos { count++ }
+                }
+                // 从末尾开始预排，缺少占位尺寸的块必须立即实测。
+                target.filterIndexed { i, index -> i >= target.size - count || layout.sizes[index] == null }
+            }
+        } else target
         var positioned by remember(window) { mutableStateOf(false) }
-        val ready = if (positioned && measured != null) onReady else null
+        val ready = if (positioned && measured != null && shown.size == target.size) onReady else null
         val placement = Modifier.onGloballyPositioned {
             val complete = window.position(-it.positionInRoot().y.toInt(), it.findRootCoordinates().size.height)
             if (onReady != null) positioned = true
             if (complete) ready?.invoke()
         }
-        val shown = window.shown
         Layout(modifier = placement.messageHeight(height, ready = measured != null, estimates = estimates), content = {
             for (index in shown) key(index) {
                 val block = layout.blocks[index]

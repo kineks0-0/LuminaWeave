@@ -112,8 +112,11 @@ class MessageDisplayTest {
             reply.streaming = false
             advance()
             assertEquals(first.length, reply.playback.visible)
+            assertTrue(reply.playback.hasPendingText(last.text))
             withTimeout(3000) { while (reply.playback.visible < last.text.length) advance() }
             repeat(8) { advance() }
+            assertFalse(reply.playback.hasPendingText(last.text))
+            assertTrue(reply.playback.hasPendingReveal(last.text))
             assertNotNull(reply.playback.current?.offsets)
             repeat(30) { advance() }
             assertEquals(final, reply.playback.current)
