@@ -9,7 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.MemoryView
-import io.github.kineks0_0.luminaweave.app.plugins.*
+import io.github.kineks0_0.luminaweave.app.plugins.memory.*
 import io.github.kineks0_0.luminaweave.plugins.LongTermMemory
 import io.github.kineks0_0.luminaweave.sdk.Change
 import io.github.kineks0_0.luminaweave.sdk.MemoryColumn

@@ -17,7 +17,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
-import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.tavernPages
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.domain.plugin.localImports

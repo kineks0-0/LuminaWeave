@@ -1,5 +1,6 @@
-package io.github.kineks0_0.luminaweave.app.plugins
+package io.github.kineks0_0.luminaweave.app.plugins.memory
 
+import io.github.kineks0_0.luminaweave.app.plugins.NativeHost
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.OutputMode

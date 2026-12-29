@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.app.plugins
+package io.github.kineks0_0.luminaweave.app.plugins.render
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.viewModelScope

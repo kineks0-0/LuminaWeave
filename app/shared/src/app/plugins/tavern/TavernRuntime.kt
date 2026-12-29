@@ -1,7 +1,10 @@
-package io.github.kineks0_0.luminaweave.app.plugins
+package io.github.kineks0_0.luminaweave.app.plugins.tavern
 
 import androidx.compose.runtime.*
 import androidx.lifecycle.viewModelScope
+import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
+import io.github.kineks0_0.luminaweave.app.plugins.render.TavernPageSizes
+import io.github.kineks0_0.luminaweave.app.plugins.render.WebFrames
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.data.local.database.ChatStore

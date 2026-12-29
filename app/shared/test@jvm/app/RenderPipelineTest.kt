@@ -1,7 +1,7 @@
 package io.github.kineks0_0.luminaweave.app
 
-import io.github.kineks0_0.luminaweave.app.plugins.RenderPipeline
-import io.github.kineks0_0.luminaweave.app.plugins.validateRenderNodes
+import io.github.kineks0_0.luminaweave.app.plugins.render.RenderPipeline
+import io.github.kineks0_0.luminaweave.app.plugins.render.validateRenderNodes
 import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.plugin.*

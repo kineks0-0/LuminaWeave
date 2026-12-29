@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.app.plugins
+package io.github.kineks0_0.luminaweave.app.plugins.memory
 
 import io.github.kineks0_0.luminaweave.domain.chat.MemorySource
 import io.github.kineks0_0.luminaweave.sdk.Fact

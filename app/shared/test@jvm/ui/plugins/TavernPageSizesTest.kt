@@ -40,7 +40,7 @@ import io.github.kineks0_0.luminaweave.ui.chat.components.behindPreview
 import io.github.kineks0_0.luminaweave.ui.chat.components.rememberReplyTransition
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
-import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
+import io.github.kineks0_0.luminaweave.app.plugins.render.TavernPageSizes
 import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import kotlinx.coroutines.runBlocking

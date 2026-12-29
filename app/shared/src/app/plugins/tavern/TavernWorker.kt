@@ -1,10 +1,11 @@
-package io.github.kineks0_0.luminaweave.app.plugins
+package io.github.kineks0_0.luminaweave.app.plugins.tavern
 
 import com.dokar.quickjs.ModuleContent
 import com.dokar.quickjs.ModuleImportType
 import com.dokar.quickjs.ModuleLoader
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.function
+import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
 import io.github.kineks0_0.luminaweave.domain.plugin.tavernModule

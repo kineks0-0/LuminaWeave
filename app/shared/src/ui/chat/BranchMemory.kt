@@ -1,7 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.chat
 
-import io.github.kineks0_0.luminaweave.app.plugins.MemoryLog
-import io.github.kineks0_0.luminaweave.app.plugins.MemoryPosition
+import io.github.kineks0_0.luminaweave.app.plugins.memory.MemoryLog
+import io.github.kineks0_0.luminaweave.app.plugins.memory.MemoryPosition
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 

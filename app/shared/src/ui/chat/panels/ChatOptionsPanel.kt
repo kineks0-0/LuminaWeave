@@ -17,7 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
-import io.github.kineks0_0.luminaweave.app.plugins.inventory
+import io.github.kineks0_0.luminaweave.app.plugins.memory.inventory
 import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.NavSwitch

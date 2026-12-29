@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.app.plugins
 
 import androidx.compose.runtime.mutableStateMapOf
+import io.github.kineks0_0.luminaweave.app.plugins.memory.*
 import io.github.kineks0_0.luminaweave.data.local.database.ChatStore
 import io.github.kineks0_0.luminaweave.data.local.plugin.MemoryRow
 import io.github.kineks0_0.luminaweave.data.local.plugin.NativeRow

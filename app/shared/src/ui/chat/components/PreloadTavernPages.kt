@@ -9,7 +9,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
+import io.github.kineks0_0.luminaweave.app.plugins.render.TavernPageSizes
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage

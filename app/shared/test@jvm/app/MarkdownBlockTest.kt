@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.use
-import io.github.kineks0_0.luminaweave.app.plugins.tavernPrompts
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.tavernPrompts
 import io.github.kineks0_0.luminaweave.data.local.conversation.history
 import io.github.kineks0_0.luminaweave.data.local.conversation.insert
 import io.github.kineks0_0.luminaweave.data.local.database.ChatStore

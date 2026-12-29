@@ -22,9 +22,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.foundation.text.selection.SelectionContainer
-import io.github.kineks0_0.luminaweave.app.plugins.ImageTags
+import io.github.kineks0_0.luminaweave.app.plugins.request.ImageTags
 import io.github.kineks0_0.luminaweave.ui.art.ArtSheet
-import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
+import io.github.kineks0_0.luminaweave.app.plugins.render.TavernPageSizes
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.needsStoryForDisplay

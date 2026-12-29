@@ -18,7 +18,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.MessageBody
 import io.github.kineks0_0.luminaweave.domain.chat.MessagePage
-import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernSession
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart

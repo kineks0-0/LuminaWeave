@@ -20,7 +20,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import io.github.kineks0_0.luminaweave.app.plugins.MemoryLog
+import io.github.kineks0_0.luminaweave.app.plugins.memory.MemoryLog
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.BranchComparison
 import io.github.kineks0_0.luminaweave.domain.chat.BranchTree

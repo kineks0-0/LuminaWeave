@@ -7,7 +7,7 @@ import io.github.kineks0_0.luminaweave.sdk.NativePlugin
 import io.github.kineks0_0.luminaweave.sdk.RenderPoint
 import io.github.kineks0_0.luminaweave.sdk.RenderNode
 import io.github.kineks0_0.luminaweave.sdk.RenderCachePolicy
-import io.github.kineks0_0.luminaweave.app.plugins.renderNode
+import io.github.kineks0_0.luminaweave.app.plugins.render.renderNode
 import kotlinx.serialization.json.*
 
 internal const val ReadRoles = "role.list"

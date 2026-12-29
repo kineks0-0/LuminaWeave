@@ -2,8 +2,8 @@ package io.github.kineks0_0.luminaweave.app
 
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
-import io.github.kineks0_0.luminaweave.app.plugins.TavernWorker
-import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernWorker
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.tavernPages
 import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.data.local.exchange.CharacterExport

@@ -1,6 +1,7 @@
-package io.github.kineks0_0.luminaweave.app.plugins
+package io.github.kineks0_0.luminaweave.app.plugins.tavern
 
 import com.dokar.quickjs.binding.function
+import io.github.kineks0_0.luminaweave.app.plugins.runScript
 import io.github.kineks0_0.luminaweave.data.local.render.RenderStore
 import io.github.kineks0_0.luminaweave.data.local.render.signature
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage

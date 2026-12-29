@@ -1,9 +1,9 @@
 package io.github.kineks0_0.luminaweave.app
 
 import androidx.compose.runtime.derivedStateOf
-import io.github.kineks0_0.luminaweave.app.plugins.batchKey
-import io.github.kineks0_0.luminaweave.app.plugins.inventory
-import io.github.kineks0_0.luminaweave.app.plugins.markChecked
+import io.github.kineks0_0.luminaweave.app.plugins.memory.batchKey
+import io.github.kineks0_0.luminaweave.app.plugins.memory.inventory
+import io.github.kineks0_0.luminaweave.app.plugins.memory.markChecked
 import io.github.kineks0_0.luminaweave.data.local.exchange.CharacterExport
 import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.character.withInventoryPath

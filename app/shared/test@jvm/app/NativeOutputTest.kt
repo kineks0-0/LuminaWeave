@@ -1,7 +1,7 @@
 package io.github.kineks0_0.luminaweave.app
 
-import io.github.kineks0_0.luminaweave.app.plugins.MemoryLog
-import io.github.kineks0_0.luminaweave.app.plugins.inventory
+import io.github.kineks0_0.luminaweave.app.plugins.memory.MemoryLog
+import io.github.kineks0_0.luminaweave.app.plugins.memory.inventory
 import io.github.kineks0_0.luminaweave.data.local.backup.BackupGroup
 import io.github.kineks0_0.luminaweave.data.local.backup.DataBackup
 import io.github.kineks0_0.luminaweave.data.local.database.ChatStore

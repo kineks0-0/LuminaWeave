@@ -1,6 +1,6 @@
 package io.github.kineks0_0.luminaweave.app
 
-import io.github.kineks0_0.luminaweave.app.plugins.requestMvu
+import io.github.kineks0_0.luminaweave.app.plugins.request.requestMvu
 import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.library.TaskModel

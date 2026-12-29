@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.MemoryView
-import io.github.kineks0_0.luminaweave.app.plugins.*
+import io.github.kineks0_0.luminaweave.app.plugins.memory.*
 import io.github.kineks0_0.luminaweave.sdk.MemoryColumn
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*

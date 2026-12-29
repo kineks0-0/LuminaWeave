@@ -2,7 +2,7 @@ package io.github.kineks0_0.luminaweave.app
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import io.github.kineks0_0.luminaweave.app.plugins.MemoryLog
+import io.github.kineks0_0.luminaweave.app.plugins.memory.MemoryLog
 import io.github.kineks0_0.luminaweave.data.local.database.ChatStore
 import io.github.kineks0_0.luminaweave.data.local.plugin.MemoryRow
 import io.github.kineks0_0.luminaweave.data.local.conversation.insert

@@ -13,8 +13,8 @@ import androidx.navigationevent.NavigationEventInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import io.github.kineks0_0.luminaweave.app.*
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
-import io.github.kineks0_0.luminaweave.app.plugins.inventory
-import io.github.kineks0_0.luminaweave.app.plugins.markChecked
+import io.github.kineks0_0.luminaweave.app.plugins.memory.inventory
+import io.github.kineks0_0.luminaweave.app.plugins.memory.markChecked
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.character.withInventoryPath
 import io.github.kineks0_0.luminaweave.domain.display.AppearanceSettings

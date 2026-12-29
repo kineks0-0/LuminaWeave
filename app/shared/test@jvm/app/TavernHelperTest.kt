@@ -1,11 +1,11 @@
 package io.github.kineks0_0.luminaweave.app
 
-import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
-import io.github.kineks0_0.luminaweave.app.plugins.TavernSnapshot
-import io.github.kineks0_0.luminaweave.app.plugins.TavernWorker
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernSession
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernSnapshot
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernWorker
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
 import io.github.kineks0_0.luminaweave.app.plugins.runScript
-import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.tavernPages
 import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.library.ChatBooks

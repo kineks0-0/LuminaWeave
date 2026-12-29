@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.app.plugins
+package io.github.kineks0_0.luminaweave.app.plugins.memory
 
 import androidx.compose.runtime.*
 import io.github.kineks0_0.luminaweave.data.local.database.StorageWriter

@@ -1,7 +1,9 @@
-package io.github.kineks0_0.luminaweave.app.plugins
+package io.github.kineks0_0.luminaweave.app.plugins.request
 
 import com.dokar.quickjs.binding.function
 import io.github.kineks0_0.luminaweave.app.*
+import io.github.kineks0_0.luminaweave.app.plugins.PluginContext
+import io.github.kineks0_0.luminaweave.app.plugins.runScript
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.plugins.IllustrationPlugin

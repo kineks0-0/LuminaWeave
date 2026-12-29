@@ -13,9 +13,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
-import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
-import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
-import io.github.kineks0_0.luminaweave.app.plugins.TavernSnapshot
+import io.github.kineks0_0.luminaweave.app.plugins.render.TavernPageSizes
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernSession
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernSnapshot
 import io.github.kineks0_0.luminaweave.app.plugins.render
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage

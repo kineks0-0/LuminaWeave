@@ -5,8 +5,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import io.github.kineks0_0.luminaweave.app.AppState
-import io.github.kineks0_0.luminaweave.app.plugins.PluginPreview
-import io.github.kineks0_0.luminaweave.app.plugins.previewRequest
+import io.github.kineks0_0.luminaweave.app.plugins.request.PluginPreview
+import io.github.kineks0_0.luminaweave.app.plugins.request.previewRequest
 import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.plugins.Galgame

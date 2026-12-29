@@ -7,7 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import io.github.kineks0_0.luminaweave.app.plugins.MemoryEntry
+import io.github.kineks0_0.luminaweave.app.plugins.memory.MemoryEntry
 import io.github.kineks0_0.luminaweave.domain.chat.MemorySource
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.domain.summary.SummaryHistory

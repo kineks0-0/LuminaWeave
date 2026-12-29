@@ -39,7 +39,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
-import io.github.kineks0_0.luminaweave.app.plugins.inventory
+import io.github.kineks0_0.luminaweave.app.plugins.memory.inventory
 import io.github.kineks0_0.luminaweave.ui.art.WallpaperEdit
 import io.github.kineks0_0.luminaweave.ui.art.WallpaperPanel
 import io.github.kineks0_0.luminaweave.ui.components.FadeThrough

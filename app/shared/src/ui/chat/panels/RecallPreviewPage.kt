@@ -9,8 +9,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import io.github.kineks0_0.luminaweave.app.AppState
-import io.github.kineks0_0.luminaweave.app.plugins.RecallPreview
-import io.github.kineks0_0.luminaweave.app.plugins.previewRecall
+import io.github.kineks0_0.luminaweave.app.plugins.memory.RecallPreview
+import io.github.kineks0_0.luminaweave.app.plugins.memory.previewRecall
 import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*

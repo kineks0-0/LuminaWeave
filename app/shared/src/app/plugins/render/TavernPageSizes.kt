@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.app.plugins
+package io.github.kineks0_0.luminaweave.app.plugins.render
 
 import androidx.compose.ui.unit.IntSize
 import io.github.kineks0_0.luminaweave.data.local.render.RenderStore

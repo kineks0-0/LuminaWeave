@@ -163,7 +163,7 @@ flowchart TD
 | 从当前主组合派生 | 主聊天组件 → 地名录 → 地图指令 → 查询 | 地图插件需要同时参考聊天里的船期和插件提供的坐标。 |
 | 从空组合开始 | 地名录 → 地图指令 → 查询 | 只查坐标，无需向模型提供角色设定和对话历史。 |
 
-目前插件 SDK 通过 [PluginPlan](../app/shared/src/app/plugins/PluginRequests.kt) 提供后两种方式。[港城地图](../app/samples/harbor-map/main.js)在派生模式下使用 `base: "chat"`，用 `recent: 5` 限制历史范围，在 `type: "base"` 处展开主组合。切换到 `base: "empty"` 后，插件可以沿用同一份地名录和查询指令，独立构造请求。
+目前插件 SDK 通过 [PluginPlan](../app/shared/src/app/plugins/request/PluginRequests.kt) 提供后两种方式。[港城地图](../app/samples/harbor-map/main.js)在派生模式下使用 `base: "chat"`，用 `recent: 5` 限制历史范围，在 `type: "base"` 处展开主组合。切换到 `base: "empty"` 后，插件可以沿用同一份地名录和查询指令，独立构造请求。
 
 派生时，宿主从展开的主组合中移除原有的回复格式和本轮输入，让插件自行指定输出要求，并在末尾追加一次查询。插件可以在主组合前后插入文本或局部世界书，也可以用 `regex_scripts` 为本次请求追加正则规则。
 
@@ -196,9 +196,9 @@ flowchart TD
 
 [原生 SDK](../app/plugin-sdk/README.md) 将 Kotlin 与 Compose 接口独立为 KMP 库。内置插件只依赖公开接口和所需的库。[宿主](../app/shared/src/app/plugins/NativeHost.kt)提供会话上下文，管理模型调用、缓存和持久化。原生与 JS 插件共用原来的开关和会话界面选择。
 
-长期记忆的[操作记录](../app/shared/src/data/local/plugin/NativeStore.kt)按会话、消息 ID 和正文版本保存，随会话备份。重启后首次读取时，[MemoryLog](../app/shared/src/app/plugins/MemoryLog.kt)按当前路径上的消息位置和节点内写入顺序重放。每个会话只在内存中保留一份快照。已有操作仍是当前路径的完整前缀时，只重放新增操作。共同节点的迟到结果对所有经过该版本的分支生效。目录、表格和背包按同一位置取值。场所、物品和事件共用长期记忆的更新设置。已映射 MVU 时，[背包](../app/shared/src/app/plugins/Inventory.kt)从变量清单取值。
+长期记忆的[操作记录](../app/shared/src/data/local/plugin/NativeStore.kt)按会话、消息 ID 和正文版本保存，随会话备份。重启后首次读取时，[MemoryLog](../app/shared/src/app/plugins/memory/MemoryLog.kt)按当前路径上的消息位置和节点内写入顺序重放。每个会话只在内存中保留一份快照。已有操作仍是当前路径的完整前缀时，只重放新增操作。共同节点的迟到结果对所有经过该版本的分支生效。目录、表格和背包按同一位置取值。场所、物品和事件共用长期记忆的更新设置。已映射 MVU 时，[背包](../app/shared/src/app/plugins/memory/Inventory.kt)从变量清单取值。
 
-[场景召回](../app/shared/src/app/plugins/SceneMemory.kt)先查询本地记录，沿用聊天辅助已有的查询词。用户查看「此地往事」只读取该场所的事件行。主聊天可以用剩余预算补充被合并的阶段细节。复用请求快照时排除召回内容和主聊天的格式要求。
+[场景召回](../app/shared/src/app/plugins/memory/SceneMemory.kt)先查询本地记录，沿用聊天辅助已有的查询词。用户查看「此地往事」只读取该场所的事件行。主聊天可以用剩余预算补充被合并的阶段细节。复用请求快照时排除召回内容和主聊天的格式要求。
 
 ### JS 插件与宿主的协作
 
@@ -246,7 +246,7 @@ flowchart TD
 
 **参与主聊天**　用户选中插件界面后，插件声明的场景和回复格式通过 `LocalPrompt` 进入当前会话。预设决定场景的位置，回复格式要求固定在末尾。插件也可以单独声明 `prompt.scanAfterRegex`，让世界书扫描经过正则处理的消息，无需提供界面。
 
-**单独请求模型**　[PluginRequests](../app/shared/src/app/plugins/PluginRequests.kt) 将请求分为预览和发送两个阶段。插件通过 `onCompose` 从空组合开始编排，或在声明 `message.read` 后从当前主组合派生。用户确认发送时，宿主检查 `model.request`、分支、模型和提示词内容。若预览已失效，用户需要重新预览。组合规则见[如何扩展主组合](#如何扩展主组合)。
+**单独请求模型**　[PluginRequests](../app/shared/src/app/plugins/request/PluginRequests.kt) 将请求分为预览和发送两个阶段。插件通过 `onCompose` 从空组合开始编排，或在声明 `message.read` 后从当前主组合派生。用户确认发送时，宿主检查 `model.request`、分支、模型和提示词内容。若预览已失效，用户需要重新预览。组合规则见[如何扩展主组合](#如何扩展主组合)。
 
 ### 扩展示例
 
@@ -292,7 +292,7 @@ flowchart TD
 
 ### 前端卡与网页渲染
 
-一条模型回复可以同时包含正文和多段 HTML。变量替换和显示正则处理完成后，[TavernFrontend](../app/shared/src/app/plugins/TavernFrontend.kt) 调用插件的 `onTavernPages`，获取每段网页在显示文本中的起止位置和 HTML。
+一条模型回复可以同时包含正文和多段 HTML。变量替换和显示正则处理完成后，[TavernFrontend](../app/shared/src/app/plugins/tavern/TavernFrontend.kt) 调用插件的 `onTavernPages`，获取每段网页在显示文本中的起止位置和 HTML。
 
 [TavernMessage](../app/shared/src/ui/chat/components/TavernMessage.kt) 按原顺序交替展示正文和网页。例如，消息包含「正文 1 → HTML → 正文 2」时，两段正文由 Compose 绘制，中间的网页由 Android WebView 渲染。页面离屏后的处理见 [WebView 与前端卡优化](#webview-与前端卡优化)。
 
@@ -302,16 +302,16 @@ flowchart TD
 
 | 环境 | 职责 |
 | --- | --- |
-| [QuickJS](../app/shared/src/app/plugins/TavernWorker.kt) | 执行非浏览器角色脚本，处理生成事件、变量更新和校验。 |
+| [QuickJS](../app/shared/src/app/plugins/tavern/TavernWorker.kt) | 执行非浏览器角色脚本，处理生成事件、变量更新和校验。 |
 | [Android WebView](../app/shared/src/ui/plugins/TavernScripts.kt) | 运行需要 DOM 等浏览器能力的角色脚本。前端卡内的网页脚本也在 WebView 中运行。 |
 
-[TavernRuntime](../app/shared/src/app/plugins/TavernRuntime.kt) 监听当前分支的生成事件和会话快照。需要执行非浏览器脚本或计算 MVU 状态时，它会启动 `TavernWorker`。同一脚本会话连续处理事件，切换脚本会话时释放旧环境。
+[TavernRuntime](../app/shared/src/app/plugins/tavern/TavernRuntime.kt) 监听当前分支的生成事件和会话快照。需要执行非浏览器脚本或计算 MVU 状态时，它会启动 `TavernWorker`。同一脚本会话连续处理事件，切换脚本会话时释放旧环境。
 
-网页自身的交互和读写会话数据走不同路径。以[示例角色卡](../app/samples/tavern-page.json)为例，翻页由网页自行处理。填写草稿则需要[酒馆助手](../app/samples/README.md#酒馆助手)向 [TavernSession](../app/shared/src/app/plugins/TavernSession.kt) 提交操作。宿主检查当前分支、来源消息和正文版本，确认草稿为空后才填入内容。用户决定是否发送。
+网页自身的交互和读写会话数据走不同路径。以[示例角色卡](../app/samples/tavern-page.json)为例，翻页由网页自行处理。填写草稿则需要[酒馆助手](../app/samples/README.md#酒馆助手)向 [TavernSession](../app/shared/src/app/plugins/tavern/TavernSession.kt) 提交操作。宿主检查当前分支、来源消息和正文版本，确认草稿为空后才填入内容。用户决定是否发送。
 
 [酒馆适配包](../app/plugins/tavern/README.md)的运行时、事件总线、脚本宏、Slash 与 STscript、异步通信、独立生成、SillyTavern Context、消息、变量、世界书、MVU、资料读取和提示词注入使用 TypeScript。[网页提取](../app/plugins/tavern/src/pages.ts)和[酒馆助手](../app/plugins/tavern/src/helper.ts)随入口编译到 `main.js`，清单单独加载 `mvu.js`。QuickJS 和 WebView 共用[运行时](../app/plugins/tavern/src/runtime.ts)，按快照到达顺序等待异步钩子，卸载时清理监听和待处理请求。
 
-用户点击按钮后，`generate` 和 `generateRaw` 将带编号的请求交给 [TavernRequests](../app/shared/src/app/plugins/TavernRequests.kt)。宿主检查会话、授权、模型和输入预算，调用当前聊天模型。等待期间 QuickJS 可继续处理事件。流式片段和结果按编号返回发起环境，脚本自行决定如何使用结果。释放运行环境时一并取消请求。
+用户点击按钮后，`generate` 和 `generateRaw` 将带编号的请求交给 [TavernRequests](../app/shared/src/app/plugins/tavern/TavernRequests.kt)。宿主检查会话、授权、模型和输入预算，调用当前聊天模型。等待期间 QuickJS 可继续处理事件。流式片段和结果按编号返回发起环境，脚本自行决定如何使用结果。释放运行环境时一并取消请求。
 
 ### MVU 变量管理
 
@@ -396,7 +396,7 @@ flowchart TD
 - **复用计算**　相同输入同时请求网页识别或 Markdown 解析时，后续请求等待已有任务。任务失败时不缓存失败结果。
 - **复用布局**　[长文本](../app/shared/src/ui/chat/components/LongMessage.kt)按换行分段，先测量各段尺寸以确定占用空间，绘制时跳过不可见段落。宽度或文字样式变化后，按新条件获取排版尺寸。
 - **持久化缓存**　[RenderStore](../app/shared/src/data/local/render/RenderStore.kt) 可持久化长消息的显示处理结果和网页识别结果。读取时核对该阶段的输入，写入时核对消息版本。例如，修改适配脚本后，即使正文相同，也要重新识别网页。
-- **尺寸占位**　[正文尺寸](../app/shared/src/ui/components/MessageHeight.kt)和 Android 内嵌网页的[混排高度](../app/shared/src/app/plugins/TavernPageSizes.kt)共用消息渲染缓存的 `height` 阶段。显示文本、排版参数和气泡内可用宽度匹配时，网页识别和 Markdown 排版期间按正文上次的实测宽高占位。内嵌网页铺满可用宽度，混排回复合并保存整条回复与各页的高度，动画期间记录目标高度。复用混排记录时还会核对分支、正文版本和适配脚本。识别前按整条回复占位，识别后按各页高度布局，正文片段排版完成后再更新总高度。关闭或清理网页快照不影响这些记录。
+- **尺寸占位**　[正文尺寸](../app/shared/src/ui/components/MessageHeight.kt)和 Android 内嵌网页的[混排高度](../app/shared/src/app/plugins/render/TavernPageSizes.kt)共用消息渲染缓存的 `height` 阶段。显示文本、排版参数和气泡内可用宽度匹配时，网页识别和 Markdown 排版期间按正文上次的实测宽高占位。内嵌网页铺满可用宽度，混排回复合并保存整条回复与各页的高度，动画期间记录目标高度。复用混排记录时还会核对分支、正文版本和适配脚本。识别前按整条回复占位，识别后按各页高度布局，正文片段排版完成后再更新总高度。关闭或清理网页快照不影响这些记录。
 
 ### 流式输出与滚动跟随
 
@@ -434,7 +434,7 @@ flowchart TD
 - **首次显示**　开启预热后，应用在聊天首帧完成后异步启动 WebView 引擎。预先创建多少个实例由设置单独控制。分帧创建和限制并发加载数量可以减少多张卡片同时加载时的资源竞争。
 - **离屏保留**　「普通保留数量」限制缓存中的普通离屏页面数，「离屏继续运行」限制其中可继续运行的页面数。其余保留页面会暂停。单独保留的最后一条消息网页不占普通名额。
 - **实例复用**　同一会话的缓存最多保留一个重置后的空闲实例。重置完成前，实例不会分配给另一条消息。消息编辑后，旧版本的页面失效。
-- **快照恢复**　启用[网页快照](../app/shared/src/app/plugins/WebFrames.kt)后，内嵌网页首次显示并完成布局时保存快照，回收时更新。页面已释放时可先按记录的高度显示静态画面。根据设置，网页可以在可见时、停留一段时间后或点击时恢复。静态快照本身无法交互。
+- **快照恢复**　启用[网页快照](../app/shared/src/app/plugins/render/WebFrames.kt)后，内嵌网页首次显示并完成布局时保存快照，回收时更新。页面已释放时可先按记录的高度显示静态画面。根据设置，网页可以在可见时、停留一段时间后或点击时恢复。静态快照本身无法交互。
 
 「酒馆兼容 → 网页性能」提供[节能、平衡、高性能和极致预设](../app/shared/src/domain/plugin/WebPreferences.kt)。频繁回看相同卡片时，增加离屏保留数量可以减少重载。内存紧张时，可减少保留数量。若只需回看画面，可以保留快照并按需恢复网页。
 

@@ -5,7 +5,7 @@ import io.github.kineks0_0.luminaweave.domain.plugin.TavernCompatibility
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernVueUrl
 import io.github.kineks0_0.luminaweave.domain.plugin.localTavernPage
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
-import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.tavernPages
 import io.github.kineks0_0.luminaweave.data.local.plugin.readPluginArchive
 import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript

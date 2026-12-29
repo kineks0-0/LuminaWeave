@@ -9,7 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
-import io.github.kineks0_0.luminaweave.app.plugins.Inventory
+import io.github.kineks0_0.luminaweave.app.plugins.memory.Inventory
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.ui.theme.*
 

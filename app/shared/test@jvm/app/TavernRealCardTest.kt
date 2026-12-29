@@ -3,14 +3,14 @@ package io.github.kineks0_0.luminaweave.app
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.function
 import io.github.kineks0_0.luminaweave.app.plugins.runScript
-import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.tavernPages
 import io.github.kineks0_0.luminaweave.domain.plugin.tavernEntries
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernVueUrl
 import io.github.kineks0_0.luminaweave.domain.plugin.localTavernPage
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.domain.plugin.withTavernEntries
-import io.github.kineks0_0.luminaweave.app.plugins.TavernWorker
-import io.github.kineks0_0.luminaweave.app.plugins.zodWebLibrary
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernWorker
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.zodWebLibrary
 import io.github.kineks0_0.luminaweave.data.local.exchange.CharacterExport
 import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
