@@ -71,12 +71,13 @@ class ChatLayoutTest {
                 render()
                 text += "继续"
             }
+            val expected = text + "●"
             withTimeout(3000) {
                 do {
                     render()
                     delay(2)
                 } while (scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
-                    .none { it.config.getOrNull(SemanticsProperties.Text)?.any { line -> line.text == text } == true })
+                    .none { it.config.getOrNull(SemanticsProperties.Text)?.any { line -> line.text == expected } == true })
             }
             assertEquals(0, cache.plainSizes.misses)
         }
