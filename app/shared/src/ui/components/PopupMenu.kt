@@ -105,16 +105,22 @@ internal fun PopupMenu(
 internal class PopupMenuScope(private val dismiss: () -> Unit) {
     @Composable
     fun ActionItem(label: String, icon: DrawableResource? = null, enabled: Boolean = true,
-                   destructive: Boolean = false, click: () -> Unit) {
+                   destructive: Boolean = false, modifier: Modifier = Modifier, click: () -> Unit) {
         val color = when {
             !enabled -> Ink.copy(alpha = .38f)
             destructive -> MaterialTheme.colorScheme.error
             else -> Ink
         }
-        MenuRow(label, Modifier.clickable(enabled = enabled, role = Role.Button) {
+        MenuRow(label, modifier.clickable(enabled = enabled, role = Role.Button) {
             dismiss()
             click()
         }, icon = icon, color = color)
+    }
+
+    @Composable
+    fun PageItem(label: String, back: Boolean = false, click: () -> Unit) {
+        MenuRow(label, Modifier.clickable(role = Role.Button, onClick = click),
+            icon = if (back) AppIcons.ChevronLeft else AppIcons.More, forward = !back)
     }
 
     @Composable
@@ -139,12 +145,13 @@ internal class PopupMenuScope(private val dismiss: () -> Unit) {
 
 @Composable
 private fun MenuRow(label: String, modifier: Modifier, icon: DrawableResource? = null,
-                    color: Color = Ink, checked: Boolean? = null) {
+                    color: Color = Ink, checked: Boolean? = null, forward: Boolean = false) {
     Row(modifier.fillMaxWidth().heightIn(min = TouchTarget)
         .padding(horizontal = Spacing.Lg.size, vertical = Spacing.Sm.size),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(IconGap)) {
         if (icon != null) Glyph(icon, size = IconSizes.Medium, tint = color)
         Text(label, Modifier.weight(1f), style = TypeScale.Caption, color = color)
+        if (forward) Glyph(AppIcons.ChevronRight, size = IconSizes.Small, tint = Muted)
         if (checked == true) Glyph(AppIcons.Check, size = IconSizes.Medium)
         else if (checked == false) Spacer(Modifier.size(IconSizes.Medium.dp))
     }

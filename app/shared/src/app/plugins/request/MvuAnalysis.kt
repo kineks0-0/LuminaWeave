@@ -205,7 +205,7 @@ internal class MvuAnalysis(
             } catch (e: Exception) {
                 branch.analysisError = (e as? ChatFailure)?.hint ?: "变量解析失败，请检查解析规则与模型设置"
             } finally {
-                branch.analysis = null
+                if (branch.analysis === coroutineContext.job) branch.analysis = null
             }
         }
         branch.analysis = job

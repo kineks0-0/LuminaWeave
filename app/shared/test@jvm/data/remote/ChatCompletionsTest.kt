@@ -854,7 +854,20 @@ class ChatCompletionsTest {
         }
         chat.submit(this, "收到")
         chat.submit(this, "partial")
-        assertEquals(listOf(true to 6, false to 3), results)
+        val interrupted = chat.messages.last()
+        assertTrue(interrupted.interrupted)
+        chat.regenerate(this, interrupted, replace = true)
+        withTimeout(5000) { while (chat.busy) delay(10) }
+        assertEquals(interrupted, chat.messages.last())
+        assertNotNull(chat.notice)
+        assertTrue(chat.editMessage(chat.messages[2], "收到"))
+        chat.regenerate(this, interrupted, replace = true)
+        withTimeout(5000) { while (chat.busy) delay(10) }
+        val replacement = chat.messages.last()
+        assertFalse(replacement.interrupted)
+        assertEquals(interrupted.id, replacement.id)
+        assertEquals(interrupted.contentRevision + 1, replacement.contentRevision)
+        assertEquals(listOf(true to 6, false to 3, false to 3, true to 6), results)
     }
 
     @Test

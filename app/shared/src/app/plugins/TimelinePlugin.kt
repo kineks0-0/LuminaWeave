@@ -82,18 +82,19 @@ internal class TimelinePlugin(val plugin: PluginPackage) {
     }
 
     private suspend fun update(chat: Conversation, event: MessageEdited, refresh: Boolean) {
-        val message = chat.tree.node(event.messageId).message
+        val node = chat.tree.nodeOrNull(event.messageId) ?: return
+        val message = node.message
         if (message.contentRevision != event.contentRevision || message.extension(plugin.owner) != null) return
         errors.remove(chat.id)
         val text = if (plugin.allows(ReadMessage)) message.text else null
-        val branch = chat.tree.node(message.id).target
+        val branch = node.target
         val at = branch.messages.indexOfFirst { it.id == message.id } + 1
         val context = PluginContext(chat, branch, branch.messages.take(at))
         val title = plugin.timelineTitle(event, text, chat.role.id == Role.Assistant.id, refresh, context = context) ?: return
         currentCoroutineContext().ensureActive()
         if (plugin.allows(WriteExtension)) {
             val saved = chat.saveExtension(message.id, plugin.owner, MessageExtension(event.contentRevision, title))
-            if (!saved && chat.tree.node(message.id).message.contentRevision == event.contentRevision) {
+            if (!saved && chat.tree.nodeOrNull(message.id)?.message?.contentRevision == event.contentRevision) {
                 errors[chat.id] = "无法保存时间线条目。"
             }
         }

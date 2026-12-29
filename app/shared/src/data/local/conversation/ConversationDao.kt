@@ -92,8 +92,8 @@ internal interface ConversationDao {
     @Query("UPDATE chat SET title=:title WHERE id=:id")
     suspend fun updateChatTitle(title: String, id: Int)
 
-    @Query("UPDATE message SET body=:body, revision=:revision WHERE chat=:chat AND id=:id")
-    suspend fun updateMessageBody(body: String, revision: Int, chat: Int, id: Int)
+    @Query("UPDATE message SET body=:body, revision=:revision, interrupted=:interrupted WHERE chat=:chat AND id=:id")
+    suspend fun updateMessageBody(body: String, revision: Int, interrupted: Boolean, chat: Int, id: Int)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putMessageExtension(row: MessageExtensionRow)
@@ -101,6 +101,12 @@ internal interface ConversationDao {
     @Query("""INSERT OR REPLACE INTO message_extension SELECT chat,id,:owner,revision,:payload FROM message WHERE
         chat=:chat AND id=:message AND revision=:revision""")
     suspend fun insertMessageExtension(owner: String, payload: String, chat: Int, message: Int, revision: Int)
+
+    @Query("DELETE FROM message_extension WHERE chat=:chat AND message=:message")
+    suspend fun deleteExtensions(chat: Int, message: Int)
+
+    @Query("UPDATE branch SET tip=:parent, waiting=0 WHERE chat=:chat AND id=:branch AND tip=:reply")
+    suspend fun removeTip(chat: Int, branch: Int, reply: Int, parent: Int): Int
 
     @Query("DELETE FROM message_extension WHERE chat=:chat")
     suspend fun deleteMessageExtensionByChat(chat: Int)

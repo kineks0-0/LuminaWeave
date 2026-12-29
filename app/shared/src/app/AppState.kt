@@ -148,7 +148,7 @@ internal class AppState(
     var beginLiveGeneration: ((LiveGeneration) -> (Boolean) -> Unit)? = null
 
     private fun beginReply(chat: Conversation): ((Boolean) -> Unit)? {
-        val branch = chat.generatingBranch ?: return null
+        val branch = chat.replacementStream ?: chat.generatingBranch ?: return null
         return beginLiveGeneration?.invoke(LiveGeneration(chat.id, chat::stop) {
             if (branch.awaitingFirstChunk) 0 else branch.messages.last().text.length
         })
@@ -545,13 +545,16 @@ internal class AppState(
             store.insert(chats)
         } else {
             nextChatId = (saved.chats.maxOfOrNull { it.id } ?: 0) + 1
-            chats.addAll(saved.chats.map(::restoreChat))
+            val nextIds = saved.nativeSettings.filter { it.plugin == "host:chat" && it.name == "nextMessageId" }
+                .associate { it.chat to it.value.toInt() }
+            chats.addAll(saved.chats.map { restoreChat(it, nextIds[it.id] ?: 1) })
             if (panel != Panel.DataTransfer) panel = null
         }
         plugins.restore(saved)
     }
 
-    private fun restoreChat(chat: SavedChat) = Conversation(
+    private fun restoreChat(chat: SavedChat, nextId: Int) = Conversation(
+        nextId = nextId,
         id = chat.id,
         initialRole = chat.role,
         title = chat.title,
@@ -643,7 +646,7 @@ internal class AppState(
                     chat.lastRequest, null, ChatStatus.Saved)
             }
             art.addRecords(artwork)
-            val copy = restoreChat(saved)
+            val copy = restoreChat(saved, chat.nextMessageId)
             chats.add(copy)
             if (isActive) open(copy)
         } finally {
@@ -1362,6 +1365,20 @@ internal class AppState(
 
     fun retry() {
         if (modelReady) current.retry(viewModelScope) else panel = Panel.Model
+    }
+
+    fun replaceReply(message: ChatMessage) {
+        if (modelReady) current.regenerate(viewModelScope, message, replace = true) else panel = Panel.Model
+    }
+
+    fun deleteReply(message: ChatMessage) {
+        val chat = current
+        viewModelScope.launch {
+            if (chat.deleteReply(message)) {
+                imageTasks.errors.remove(chat.id to message.id)
+                art.list(chat.id, message.id).forEach(imageTasks::cancel)
+            }
+        }
     }
 
     fun regenerate(message: ChatMessage) {

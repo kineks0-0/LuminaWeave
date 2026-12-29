@@ -5,7 +5,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -164,6 +167,25 @@ internal fun ColumnScope.MessageItem(
     if (draw && state != null) ArtEditor(state, chat.role, "生成插图",
         state.art.refs(chat.role.id).selected(chat.role), message, close = { draw = false })
     var menu by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    var deleting by remember(chat, message.id, message.contentRevision) { mutableStateOf(false) }
+    if (deleting && state != null) {
+        val hasArt = state.art.list(chat.id, message.id).isNotEmpty()
+        PanelDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text("删除回复？") },
+            text = { Text(if (hasArt) "这条回复和关联插图将一并删除，无法撤销。" else "这条回复将被删除，无法撤销。") },
+            dismissButton = { TextButton({ deleting = false }) { Text("取消") } },
+            confirmButton = {
+                TextButton({
+                    deleting = false
+                    state.deleteReply(message)
+                }, enabled = !chat.busy && chat.canReplaceReply(message)) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        )
+    }
     var press by remember { mutableStateOf<IntOffset?>(null) }
     var shortHeight by remember(replyContent != null) { mutableStateOf<Int?>(null) }
     val clipboard = LocalClipboardManager.current
@@ -171,11 +193,12 @@ internal fun ColumnScope.MessageItem(
     val actions = Modifier.align(alignment)
         .pointerInput(message.id) {
             detectTapGestures(onLongPress = {
+                more = false
                 press = it.round()
                 menu = true
             })
         }
-        .semantics { onLongClick("消息操作") { press = null; menu = true; true } }
+        .semantics { onLongClick("消息操作") { press = null; more = false; menu = true; true } }
     val source = "酒馆 · 会话 ${chat.id} · 消息 ${message.id}"
     val active = if (streaming) replay?.playback ?: liveReply else null
     var lastPlayback by remember(display, message.id, message.contentRevision) {
@@ -281,24 +304,50 @@ internal fun ColumnScope.MessageItem(
             }
         }
         PopupMenu(menu, { menu = false }, press = press) {
-            ActionItem("复制", AppIcons.Copy) {
-                scope.launch { clipboard.setText(AnnotatedString(display.entry(message, depth).text())) }
-            }
-            ActionItem("编辑", AppIcons.Edit, enabled = !chat.busy) { edit(message, shortHeight) }
-            if (menu && hideTags) {
-                val hasTags by produceState(false, message) {
-                    value = withContext(Dispatchers.Default) { ImageTags.containsMatchIn(message.text) }
+            val hasTags = if (menu && hideTags) produceState(false, message) {
+                value = withContext(Dispatchers.Default) { ImageTags.containsMatchIn(message.text) }
+            }.value else false
+            val summary = state != null && !streaming
+            val secondary = listOf(hasTags, canDraw, summary).count { it }
+            val tail = state != null && !streaming && chat.canReplaceReply(message)
+            if (more) {
+                PageItem("更多操作", back = true) { more = false }
+                Divider()
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    ActionItem("复制", AppIcons.Copy, modifier = Modifier.weight(1f)) {
+                        scope.launch { clipboard.setText(AnnotatedString(display.entry(message, depth).text())) }
+                    }
+                    VerticalDivider(Modifier.height(Spacing.Xl.size), color = Ink.copy(alpha = .1f))
+                    ActionItem("编辑", AppIcons.Edit, enabled = !chat.busy, modifier = Modifier.weight(1f)) {
+                        edit(message, shortHeight)
+                    }
                 }
+                Divider()
+                if (message.fromUser) ActionItem("编辑后重发", AppIcons.Rewind) { editInComposer(message) }
+                val canGenerate = chat.storyReady && !chat.busy
+                if (message.fromUser && chat.active.messages.lastOrNull()?.id == message.id) {
+                    ActionItem("重新生成", AppIcons.Retry, enabled = canGenerate) { regenerate(message) }
+                } else {
+                    ActionItem("在新分支生成", AppIcons.Branch, enabled = canGenerate) { regenerate(message) }
+                }
+                if (tail) ActionItem("重新生成并替换", AppIcons.Retry, enabled = canGenerate) {
+                    state.replaceReply(message)
+                }
+                Divider()
+                ActionItem("回到这里", AppIcons.Rewind) { chat.select(chat.active, message.id) }
+                ActionItem("查看分支", AppIcons.List, click = branches)
+                if (secondary > 1) PageItem("更多操作") { more = true }
+            }
+            if (more || secondary == 1) {
                 if (hasTags) ActionItem("查看原文", AppIcons.Document) { original = true }
+                if (canDraw) ActionItem("生成插图", AppIcons.Camera) { draw = true }
+                if (summary) ActionItem("查看关联摘要", AppIcons.ListChecks) { state.showMemory(message.id) }
             }
-            if (canDraw) ActionItem("生成插图", AppIcons.Camera) { draw = true }
-            ActionItem("重新生成", AppIcons.Retry, enabled = chat.storyReady && !chat.busy) { regenerate(message) }
-            ActionItem("回到这里", AppIcons.Rewind) { chat.select(chat.active, message.id) }
-            if (message.fromUser) {
-                ActionItem("回到这里编辑输入", AppIcons.Rewind) { editInComposer(message) }
+            if (!more && tail) {
+                Divider()
+                ActionItem("删除回复", AppIcons.Delete, enabled = !chat.busy, destructive = true) { deleting = true }
             }
-            if (state != null && !streaming) ActionItem("查看关联摘要", AppIcons.ListChecks) { state.showMemory(message.id) }
-            ActionItem("查看分支", AppIcons.Branch, click = branches)
         }
     }
 }

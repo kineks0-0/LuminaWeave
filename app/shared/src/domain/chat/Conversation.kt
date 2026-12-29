@@ -110,6 +110,7 @@ internal class Conversation(
     val trackModelTask: (Job) -> Unit = {},
     private val beginReply: (Conversation) -> ((Boolean) -> Unit)? = { null },
     val replyExtensions: ReplyExtensions? = null,
+    nextId: Int = 1,
     private val prepareTavern: suspend (Conversation, Branch, List<PromptPart>) -> List<PromptPart> = { _, _, parts -> parts }
 ) {
     var status by mutableStateOf(status)
@@ -205,7 +206,8 @@ internal class Conversation(
     }
     private var lastVisit = paths.maxOf { it.visited }
     private var returnPosition: Pair<Branch, Int>? = null
-    private var nextMessageId = paths.maxOf { it.messages.lastOrNull()?.id ?: 0 } + 1
+    var nextMessageId = maxOf(nextId, paths.maxOf { it.messages.lastOrNull()?.id ?: 0 } + 1)
+        private set
 
     // 0 表示跟随分支末尾。回看时只截取可见路径，原分支的后续仍保存在 active.messages。
     private var cursor by mutableStateOf(node)
@@ -247,7 +249,7 @@ internal class Conversation(
         branches.clear()
         branches.addAll(paths)
         active = paths.first { it.id == selected }
-        nextMessageId = paths.maxOf { it.messages.lastOrNull()?.id ?: 0 } + 1
+        nextMessageId = maxOf(nextMessageId, paths.maxOf { it.messages.lastOrNull()?.id ?: 0 } + 1)
         lastRequest = request
         pendingPreview = null
     }
@@ -255,7 +257,7 @@ internal class Conversation(
     var assisting by mutableStateOf(false)
         private set
     val chatAgent get() = chatFeatures.agentOverride ?: library.settingsFor(preset).chatAgent
-    val canStop get() = generating || assisting
+    val canStop get() = (generating && !savingMessage) || assisting
     var judgingUI by mutableStateOf(false)
         private set
     var checkingBudget by mutableStateOf(false)
@@ -307,6 +309,9 @@ internal class Conversation(
     var generatingBranch by mutableStateOf<Branch?>(null)
         private set
     val generating get() = generatingBranch != null
+    // 原地重生成只在聊天列表预览，完整保存前，消息树和插件仍读取原回复。
+    var replacementStream by mutableStateOf<Branch?>(null)
+        private set
     var pendingReasoning by mutableStateOf("")
         private set
     var reasoningStart = TimeSource.Monotonic.markNow()
@@ -434,6 +439,22 @@ internal class Conversation(
         return saveEdit(current, updated, updateMemory = false)
     }
 
+    private fun Branch.cancelSummaryTasks(index: Int) {
+        backgroundCheck?.cancel()
+        organizing?.cancel()
+        compression?.takeIf { it.covered > index }?.let {
+            it.result.cancel()
+            compression = null
+        }
+    }
+
+    private fun Branch.invalidateSummaries(versions: List<Int>) {
+        for (i in summaries.indices) {
+            val record = summaries[i]
+            if (record.version in versions) summaries[i] = record.copy(stale = true)
+        }
+    }
+
     private suspend fun saveEdit(current: ChatMessage, updated: ChatMessage, updateMemory: Boolean): Boolean {
         savingMessage = true
         try {
@@ -441,21 +462,13 @@ internal class Conversation(
             for (branch in branches) {
                 val index = branch.messages.indexOfFirst { it.id == current.id }
                 if (index < 0) continue
-                branch.backgroundCheck?.cancel()
-                branch.organizing?.cancel()
-                branch.compression?.takeIf { it.covered > index }?.let {
-                    it.result.cancel()
-                    branch.compression = null
-                }
+                branch.cancelSummaryTasks(index)
                 if (updateMemory) invalidate[branch.id] = branch.summaries.affectedBy(index)
             }
             if (store?.edit(id, updated, invalidate) == false) return false
             for (branch in branches) {
                 val versions = invalidate[branch.id] ?: continue
-                for (i in branch.summaries.indices) {
-                    val record = branch.summaries[i]
-                    if (record.version in versions) branch.summaries[i] = record.copy(stale = true)
-                }
+                branch.invalidateSummaries(versions)
             }
             // 保存正文期间，其他插件仍可写入上一版本的扩展。
             val before = tree.node(current.id).message
@@ -469,11 +482,11 @@ internal class Conversation(
     }
 
     suspend fun saveExtension(messageId: Int, owner: String, data: MessageExtension, globals: String? = null): Boolean {
-        if (tree.node(messageId).message.contentRevision != data.basedOnRevision) return false
+        if (tree.nodeOrNull(messageId)?.message?.contentRevision != data.basedOnRevision) return false
         if (generatingBranch?.messages?.lastOrNull()?.id == messageId) return false
         if (store?.saveExtension(id, messageId, owner, data, globals) == false) return false
         // 扩展写入不占用正文编辑锁。提交后从最新节点合并，保留并行完成的其他扩展。
-        val current = tree.node(messageId).message
+        val current = tree.nodeOrNull(messageId)?.message ?: return false
         if (current.contentRevision != data.basedOnRevision) return false
         replaceMessage(current.copy(extensions = current.extensions + (owner to data)))
         return true
@@ -538,9 +551,25 @@ internal class Conversation(
             return
         }
         val branch = generatingBranch ?: return
+        if (savingMessage) return
         replyJob?.cancel()
-        finishReply(branch, stopped = true)
+        if (replacementStream != null) clearReply() else finishReply(branch, stopped = true)
         if (tavernEnabled || branch.generationStart != null) branch.tavernEvent("generation_stopped")
+    }
+
+    private fun completedReply(last: ChatMessage, owner: String?, payload: String?, stopped: Boolean): ChatMessage {
+        val reply = if (owner != null && payload != null) {
+            last.copy(interrupted = false, text = last.text.trimEnd(),
+                extensions = last.extensions + (owner to MessageExtension(last.contentRevision, payload)))
+        } else last.copy(interrupted = false)
+        val completed = when {
+            stopped && reply.text.contains("<UpdateVariable", true) -> reply.copy(
+                extensions = reply.extensions + (TavernStopped to MessageExtension(reply.contentRevision, "1")))
+            variablesEnabled && !stopped -> reply.withVariableCommands()
+            else -> reply
+        }
+        return if (stopped) completed.copy(extensions = completed.extensions +
+            (StoppedReply to MessageExtension(completed.contentRevision, "1"))) else completed
     }
 
     // 自然结束和主动停止都保留普通回复。首段前停止时没有回复节点需要更新。
@@ -551,19 +580,7 @@ internal class Conversation(
             // 发送事务可能仍在队列中，停止时不能把未保存的消息写成分支末端。
             store?.stopWaiting(id, branch.id, branch.messages.lastOrNull()?.id ?: 0)
         } else {
-            val last = branch.messages.last()
-            val reply = if (owner != null && payload != null) {
-                last.copy(interrupted = false, text = last.text.trimEnd(),
-                    extensions = last.extensions + (owner to MessageExtension(last.contentRevision, payload)))
-            } else last.copy(interrupted = false)
-            val completed = when {
-                stopped && reply.text.contains("<UpdateVariable", true) -> reply.copy(
-                    extensions = reply.extensions + (TavernStopped to MessageExtension(reply.contentRevision, "1")))
-                variablesEnabled && !stopped -> reply.withVariableCommands()
-                else -> reply
-            }
-            val result = if (stopped) completed.copy(extensions = completed.extensions +
-                (StoppedReply to MessageExtension(completed.contentRevision, "1"))) else completed
+            val result = completedReply(branch.messages.last(), owner, payload, stopped)
             branch.messages[branch.messages.lastIndex] = result
             branch.endReply()
             store?.updateReply(id, result)
@@ -574,6 +591,8 @@ internal class Conversation(
 
     private fun clearReply(completed: Boolean = false) {
         closeLiveReply(completed)
+        pendingReasoning = ""
+        replacementStream = null
         generatingBranch = null
         replyJob = null
         replyScope = null
@@ -737,8 +756,48 @@ internal class Conversation(
         }
     }
 
-    fun regenerate(scope: CoroutineScope, message: ChatMessage) {
-        if (busy) return
+    fun canReplaceReply(message: ChatMessage): Boolean {
+        if (inHistory || message.fromUser || message.parentId == 0 || active.awaitingFirstChunk) return false
+        val last = active.messages.lastOrNull() ?: return false
+        return last.id == message.id && last.contentRevision == message.contentRevision &&
+            tree.node(message.id).references == 1
+    }
+
+    private fun Branch.clearReplyTasks() {
+        analysis?.cancel()
+        analysis = null
+        analysisPreview = null
+        analysisError = null
+        replyPrediction?.result?.cancel()
+        replyPrediction = null
+        pendingPrediction = null
+    }
+
+    suspend fun deleteReply(message: ChatMessage): Boolean {
+        if (busy || !canReplaceReply(message)) return false
+        val branch = active
+        savingMessage = true
+        try {
+            val index = branch.messages.lastIndex
+            branch.cancelSummaryTasks(index)
+            val versions = branch.summaries.affectedBy(index)
+            if (store?.deleteReply(id, branch.id, message, nextMessageId, versions) == false) {
+                notice = "删除失败，请重试"
+                return false
+            }
+            branch.clearReplyTasks()
+            branch.invalidateSummaries(versions)
+            library.personas.remove(PersonaUse(id, branch.id, message.id))
+            branch.messages.removeAt(index)
+            branch.error = null
+            return true
+        } finally {
+            savingMessage = false
+        }
+    }
+
+    fun regenerate(scope: CoroutineScope, message: ChatMessage, replace: Boolean = false) {
+        if (busy || (replace && !canReplaceReply(message))) return
         val index = messages.indexOf(message)
         if (index < 0) return
         // 回复从父节点分叉；用户消息保留自身，分支末尾无回复时直接补生成。
@@ -747,7 +806,10 @@ internal class Conversation(
         val position = cursor
         val sender = library.persona(this, path)
         prepareRequest(scope, path, continuing = path.lastOrNull()?.fromUser == false) {
-            if (message.fromUser && origin.messages.lastOrNull()?.id == message.id) {
+            if (replace) {
+                if (active !== origin || !canReplaceReply(message)) return@prepareRequest
+                generate(scope, origin, path.lastOrNull(), it, regeneration = true, replacing = message)
+            } else if (message.fromUser && origin.messages.lastOrNull()?.id == message.id) {
                 generate(scope, origin, message, it, regeneration = true)
             } else {
                 generate(scope, origin, path.lastOrNull(), it, fork(path, origin, position, sender), regeneration = true)
@@ -1178,7 +1240,8 @@ internal class Conversation(
         request: Request?,
         fork: Fork? = null,
         originalDraft: String? = null,
-        regeneration: Boolean = false
+        regeneration: Boolean = false,
+        replacing: ChatMessage? = null
     ) {
         val branch = fork?.branch ?: origin
         val waiting = branch.awaitingFirstChunk
@@ -1187,13 +1250,14 @@ internal class Conversation(
         val variables = tavernEnabled
         replyScope = scope
         generatingBranch = branch
-        branch.awaitingFirstChunk = true
-        branch.error = null
+        val stream = if (replacing == null) branch else Branch(branch.id, emptyList()).also { replacementStream = it }
+        stream.awaitingFirstChunk = true
+        stream.error = null
         val inherited = if (fork != null) {
             library.personas.filterKeys { it.chat == id && it.branch == branch.id }
         } else emptyMap()
         val firstSend = status == ChatStatus.Draft && userMessage?.fromUser == true
-        val saved = store?.saveBranch(id, branch, userMessage, select = fork != null && active == branch,
+        val saved = if (replacing != null) null else store?.saveBranch(id, branch, userMessage, select = fork != null && active == branch,
             clearDraftOf = origin.id.takeIf { fork != null && originalDraft != null },
             clearPersona = fork?.pending, inherited = inherited, copyHistory = fork != null)
 
@@ -1214,7 +1278,9 @@ internal class Conversation(
                 if (replyJob === coroutineContext.job) clearReply()
                 return@launch
             }
-            val activations = request?.activations ?: promptPlan(branch.messages, "", branch).compose().activations
+            val activations = request?.activations ?: promptPlan(
+                if (replacing == null) branch.messages else branch.messages.dropLast(1), "", branch
+            ).compose().activations
             if (variables) {
                 val type = JsonPrimitive(if (regeneration) "regenerate" else "normal")
                 val options = JsonObject(emptyMap())
@@ -1223,9 +1289,9 @@ internal class Conversation(
             }
             var replyId = -branch.id
             val onText = { chunk: String ->
-                appendReply(branch, parentId, chunk, activations)
-                replyId = branch.messages.last().id
-                if (variables) branch.tavernEvent("stream_token_received", JsonPrimitive(branch.messages.last().text))
+                appendReply(stream, parentId, chunk, activations, replacing)
+                if (replacing == null) replyId = stream.messages.last().id
+                if (variables) branch.tavernEvent("stream_token_received", JsonPrimitive(stream.messages.last().text))
             }
             val structured = request?.structured
             val decoder = if (structured != null) StructuredReply(onText) else null
@@ -1249,28 +1315,43 @@ internal class Conversation(
                     }
                     chatClient.stream(
                         request.service, request.config, request.parts, library.retries,
-                        onSent = { recordRequest(branch, parentId, request) },
+                        onSent = { if (replacing == null) recordRequest(branch, parentId, request) },
                         onText = if (envelope == null) body else envelope::append,
                         effort = effort,
-                        onReasoning = if (effort == Effort.None) null else { delta -> appendReasoning(branch, delta) }
+                        onReasoning = if (effort == Effort.None) null else { delta -> appendReasoning(stream, delta) }
                     )
                 }
                 val blocks = envelope?.finish().orEmpty()
                 val payload = decoder?.finish()
-                if (branch.awaitingFirstChunk) throw ChatFailure("未收到回复正文")
+                if (stream.awaitingFirstChunk) throw ChatFailure("未收到回复正文")
                 // 插件停用或切换时只保留正文。
                 val owner = structured?.takeIf { experience(this@Conversation) === it }?.extensionOwner
                 trace?.overview?.takeIf { requestLog() === log }?.let {
-                    val last = branch.messages.last()
-                    branch.messages[branch.messages.lastIndex] = last.copy(
+                    val last = stream.messages.last()
+                    stream.messages[stream.messages.lastIndex] = last.copy(
                         extensions = last.extensions + (DiagnosticsOwner to MessageExtension(last.contentRevision, it)))
                 }
                 if (request?.output != null && blocks.isNotEmpty()) {
-                    val last = branch.messages.last()
+                    val last = stream.messages.last()
                     val extra = replyExtensions?.extensions(this@Conversation, request.output, blocks, last.contentRevision).orEmpty()
-                    if (extra.isNotEmpty()) branch.messages[branch.messages.lastIndex] = last.copy(extensions = last.extensions + extra)
+                    if (extra.isNotEmpty()) stream.messages[stream.messages.lastIndex] = last.copy(extensions = last.extensions + extra)
                 }
-                finishReply(branch, owner, payload)
+                if (replacing == null) {
+                    finishReply(branch, owner, payload)
+                } else {
+                    val result = completedReply(stream.messages.last(), owner, payload, stopped = false)
+                    if (result.text.isBlank()) throw ChatFailure("未收到回复正文")
+                    ensureActive()
+                    if (!withContext(NonCancellable) { saveEdit(replacing, result, updateMemory = true) }) {
+                        throw ChatFailure("保存失败，请重试")
+                    }
+                    branch.clearReplyTasks()
+                    branch.error = null
+                    replyId = result.id
+                    if (request != null) recordRequest(branch, parentId, request)
+                    clearReply(completed = true)
+                    checkAfterReply(scope, branch)
+                }
                 request?.output?.let { output ->
                     replyExtensions?.completed(this@Conversation, branch, branch.messages.toList(), output, blocks, client)
                 }
@@ -1300,11 +1381,13 @@ internal class Conversation(
                 }
             } catch (failure: ChatFailure) {
                 pendingReasoning = ""
-                handleFailure(branch, parentId, originalDraft, failure, firstSend)
+                if (replacing == null) handleFailure(branch, parentId, originalDraft, failure, firstSend)
+                else notice = failure.hint
                 if (variables) branch.tavernEvent("generation_stopped")
                 clearReply()
-                if (branch.messages.lastOrNull()?.interrupted == true) checkAfterReply(scope, branch)
+                if (replacing == null && branch.messages.lastOrNull()?.interrupted == true) checkAfterReply(scope, branch)
             } finally {
+                if (replacing != null && replacementStream === stream) clearReply()
                 // 停止后旧请求可能仍在写诊断，不能关闭下一轮的实况。
                 if (endLiveReply === endUpdate) closeLiveReply()
                 // 正文出现前的错误按分支记录，成功或中断的回复按消息记录。
@@ -1334,28 +1417,32 @@ internal class Conversation(
             extensions = last.extensions + (ReasoningOwner to thought.extension(last.contentRevision)))
     }
 
-    private fun appendReply(branch: Branch, userMessageId: Int, chunk: String, activations: List<String>) {
+    private fun appendReply(branch: Branch, userMessageId: Int, chunk: String, activations: List<String>,
+                            replacing: ChatMessage?) {
         if (branch.awaitingFirstChunk) {
             // 首段落盘时先标记为中断，正常结束或主动停止时再清除。进程退出也能恢复已收到的正文。
+            val revision = if (replacing == null) 0 else replacing.contentRevision + 1
             val events = buildMap {
-                if (activations.isNotEmpty()) put(BookEvents, MessageExtension(0, JsonArray(activations.map(::JsonPrimitive)).toString()))
+                if (replacing?.hiddenFromPrompt == true) putAll(hiddenExtension(revision))
+                if (activations.isNotEmpty()) put(BookEvents, MessageExtension(revision, JsonArray(activations.map(::JsonPrimitive)).toString()))
                 if (pendingReasoning.isNotBlank()) {
                     val thought = ReplyReasoning(pendingReasoning, reasoningStart.elapsedNow().inWholeSeconds)
-                    put(ReasoningOwner, thought.extension(0))
+                    put(ReasoningOwner, thought.extension(revision))
                 }
             }
             pendingReasoning = ""
-            val first = ChatMessage(nextMessageId++, userMessageId, fromUser = false, text = chunk,
-                interrupted = true, extensions = events, sentAt = messageTime())
+            val first = ChatMessage(replacing?.id ?: nextMessageId++, userMessageId, fromUser = false, text = chunk,
+                interrupted = true, contentRevision = revision, extensions = events, sentAt = replacing?.sentAt ?: messageTime())
             branch.awaitingFirstChunk = false
             branch.startReply(first)
+            if (replacing != null) return
             if (status == ChatStatus.Draft) status = ChatStatus.Saved
             store?.saveBranch(id, branch, first)
         } else {
             val last = branch.messages.last()
             val updated = last.copy(text = last.text + chunk)
             branch.messages[branch.messages.lastIndex] = updated
-            store?.updateReply(id, updated)
+            if (replacing == null) store?.updateReply(id, updated)
         }
     }
 

@@ -115,7 +115,10 @@ internal fun Transcript(
     val inHistory = chat.inHistory
     // 重组前可能先测量列表，消息快照要与等待占位保持一致。
     val branch = chat.active
-    val path = chat.transcriptPath
+    val replacement = chat.replacementStream?.takeIf { chat.generatingBranch === branch && !inHistory }
+    val path = chat.transcriptPath.let {
+        if (replacement?.awaitingFirstChunk == true) it.subList(0, it.lastIndex) else it
+    }
     var first by remember(chat, chat.active, chat.historyPosition, initialMessageId) {
         val target = initialMessageId?.let { id -> path.indexOfFirst { it.id == id } } ?: -1
         mutableIntStateOf(if (target >= 0) target else (path.size - HistoryPageSize).coerceAtLeast(0))
@@ -136,7 +139,7 @@ internal fun Transcript(
             replay = null
         }
     }
-    val awaiting = chat.active.awaitingFirstChunk && !inHistory
+    val awaiting = (replacement ?: branch).awaitingFirstChunk && !inHistory
     val bottomIndex = messages.size + if (awaiting) 1 else 0
     // 等待区与首段正文占据同一个列表位置，交接时沿用思考区的可见高度。
     val pendingViewport = remember(branch, path.size + if (awaiting) 1 else 0) { MessageViewport() }
@@ -262,7 +265,7 @@ internal fun Transcript(
             itemsIndexed(messages, key = { _, message -> message.id }) { index, row ->
                 val depth = messages.lastIndex - index
                 val streaming = depth == 0 && receiving && !awaiting && !row.fromUser
-                val message = if (streaming) branch.rowAt(offset + index, row) else row
+                val message = if (streaming) replacement?.messages?.lastOrNull() ?: branch.rowAt(offset + index, row) else row
                 if (!pageReady(message.page)) {
                     Spacer(Modifier.fillMaxWidth().height(TouchTarget))
                     return@itemsIndexed

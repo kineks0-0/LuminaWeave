@@ -7,7 +7,10 @@ import io.github.kineks0_0.luminaweave.data.local.database.ChatStore
 import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.chat.Branch
+import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryStart
 import io.github.kineks0_0.luminaweave.domain.chat.MessageEdited
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
@@ -603,6 +606,15 @@ class AppStateTest {
         val before = chat.messages.first()
         assertFalse(chat.editMessage(before, "未保存的内容"))
         assertSame(before, chat.messages.first())
+
+        val reply = chat.messages.last()
+        chat.regenerate(this, reply, replace = true)
+        withTimeout(5000) { while (chat.busy) delay(10) }
+        assertEquals("保存失败，请重试", chat.notice)
+        assertSame(reply, chat.messages.last())
+        assertFalse(chat.deleteReply(reply))
+        assertEquals("删除失败，请重试", chat.notice)
+        assertSame(reply, chat.messages.last())
         assertEquals(0, events)
     }
 
@@ -645,6 +657,92 @@ class AppStateTest {
             assertEquals(4, chat.messages.size)
             assertEquals(originalReplyId, chat.messages[1].id)
         }
+    }
+
+    @Test
+    fun replacingAndDeletingTailKeepsBranchAndDraftAcrossRestarts() = withDatabase { path ->
+        var replyId = 0
+        reopen(path) { state ->
+            val chat = state.current
+            chat.draft = "海边"
+            chat.send(this)
+            awaitReply(chat)
+            chat.stop()
+            val first = chat.messages.last()
+            replyId = first.id
+            assertTrue(chat.saveExtension(first.id, "old", MessageExtension(0, "旧数据")))
+            val old = chat.messages.last()
+            chat.draft = "下一条草稿"
+            chat.active.summaries.add(MemorySummary(1, 2, 2, null, "旧摘要"))
+            chat.regenerate(this, old, replace = true)
+            withTimeout(3000) { while (chat.replacementStream?.messages?.isEmpty() == true) delay(10) }
+            assertSame(old, chat.messages.last())
+            chat.stop()
+            assertNull(chat.replacementStream)
+            assertSame(old, chat.messages.last())
+            assertFalse(chat.active.summaries.single().stale)
+            repeat(2) { index ->
+                chat.regenerate(this, chat.messages.last(), replace = true)
+                withTimeout(5000) { while (chat.busy) delay(10) }
+                val current = chat.messages.last()
+                assertEquals(first.id, current.id)
+                assertEquals(first.parentId, current.parentId)
+                assertEquals(index + 1, current.contentRevision)
+                assertFalse(current.interrupted)
+                assertNull(current.extension("old"))
+                assertEquals(1, chat.branches.size)
+                assertEquals(2, chat.messages.size)
+                assertEquals("下一条草稿", chat.draft)
+            }
+            assertTrue(chat.active.summaries.single().stale)
+            assertFalse(chat.deleteReply(old))
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            val reply = chat.messages.last()
+            assertEquals(2, reply.contentRevision)
+            assertNull(reply.extension("old"))
+            assertTrue(reply.text.endsWith("海边"))
+            state.art.update(Illustration(chat.id, reply.id, 2, "海边"))
+            state.deleteReply(reply)
+            withTimeout(3000) { while (chat.messages.size != 1 || state.art.list(chat.id, reply.id).isNotEmpty()) delay(10) }
+            assertFalse(chat.saveExtension(reply.id, "late", MessageExtension(2, "迟到")))
+            assertEquals("下一条草稿", chat.draft)
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            assertTrue(state.art.list(chat.id, replyId).isEmpty())
+            val user = chat.messages.single()
+            assertTrue(user.fromUser)
+            chat.regenerate(this, user)
+            awaitReply(chat)
+            chat.stop()
+            assertTrue(chat.messages.last().id > replyId)
+            assertEquals(1, chat.branches.size)
+            assertEquals("下一条草稿", chat.draft)
+        }
+    }
+
+    @Test
+    fun sharedRepliesOpeningsAndHistoryCannotBeReplacedOrDeleted() = runBlocking {
+        val state = AppState(false)
+        val opening = ChatMessage(1, 0, false, "开场")
+        val user = ChatMessage(2, 1, true, "问题")
+        val reply = ChatMessage(3, 2, false, "回复")
+        val first = Branch(1, listOf(opening, user, reply))
+        val chat = state.createChat(Role.Assistant, "", "", listOf(first))
+        assertFalse(chat.canReplaceReply(user))
+        chat.select(first, user.id)
+        assertFalse(chat.canReplaceReply(reply))
+        chat.select(first)
+        chat.branches.add(Branch(2, first.messages + ChatMessage(4, 3, true, "继续")))
+        chat.regenerate(this, reply, replace = true)
+        assertFalse(chat.busy)
+        assertFalse(chat.deleteReply(reply))
+        val start = Branch(3, listOf(ChatMessage(5, 0, false, "另一个开场")))
+        chat.branches.add(start)
+        chat.select(start)
+        assertFalse(chat.canReplaceReply(start.messages.single()))
     }
 
     @Test

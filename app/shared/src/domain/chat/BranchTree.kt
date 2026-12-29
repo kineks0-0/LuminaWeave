@@ -51,6 +51,7 @@ internal class BranchTree(private val branches: List<Branch>, private val active
     private fun childrenOf(parent: Int) = if (parent == 0) roots else nodes.getValue(parent).children
     /** 共享历史在所有分支中只遍历一次。 */
     val messages get() = nodes.values.asSequence().map { it.message }
+    fun nodeOrNull(id: Int) = nodes[id]
     fun node(id: Int) = nodes.getValue(id)
     fun siblings(message: ChatMessage): List<Node> = childrenOf(message.parentId)
 

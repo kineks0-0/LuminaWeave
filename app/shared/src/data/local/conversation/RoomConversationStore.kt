@@ -16,6 +16,7 @@ import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.RequestSnapshot
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
+import io.github.kineks0_0.luminaweave.data.local.plugin.NativeRow
 import kotlinx.coroutines.Deferred
 import kotlinx.serialization.json.*
 
@@ -47,7 +48,7 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         // 旧扩展仍保存原版本号，正文和版本一起提交后自动失效。
         renders().forget(chat, message.id)
         frames().deleteWebFrameByChatAndMessage(chat, message.id)
-        conversations().updateMessageBody(message.text, message.contentRevision, chat, message.id)
+        conversations().updateMessageBody(message.text, message.contentRevision, message.interrupted, chat, message.id)
         for ((owner, data) in message.extensions) {
             conversations().putMessageExtension(MessageExtensionRow(chat, message.id, owner, data.basedOnRevision, data.payload))
         }
@@ -87,6 +88,21 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
             }
         }
     }
+
+    override suspend fun deleteReply(chat: Int, branch: Int, reply: ChatMessage, nextId: Int, versions: List<Int>) =
+        writer.commit {
+            val dao = conversations()
+            check(dao.removeTip(chat, branch, reply.id, reply.parentId) == 1)
+            if (versions.isNotEmpty()) dao.invalidateSummaries(chat, branch, versions)
+            dao.deleteExtensions(chat, reply.id)
+            dao.deleteMessageByChatAndId(chat, reply.id)
+            library().deletePersonaUseByChatAndBranchAndNode(chat, branch, reply.id)
+            frames().deleteWebFrameByChatAndMessage(chat, reply.id)
+            renders().forget(chat, reply.id)
+            if (art().removeReplyArt(chat.toString(), reply.id) > 0) art().clearUnusedImages()
+            // 记忆与插件进度按消息 ID 关联，重启后也不能复用已删除的编号。
+            nativeData().put(NativeRow(chat, "host:chat", "nextMessageId", nextId.toString()))
+        }
 
     override fun reject(chat: Int, branch: Branch, user: Int, restoreDraft: Boolean) {
         val parent = branch.messages.lastOrNull()?.id ?: 0

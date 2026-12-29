@@ -32,11 +32,14 @@ import io.github.kineks0_0.luminaweave.domain.chat.HistoryStart
 import io.github.kineks0_0.luminaweave.domain.chat.MemorySource
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.plugin.asPackage
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.domain.summary.SummaryKind
+import io.github.kineks0_0.luminaweave.plugins.IllustrationPlugin
+import io.github.kineks0_0.luminaweave.ui.art.LocalArtState
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import io.github.kineks0_0.luminaweave.ui.chat.components.message.LocalSmoothStreaming
 import io.github.kineks0_0.luminaweave.ui.chat.components.message.LocalStreamingFollow
@@ -363,7 +366,7 @@ class TranscriptTest {
     @Test
     fun streamingOnlyUpdatesTheLastRowAndStillAcceptsHistoryChanges() = runBlocking {
         val append = CompletableDeferred<(String) -> Unit>()
-        val finish = CompletableDeferred<Unit>()
+        var finish = CompletableDeferred<Unit>()
         val client = object : ChatClient {
             override suspend fun models(service: ChatService) = emptyList<ListedModel>()
             override suspend fun stream(
@@ -371,7 +374,7 @@ class TranscriptTest {
                 onSent: () -> Unit, onText: (String) -> Unit, effort: Effort?, onReasoning: ((String) -> Unit)?
             ): Int? {
                 onSent()
-                onText("第一段")
+                onText(if (append.isCompleted) "替换预览" else "第一段")
                 append.complete(onText)
                 finish.await()
                 return null
@@ -432,6 +435,16 @@ class TranscriptTest {
                 show("卡片 · 第一段第二段第三段")
                 assertSame(chat.messages.last(), chat.transcriptPath.last())
                 assertFalse(chat.transcriptPath.last().interrupted)
+
+                val original = chat.messages.last()
+                finish = CompletableDeferred()
+                chat.regenerate(this, original, replace = true)
+                withTimeout(3000) { while (chat.checkingBudget) delay(2) }
+                show("替换预览")
+                assertSame(original, chat.tree.node(original.id).message)
+                chat.stop()
+                show("卡片 · 第一段第二段第三段")
+                assertSame(original, chat.messages.last())
             }
         } finally {
             finish.complete(Unit)
@@ -564,7 +577,7 @@ class TranscriptTest {
                     .single { SemanticsProperties.VerticalScrollAxisRange in it.config }
                 val bounds = menu.boundsInWindow
                 assertTrue(bounds.contains(point), "point=$point, menu=$bounds")
-                if (point == middle) assertEquals(middle, bounds.center)
+                if (point == middle) assertEquals(middle, Offset(bounds.left + menu.size.width / 2, bounds.top + menu.size.height / 2))
                 else assertTrue((bounds.center - middle).getDistance() < (point - middle).getDistance())
                 assertEquals(menu.size.width.toFloat(), bounds.width)
                 assertEquals(menu.size.height.toFloat(), bounds.height)
@@ -606,7 +619,7 @@ class TranscriptTest {
         var regenerated: ChatMessage? = null
 
         ImageComposeScene(360, 640) {
-            CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+            CompositionLocalProvider(LocalClipboardManager provides clipboard, LocalArtState provides state) {
                 Transcript(chat, {}, { regenerated = it }, {}, {})
             }
         }.use { scene ->
@@ -640,23 +653,39 @@ class TranscriptTest {
             settle { findText("渲染后回复内容") != null && findText("渲染后用户输入") != null }
             longClick("渲染后回复内容")
             settle()
-            assertEquals(listOf("复制", "编辑", "重新生成", "回到这里", "查看分支"), menuLabels())
+            assertEquals(listOf("复制", "编辑", "在新分支生成", "重新生成并替换", "回到这里", "查看分支", "查看关联摘要", "删除回复"), menuLabels())
             assertTrue(nodeWithText("复制").config[SemanticsActions.OnClick].action!!())
             settle { copied != null }
             assertEquals("渲染后回复内容", copied)
 
             longClick("渲染后用户输入")
             settle()
-            assertEquals(listOf("复制", "编辑", "重新生成", "回到这里", "回到这里编辑输入", "查看分支"), menuLabels())
+            assertEquals(listOf("复制", "编辑", "编辑后重发", "在新分支生成", "回到这里", "查看分支", "查看关联摘要"), menuLabels())
             assertTrue(nodeWithText("复制").config[SemanticsActions.OnClick].action!!())
             settle { copied != "渲染后回复内容" }
             assertEquals("渲染后用户输入", copied)
 
             longClick("渲染后用户输入")
             settle()
-            assertTrue(nodeWithText("重新生成").config[SemanticsActions.OnClick].action!!())
+            assertTrue(nodeWithText("在新分支生成").config[SemanticsActions.OnClick].action!!())
             settle()
             assertEquals(user.id, regenerated?.id)
+
+            state.plugins.installed.add(IllustrationPlugin.asPackage().copy(enabled = true))
+            longClick("渲染后回复内容")
+            settle()
+            fun click(label: String) = assertTrue(nodeWithText(label).config[SemanticsActions.OnClick].action!!())
+            click("更多操作")
+            settle()
+            assertEquals(listOf("更多操作", "生成插图", "查看关联摘要"), menuLabels())
+            click("更多操作")
+            settle()
+            click("删除回复")
+            settle()
+            nodeWithText("删除回复？")
+            click("取消")
+            settle()
+            assertEquals(reply, chat.messages.last())
         }
     }
 
@@ -706,7 +735,7 @@ class TranscriptTest {
             assertFalse(composer().getOrNull(SemanticsProperties.Focused) == true)
             longClick("显示输入")
             settle()
-            assertTrue(nodeWithText("回到这里编辑输入").config[SemanticsActions.OnClick].action!!())
+            assertTrue(nodeWithText("编辑后重发").config[SemanticsActions.OnClick].action!!())
             settle()
 
             assertTrue(chat.inHistory)
@@ -750,7 +779,7 @@ class TranscriptTest {
             settle()
             longClick("周末去哪儿？")
             settle()
-            assertTrue(nodeWithText("回到这里编辑输入").config[SemanticsActions.OnClick].action!!())
+            assertTrue(nodeWithText("编辑后重发").config[SemanticsActions.OnClick].action!!())
             settle()
 
             assertTrue(chat.inHistory)
