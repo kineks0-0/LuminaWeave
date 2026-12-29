@@ -15,13 +15,6 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import kotlin.time.TimeSource
 
-internal suspend fun PluginPackage.validateRenderNodes() {
-    val registered = runScript("渲染节点", "JSON.stringify([...renderNodes.keys()])")
-    require(Json.decodeFromString<Set<String>>(registered) == renderNodes.map { it.id }.toSet()) {
-        "注册的渲染节点与插件清单不一致。"
-    }
-}
-
 private suspend fun PluginPackage.renderScriptNode(id: String, input: String, context: RenderContext): String? {
     val output = runScript("渲染 · $id", """
         const callback = renderNodes.get(renderId())

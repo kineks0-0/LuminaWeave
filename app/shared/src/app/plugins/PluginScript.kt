@@ -86,6 +86,13 @@ internal suspend fun PluginPackage.runScript(
     }
 }
 
+internal suspend fun PluginPackage.validateRenderNodes() {
+    val registered = runScript("渲染节点", "JSON.stringify([...renderNodes.keys()])")
+    require(Json.decodeFromString<Set<String>>(registered) == renderNodes.map { it.id }.toSet()) {
+        "注册的渲染节点与插件清单不一致。"
+    }
+}
+
 internal suspend fun PluginPackage.activate() {
     runScript("激活", """
         if (typeof activate === "function") await activate()

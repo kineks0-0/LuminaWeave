@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.app.plugins.render
 
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.plugins.validateRenderNodes
 import io.github.kineks0_0.luminaweave.app.reopen
 import io.github.kineks0_0.luminaweave.app.withDatabase
 import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
