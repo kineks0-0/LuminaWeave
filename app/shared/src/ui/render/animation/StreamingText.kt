@@ -23,7 +23,7 @@ internal val LocalStreamingAnimation = staticCompositionLocalOf { StreamingAnima
 
 internal const val CursorId = "stream_cursor"
 
-private data class FadeSegment(val start: Int, val end: Int, val bornNanos: Long = -1L, val layerStart: Long = -1L)
+internal data class FadeSegment(val start: Int, val end: Int, val bornNanos: Long = -1L, val layerStart: Long = -1L)
 
 @Composable
 internal fun FadeStreamingText(
@@ -89,12 +89,11 @@ internal fun FadeStreamingText(
             for (seg in segments) {
                 val start = maxOf(seg.start, startOffset)
                 val end = minOf(seg.end, committed)
-                if (start < end) add(BlurRun(start - startOffset, end - startOffset,
-                    progress(seg.bornNanos), progress(seg.layerStart)))
+                if (start < end) add(seg.copy(start = start - startOffset, end = end - startOffset))
             }
-            if (committed < visible) add(BlurRun(committed - startOffset, visible - startOffset, 0f, 0f))
+            if (committed < visible) add(FadeSegment(committed - startOffset, visible - startOffset))
         }
-        BlurStreamingText(content, style, inlineContent, runs, onTextLayout)
+        BlurStreamingText(content, style, inlineContent, runs, onTextLayout) { progress(it) }
         return
     }
     val color = if (style.color != Color.Unspecified) style.color else Ink
