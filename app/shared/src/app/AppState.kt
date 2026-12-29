@@ -100,7 +100,7 @@ internal enum class SendAnimation(val label: String) {
 }
 
 internal enum class StreamingAnimation(val label: String) {
-    Fade("柔和渐现"), Typewriter("打字光标"), Pulse("呼吸圆点"), None("无动效")
+    Fade("柔和渐现"), Typewriter("打字光标"), Pulse("呼吸圆点"), None("无动效"), Blur("模糊渐显")
 }
 
 internal enum class TavernPanelLayout(val label: String) {
@@ -271,7 +271,7 @@ internal class AppState(
         sendAnimation = value
         store?.preference("sendAnimation", value.ordinal)
     }
-    var streamingAnimation by mutableStateOf(StreamingAnimation.Fade)
+    var streamingAnimation by mutableStateOf(StreamingAnimation.Blur)
         private set
     fun changeStreamingAnimation(value: StreamingAnimation) {
         streamingAnimation = value
@@ -515,7 +515,7 @@ internal class AppState(
         restrictTavernNetwork = saved.restrictTavernNetwork
         pageHeight = saved.pageHeight
         sendAnimation = SendAnimation.entries.getOrNull(saved.sendAnimation) ?: SendAnimation.Fly
-        streamingAnimation = StreamingAnimation.entries.getOrNull(saved.streamingAnimation) ?: StreamingAnimation.Fade
+        streamingAnimation = StreamingAnimation.entries.getOrNull(saved.streamingAnimation) ?: StreamingAnimation.Blur
         collapseReasoning = saved.collapseReasoning
         hideCompletedReasoning = saved.hideCompletedReasoning
         smoothStreaming = saved.smoothStreaming

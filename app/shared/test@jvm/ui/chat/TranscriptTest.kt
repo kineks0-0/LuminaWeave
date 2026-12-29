@@ -815,7 +815,8 @@ class TranscriptTest {
                 withTimeout(3000) { while (chat.pendingReasoning.isEmpty()) delay(2) }
                 settle()
                 assertTrue(allTexts(merging = true).any { it == "正在思考…" }, "expected thinking header for $style")
-                assertTrue(allTexts().any { "正在推理的步骤。" in it }, "expected reasoning body for $style")
+                val cursor = if (style == StreamingAnimation.Typewriter) "▏" else "●"
+                assertTrue("正在推理的步骤。$cursor" in allTexts(), "expected reasoning cursor for $style")
 
                 emitReply.complete(Unit)
                 withTimeout(3000) { while (chat.active.awaitingFirstChunk) delay(2) }

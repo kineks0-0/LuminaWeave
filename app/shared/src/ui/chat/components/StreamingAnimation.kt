@@ -30,14 +30,14 @@ import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.PI
 import kotlin.math.sin
 
-internal val LocalStreamingAnimation = staticCompositionLocalOf { StreamingAnimation.Fade }
+internal val LocalStreamingAnimation = staticCompositionLocalOf { StreamingAnimation.Blur }
 internal val LocalSmoothStreaming = staticCompositionLocalOf { false }
 internal val LocalStreamingFollow = compositionLocalOf { StreamingFollow.Spring }
 
 private const val CursorId = "stream_cursor"
 private const val StreamBlockSize = 768
 
-private data class FadeSegment(val start: Int, val end: Int, val bornNanos: Long)
+private data class FadeSegment(val start: Int, val end: Int, val bornNanos: Long = -1L, val layerStart: Long = -1L)
 
 @Composable
 internal fun Modifier.streamingHeight(): Modifier {
@@ -125,19 +125,22 @@ internal fun StreamingReplyText(
     messageId: Int,
     modifier: Modifier = Modifier,
     progress: MutableIntState = remember(messageId) { mutableIntStateOf(0) },
+    reasoning: Boolean = false,
     onTextLayout: (TextLayoutResult) -> Unit = {}
 ) {
     val anim = LocalStreamingAnimation.current
     val smooth = LocalSmoothStreaming.current
     val motionScale = LocalMotionScale.current
-    val baseStyle = LocalTextStyle.current.merge(LocalStyles.current.message(false))
+    val baseStyle = LocalTextStyle.current.merge(
+        if (reasoning) SummaryTextStyle.copy(color = Muted) else LocalStyles.current.message(false)
+    )
     val previous = remember(messageId) { progress.intValue }
     val visible = rememberPacedLength(text, messageId, smooth, motionScale, progress)
     val effective = if (motionScale <= 0) StreamingAnimation.None else anim
 
     @Composable fun segment(source: String, end: Int, offset: Int, complete: Boolean) {
-        val first = key(messageId) { StreamingMarkdownPrefix(source, end, baseStyle) }
-        val gap = LocalParagraphGap.current
+        val first = if (reasoning) 0 else key(messageId) { StreamingMarkdownPrefix(source, end, baseStyle) }
+        val gap = if (reasoning) 0 else LocalParagraphGap.current
         val blocks = remember(messageId, gap) { StreamBlocks(StreamBlockSize, gap > 0) }
         blocks.update(source, first, end)
         val start = blocks.tail
@@ -157,15 +160,15 @@ internal fun StreamingReplyText(
                 appendInlineContent(CursorId, if (bar) "▏" else "●")
             }
         }
-        if (effective == StreamingAnimation.Fade) {
+        if (effective == StreamingAnimation.Fade || effective == StreamingAnimation.Blur) {
             FadeStreamingText(content, messageId, (previous - offset).coerceAtLeast(0), start, end,
-                tail, motionScale, onTextLayout)
+                tail, motionScale, effective == StreamingAnimation.Blur, onTextLayout)
         } else {
-            val cursor = rememberStreamCursorContent(bar, animated = effective != StreamingAnimation.None)
+            val cursor = rememberStreamCursorContent(bar, effective != StreamingAnimation.None, tail.color)
             BasicText(content, style = tail, inlineContent = cursor, onTextLayout = onTextLayout)
         }
     }
-    val parts = remember(text) { if (HtmlSlot in text) text.split(HtmlSlot) else null }
+    val parts = remember(text, reasoning) { if (!reasoning && HtmlSlot in text) text.split(HtmlSlot) else null }
     if (parts == null) {
         Column(Modifier.streamingHeight().then(modifier)) { segment(text, visible, 0, false) }
         return
@@ -270,9 +273,11 @@ private fun FadeStreamingText(
     visible: Int,
     style: TextStyle,
     motionScale: Int,
+    blur: Boolean,
     onTextLayout: (TextLayoutResult) -> Unit
 ) {
-    val durationNanos = (TransitionMillis * motionScale.coerceAtLeast(1)) * 1_000_000L
+    val duration = if (blur) BlurRevealMillis else TransitionMillis
+    val durationNanos = duration * motionScale * 1_000_000L
     var prevLength by remember(messageId) { mutableIntStateOf(previous) }
     val segments = remember(messageId) { mutableStateListOf<FadeSegment>() }
     var frameNanos by remember(messageId) { mutableLongStateOf(0L) }
@@ -284,20 +289,23 @@ private fun FadeStreamingText(
             prevLength = visible
             animating = false
         } else if (visible > prevLength) {
-            segments.add(FadeSegment(prevLength, visible, -1L))
+            segments.add(FadeSegment(prevLength, visible))
             prevLength = visible
             animating = true
         }
     }
 
-    LaunchedEffect(messageId, animating) {
+    LaunchedEffect(messageId, animating, durationNanos) {
         if (!animating) return@LaunchedEffect
         while (true) {
             withFrameNanos { now ->
                 frameNanos = now
                 for (i in segments.indices) {
                     if (segments[i].bornNanos < 0L) {
-                        segments[i] = segments[i].copy(bornNanos = now)
+                        // 相邻分片共用固定起点的模糊层，透明度和位移仍按各自的到达时间计算。
+                        val layer = segments.getOrNull(i - 1)?.layerStart
+                        val start = if (layer != null && now - layer < durationNanos / 6) layer else now
+                        segments[i] = segments[i].copy(bornNanos = now, layerStart = start)
                     }
                 }
                 segments.removeAll { now - it.bornNanos >= durationNanos }
@@ -307,40 +315,56 @@ private fun FadeStreamingText(
         }
     }
 
+    val inlineContent = rememberStreamCursorContent(bar = false, animated = true, color = style.color)
+    val committed = prevLength.coerceIn(startOffset, visible)
+    fun progress(start: Long): Float {
+        if (start < 0L) return 0f
+        val raw = ((frameNanos - start).toFloat() / durationNanos).coerceIn(0f, 1f)
+        return if (blur) raw * (2f - raw) else MotionEasing.transform(raw)
+    }
+    if (blur) {
+        val runs = buildList {
+            for (seg in segments) {
+                val start = maxOf(seg.start, startOffset)
+                val end = minOf(seg.end, committed)
+                if (start < end) add(BlurRun(start - startOffset, end - startOffset,
+                    progress(seg.bornNanos), progress(seg.layerStart)))
+            }
+            if (committed < visible) add(BlurRun(committed - startOffset, visible - startOffset, 0f, 0f))
+        }
+        BlurStreamingText(content, style, inlineContent, runs, onTextLayout)
+        return
+    }
     val color = if (style.color != Color.Unspecified) style.color else Ink
     // 文字和光标随末段内容生成。渐显帧只更换仍在动画中的颜色范围。
-    val committed = prevLength.coerceIn(startOffset, visible)
     val annotated = if (segments.isEmpty() && committed == visible) content else {
         val cursor = remember(content.length) {
             val mark = content.getStringAnnotations(0, content.length).single()
             AnnotatedString.Range(StringAnnotation(mark.item), mark.start, mark.end, mark.tag)
         }
         AnnotatedString(content.text, annotations = buildList {
-            fun shade(start: Int, end: Int, alpha: Float) {
-                val span = SpanStyle(color = color.copy(alpha = color.alpha * alpha))
+            fun shade(start: Int, end: Int, progress: Float) {
+                val span = SpanStyle(color = color.copy(alpha = color.alpha * (.28f + .72f * progress)))
                 add(AnnotatedString.Range(span, start - startOffset, end - startOffset))
             }
             for (seg in segments) {
                 val start = maxOf(seg.start, startOffset)
                 val end = minOf(seg.end, committed)
                 if (start >= end) continue
-                val raw = if (seg.bornNanos < 0L || frameNanos == 0L) 0f
-                else ((frameNanos - seg.bornNanos).toFloat() / durationNanos).coerceIn(0f, 1f)
-                shade(start, end, 0.28f + 0.72f * MotionEasing.transform(raw))
+                shade(start, end, progress(seg.bornNanos))
             }
-            if (committed < visible) shade(committed, visible, 0.28f)
+            if (committed < visible) shade(committed, visible, 0f)
             add(cursor)
         })
     }
-    val inlineContent = rememberStreamCursorContent(bar = false, animated = true)
     BasicText(annotated, style = style, inlineContent = inlineContent, onTextLayout = onTextLayout)
 }
 
 @Composable
-private fun rememberStreamCursorContent(bar: Boolean, animated: Boolean): Map<String, InlineTextContent> {
+private fun rememberStreamCursorContent(bar: Boolean, animated: Boolean, color: Color): Map<String, InlineTextContent> {
     val motionScale = LocalMotionScale.current
     val useAnim = animated && motionScale > 0
-    return remember(bar, useAnim, motionScale) {
+    return remember(bar, useAnim, motionScale, color) {
         mapOf(
             CursorId to InlineTextContent(
                 Placeholder(
@@ -363,7 +387,7 @@ private fun rememberStreamCursorContent(bar: Boolean, animated: Boolean): Map<St
                         v
                     } else 0.85f
                     Box(Modifier.fillMaxSize().padding(start = 3.dp), contentAlignment = Alignment.Center) {
-                        Box(Modifier.width(2.dp).height(16.dp).alpha(alpha).background(LocalStyles.current.text(false)))
+                        Box(Modifier.width(2.dp).height(16.dp).alpha(alpha).background(color))
                     }
                 } else {
                     val scale: Float
@@ -393,7 +417,7 @@ private fun rememberStreamCursorContent(bar: Boolean, animated: Boolean): Map<St
                                     scaleY = scale
                                     this.alpha = alpha
                                 }
-                                .background(LocalStyles.current.text(false), CircleShape)
+                                .background(color, CircleShape)
                         )
                     }
                 }

@@ -42,7 +42,6 @@ import io.github.kineks0_0.luminaweave.ui.components.MessageHeight
 import io.github.kineks0_0.luminaweave.ui.components.messageHeight
 import io.github.kineks0_0.luminaweave.ui.components.rememberMessageHeight
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
-import io.github.kineks0_0.luminaweave.ui.components.Expandable
 import io.github.kineks0_0.luminaweave.ui.components.PopupMenu
 import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernWeb
 import io.github.kineks0_0.luminaweave.ui.plugins.PageKey
@@ -118,13 +117,16 @@ internal fun ReasoningSection(
     ) {
         if (headerPinned) Spacer(Modifier.height(TouchTarget))
         else ReasoningHeader(label, expanded, streaming = seconds == null, started = started, onToggle = onToggle)
-        Expandable(expanded) {
-            val body = if (seconds == null) Modifier.streamingHeight() else Modifier
-            Box(body.padding(bottom = RowPadding)) {
+        val progress = if (seconds == null) remember(started) { mutableIntStateOf(0) } else null
+        if (!expanded && progress != null) SideEffect { progress.intValue = text.length }
+        if (expanded) {
+            Box(Modifier.padding(bottom = RowPadding)) {
                 ChatHint(block = true) {
-                    if (text.length > MessageBlockSize) {
+                    if (progress != null) {
+                        StreamingReplyText(text, messageId = 0, progress = progress, reasoning = true)
+                    } else if (text.length > MessageBlockSize) {
                         val layouts = cache ?: remember { RenderCache() }
-                        LongMessage(layouts, text, Modifier, SummaryTextStyle.copy(color = Muted), streaming = seconds == null)
+                        LongMessage(layouts, text, Modifier, SummaryTextStyle.copy(color = Muted))
                     } else Text(text, style = SummaryTextStyle, color = Muted)
                 }
             }

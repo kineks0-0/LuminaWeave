@@ -56,7 +56,7 @@ internal class StreamBlocks(private val limit: Int, private val paragraphs: Bool
         private set
     private var nextBreak: Int? = null
 
-    fun update(text: String, start: Int = 0, visible: Int = text.length): Int {
+    fun update(text: String, start: Int = 0, visible: Int = text.length) {
         val changed = text !== previous
         if (origin != start || visible < tail ||
             changed && !text.regionMatches(start, previous, start, tail - start) ||
@@ -67,7 +67,6 @@ internal class StreamBlocks(private val limit: Int, private val paragraphs: Bool
             nextBreak = null
         }
         if (changed) nextBreak = null
-        val reused = complete.size
         while (paragraphs || visible - tail > limit) {
             // 同一批文本逐字显示时只查找一次断点。短段落的两个换行都出现后才能固定。
             val end = nextBreak ?: blockEnd(text, tail, limit, paragraphs).also { nextBreak = it }
@@ -78,7 +77,6 @@ internal class StreamBlocks(private val limit: Int, private val paragraphs: Bool
         }
         previous = text
         trailingGap = paragraphs && tail > start && tail < visible && text[tail] == '\n'
-        return reused
     }
 }
 
@@ -109,30 +107,12 @@ internal class PlainLayout(private val blocks: List<TextLayoutResult>, gap: Int)
     }
 }
 
-internal class StreamLayout {
-    private var format: LayoutInput? = null
-    private lateinit var blocks: StreamBlocks
-    private var results: PlainLayout? = null
-
-    suspend fun measure(input: LayoutInput): PlainLayout = withContext(Dispatchers.Default) {
-        val next = input.copy(text = "")
-        if (next != format) {
-            format = next
-            blocks = StreamBlocks(MessageBlockSize, input.paragraph > 0)
-        }
-        val reused = blocks.update(input.text)
-        input.measurePlain(blocks.complete + input.text.substring(blocks.tail), results.orEmpty(), reused).also { results = it }
-    }
-}
-
-private suspend fun LayoutInput.measurePlain(
-    blocks: List<String>, previous: List<TextLayoutResult> = emptyList(), reused: Int = 0
-) = withContext(Dispatchers.Default) {
+private suspend fun LayoutInput.measurePlain() = withContext(Dispatchers.Default) {
+    val blocks = messageBlocks(text, paragraph > 0)
     val measurer = TextMeasurer(resolver, locales, density, direction, cacheSize = 0)
     val bounds = Constraints(maxWidth = width)
     val results = blocks.mapIndexed { index, block ->
         ensureActive()
-        if (index < reused) return@mapIndexed previous[index]
         val effective = if (paragraph > 0) style.blockStyle(index == 0, index == blocks.lastIndex) else style
         measurer.measure(AnnotatedString(block), effective, constraints = bounds)
     }
@@ -142,20 +122,14 @@ private suspend fun LayoutInput.measurePlain(
 @Composable
 internal fun LongMessage(
     cache: RenderCache, value: String, modifier: Modifier, style: TextStyle, height: MessageHeight? = null,
-    onReady: (() -> Unit)? = null, streaming: Boolean = false
+    onReady: (() -> Unit)? = null
 ) {
     val merged = LocalTextStyle.current.merge(style)
     val color = merged.color.takeOrElse { LocalContentColor.current }
     BoxWithConstraints(modifier) {
         val input = layoutInput(value, constraints.maxWidth, merged)
-        val measured by if (streaming) {
-            val current by rememberUpdatedState(input)
-            produceState<PlainLayout?>(null) {
-                val layout = StreamLayout()
-                snapshotFlow { current }.collect { this.value = layout.measure(it) }
-            }
-        } else plainLayoutState(cache, input) { input.measurePlain(messageBlocks(input.text, input.paragraph > 0)) }
-        var previous by remember(if (streaming) null else value) { mutableStateOf<PlainLayout?>(null) }
+        val measured by plainLayoutState(cache, input) { input.measurePlain() }
+        var previous by remember(value) { mutableStateOf<PlainLayout?>(null) }
         val layouts = measured ?: previous
         if (layouts == null) {
             Spacer(Modifier.messageHeight(height, ready = false).height(24.dp))

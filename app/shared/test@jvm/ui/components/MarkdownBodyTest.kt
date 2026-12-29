@@ -8,6 +8,8 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.StreamingAnimation
 import io.github.kineks0_0.luminaweave.app.reopen
@@ -123,6 +125,79 @@ class MarkdownBodyTest {
             val opacity = frames.map { it.spanStyles.firstOrNull()?.item?.color?.alpha ?: 1f }
             assertTrue(opacity.distinct().size > 2)
             assertEquals(1f, opacity.last())
+        }
+    }
+
+    @Test
+    fun blurRevealOnlyAnimatesNewTextAndClearsAfterSettling() {
+        var text by mutableStateOf("夜风")
+        val progress = mutableIntStateOf(text.length)
+        ImageComposeScene(240, 80) {
+            CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.Blur) {
+                StreamingReplyText(text, 1, progress = progress)
+            }
+        }.use { scene ->
+            fun pixels() = scene.render(time++ * 16_666_667L).use { it.toComposeImageBitmap().toPixelMap() }
+            val before = pixels()
+            text += "穿过长廊"
+            repeat(10) { scene.frame() }
+            val middle = pixels()
+            repeat(20) { scene.frame() }
+            val after = pixels()
+            // 旧字不动，新字在最终字形外有扩散的半透明像素。
+            for (x in 0..20) for (y in 0..30) assertEquals(before[x, y], middle[x, y])
+            assertTrue((48..99).any { x -> (0..32).any { y ->
+                middle[x, y].alpha > .03f && after[x, y].alpha == 0f
+            } })
+            assertTrue((48..99).any { x -> (0..32).any { y -> after[x, y].alpha > .9f } })
+            assertEquals(listOf(text + "●"), scene.frame())
+        }
+    }
+
+    @Test
+    fun appendingWhileFocusingPreservesEveryFrameOfTheFirstGlyph() {
+        fun frames(append: Boolean): List<List<Float>> {
+            var text by mutableStateOf("")
+            return ImageComposeScene(320, 80) {
+                CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.Blur) {
+                    StreamingReplyText(text, 1)
+                }
+            }.use { scene ->
+                scene.frame()
+                // 空白隔开后续字形的扩散区域，单独比较首字的透明度。
+                text = "灯            "
+                List(36) { frame ->
+                    if (append && frame > 0 && frame % 3 == 0) text += "夜"
+                    scene.render(time++ * 16_666_667L).use {
+                        val pixels = it.toComposeImageBitmap().toPixelMap()
+                        List(20 * 36) { i -> pixels[i % 20, i / 20].alpha }
+                    }
+                }
+            }
+        }
+        val single = frames(false)
+        val continuous = frames(true)
+        assertTrue(single.distinct().size > 10)
+        for (i in single.indices) assertTrue(single[i] == continuous[i], "首字在第 ${i + 1} 帧发生变化")
+    }
+
+    @Test
+    fun blurReflowsWhenTheActiveTailShrinks() {
+        var text by mutableStateOf("风".repeat(39))
+        ImageComposeScene(240, 320) {
+            CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.Blur) {
+                StreamingReplyText(text, 1)
+            }
+        }.use { scene ->
+            repeat(4) { scene.frame() }
+            repeat(4) {
+                text += "夜".repeat(6)
+                repeat(5) { scene.frame() }
+                text = "灯".repeat(33)
+                assertEquals(listOf(text + "●"), scene.frame())
+                text += "风".repeat(6)
+                repeat(4) { scene.frame() }
+            }
         }
     }
 
