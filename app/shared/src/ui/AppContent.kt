@@ -55,10 +55,10 @@ import io.github.kineks0_0.luminaweave.ui.plugins.panel.LocalTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.panel.rememberTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.web.WebMonitor
 import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPanel
-import io.github.kineks0_0.luminaweave.ui.chat.panels.HandleHeight
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
 import io.github.kineks0_0.luminaweave.ui.components.TabPages
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
+import io.github.kineks0_0.luminaweave.ui.components.HandleHeight
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.components.motionTween
 import io.github.kineks0_0.luminaweave.ui.components.selectionPill

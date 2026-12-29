@@ -1,9 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.chat.panels
 
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.*
@@ -13,25 +11,20 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.navigationevent.NavigationEventInfo
@@ -47,12 +40,16 @@ import io.github.kineks0_0.luminaweave.ui.chat.panels.memory.MemoryModelPicker
 import io.github.kineks0_0.luminaweave.ui.chat.panels.memory.MemoryPanel
 import io.github.kineks0_0.luminaweave.ui.chat.panels.prompt.PromptPreview
 import io.github.kineks0_0.luminaweave.ui.chat.panels.prompt.UsagePanel
+import io.github.kineks0_0.luminaweave.ui.components.ChatSheetHandle
 import io.github.kineks0_0.luminaweave.ui.components.FadeThrough
+import io.github.kineks0_0.luminaweave.ui.components.HandleHeight
 import io.github.kineks0_0.luminaweave.ui.components.motionTween
+import io.github.kineks0_0.luminaweave.ui.components.rememberSheetExpansion
 import io.github.kineks0_0.luminaweave.ui.components.UnsupportedRow
 import io.github.kineks0_0.luminaweave.ui.components.CheckRow
 import io.github.kineks0_0.luminaweave.ui.components.Action
 import io.github.kineks0_0.luminaweave.ui.components.PanelTitle
+import io.github.kineks0_0.luminaweave.ui.components.SheetExpansion
 import io.github.kineks0_0.luminaweave.ui.components.SheetPages
 import io.github.kineks0_0.luminaweave.ui.components.SegmentedTabs
 import io.github.kineks0_0.luminaweave.ui.components.SegmentTab
@@ -292,56 +289,5 @@ private fun Transition<Panel>.ChatSheetPages(
         Column(limit.verticalScroll(scroll).padding(start = PageInset, end = PageInset, bottom = PageInset)) {
             content(page)
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun rememberSheetExpansion(sheet: SheetState): SheetExpansion {
-    val maxGap = LocalWindowInfo.current.containerSize.height * 0.1f
-    return remember(sheet, maxGap) { SheetExpansion(maxGap) }
-}
-
-internal val HandleHeight = 39.dp
-
-@Composable
-internal fun ChatSheetHandle(expansion: SheetExpansion?, fraction: Float = 1f) {
-    val handle = if (expansion != null) Modifier.nestedScroll(expansion).verticalScroll(rememberScrollState())
-        else Modifier
-    Box(handle.height(HandleHeight * fraction).wrapContentHeight().size(46.dp, 5.dp)
-        .alpha(fraction).background(SheetHandle, CircleShape))
-}
-
-internal class SheetExpansion(private val maxGap: Float) : NestedScrollConnection {
-    var gap by mutableFloatStateOf(maxGap)
-        private set
-
-    @OptIn(ExperimentalMaterial3Api::class)
-    @Composable
-    fun contentHeight(fullProgress: Float = 0f) = with(LocalDensity.current) {
-        val bottom = BottomSheetDefaults.modalWindowInsets.asPaddingValues().calculateBottomPadding()
-        LocalWindowInfo.current.containerSize.height.toDp() - (gap.toDp() + HandleHeight) * (1f - fullProgress) - bottom
-    }
-
-    private fun drag(delta: Float): Offset {
-        val previous = gap
-        gap = (previous + delta).coerceIn(0f, maxGap)
-        return Offset(0f, gap - previous)
-    }
-
-    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-        if (source == NestedScrollSource.UserInput && available.y < 0) drag(available.y) else Offset.Zero
-
-    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-        if (source == NestedScrollSource.UserInput && available.y > 0) drag(available.y) else Offset.Zero
-
-    override suspend fun onPreFling(available: Velocity): Velocity {
-        if (gap == 0f || gap == maxGap) return Velocity.Zero
-        val projected = gap + available.y * 0.12f
-        val target = if (projected < maxGap / 2) 0f else maxGap
-        animate(gap, target, initialVelocity = available.y, animationSpec = spring(stiffness = 400f)) { value, _ ->
-            gap = value.coerceIn(0f, maxGap)
-        }
-        return Velocity(0f, available.y)
     }
 }

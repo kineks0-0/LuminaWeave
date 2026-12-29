@@ -17,10 +17,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
-import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatSheetHandle
-import io.github.kineks0_0.luminaweave.ui.chat.panels.rememberSheetExpansion
+import io.github.kineks0_0.luminaweave.ui.components.ChatSheetHandle
 import io.github.kineks0_0.luminaweave.ui.components.inputBackground
 import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
+import io.github.kineks0_0.luminaweave.ui.components.rememberSheetExpansion
 import io.github.kineks0_0.luminaweave.ui.render.ChatHint
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
