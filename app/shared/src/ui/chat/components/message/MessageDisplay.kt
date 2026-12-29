@@ -45,7 +45,14 @@ internal class MessageDisplay(
     data class Request(
         val input: DisplayInput, val replacement: String?, val hideTags: Boolean,
         val frontend: PluginPackage?, val pipeline: RenderPipeline?
-    )
+    ) {
+        fun plainSnapshot(): Prepared? {
+            val text = input.text
+            if (text.length > MessageBlockSize || input.rules.isNotEmpty() || replacement != null || pipeline != null) return null
+            if ((hideTags || frontend != null) && '<' in text) return null
+            return if (hasMarkdown(text)) null else Prepared(text)
+        }
+    }
 
     val pipeline = derivedStateOf { RenderPipeline(chat.renderers, chat.tavernFrontend.takeIf { live() }) }
     data class Prepared(
@@ -225,9 +232,10 @@ internal fun MessageDisplay.Entry.contentState(
     }
     // 同一条消息的动态节点可以沿用上一版，编辑和切换分支必须重新取值。
     var previous by remember(this, request.frontend, request.pipeline) { mutableStateOf<MessageDisplay.Prepared?>(null) }
-    val result by renderState(this, request, { ready(request) }) {
+    val direct = remember(request) { request.plainSnapshot() }
+    val result = direct ?: renderState(this, request, { ready(request) }) {
         present(request, source)
-    }
+    }.value
     val prepared = result ?: previous
     val fromStream = lastStream != null
     val retain = fromStream && (prepared == null || prepared.retainPreview)

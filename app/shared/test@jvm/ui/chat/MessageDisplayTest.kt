@@ -27,6 +27,7 @@ import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import io.github.kineks0_0.luminaweave.ui.chat.components.message.*
+import io.github.kineks0_0.luminaweave.ui.render.MessageBlockSize
 import io.github.kineks0_0.luminaweave.ui.render.messageBlocks
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -197,6 +198,23 @@ class MessageDisplayTest {
         loading = true
         display.replace(reply.variableKey, null, null)
         assertFalse(display.waitingForMirror(reply))
+    }
+
+    @Test
+    fun onlyShortPlainTextCanBeShownBeforeBackgroundPreparation() {
+        val display = MessageDisplay(AppState(false).current)
+        val entry = display.entry(ChatMessage(1, 0, false, "原始正文"), 0)
+        val request = entry.request(hideTags = false, web = false)
+        fun withText(text: String) = request.copy(input = request.input.copy(text = text))
+
+        assertEquals("原始正文", request.plainSnapshot()?.text)
+        assertNull(withText("文".repeat(MessageBlockSize + 1)).plainSnapshot())
+        assertNull(withText("**正文**").plainSnapshot())
+        assertNull(withText("<image>插图</image>").copy(hideTags = true).plainSnapshot())
+        assertNull(request.copy(replacement = "替换正文").plainSnapshot())
+        assertNull(request.copy(pipeline = display.pipeline.value).plainSnapshot())
+        val rule = RegexScript(find = "原始", replace = "最新")
+        assertNull(request.copy(input = request.input.copy(rules = listOf(rule))).plainSnapshot())
     }
 
     @Test
