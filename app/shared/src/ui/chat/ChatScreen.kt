@@ -3,13 +3,14 @@ package io.github.kineks0_0.luminaweave.ui.chat
 import io.github.kineks0_0.luminaweave.ui.art.LocalArtState
 import io.github.kineks0_0.luminaweave.data.local.conversation.prepareTavernHistory
 import io.github.kineks0_0.luminaweave.ui.chat.components.composer.MessageComposer
-import io.github.kineks0_0.luminaweave.ui.plugins.FloatingTavernPanel
-import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernPanel
-import io.github.kineks0_0.luminaweave.ui.plugins.TavernPanelCard
+import io.github.kineks0_0.luminaweave.ui.plugins.panel.FloatingTavernPanel
+import io.github.kineks0_0.luminaweave.ui.plugins.panel.LocalTavernPanel
+import io.github.kineks0_0.luminaweave.ui.plugins.panel.TavernPanelCard
 import io.github.kineks0_0.luminaweave.app.TavernPanelLayout
 import io.github.kineks0_0.luminaweave.ui.render.ChatHint
 import io.github.kineks0_0.luminaweave.ui.render.HintRow
 import io.github.kineks0_0.luminaweave.ui.render.LocalChatBars
+import io.github.kineks0_0.luminaweave.ui.render.LocalChatSettled
 import io.github.kineks0_0.luminaweave.ui.render.ParagraphText
 import io.github.kineks0_0.luminaweave.ui.render.animation.SendAnimationHost
 import io.github.kineks0_0.luminaweave.ui.render.replyBubble
@@ -27,7 +28,7 @@ import io.github.kineks0_0.luminaweave.domain.plugin.ViewAction
 import io.github.kineks0_0.luminaweave.domain.plugin.pluginFields
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
 import io.github.kineks0_0.luminaweave.ui.components.Portrait
-import io.github.kineks0_0.luminaweave.ui.plugins.GalgameVariables
+import io.github.kineks0_0.luminaweave.ui.plugins.panel.GalgameVariables
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
@@ -69,16 +70,14 @@ import io.github.kineks0_0.luminaweave.ui.chat.components.displayedText
 import io.github.kineks0_0.luminaweave.ui.chat.components.pageReady
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.plugins.PluginContent
-import io.github.kineks0_0.luminaweave.ui.plugins.WebPanelScope
-import io.github.kineks0_0.luminaweave.ui.plugins.TavernWebSettings
-import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
+import io.github.kineks0_0.luminaweave.ui.plugins.web.WebPanelScope
+import io.github.kineks0_0.luminaweave.ui.plugins.web.TavernWebSettings
+import io.github.kineks0_0.luminaweave.platform.supportsWebPanels
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal val LocalChatNavigationPadding = compositionLocalOf { PaddingValues(0.dp) }
-internal val LocalChatVisible = compositionLocalOf { true }
-internal val LocalChatSettled = compositionLocalOf { true }
 
 @Composable
 internal fun ChatScreen(state: AppState, overview: () -> Unit, openDrawer: () -> Unit) {

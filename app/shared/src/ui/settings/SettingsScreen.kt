@@ -36,7 +36,7 @@ import io.github.kineks0_0.luminaweave.domain.plugin.web.WebPreset
 import io.github.kineks0_0.luminaweave.domain.plugin.web.WebPerformance
 import io.github.kineks0_0.luminaweave.ui.art.ImageServiceLink
 import io.github.kineks0_0.luminaweave.ui.components.*
-import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
+import io.github.kineks0_0.luminaweave.platform.supportsWebPanels
 import io.github.kineks0_0.luminaweave.ui.settings.components.GroupDivider
 import io.github.kineks0_0.luminaweave.ui.settings.components.NumberSetting
 import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsHeading

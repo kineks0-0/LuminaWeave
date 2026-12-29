@@ -20,6 +20,8 @@ internal object MessageStats {
 }
 
 internal val LocalRenderCache = staticCompositionLocalOf<RenderCache?> { null }
+internal val LocalChatVisible = compositionLocalOf { true }
+internal val LocalChatSettled = compositionLocalOf { true }
 
 // 每组输入独立持有展示状态。离屏时取消加载，仍可见的订阅者会接手未完成的任务。
 @Composable

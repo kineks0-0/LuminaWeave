@@ -23,6 +23,12 @@ import io.github.kineks0_0.luminaweave.domain.plugin.web.WebDependency
 import io.github.kineks0_0.luminaweave.domain.plugin.web.localImports
 import io.github.kineks0_0.luminaweave.domain.plugin.web.tavernModuleSource
 import io.github.kineks0_0.luminaweave.domain.plugin.web.TavernLibraryOrigin
+import io.github.kineks0_0.luminaweave.ui.plugins.panel.ScriptAnchor
+import io.github.kineks0_0.luminaweave.ui.plugins.panel.TavernPanel
+import io.github.kineks0_0.luminaweave.ui.plugins.panel.TavernPanelCard
+import io.github.kineks0_0.luminaweave.ui.plugins.web.TavernWebSettings
+import io.github.kineks0_0.luminaweave.ui.plugins.web.WebBridge
+import io.github.kineks0_0.luminaweave.ui.plugins.web.WebPanel
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch

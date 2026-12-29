@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.plugins
+package io.github.kineks0_0.luminaweave.ui.plugins.panel
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +25,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernSession
 import io.github.kineks0_0.luminaweave.domain.plugin.web.WebDependency
 import io.github.kineks0_0.luminaweave.plugins.MvuPlugin
+import io.github.kineks0_0.luminaweave.platform.supportsWebPanels
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.settings.plugin.variableRows
 import io.github.kineks0_0.luminaweave.ui.theme.*

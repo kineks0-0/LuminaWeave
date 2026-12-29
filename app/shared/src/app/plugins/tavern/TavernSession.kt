@@ -11,7 +11,7 @@ import kotlinx.coroutines.CancellationException
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.data.local.conversation.preloadTavernHistory
 import io.github.kineks0_0.luminaweave.data.local.conversation.prepareTavernHistory
-import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
+import io.github.kineks0_0.luminaweave.platform.supportsWebPanels
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation

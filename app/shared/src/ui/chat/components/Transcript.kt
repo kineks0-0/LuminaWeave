@@ -4,7 +4,7 @@ import io.github.kineks0_0.luminaweave.ui.art.ReplyArt
 import io.github.kineks0_0.luminaweave.ui.chat.components.composer.MessageEditor
 import io.github.kineks0_0.luminaweave.ui.chat.components.message.*
 import io.github.kineks0_0.luminaweave.ui.chat.components.request.RequestDetails
-import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernWeb
+import io.github.kineks0_0.luminaweave.ui.plugins.web.LocalTavernWeb
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FloatSpringSpec
 import androidx.compose.animation.core.Spring
@@ -44,9 +44,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
 import io.github.kineks0_0.luminaweave.app.TavernPanelLayout
-import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernPanel
-import io.github.kineks0_0.luminaweave.ui.plugins.MessageTavernPanel
-import io.github.kineks0_0.luminaweave.ui.plugins.latestReply
+import io.github.kineks0_0.luminaweave.ui.plugins.panel.LocalTavernPanel
+import io.github.kineks0_0.luminaweave.ui.plugins.panel.MessageTavernPanel
+import io.github.kineks0_0.luminaweave.ui.plugins.panel.latestReply
 import io.github.kineks0_0.luminaweave.domain.chat.DiagnosticsOwner
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation

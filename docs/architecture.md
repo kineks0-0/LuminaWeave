@@ -32,7 +32,7 @@ flowchart TD
 
 [AppState](../app/shared/src/app/AppState.kt) 管理资料库、会话列表和插件。新建或恢复会话时，它把模型客户端和存储接口传给会话。这样，[Conversation](../app/shared/src/domain/chat/Conversation.kt) 可以独立处理分支和回复，无需直接操作数据库或依赖具体界面。
 
-平台差异集中在 [Android 源集](../app/shared/src@android) 和 [JVM 源集](../app/shared/src@jvm)。例如，两端共用消息列表，Android 额外使用 [WebView](../app/shared/src@android/ui/plugins/WebPanel.android.kt) 显示酒馆网页。
+平台差异集中在 [Android 源集](../app/shared/src@android) 和 [JVM 源集](../app/shared/src@jvm)。例如，两端共用消息列表，Android 额外使用 [WebView](../app/shared/src@android/ui/plugins/web/WebPanel.android.kt) 显示酒馆网页。
 
 ## 会话与分支
 
@@ -414,7 +414,7 @@ flowchart TD
 
 ### WebView 与前端卡优化
 
-[Android 网页容器](../app/shared/src@android/ui/plugins/WebPanel.android.kt)分别管理网页内容和 WebView 实例。保留完整页面可以直接恢复交互，复用空闲实例可以省去创建控件的开销，但仍需加载新内容。
+[Android 网页容器](../app/shared/src@android/ui/plugins/web/WebPanel.android.kt)分别管理网页内容和 WebView 实例。保留完整页面可以直接恢复交互，复用空闲实例可以省去创建控件的开销，但仍需加载新内容。
 
 ```mermaid
 flowchart TD
@@ -440,7 +440,7 @@ flowchart TD
 
 ### 性能监测与调试
 
-在 Android 的「设置 → 开发者选项」中开启「开发者模式」和「显示网页性能信息」，将悬浮窗切换为「详细」。[性能监测面板](../app/shared/src@android/ui/plugins/WebMonitor.android.kt)同时显示帧率、慢帧占比、进程内存和各处理阶段的统计。
+在 Android 的「设置 → 开发者选项」中开启「开发者模式」和「显示网页性能信息」，将悬浮窗切换为「详细」。[性能监测面板](../app/shared/src@android/ui/plugins/web/WebMonitor.android.kt)同时显示帧率、慢帧占比、进程内存和各处理阶段的统计。
 
 | 现象 | 建议观察的指标 |
 | --- | --- |

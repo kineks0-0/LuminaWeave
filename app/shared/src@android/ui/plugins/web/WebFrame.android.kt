@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.plugins
+package io.github.kineks0_0.luminaweave.ui.plugins.web
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

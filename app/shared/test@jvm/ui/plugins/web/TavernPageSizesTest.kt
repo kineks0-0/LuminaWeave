@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.plugins
+package io.github.kineks0_0.luminaweave.ui.plugins.web
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.BasicText

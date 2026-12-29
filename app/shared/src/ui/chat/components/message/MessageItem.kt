@@ -32,10 +32,10 @@ import io.github.kineks0_0.luminaweave.ui.art.ArtEditor
 import io.github.kineks0_0.luminaweave.ui.art.LocalArtState
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
 import io.github.kineks0_0.luminaweave.ui.components.PopupMenu
-import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernWeb
-import io.github.kineks0_0.luminaweave.ui.plugins.PageKey
-import io.github.kineks0_0.luminaweave.ui.plugins.pageSize
-import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
+import io.github.kineks0_0.luminaweave.ui.plugins.web.LocalTavernWeb
+import io.github.kineks0_0.luminaweave.ui.plugins.web.PageKey
+import io.github.kineks0_0.luminaweave.ui.plugins.web.pageSize
+import io.github.kineks0_0.luminaweave.platform.supportsWebPanels
 import io.github.kineks0_0.luminaweave.ui.render.*
 import io.github.kineks0_0.luminaweave.ui.render.animation.behindPreview
 import io.github.kineks0_0.luminaweave.ui.render.animation.rememberReplyTransition

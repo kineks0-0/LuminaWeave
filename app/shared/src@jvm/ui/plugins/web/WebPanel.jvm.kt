@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.plugins
+package io.github.kineks0_0.luminaweave.ui.plugins.web
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -10,8 +10,6 @@ internal actual fun WebMonitor(preferences: WebPreferences, developer: Boolean) 
 
 @Composable
 internal actual fun WebStatsButton(source: String, fullScreen: Boolean) = Unit
-
-internal actual val supportsWebPanels = false
 
 @Composable
 internal actual fun WebPanelScope(settings: TavernWebSettings, content: @Composable () -> Unit) = content()

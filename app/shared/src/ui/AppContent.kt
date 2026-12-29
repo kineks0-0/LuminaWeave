@@ -6,8 +6,8 @@ import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import io.github.kineks0_0.luminaweave.ui.chat.LocalChatNavigationPadding
-import io.github.kineks0_0.luminaweave.ui.chat.LocalChatSettled
-import io.github.kineks0_0.luminaweave.ui.chat.LocalChatVisible
+import io.github.kineks0_0.luminaweave.ui.render.LocalChatSettled
+import io.github.kineks0_0.luminaweave.ui.render.LocalChatVisible
 import androidx.compose.animation.core.animateFloatAsState
 import io.github.kineks0_0.luminaweave.ui.render.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.settings.storage.StoragePage
@@ -51,9 +51,9 @@ import io.github.kineks0_0.luminaweave.ui.chat.BranchOverview
 import io.github.kineks0_0.luminaweave.ui.chat.ChatScreen
 import io.github.kineks0_0.luminaweave.ui.plugins.PluginHome
 import io.github.kineks0_0.luminaweave.ui.plugins.TavernScripts
-import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernPanel
-import io.github.kineks0_0.luminaweave.ui.plugins.rememberTavernPanel
-import io.github.kineks0_0.luminaweave.ui.plugins.WebMonitor
+import io.github.kineks0_0.luminaweave.ui.plugins.panel.LocalTavernPanel
+import io.github.kineks0_0.luminaweave.ui.plugins.panel.rememberTavernPanel
+import io.github.kineks0_0.luminaweave.ui.plugins.web.WebMonitor
 import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPanel
 import io.github.kineks0_0.luminaweave.ui.chat.panels.HandleHeight
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay

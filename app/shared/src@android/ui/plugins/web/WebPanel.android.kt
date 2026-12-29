@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.plugins
+package io.github.kineks0_0.luminaweave.ui.plugins.web
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -15,6 +15,7 @@ import androidx.webkit.WebViewStartUpConfig
 import androidx.webkit.WebViewStartUpResult
 import androidx.webkit.WebViewStartupException
 import io.github.kineks0_0.luminaweave.ui.chat.components.message.staticPanel
+import io.github.kineks0_0.luminaweave.ui.plugins.panel.LocalTavernPanel
 import io.github.kineks0_0.luminaweave.ui.render.ChatHint
 import kotlinx.coroutines.asExecutor
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
@@ -40,8 +41,8 @@ import io.github.kineks0_0.luminaweave.domain.plugin.parseViewAction
 import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.domain.regex.applies
 import io.github.kineks0_0.luminaweave.ui.theme.LocalDarkTheme
-import io.github.kineks0_0.luminaweave.ui.chat.LocalChatSettled
-import io.github.kineks0_0.luminaweave.ui.chat.LocalChatVisible
+import io.github.kineks0_0.luminaweave.ui.render.LocalChatSettled
+import io.github.kineks0_0.luminaweave.ui.render.LocalChatVisible
 import io.github.kineks0_0.luminaweave.ui.theme.ChatStyles
 import io.github.kineks0_0.luminaweave.ui.theme.wrapReply
 import androidx.compose.foundation.layout.*
@@ -67,8 +68,6 @@ import kotlinx.serialization.json.*
 import java.io.InputStream
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicReference
-
-internal actual val supportsWebPanels = true
 
 // 预热、角色脚本和消息网页共用一次初始化。失败时沿用创建网页时的回退逻辑。
 private var webStartup: CompletableDeferred<Unit>? = null

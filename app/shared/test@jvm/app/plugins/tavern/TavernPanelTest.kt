@@ -6,7 +6,7 @@ import io.github.kineks0_0.luminaweave.app.withDatabase
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernFrames
 import io.github.kineks0_0.luminaweave.domain.plugin.tavern.variableKey
-import io.github.kineks0_0.luminaweave.ui.plugins.latestReply
+import io.github.kineks0_0.luminaweave.ui.plugins.panel.latestReply
 import kotlinx.serialization.json.*
 import kotlin.test.*
 

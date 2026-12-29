@@ -13,7 +13,9 @@ import io.github.kineks0_0.luminaweave.app.plugins.render.TavernPageSizes
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.web.TavernPage
-import io.github.kineks0_0.luminaweave.ui.plugins.*
+import io.github.kineks0_0.luminaweave.ui.plugins.web.LocalTavernWeb
+import io.github.kineks0_0.luminaweave.ui.plugins.web.PageKey
+import io.github.kineks0_0.luminaweave.ui.plugins.web.WebPanel
 import io.github.kineks0_0.luminaweave.ui.render.webReply
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.delay
