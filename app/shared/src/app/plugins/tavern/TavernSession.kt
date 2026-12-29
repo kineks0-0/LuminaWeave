@@ -65,6 +65,18 @@ internal data class TavernSnapshot(
     fun open(bootstrap: String) = SequenceInputStream(bootstrap.byteInputStream(), bytes.inputStream())
 }
 
+// 路径变化会让 Compose 重新检查依赖。各个快照按实际输入共用最近一次编码结果。
+private fun <I, T : Any> cachedStateOf(input: () -> I, encode: (I) -> T): State<T> {
+    val lock = Any()
+    var last: Pair<I, T>? = null
+    return derivedStateOf {
+        val source = input()
+        synchronized(lock) {
+            last?.takeIf { it.first == source }?.second ?: encode(source).also { last = source to it }
+        }
+    }
+}
+
 /** 当前分支的网页共用一份已完成消息快照。楼层号只对应可见路径，不包含其他分支或生成中的文本。 */
 internal class TavernSession(
     val state: AppState,
@@ -192,11 +204,11 @@ internal class TavernSession(
         chat.library.persona(chat, background ?: chat.storyPath, branch)
     }
     val userName get() = chat.library.name(profilePersona) ?: "用户"
-    private val profile by derivedStateOf { chat.tavernProfile(profilePersona, scripts, presetAliases) }
+    private val profile by cachedStateOf({ chat.tavernProfile(profilePersona, scripts) }) { it.toJson(presetAliases) }
     private val presetData by derivedStateOf { chat.tavernPresetData() }
     private val bookUses by derivedStateOf { chat.library.bookUses(chat, profilePersona).filterNot { it.disabled } }
-    private val bookEntries by derivedStateOf {
-        bookUses.mapNotNull { chat.library.worldBooks[it.id] }.associate { it.id to it.tavernEntries() }
+    private val bookEntries by cachedStateOf({ bookUses.mapNotNull { chat.library.worldBooks[it.id] } }) { books ->
+        books.associate { it.id to it.tavernEntries() }
     }
 
     private fun scriptButtons(script: TavernScript) = if (script.buttonsHidden) null

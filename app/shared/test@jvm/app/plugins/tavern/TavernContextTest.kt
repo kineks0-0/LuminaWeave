@@ -1,16 +1,58 @@
 package io.github.kineks0_0.luminaweave.app.plugins.tavern
 
+import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.reopen
 import io.github.kineks0_0.luminaweave.app.withDatabase
 import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
+import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class TavernContextTest {
+
+    @Test
+    fun profileAndBookEntriesFollowOnlyTheSelectedLibraryData() = runBlocking {
+        val state = AppState(false)
+        state.plugins.loadFrontend()
+        val card = readCharacterCard("""{"name":"向导","first_mes":"出发",
+            "character_book":{"name":"航线","entries":[{"comment":"码头","content":"旧码头"}]},
+            "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"map","content":"getCharacter('current'); getWorldbookNames()"}]}}}
+        """.encodeToByteArray())
+        assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
+        val session = TavernSession(state)
+        suspend fun input() = assertNotNull(session.prepareInput())
+        fun JsonObject.bookEntries() = getValue("books").jsonArray.single().jsonObject.getValue("entries").jsonArray
+
+        val anonymous = input()
+        val persona = Persona(name = "船长", bio = "领队")
+        assertTrue(state.savePersona(persona, asDefault = true))
+        assertSame(anonymous.getValue("profile"), input().getValue("profile"))
+        state.selectPersona(persona.item)
+        val before = input()
+        assertEquals(JsonPrimitive(true), before.getValue("profile").jsonObject["defaultPersona"])
+
+        assertTrue(state.savePersona(Persona(name = "旅客")))
+        assertTrue(state.saveBook(WorldBook("other", "山路")))
+        val other = input()
+        assertSame(before.getValue("profile"), other.getValue("profile"))
+        assertSame(before.bookEntries(), other.bookEntries())
+
+        assertTrue(state.savePersona(persona.copy(bio = "领航员")))
+        val updated = input()
+        assertEquals(JsonPrimitive("领航员"), updated.getValue("profile").jsonObject["personaDescription"])
+        assertSame(before.bookEntries(), updated.bookEntries())
+
+        val book = assertNotNull(card.book)
+        assertTrue(state.saveBook(book.copy(entries = listOf(book.entries.single().copy(text = "新码头")))))
+        val edited = input()
+        assertEquals(JsonPrimitive("新码头"), edited.bookEntries().single().jsonObject["content"])
+        assertSame(updated.getValue("profile"), edited.getValue("profile"))
+    }
 
     @Test
     fun sharedOpeningRetainsEachBranchVariablesAfterScriptEdit() = withDatabase { path ->

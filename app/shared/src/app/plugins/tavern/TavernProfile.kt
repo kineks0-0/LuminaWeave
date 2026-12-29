@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.app.plugins.tavern
 
+import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernScript
 import io.github.kineks0_0.luminaweave.domain.plugin.tavern.renameScripts
@@ -7,8 +8,28 @@ import io.github.kineks0_0.luminaweave.domain.regex.scriptsJson
 import io.github.kineks0_0.luminaweave.domain.prompt.BlockType
 import kotlinx.serialization.json.*
 
+internal data class TavernProfile(
+    val role: Role,
+    val personaDescription: String?,
+    val defaultPersona: Boolean,
+    val scriptGroups: List<Conversation.ScriptGroup>,
+    val scriptOverrides: Map<String, Boolean>,
+    val scriptTrees: JsonArray?,
+    val presetScriptTrees: JsonArray?
+)
+
+internal fun Conversation.tavernProfile(persona: String?, scripts: List<TavernScript>): TavernProfile {
+    val bio = persona?.let { library.profiles[it]?.bio }
+    return TavernProfile(
+        role, bio, bio != null && persona == library.defaultPersona,
+        scriptGroups, scriptOverrides.toMap(),
+        if (scripts.any { !it.preset }) role.tavernHelper.trees else null,
+        if (scripts.any { it.preset }) presetHelper.trees else null
+    )
+}
+
 // 各来源的脚本目录包含停用项，运行列表仅包含实际启动的脚本。
-internal fun Conversation.tavernProfile(persona: String?, scripts: List<TavernScript>, presetAliases: Map<String, String>) = buildJsonObject {
+internal fun TavernProfile.toJson(presetAliases: Map<String, String>) = buildJsonObject {
     put("description", role.bio)
     put("personality", role.personality)
     put("scenario", role.scenario)
@@ -22,17 +43,17 @@ internal fun Conversation.tavernProfile(persona: String?, scripts: List<TavernSc
     for (key in listOf("creator", "creator_notes", "character_version", "tags", "system_prompt", "post_history_instructions")) {
         fields?.get(key)?.let { put(key, it) }
     }
-    persona?.let { library.profiles[it] }?.let {
-        put("personaDescription", it.bio)
-        put("defaultPersona", persona == library.defaultPersona)
+    personaDescription?.let {
+        put("personaDescription", it)
+        put("defaultPersona", defaultPersona)
     }
     putJsonObject("regexes") {
         for (group in scriptGroups) put(group.owner.source.name.lowercase(), group.rules.map {
             it.copy(enabled = (scriptOverrides[group.key(it)] ?: it.enabled) && it.error == null)
         }.scriptsJson())
     }
-    if (scripts.any { !it.preset }) put("scriptTrees", role.tavernHelper.trees)
-    if (scripts.any { it.preset }) put("presetScriptTrees", presetHelper.trees.renameScripts(presetAliases))
+    scriptTrees?.let { put("scriptTrees", it) }
+    presetScriptTrees?.let { put("presetScriptTrees", it.renameScripts(presetAliases)) }
 }
 
 internal fun Conversation.tavernPresetData() = buildJsonObject {
