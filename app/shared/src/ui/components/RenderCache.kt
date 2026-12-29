@@ -1,7 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.components
 
 import io.github.kineks0_0.luminaweave.ui.chat.components.PlainLayout
-import com.mikepenz.markdown.model.State
 import io.github.kineks0_0.luminaweave.data.local.RenderStore
 import io.github.kineks0_0.luminaweave.data.local.signature
 import io.github.kineks0_0.luminaweave.domain.chat.CachedHeight
@@ -121,7 +120,7 @@ internal class RenderCache(val store: RenderStore? = null) {
     }
     val nodes = RenderStage<String, String>(512_000) { key, output -> key.length + output.length }
     val detection = RenderStage<String, Boolean>(512_000) { text, _ -> text.length }
-    val markdown = RenderStage<String, State>(256_000, publish = true) { text, _ -> text.length }
+    val markdown = RenderStage<String, MarkdownDocument>(256_000, publish = true) { text, _ -> text.length }
 
     val profiles = RenderStage<HeightInput, HeightProfile>(512_000, publish = true) { input, _ -> input.text.length }
     val markdownSizes = RenderStage<LayoutInput, MarkdownLayout>(512_000, publish = true) { input, _ -> input.text.length }

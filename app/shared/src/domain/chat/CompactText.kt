@@ -9,10 +9,10 @@ import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.parser.CancellationToken
 import org.intellij.markdown.parser.MarkdownParser
 
-internal fun ASTNode.matchesFence(content: CharSequence, language: String): Boolean {
-    if (type != MarkdownElementTypes.CODE_FENCE) return false
-    val tag = children.getOrNull(1)?.takeIf { it.type == MarkdownTokenTypes.FENCE_LANG } ?: return false
-    return content.substring(tag.startOffset, tag.endOffset).trim() == language
+internal fun ASTNode.fenceLanguage(content: CharSequence): String? {
+    if (type != MarkdownElementTypes.CODE_FENCE) return null
+    val tag = children.getOrNull(1)?.takeIf { it.type == MarkdownTokenTypes.FENCE_LANG } ?: return null
+    return content.substring(tag.startOffset, tag.endOffset).trim()
 }
 
 private fun fences(text: String, languages: Set<String>): List<Pair<String, IntRange>> = buildList {
@@ -20,7 +20,7 @@ private fun fences(text: String, languages: Set<String>): List<Pair<String, IntR
     val parser = MarkdownParser(GFMFlavourDescriptor(), cancellationToken = CancellationToken.NonCancellable)
     fun visit(node: ASTNode) {
         if (node.type == MarkdownElementTypes.CODE_FENCE) {
-            val tag = languages.firstOrNull { node.matchesFence(text, it) } ?: return
+            val tag = node.fenceLanguage(text)?.takeIf { it in languages } ?: return
             add(tag to (node.startOffset until node.endOffset))
         } else node.children.forEach { visit(it) }
     }

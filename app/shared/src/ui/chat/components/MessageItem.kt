@@ -28,14 +28,12 @@ import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.needsStoryForDisplay
-import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
 import io.github.kineks0_0.luminaweave.ui.art.ArtEditor
 import io.github.kineks0_0.luminaweave.ui.art.LocalArtState
 import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
 import io.github.kineks0_0.luminaweave.ui.components.LocalHeightFrame
 import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
-import io.github.kineks0_0.luminaweave.ui.components.renderState
 import io.github.kineks0_0.luminaweave.ui.components.MessageHeight
 import io.github.kineks0_0.luminaweave.ui.components.messageHeight
 import io.github.kineks0_0.luminaweave.ui.components.rememberMessageHeight
@@ -147,7 +145,7 @@ internal fun ColumnScope.MessageItem(
     chat: Conversation, message: ChatMessage, depth: Int, streaming: Boolean, scroll: LazyListState,
     edit: (ChatMessage, Int?) -> Unit, regenerate: (ChatMessage) -> Unit,
     editInComposer: (ChatMessage) -> Unit, branches: () -> Unit,
-    replyContent: (@Composable () -> Unit)?, display: MessageDisplay, progress: MutableIntState, replay: ReplyReplay? = null,
+    replyContent: (@Composable () -> Unit)?, display: MessageDisplay, liveReply: ReplyPlayback, replay: ReplyReplay? = null,
     viewport: MessageViewport? = null
 ) {
     val alignment = if (message.fromUser) Alignment.End else Alignment.Start
@@ -182,76 +180,51 @@ internal fun ColumnScope.MessageItem(
             })
         }
         .semantics { onLongClick("消息操作") { press = null; menu = true; true } }
-    Box(actions) {
+    val transition = if (message.fromUser || replyContent != null) null else
+        key(display, message.contentRevision) { rememberReplyTransition(message.id) }
+    Box(actions.then(transition?.modifier() ?: Modifier)) {
         val messageStyle = LocalStyles.current.message(message.fromUser)
         if (replyContent != null) replyContent() else {
             val entry = remember(display, message, depth, streaming) { display.entry(message, depth, streaming) }
-            val request = entry.request(hideTags, supportsWebPanels)
-            val frontend = request.frontend
             val source = "酒馆 · 会话 ${chat.id} · 消息 ${message.id}"
-            var preview by remember(message.id, message.contentRevision) { mutableStateOf<String?>(null) }
-            // 同一条消息再次经过渲染节点时，保留上一版内容，直到新块准备好。
-            var previous by remember(entry, frontend, request.pipeline) { mutableStateOf<MessageDisplay.Prepared?>(null) }
-            val result = if (streaming) null else renderState(entry, request, { entry.ready(request) }) {
-                entry.present(request, source, previous != null, preview != null)
-            }.value
-            // 普通正文直接参与本帧测量，只有网页预览和正则替换才需要异步处理。
-            val input = if (replay == null) request.input else request.input.copy(text = replay.text)
-            val direct = if (streaming && !entry.preview && input.rules.isEmpty()) input.text else null
-            if (direct != null) {
-                SideEffect { preview = direct }
-            } else if (streaming) {
-                val webPreview = entry.preview
-                val current by rememberUpdatedState(input)
-                LaunchedEffect(message.id, webPreview) {
-                    snapshotFlow { current }.collect { preview = entry.text(it, webPreview) }
-                }
-            } else if (result == null) {
+            val active = if (streaming) replay?.playback ?: liveReply else null
+            var lastPlayback by remember(display, message.id, message.contentRevision) {
+                mutableStateOf(active ?: ReplyPlayback())
+            }
+            val playback = active ?: lastPlayback
+            if (playback !== lastPlayback) SideEffect { lastPlayback = playback }
+            val content = entry.contentState(hideTags, supportsWebPanels, source, replay, playback)
+            val preview = content.preview
+            val prepared = content.prepared
+            val pages = prepared?.pages
+            if (content.pending) {
                 display.Pending(message.id)
             } else if (message.fromUser && depth == 0 && message.id in display.pending) {
                 // 提问气泡替换异步占位时，等待区仍贴住底边。
                 SideEffect(LocalHeightFrame.current)
             }
-            val prepared = result ?: previous
-            if (!streaming && prepared != null) SideEffect { previous = prepared }
-            val text = direct ?: prepared?.text ?: preview ?: request.replacement ?: request.input.text
-            val pages = prepared?.pages
-            val markdown = prepared?.markdown == true
-            // 网页和正文就绪前保留最后一帧，避免把展开的 HTML 送入文本排版。
-            val retain = !streaming && preview != null && when {
-                pages == null -> true
-                pages.isEmpty() -> markdown || text.length > MessageBlockSize
-                else -> prepared.markdownParts.any { prepared.parts[it].length > MessageBlockSize }
-            }
-            if (streaming || retain) {
-                val visible = direct ?: preview.orEmpty()
+            if (preview != null) {
                 StreamingReplyText(
-                    text = visible,
+                    content = preview, playback = playback,
                     messageId = message.id,
-                    progress = remember(message.id) { replay?.progress ?: progress },
-                    viewport = viewport,
-                    modifier = if (HtmlSlot in visible) Modifier.webReply(viewport).fillMaxWidth() else bubble,
+                    transition = transition, viewport = viewport,
+                    modifier = if (preview.parts.size > 1) Modifier.webReply(viewport).fillMaxWidth() else bubble,
                     onTextLayout = { shortHeight = if (it.lineCount <= 3) it.size.height else null }
                 )
             }
             val animate = pages.isNullOrEmpty() || LocalTavernWeb.current.performance.animate
-            var measuring by remember(prepared) {
-                mutableStateOf(pages?.isEmpty() == true && (markdown || text.length > MessageBlockSize))
-            }
             SideEffect {
                 viewport?.animate = animate
-                viewport?.ready = streaming || retain || prepared != null && !measuring
+                viewport?.ready = content.ready
+                if (preview == null && prepared != null && content.onReady == null) playback.finish(prepared, transition.takeIf { animate })
             }
-            if (streaming || retain && pages == null) return@Box
-            if (preview != null && !retain) SideEffect { preview = null }
-            val onReady: (() -> Unit)? = if (retain || measuring) ({
-                measuring = false
-                if (retain) preview = null
-            }) else null
+            if (preview != null && prepared == null) return@Box
+            val retain = preview != null
+            val onReady = content.onReady
+            val frontend = content.frontend
+            val text = content.layoutText
             val style = LocalTextStyle.current.merge(messageStyle)
-            val trackHeight = pages == null || pages.isEmpty() &&
-                (markdown || text.length > MessageBlockSize || frontend != null && '<' in text)
-            val height = if (trackHeight) {
+            val height = if (content.trackHeight) {
                 rememberMessageHeight(display.cache, chat.id, message, text, style)
             } else null
             if (pages == null || pages.isNotEmpty()) {
@@ -260,7 +233,7 @@ internal fun ColumnScope.MessageItem(
                     val density = LocalDensity.current
                     val layout = TavernPageSizes.Layout(frontend, web.height, density.density, density.fontScale, web.dependencies, web.restrictNetwork, web.session.active(), ChatStyles.webLayout(), prepared?.panelProfile)
                     PageKey(web.session.pageSizes.reply(chat.id, web.session.branch.id, message, text, layout,
-                        recognized = pages != null, fromStream = preview != null,
+                        recognized = pages != null, fromStream = content.fromStream,
                         signature = pages?.firstOrNull()?.sourceSignature), preview = web.preview.enabled)
                 } else null
                 val visibleViewport = viewport.takeUnless { retain || message.fromUser }
@@ -275,16 +248,16 @@ internal fun ColumnScope.MessageItem(
                     Spacer(placeholder.height(32.dp))
                 } else key(message.id, message.contentRevision) {
                     val body = if (retain) behindPreview().then(modifier) else modifier
-                    TavernMessage(requireNotNull(prepared), message, source, id, body, onReady, visibleViewport) {
+                    TavernMessage(requireNotNull(prepared), message, source, id, body, onReady, transition, visibleViewport) {
                         scroll.isScrollInProgress
                     }
                 }
-            } else if (markdown) {
+            } else if (prepared.markdown) {
                 val limit = with(LocalDensity.current) { style.lineHeight.toPx() * 3 }
                 val body = if (retain) behindPreview().replyBubble() else bubble
                 MarkdownBody(text, body.onSizeChanged { size ->
                     shortHeight = size.height.takeIf { it <= limit }
-                }, style, display.cache, height, behindPreview = retain, onReady = onReady)
+                }, style, display.cache, height, behindPreview = retain, document = prepared.parts.first().document, onReady = onReady)
             } else if (text.length > MessageBlockSize) {
                 // 首次排版直接使用实测高度，避免从占位高度逐帧展开整篇正文。
                 val body = if (retain) behindPreview().replyBubble() else bubble
@@ -295,11 +268,13 @@ internal fun ColumnScope.MessageItem(
                     val limit = with(LocalDensity.current) { messageStyle.lineHeight.toPx() * 3 }
                     ParagraphText(text, body.onSizeChanged { size -> shortHeight = size.height.takeIf { it <= limit } }, messageStyle)
                 } else {
+                    val region = transition?.region(0)
                     Text(
-                        text, body,
+                        text, body.then(region?.modifier ?: Modifier),
                         style = style,
-                        onTextLayout = if (!menu) null else { layout ->
-                            shortHeight = layout.size.height.takeIf { layout.lineCount <= 3 }
+                        onTextLayout = if (!menu && region == null) null else { layout ->
+                            region?.layout = layout
+                            if (menu) shortHeight = layout.size.height.takeIf { layout.lineCount <= 3 }
                         }
                     )
                 }

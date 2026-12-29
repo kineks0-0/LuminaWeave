@@ -391,7 +391,13 @@ class TranscriptTest {
             val more = withTimeout(3000) { append.await() }
             ImageComposeScene(360, 640) {
                 CompositionLocalProvider(LocalSmoothStreaming provides false, LocalStreamingAnimation provides StreamingAnimation.None) {
-                    Transcript(chat, {}, {}, {}, {}, replyContent = { lookups++; null })
+                    Transcript(chat, {}, {}, {}, {}, replyContent = { message ->
+                        lookups++
+                        if (message.text.startsWith("第一段")) {
+                            check(!chat.busy)
+                            ({ androidx.compose.material3.Text("卡片 · ${message.text}") })
+                        } else null
+                    })
                 }
             }.use { scene ->
                 var time = 0L
@@ -423,6 +429,7 @@ class TranscriptTest {
                 show("第一段第二段第三段")
                 finish.complete(Unit)
                 withTimeout(3000) { while (chat.busy) delay(2) }
+                show("卡片 · 第一段第二段第三段")
                 assertSame(chat.messages.last(), chat.transcriptPath.last())
                 assertFalse(chat.transcriptPath.last().interrupted)
             }
@@ -531,7 +538,8 @@ class TranscriptTest {
             216 to Offset(40f, 220f), 360 to Offset(320f, 550f))
         for ((width, point) in presses) {
             val middle = Offset(width / 2f, 320f)
-            ImageComposeScene(width, 640) { Transcript(chat, {}, {}, {}, {}) }.use { scene ->
+            // 后台加载的通知和长按手势都回到渲染场景所在的线程。
+            ImageComposeScene(width, 640, coroutineContext = coroutineContext) { Transcript(chat, {}, {}, {}, {}) }.use { scene ->
                 var frame = 0L
                 fun settle() = repeat(24) { scene.render(frame++ * 16_666_667L).close() }
                 withTimeout(3000) {

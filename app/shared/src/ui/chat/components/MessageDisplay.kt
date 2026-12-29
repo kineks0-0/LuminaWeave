@@ -1,9 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.chat.components
 
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.runtime.*
 import io.github.kineks0_0.luminaweave.app.plugins.ImageTags
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.RenderPipeline
@@ -16,12 +13,16 @@ import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
 import io.github.kineks0_0.luminaweave.domain.plugin.needsStoryForDisplay
 import io.github.kineks0_0.luminaweave.domain.plugin.variableKey
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
+import io.github.kineks0_0.luminaweave.domain.regex.DisplayOffsets
+import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
 import io.github.kineks0_0.luminaweave.sdk.RenderPoint
+import io.github.kineks0_0.luminaweave.ui.components.MarkdownDocument
 import io.github.kineks0_0.luminaweave.ui.components.PageInput
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import io.github.kineks0_0.luminaweave.ui.components.RenderStage
-import io.github.kineks0_0.luminaweave.ui.components.hasMarkdown
+import io.github.kineks0_0.luminaweave.ui.components.needsViewport
 import io.github.kineks0_0.luminaweave.ui.components.prepareMarkdown
+import io.github.kineks0_0.luminaweave.ui.components.renderState
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +36,12 @@ internal object MessageStats {
     @Volatile var enabled = false
     @Volatile var textNanos = 0L
     @Volatile var blockNanos = 0L
+
+    inline fun <T> measureText(block: () -> T): T {
+        if (!enabled) return block()
+        val start = TimeSource.Monotonic.markNow()
+        return block().also { textNanos = start.elapsedNow().inWholeNanoseconds }
+    }
 }
 
 // 当前分支保留最近显示的正文。跨页面复用各阶段的输入和结果。
@@ -60,15 +67,19 @@ internal class MessageDisplay(
 
     val pipeline = derivedStateOf { RenderPipeline(chat.renderers, chat.tavernFrontend.takeIf { live() }) }
     data class Prepared(
-        val text: String, val pages: List<TavernPage>, val markdown: Boolean = false, val panelProfile: String? = null
+        val text: String, val pages: List<TavernPage> = emptyList(), val panelProfile: String? = null,
+        val parts: List<MessagePart> = messageParts(text, pages.map { it.range }),
+        val offsets: DisplayOffsets? = null
     ) {
-        val parts by lazy {
-            (0..pages.size).map { i ->
-                val start = if (i == 0) 0 else pages[i - 1].range.last + 1
-                text.substring(start, pages.getOrNull(i)?.range?.first ?: text.length).trim()
-            }
+        inline fun withDocuments(load: (String) -> MarkdownDocument): Prepared {
+            if (parts.none { it.markdown }) return this
+            return copy(parts = parts.map { if (it.markdown) it.copy(document = load(it.text)) else it })
         }
-        val markdownParts by lazy { parts.indices.filter { hasMarkdown(parts[it]) } }
+
+        val pacedText = if (pages.isEmpty() && parts.size > 1) text.replace(HtmlSlot, '\n') else text
+        val markdown get() = pages.isEmpty() && parts.first().markdown
+        val needsLayout get() = pages.isEmpty() && (markdown || text.length > MessageBlockSize)
+        val retainPreview get() = needsLayout || pages.isNotEmpty() && parts.any { it.document?.state?.needsViewport == true }
     }
 
     // 显示替换只在当前分支生效。面板独立更新，不改变网页识别和布局缓存的键。
@@ -89,6 +100,7 @@ internal class MessageDisplay(
         live() && !hasDisplay(message) && (!chat.storyReady || loading())
 
     inner class Entry(val message: ChatMessage, val depth: Int, val streaming: Boolean) {
+        val owner get() = this@MessageDisplay
         val input = derivedStateOf(structuralEqualityPolicy()) { chat.displayInput(message, depth) }
         val preview get() = streaming && chat.tavernFrontend != null
 
@@ -98,15 +110,13 @@ internal class MessageDisplay(
             return text(input.value)
         }
 
-        suspend fun text(input: DisplayInput, preview: Boolean = this.preview): String {
-            val start = if (MessageStats.enabled) TimeSource.Monotonic.markNow() else null
-            val value = when {
-                !preview && input.rules.isEmpty() -> input.text
-                streaming -> withContext(Dispatchers.Default) { input.stream(preview) }
+        private suspend fun text(input: DisplayInput): String = MessageStats.measureText {
+            val web = preview
+            when {
+                !web && input.rules.isEmpty() -> input.text
+                streaming -> withContext(Dispatchers.Default) { input.stream(web) }
                 else -> cache.display(input, chat.id, message)
             }
-            if (start != null) MessageStats.textNanos = start.elapsedNow().inWholeNanoseconds
-            return value
         }
 
         suspend fun visibleText() = if (streaming) text() else replacement(message) ?: text()
@@ -118,17 +128,18 @@ internal class MessageDisplay(
         )
 
         private val key = message.id to message.contentRevision
-        fun ready(request: Request) = shown.prepared(key)?.takeIf { it.first == request }?.second
+        fun ready(request: Request): Prepared? {
+            val saved = shown.prepared(key)?.takeIf { it.first == request }?.second ?: return null
+            return saved.withDocuments { cache.markdown.prepared(it) ?: return null }
+        }
 
-        suspend fun present(request: Request, source: String, replacing: Boolean, behindPreview: Boolean): Prepared {
-            shown.read(key)?.takeIf { it.first == request }?.let { return it.second }
-            val next = content(request, source)
-            if (next.pages.isNotEmpty() && (replacing || behindPreview)) {
-                for (index in next.markdownParts) prepareMarkdown(next.parts[index], cache)
-            } else if (replacing && next.markdown) prepareMarkdown(next.text, cache)
-            // 动态节点重新进入时需要重跑。分支条目只保留已经显示的普通正文。
-            if (request.pipeline == null && next.pages.isEmpty()) shown.store(key, request to next, 0)
-            return next
+        suspend fun present(request: Request, source: String): Prepared {
+            val cached = shown.read(key)?.takeIf { it.first == request }?.second
+            val next = cached ?: content(request, source)
+            val prepared = next.withDocuments { prepareMarkdown(it, cache) }
+            // 分支只记录正文和分段。语法树由有容量限制的 Markdown 缓存持有，动态节点重新进入时重跑。
+            if (cached == null && request.pipeline == null && next.pages.isEmpty()) shown.store(key, request to next, 0)
+            return prepared
         }
 
         private suspend fun content(request: Request, source: String): Prepared {
@@ -138,10 +149,20 @@ internal class MessageDisplay(
             } else raw
             val next = if (request.pipeline != null || request.frontend != null && '<' in value)
                 prepare(value, request.frontend, source) else Prepared(value, emptyList())
-            return if (next.pages.isEmpty()) next.copy(markdown = cache.isMarkdown(next.text)) else next
+            if (next.pages.isNotEmpty() || !cache.isMarkdown(next.text)) return next
+            return next.copy(parts = listOf(MessagePart(next.text, markdown = true)))
         }
 
-        // 预加载与可见消息共用相同的处理顺序，流式文本继续走原有路径。
+        suspend fun preload(frontend: PluginPackage, source: String, visible: Prepared?): Prepared? {
+            val value = visibleText()
+            if (chat.renderers.isEmpty()) {
+                if ('<' !in value) return null
+                if (visible?.text == value && visible.pages == cached(frontend, value)) return visible
+            }
+            return prepare(value, frontend, source)
+        }
+
+        // 预加载与可见消息共用相同的处理顺序。
         suspend fun prepare(raw: String, frontend: PluginPackage?, source: String): Prepared {
             val nodes = pipeline.value
             val branch = chat.active.id
@@ -169,7 +190,7 @@ internal class MessageDisplay(
             return withContext(Dispatchers.Default) {
                 val script = scriptProfile()
                 val profile = if (chat.renderers.isEmpty()) script else script.orEmpty() + "/" + nodes.profile
-                Prepared(value, rendered, panelProfile = profile).also { it.markdownParts }
+                Prepared(value, rendered, panelProfile = profile)
             }
         }
 
@@ -189,4 +210,53 @@ internal class MessageDisplay(
     }
 
     fun entry(message: ChatMessage, depth: Int, streaming: Boolean = false) = Entry(message, depth, streaming)
+}
+
+internal class MessageContent(
+    request: MessageDisplay.Request, val preview: MessageDisplay.Prepared?, val prepared: MessageDisplay.Prepared?,
+    val pending: Boolean, val fromStream: Boolean, val onReady: (() -> Unit)?
+) {
+    val frontend = request.frontend
+    val ready = preview != null || prepared != null && onReady == null
+    // 还没有定稿时，原文只用于查找匹配的占位尺寸。
+    val layoutText = prepared?.text ?: preview?.text ?: request.replacement ?: request.input.text
+    val trackHeight get() = prepared == null || prepared.needsLayout ||
+        prepared.pages.isEmpty() && frontend != null && '<' in layoutText
+}
+
+// 生成中的输入可以合并。一次只准备一个完整版本，离开当前消息后不再接收旧任务的结果。
+@Composable
+internal fun MessageDisplay.Entry.contentState(
+    hideTags: Boolean, web: Boolean, source: String, replay: ReplyReplay?, playback: ReplyPlayback
+): MessageContent {
+    val request = request(hideTags, web)
+    val previewState = remember(owner, message.id, message.contentRevision) {
+        mutableStateOf(if (streaming) playback.current else null)
+    }
+    var lastStream by previewState
+    if (streaming) {
+        val input = if (replay == null) request.input else request.input.copy(text = replay.text)
+        val prepared = key(owner, message.id, message.contentRevision) {
+            rememberStreamContent(input.text, input, preview, previewState)
+        }
+        return MessageContent(request, prepared, null, pending = false, fromStream = true, onReady = null)
+    }
+    // 同一条消息的动态节点可以沿用上一版，编辑和切换分支必须重新取值。
+    var previous by remember(this, request.frontend, request.pipeline) { mutableStateOf<MessageDisplay.Prepared?>(null) }
+    val result by renderState(this, request, { ready(request) }) {
+        present(request, source)
+    }
+    val prepared = result ?: previous
+    val fromStream = lastStream != null
+    val retain = fromStream && (prepared == null || prepared.retainPreview)
+    var measuring by remember(prepared) { mutableStateOf(prepared?.needsLayout == true) }
+    SideEffect {
+        previous = prepared
+        if (!retain) lastStream = null
+    }
+    val onReady: (() -> Unit)? = if (retain || measuring) ({
+        measuring = false
+        lastStream = null
+    }) else null
+    return MessageContent(request, if (retain) lastStream else null, prepared, result == null, fromStream, onReady)
 }

@@ -46,6 +46,11 @@ import io.github.kineks0_0.luminaweave.sdk.MarkdownBlockPlugin
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalMessageBlocks
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageBlocks
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
+import io.github.kineks0_0.luminaweave.ui.chat.components.StreamingReplyText
+import io.github.kineks0_0.luminaweave.ui.chat.components.TavernMessage
+import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
+import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
+import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
 import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
 import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
@@ -78,6 +83,82 @@ class MarkdownBlockTest {
         1, Role.Assistant, "商店", "", listOf(Branch(1, listOf(reply, ChatMessage(2, 1, true, "离开")))),
         1, store, client, LibraryData().apply { seed() }, MessageEvents(), requestLog = { log }, features = { features }
     )
+
+    @Test fun inlineCardsShareSegmentKeysAndOnlyClosedFinalCardsCanWrite() = runBlocking {
+        val actions = mutableMapOf<String, () -> Unit>()
+        val values = mutableMapOf<String, String?>()
+        val plugin = object : MarkdownBlockPlugin by Card {
+            @Composable
+            override fun Render(
+                source: String, streaming: Boolean, images: Boolean, saved: String?, save: (String) -> Unit,
+                choose: (String, JsonObject?) -> Unit, fallback: @Composable () -> Unit
+            ) {
+                Text(source)
+                SideEffect {
+                    actions[source] = { save(source); choose(source, null) }
+                    values[source] = saved
+                }
+            }
+        }
+        features = features.copy(markdown = plugin)
+        val chat = conversation()
+        val html = "<div>网页</div>"
+        val first = "```openui-lang\n左侧\n```"
+        val last = "```openui-lang\n右侧"
+        val raw = "$first\n$html\n$last"
+        val at = raw.indexOf(html)
+        val page = TavernPage(at until at + html.length, html)
+        val prefix = blockPrefix(chat.active.id) + "cards:"
+        val original = reply.copy(text = raw, extensions = mapOf(
+            "${prefix}0:0" to MessageExtension(0, "甲"), "${prefix}1:0" to MessageExtension(0, "乙")
+        ))
+        chat.active.messages[0] = original
+        var preview by mutableStateOf(true)
+        var message by mutableStateOf(original)
+        ImageComposeScene(360, 780) {
+            val blocks = remember(message) {
+                MessageBlocks(chat, chat.active, message, plugin, mutableStateOf(false))
+            }
+            CompositionLocalProvider(LocalMessageBlocks provides blocks) {
+                if (preview) StreamingReplyText(message.text.replace(html, HtmlSlot.toString()), message.id)
+                else TavernMessage(MessageDisplay.Prepared(message.text, listOf(page)), message, "测试", null, Modifier) { false }
+            }
+        }.use { scene ->
+            var frame = 0L
+            suspend fun awaitCards() {
+                actions.clear()
+                withTimeout(3000) {
+                    while ("左侧" !in actions || "右侧" !in actions) {
+                        scene.render(frame++ * 16_666_667L).close()
+                        delay(2)
+                    }
+                }
+                assertEquals("甲", values["左侧"])
+                assertEquals("乙", values["右侧"])
+            }
+            awaitCards()
+            actions.getValue("左侧")()
+            actions.getValue("右侧")()
+            assertEquals("", chat.draft)
+            assertEquals(original.extensions, chat.messages.first().extensions)
+            val previewAction = actions.getValue("左侧")
+            preview = false
+            awaitCards()
+            previewAction()
+            actions.getValue("右侧")()
+            assertEquals("", chat.draft)
+            assertEquals(original.extensions, chat.messages.first().extensions)
+            actions.getValue("左侧")()
+            assertEquals("左侧", chat.draft)
+            assertEquals("左侧", chat.messages.first().extension("${prefix}0:0"))
+            assertEquals("乙", chat.messages.first().extension("${prefix}1:0"))
+            chat.draft = ""
+            message = original.copy(interrupted = true)
+            awaitCards()
+            actions.getValue("左侧")()
+            assertEquals("", chat.draft)
+        }
+    }
 
     @Test fun interruptedReplyKeepsPartialCardsAndFoldsOnlyEmptyOnes() = runBlocking {
         val plugin = object : MarkdownBlockPlugin by Card {
@@ -145,7 +226,7 @@ class MarkdownBlockTest {
             ) { Spacer(Modifier.size(100.dp, target.dp)) }
         }
         val chat = conversation()
-        val blocks = MessageBlocks(chat, chat.active, reply, plugin, false, mutableStateOf(false))
+        val blocks = MessageBlocks(chat, chat.active, reply, plugin, mutableStateOf(false))
         val cache = RenderCache()
         var shown = 0
         suspend fun saved() = cache.heights.read(chat.id to reply.id)
@@ -201,7 +282,7 @@ class MarkdownBlockTest {
         val text = paragraphs + "\n\n" + reply.text + "\n\n" + paragraphs
         val message = reply.copy(text = text)
         val chat = conversation()
-        val blocks = MessageBlocks(chat, chat.active, message, plugin, false, mutableStateOf(false))
+        val blocks = MessageBlocks(chat, chat.active, message, plugin, mutableStateOf(false))
         val cache = RenderCache()
         lateinit var scroll: androidx.compose.foundation.ScrollState
         ImageComposeScene(320, 640) {
@@ -285,7 +366,7 @@ class MarkdownBlockTest {
         ImageComposeScene(320, 640) {
             if (attached) Column(Modifier.offset { IntOffset(0, top) }.onSizeChanged { size = it }) {
                 for (message in messages) {
-                    val blocks = remember { MessageBlocks(chat, chat.active, message, plugin, false, flinging, firstMount) }
+                    val blocks = remember { MessageBlocks(chat, chat.active, message, plugin, flinging, firstMount) }
                     CompositionLocalProvider(LocalMessageBlocks provides blocks) {
                         val height = rememberMessageHeight(cache, chat.id, message, message.text, ReplyMessageStyle)
                         MarkdownBody(message.text, Modifier, ReplyMessageStyle, cache, height)

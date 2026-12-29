@@ -3,6 +3,7 @@ package io.github.kineks0_0.luminaweave.ui.chat.components
 import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.art.ReplyArt
 import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
+import io.github.kineks0_0.luminaweave.ui.components.LocalBlockScrolls
 import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernWeb
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import androidx.compose.animation.AnimatedVisibility
@@ -13,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -71,7 +73,7 @@ import kotlin.random.Random
 private val JumpThreshold = 48.dp
 
 internal class ReplyReplay(val message: ChatMessage, private val source: String) {
-    val progress = mutableIntStateOf(0)
+    val playback = ReplyPlayback()
     var text by mutableStateOf("")
         private set
 
@@ -224,7 +226,8 @@ internal fun Transcript(
         else if (scroll.canScrollForward) scroll.requestScrollToItem(bottomIndex)
     }
 
-    val progress = remember(chat.active, tailMessage?.id, receiving) { mutableIntStateOf(0) }
+    // 末行离屏后保留已上屏的版本与进度。历史消息仍由各自的列表项持有。
+    val liveReply = remember(chat.active, tailMessage?.id, receiving) { ReplyPlayback() }
 
     // 内容向下增长，回看时由列表保留首个可见项和偏移量。
     val nestedScroll = remember(scroll, bottomSnapPx, display) {
@@ -327,16 +330,20 @@ internal fun Transcript(
                                 }
                             }
                             val blocks = chat.markdownPlugin?.takeUnless { message.fromUser }?.let { plugin ->
-                                remember(chat, chat.active, message, plugin, showStream, flinging) {
-                                    MessageBlocks(chat, chat.active, message, plugin, showStream, flinging, firstMount)
+                                remember(chat, chat.active, message, plugin, flinging) {
+                                    MessageBlocks(chat, chat.active, message, plugin, flinging, firstMount)
                                 }
                             }
+                            val scrolls = if (message.fromUser || content != null) null else remember(display, message.id, message.contentRevision) {
+                                mutableMapOf<Pair<Int, Int>, ScrollState>()
+                            }
                             CompositionLocalProvider(
+                                LocalBlockScrolls provides scrolls,
                                 LocalParagraphGap provides ChatStyles.type(message.fromUser).paragraph,
                                 LocalMessageBlocks provides blocks
                             ) {
                                 MessageItem(chat, message, depth, showStream, scroll, edit, regenerate, editInComposer,
-                                    expand, content, display, progress, playback, viewport)
+                                    expand, content, display, liveReply, playback, viewport)
                             }
                         }
                         if (!message.fromUser && !streaming) ReplyArt(chat, message)

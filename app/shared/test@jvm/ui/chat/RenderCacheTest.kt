@@ -32,6 +32,7 @@ import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.ui.chat.components.LongMessage
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
+import io.github.kineks0_0.luminaweave.ui.chat.components.ReplyPlayback
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageItem
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageBlockSize
 import io.github.kineks0_0.luminaweave.ui.chat.components.messageBlocks
@@ -360,7 +361,7 @@ class RenderCacheTest {
                     ImageComposeScene(360, 640) {
                         Column(Modifier.verticalScroll(rememberScrollState()).wrapContentWidth().onSizeChanged { size = it }) {
                             MessageItem(chat, message, 0, false, rememberLazyListState(), { _, _ -> }, {}, {}, {},
-                                null, display, remember { mutableIntStateOf(0) })
+                                null, display, remember { ReplyPlayback() })
                         }
                     }.use { scene ->
                         for (frame in 0..120) {
@@ -414,6 +415,40 @@ class RenderCacheTest {
                 repeat(3) { frame() }
                 assertTrue(scene.texts().any { it.startsWith(if (bottom) "第1段" else "第60段") })
                 assertEquals(height, scroll.maxValue)
+            }
+        }
+    }
+
+    @Test
+    fun denseTablesUseTheVisibleWindowEvenBelowTheTextLengthLimit() = runBlocking {
+        val text = (1..12).joinToString("\n\n") {
+            "**第${it}段**\n\n| 地点 | 时间 |\n| --- | --- |\n| 书架${it} | 入夜 |\n\n> 夜色渐深。"
+        }
+        assertTrue(text.length < MessageBlockSize)
+        for (bottom in listOf(false, true)) {
+            val cache = RenderCache()
+            var preview by mutableStateOf(true)
+            lateinit var scroll: androidx.compose.foundation.ScrollState
+            ImageComposeScene(360, 500) {
+                scroll = rememberScrollState()
+                MarkdownBody(text, Modifier.verticalScroll(scroll, reverseScrolling = bottom), ReplyMessageStyle,
+                    cache, behindPreview = preview, onReady = if (preview) ({ preview = false }) else null)
+            }.use { scene ->
+                var time = 0L
+                fun frame() = scene.render(time++ * 16_666_667L).close()
+                withTimeout(3000) { while (preview) { frame(); delay(2) } }
+                val first = if (bottom) "书架12" else "书架1"
+                val last = if (bottom) "书架1" else "书架12"
+                fun cells() = scene.texts().map { it.trim() }
+                assertTrue(first in cells(), cells().toString())
+                assertFalse(last in cells())
+                scroll.scrollTo(scroll.maxValue)
+                repeat(8) { frame() }
+                assertTrue(last in cells(), cells().toString())
+                scroll.scrollTo(0)
+                repeat(8) { frame() }
+                assertTrue(first in cells(), cells().toString())
+                assertEquals(1, cache.markdownSizes.misses)
             }
         }
     }

@@ -17,17 +17,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.*
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.kineks0_0.luminaweave.app.StreamingAnimation
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
-import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.components.MessageViewport
-import io.github.kineks0_0.luminaweave.ui.components.StreamingMarkdownPrefix
+import io.github.kineks0_0.luminaweave.ui.components.StreamingMarkdown
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 internal val LocalStreamingAnimation = staticCompositionLocalOf { StreamingAnimation.Blur }
@@ -122,9 +125,28 @@ internal fun StreamingReplyText(
     messageId: Int,
     modifier: Modifier = Modifier,
     progress: MutableIntState = remember(messageId) { mutableIntStateOf(0) },
+    transition: ReplyTransition? = null,
     viewport: MessageViewport? = null,
     reasoning: Boolean = false,
     onTextLayout: (TextLayoutResult) -> Unit = {}
+) {
+    StreamingReplyText(
+        if (reasoning) remember(text) { MessageDisplay.Prepared(text) } else key(messageId) { rememberStreamContent(text) },
+        remember(messageId, progress) { ReplyPlayback(progress) },
+        messageId, modifier, transition, viewport, reasoning, onTextLayout
+    )
+}
+
+@Composable
+internal fun StreamingReplyText(
+    content: MessageDisplay.Prepared,
+    playback: ReplyPlayback,
+    messageId: Int,
+    modifier: Modifier,
+    transition: ReplyTransition?,
+    viewport: MessageViewport?,
+    reasoning: Boolean = false,
+    onTextLayout: (TextLayoutResult) -> Unit
 ) {
     val anim = LocalStreamingAnimation.current
     val smooth = LocalSmoothStreaming.current
@@ -132,22 +154,38 @@ internal fun StreamingReplyText(
     val baseStyle = LocalTextStyle.current.merge(
         if (reasoning) SummaryTextStyle.copy(color = Muted) else LocalStyles.current.message(false)
     )
-    val previous = remember(messageId) { progress.intValue }
-    val visible = rememberPacedLength(text, messageId, smooth, motionScale, progress)
+    val progress = playback.progress
+    val change = playback.change(content)
+    val revision = playback.revision + if (change != null) 1 else 0
+    val lines = if (smooth && motionScale > 0) {
+        val measurer = rememberTextMeasurer(cacheSize = 0)
+        remember(messageId, baseStyle, measurer, motionScale, revision) {
+            StreamLines(baseStyle, measurer, motionScale, change?.visible ?: progress.intValue)
+        }
+    } else null
+    val visible = rememberPacedLength(content.pacedText, lines, progress, change?.visible)
     val effective = if (motionScale <= 0) StreamingAnimation.None else anim
+    SideEffect { playback.display(content, visible, change, transition) }
 
-    @Composable fun segment(source: String, end: Int, offset: Int, complete: Boolean) {
-        val first = if (reasoning) 0 else key(messageId) { StreamingMarkdownPrefix(source, end, baseStyle) }
+    @Composable fun segment(part: MessagePart, end: Int, complete: Boolean) {
+        val source = part.text
+        val offset = part.start
+        val document = part.document
+        val first = minOf(end, part.plainStart)
+        if (document != null) {
+            val previous = change?.visible ?: playback.previous
+            StreamingMarkdown(document, source, baseStyle, offset, first, previous - offset, revision, transition)
+        }
         val gap = if (reasoning) 0 else LocalParagraphGap.current
         val blocks = remember(messageId, gap) { StreamBlocks(StreamBlockSize, gap > 0) }
         blocks.update(source, first, end)
         val start = blocks.tail
         if (blocks.complete.isNotEmpty()) {
-            CompletedStreamBlocks(blocks.complete, baseStyle, gap, blocks.trailingGap)
+            CompletedStreamBlocks(blocks.complete, baseStyle, gap, blocks.trailingGap, transition, offset + first)
         }
         val tail = if (gap > 0 && start != first) baseStyle.blockStyle(false, true) else baseStyle
         if (complete) {
-            if (start < end) Text(remember(source, start) { source.substring(start) }, style = tail)
+            if (start < end) Text(remember(source, start, end) { source.substring(start, end) }, style = tail)
             return
         }
         // 末段只有文字和内联光标，用现有消息样式直接绘制，省去逐帧重建链接样式。
@@ -158,112 +196,179 @@ internal fun StreamingReplyText(
                 appendInlineContent(CursorId, if (bar) "▏" else "●")
             }
         }
-        if (effective == StreamingAnimation.Fade || effective == StreamingAnimation.Blur) {
-            FadeStreamingText(content, messageId, (previous - offset).coerceAtLeast(0), start, end,
-                tail, motionScale, effective == StreamingAnimation.Blur, onTextLayout)
-        } else {
-            val cursor = rememberStreamCursorContent(bar, effective != StreamingAnimation.None, tail.color)
-            BasicText(content, style = tail, inlineContent = cursor, onTextLayout = onTextLayout)
+        val region = if (document == null || start < end) transition?.region(offset + start) else null
+        val measured: (TextLayoutResult) -> Unit = {
+            region?.layout = it
+            lines?.update(it, offset + start)
+            onTextLayout(it)
+        }
+        Box(region?.modifier ?: Modifier) {
+            if (effective == StreamingAnimation.Fade || effective == StreamingAnimation.Blur) {
+                key(revision) {
+                    val previous = remember(messageId) { change?.visible ?: progress.intValue }
+                    FadeStreamingText(content, messageId, (previous - offset).coerceAtLeast(0), start, end,
+                        tail, motionScale, effective == StreamingAnimation.Blur, measured)
+                }
+            } else {
+                val cursor = rememberStreamCursorContent(bar, effective != StreamingAnimation.None, tail.color)
+                BasicText(content, style = tail, inlineContent = cursor, onTextLayout = measured)
+            }
         }
     }
-    val parts = remember(text, reasoning) { if (!reasoning && HtmlSlot in text) text.split(HtmlSlot) else null }
-    if (parts == null) {
-        Column(modifier) { segment(text, visible, 0, false) }
-        return
+    val parts = content.parts
+    // 首帧可能只有光标或 HTML 占位符，按正文可用宽度判断换行。
+    val bodyModifier = if (lines == null) modifier else modifier.layout { measurable, constraints ->
+        lines.width = constraints.maxWidth
+        val child = measurable.measure(constraints)
+        layout(child.width, child.height) { child.place(0, 0) }
     }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        var offset = 0
+    // 首次识别网页时，前文仍在原来的组合位置，保留解析状态和渐显进度。
+    val web = parts.size > 1
+    Column(bodyModifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((index, part) in parts.withIndex()) {
-            val complete = visible > offset + part.length
-            val body = remember(part) { part.trimStart() }
-            val start = offset + part.length - body.length
-            val source = if (complete) remember(body) { body.trimEnd() } else body
-            val end = (visible - start).coerceAtMost(source.length)
-            if (end > 0) key(index) {
-                Column(webParagraph(viewport)) { segment(source, end, start, complete) }
+            val end = (visible - part.start).coerceAtMost(part.text.length)
+            val complete = part.page != null && visible > part.page
+            if (!web || end > 0) key(index) {
+                CompositionLocalProvider(LocalMessageSegment provides index) {
+                    Column(if (web) webParagraph(viewport) else Modifier) { segment(part, end, complete) }
+                }
             }
             if (!complete) break
-            HtmlCodeLine()
-            offset += part.length + 1
+            HtmlCodeLine(transition?.region(part.page)?.modifier ?: Modifier)
         }
     }
 }
 
 @Composable
-private fun CompletedStreamBlocks(blocks: List<String>, style: TextStyle, gap: Int, trailingGap: Boolean) {
+private fun CompletedStreamBlocks(
+    blocks: List<String>, style: TextStyle, gap: Int, trailingGap: Boolean, transition: ReplyTransition?, start: Int
+) {
+    var offset = start
     for ((index, block) in blocks.withIndex()) {
-        Text(block, style = if (gap > 0) style.blockStyle(index == 0, false) else style)
+        val region = transition?.region(offset)
+        Text(block, region?.modifier ?: Modifier, style = if (gap > 0) style.blockStyle(index == 0, false) else style,
+            onTextLayout = if (region == null) null else { layout -> region.layout = layout })
+        offset += block.length + 1
         if (gap > 0 && (blocks.getOrNull(index + 1)?.startsWith('\n') ?: trailingGap)) {
             Spacer(Modifier.height(gap.dp))
         }
     }
 }
 
+private class StreamLines(
+    private val style: TextStyle,
+    private val measurer: TextMeasurer,
+    motionScale: Int,
+    private var received: Int
+) {
+    private val millis = motionScale * 1_000_000L
+    private val arrivals = ArrayDeque<Pair<Long, Int>>()
+    private var nextLine = 0L
+    private var lastFrame = 0L
+    private var speed = 28f
+    // 新回复和局部改写后，下一帧就可以出第一个字，之后再按帧间隔累积。
+    private var carry = 1f
+    var width = 0
+    private var lineStart = 0
+
+    fun update(layout: TextLayoutResult, offset: Int) {
+        // 光标可能独占下一行，按最后一个正文字符确定需要重排的起点。
+        val last = (layout.layoutInput.text.length - 2).coerceAtLeast(0)
+        lineStart = offset + layout.getLineStart(layout.getLineForOffset(last))
+    }
+
+    private fun measure(text: String, start: Int): TextLayoutResult {
+        val end = minOf(text.length, start + StreamBlockSize)
+        return measurer.measure(text.substring(start, end), style,
+            constraints = Constraints(maxWidth = width))
+    }
+
+    // 积压很多行时从第一行就加速，让首行尽快可读。
+    private fun lineDelay(lines: Int) = minOf(PressMillis, 500 / lines) * millis
+
+    // 同一时间窗内的小分片合并判断。积压消化完后，下次输入重新判断。
+    fun advance(text: String, visible: Int, now: Long): Int {
+        val elapsed = if (lastFrame == 0L) 0f else (now - lastFrame).toFloat() / millis
+        lastFrame = now
+        if (text.length < received || elapsed > 500f) {
+            arrivals.clear()
+            received = visible
+            nextLine = 0L
+            speed = 28f
+            carry = 1f
+        }
+        while (arrivals.isNotEmpty() && now - arrivals.first().first >= 500 * millis) arrivals.removeFirst()
+        val idle = visible == received
+        if (text.length > received) {
+            arrivals.addLast(now to received)
+            received = text.length
+            val start = arrivals.first { now - it.first < FeedbackMillis * millis }.second
+            if (nextLine == 0L && received - start > 1) {
+                val recent = measure(text, start)
+                if (recent.lineCount > 1) nextLine = now + lineDelay(recent.lineCount)
+            }
+        }
+        // 用最近半秒的到达量估计每秒速率，按帧间隔平滑变速，分片之间保留余量。
+        val rate = (received - (arrivals.firstOrNull()?.second ?: received)) * 2f
+        val desired = maxOf(28f, rate, (received - visible) / .22f)
+        val dt = if (idle) 0f else elapsed.coerceAtMost(50f)
+        speed += (desired - speed) * (1f - exp(-dt / 100f))
+        if (nextLine == 0L) {
+            carry += speed * dt / 1000f
+            val step = carry.roundToInt()
+            if (step == 0) return visible
+            carry -= step
+            val end = (visible + step).coerceAtMost(received)
+            return if (end < received && text[end - 1].isHighSurrogate()) end + 1 else end
+        }
+        if (now < nextLine) return visible
+
+        val start = if (visible - lineStart in 0 until StreamBlockSize) lineStart else visible
+        val layout = measure(text, start)
+        val line = layout.getLineForOffset(visible - start)
+        // 取下一行起点，连同行尾的换行符一起显示。
+        val end = start + if (line + 1 < layout.lineCount) layout.getLineStart(line + 1) else layout.layoutInput.text.length
+        nextLine = if (end == text.length) 0L else maxOf(now, nextLine + lineDelay(layout.lineCount - line))
+        return end
+    }
+}
+
 @Composable
 private fun rememberPacedLength(
     text: String,
-    messageId: Int,
-    enabled: Boolean,
-    motionScale: Int,
-    progress: MutableIntState
+    lines: StreamLines?,
+    progress: MutableIntState,
+    adjusted: Int?
 ): Int {
-    if (!enabled || motionScale <= 0) {
+    if (lines == null) {
         SideEffect { progress.intValue = text.length }
         return text.length
     }
     var revealed by progress
     val latestText by rememberUpdatedState(text)
 
-    LaunchedEffect(messageId, motionScale) {
-        var lastNanos = 0L
-        var carry = 0f
+    LaunchedEffect(lines) {
         snapshotFlow { latestText }.collect {
             if (revealed > latestText.length) revealed = latestText.length
-            if (revealed >= latestText.length) {
-                lastNanos = 0L
-                carry = 0f
-                return@collect
-            }
             while (revealed < latestText.length) {
                 withFrameNanos { now ->
                     val target = latestText
-                    if (revealed > target.length) {
-                        revealed = target.length
-                        return@withFrameNanos
-                    }
-                    val backlog = target.length - revealed
-                    if (backlog <= 0) return@withFrameNanos
-                    val dtSec = if (lastNanos == 0L) 1f / 60f
-                    else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.08f)
-                    lastNanos = now
-                    val cps = when {
-                        backlog > 80 -> backlog * 12f
-                        backlog > 24 -> 42f + backlog * 1.8f
-                        else -> 28f + backlog * 1.2f
-                    } / motionScale.coerceAtLeast(1)
-                    carry += cps * dtSec
-                    val step = carry.toInt()
-                    if (step > 0) {
-                        carry -= step
-                        var next = (revealed + step).coerceAtMost(target.length)
-                        if (next < target.length && target[next - 1].isHighSurrogate()) {
-                            next = (next + 1).coerceAtMost(target.length)
-                        }
-                        revealed = next
-                    }
+                    if (revealed >= target.length) revealed = target.length
+                    else if (lines.width > 0) revealed = lines.advance(target, revealed, now)
                 }
             }
-            lastNanos = 0L
-            carry = 0f
         }
     }
 
-    val end = revealed.coerceIn(0, text.length)
-    return if (end > 0 && text[end - 1].isHighSurrogate()) end - 1 else end
+    val position = revealed
+    val end = (adjusted ?: position).coerceIn(0, text.length)
+    val safe = if (end > 0 && text[end - 1].isHighSurrogate()) end - 1 else end
+    if (adjusted != null) SideEffect { revealed = safe }
+    return safe
 }
 
 @Composable
-private fun FadeStreamingText(
+internal fun FadeStreamingText(
     content: AnnotatedString,
     messageId: Int,
     previous: Int,
@@ -272,7 +377,8 @@ private fun FadeStreamingText(
     style: TextStyle,
     motionScale: Int,
     blur: Boolean,
-    onTextLayout: (TextLayoutResult) -> Unit
+    onTextLayout: (TextLayoutResult) -> Unit,
+    cursor: Boolean = true
 ) {
     val duration = if (blur) BlurRevealMillis else TransitionMillis
     val durationNanos = duration * motionScale * 1_000_000L
@@ -313,7 +419,7 @@ private fun FadeStreamingText(
         }
     }
 
-    val inlineContent = rememberStreamCursorContent(bar = false, animated = true, color = style.color)
+    val inlineContent = if (cursor) rememberStreamCursorContent(bar = false, animated = true, color = style.color) else emptyMap()
     val committed = prevLength.coerceIn(startOffset, visible)
     fun progress(start: Long): Float {
         if (start < 0L) return 0f
@@ -336,11 +442,12 @@ private fun FadeStreamingText(
     val color = if (style.color != Color.Unspecified) style.color else Ink
     // 文字和光标随末段内容生成。渐显帧只更换仍在动画中的颜色范围。
     val annotated = if (segments.isEmpty() && committed == visible) content else {
-        val cursor = remember(content.length) {
+        val marker = if (!cursor) null else remember(content.length) {
             val mark = content.getStringAnnotations(0, content.length).single()
             AnnotatedString.Range(StringAnnotation(mark.item), mark.start, mark.end, mark.tag)
         }
         AnnotatedString(content.text, annotations = buildList {
+            if (!cursor) addAll(content.spanStyles)
             fun shade(start: Int, end: Int, progress: Float) {
                 val span = SpanStyle(color = color.copy(alpha = color.alpha * (.28f + .72f * progress)))
                 add(AnnotatedString.Range(span, start - startOffset, end - startOffset))
@@ -352,7 +459,7 @@ private fun FadeStreamingText(
                 shade(start, end, progress(seg.bornNanos))
             }
             if (committed < visible) shade(committed, visible, 0f)
-            add(cursor)
+            if (marker != null) add(marker)
         })
     }
     BasicText(annotated, style = style, inlineContent = inlineContent, onTextLayout = onTextLayout)

@@ -1,19 +1,21 @@
 package io.github.kineks0_0.luminaweave.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.*
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.graphics.toComposeImageBitmap
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.StreamingAnimation
 import io.github.kineks0_0.luminaweave.app.reopen
 import io.github.kineks0_0.luminaweave.app.withEmptyDatabase
+import com.mikepenz.markdown.model.State as MarkdownState
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.sun.net.httpserver.HttpServer
@@ -27,6 +29,7 @@ import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
 import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
 import io.github.kineks0_0.luminaweave.ui.chat.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
+import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 class MarkdownBodyTest {
@@ -81,6 +84,51 @@ class MarkdownBodyTest {
     }
 
     @Test
+    fun renderedMarkdownStaysVisibleAcrossRewritesAndHtmlBoundaries() {
+        var text by mutableStateOf("**标题**\n\n原文\n\n尾")
+        ImageComposeScene(380, 800) {
+            CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.None) {
+                StreamingReplyText(text, 1)
+            }
+        }.use { scene ->
+            assertTrue("标题" in scene.awaitLine("标题"))
+            fun update(next: String, expected: String) {
+                text = next
+                repeat(100) {
+                    val lines = scene.frame()
+                    assertEquals(1, lines.count { it == "标题" }, lines.toString())
+                    assertFalse(lines.any { "**标题**" in it }, lines.toString())
+                    if (expected in lines) return
+                    Thread.sleep(10)
+                }
+                fail("未显示 $expected")
+            }
+            update("**标题**\n\n改写后的正文\n\n**末行**", "改写后的正文")
+            update("$text${HtmlSlot}下一段", "末行")
+            update("$text\n\n**后文**${HtmlSlot}继续", "后文")
+            assertEquals(2, scene.frame().count { it == "</> HTML" })
+        }
+    }
+
+    @Test
+    fun separatingAdjacentTablesNeverExposesEarlierMarkdown() {
+        var text by mutableStateOf("**标题**\n\n| 状态 |\n| --- |\n| 第一 |\n\n| 第二 |\n")
+        ImageComposeScene(380, 800) {
+            StreamingReplyText(text, 1)
+        }.use { scene ->
+            assertTrue(scene.awaitLine("第二").any { it.trim() == "第二" })
+            text += "| --- |\n| 第三 |\n"
+            repeat(100) {
+                val lines = scene.frame().map { it.trim() }
+                assertTrue("标题" in lines && "第一" in lines, lines.toString())
+                if ("第三" in lines) return
+                Thread.sleep(10)
+            }
+            fail("未显示第二张表格")
+        }
+    }
+
+    @Test
     fun pacedStreamDoesNotRevealFutureText() {
         var source by mutableStateOf("**第一段**\n\n")
         val progress = mutableIntStateOf(0)
@@ -99,6 +147,101 @@ class MarkdownBodyTest {
             source += "新增内容"
             repeat(60) { scene.frame() }
             assertEquals("第一段第二段末尾新增内容", scene.frame().joinToString("").filter { it.isLetter() })
+        }
+    }
+
+    @Test
+    fun rewriteKeepsDisplayedTextAndPacesTheNewSuffix() {
+        for (animation in StreamingAnimation.entries) {
+            var text by mutableStateOf("她走进书店。")
+            val progress = mutableIntStateOf(0)
+            ImageComposeScene(380, 600) {
+                CompositionLocalProvider(LocalSmoothStreaming provides true, LocalStreamingAnimation provides animation) {
+                    StreamingReplyText(text, 1, progress = progress, transition = rememberReplyTransition(1))
+                }
+            }.use { scene ->
+                repeat(40) { scene.frame() }
+                assertEquals(text.length, progress.intValue)
+                text = "她走进旧书店。门铃响了。"
+                val first = scene.frame().joinToString("")
+                assertTrue(first.startsWith("她走进旧书店。") && "门" !in first, first)
+                assertEquals(7, progress.intValue)
+                val steps = (1..45).map { scene.frame(); progress.intValue }
+                assertTrue(steps.any { it in 8 until text.length }, steps.toString())
+                assertEquals(text.length, steps.last())
+                text = "她走进书店。门铃响了。"
+                val last = scene.frame().first()
+                assertTrue(last.startsWith(text), "$animation $last")
+                assertEquals(text.length, progress.intValue)
+            }
+        }
+    }
+
+    @Test
+    fun burstFollowsVisualLinesAtDifferentWidths() {
+        val source = "沿岸路灯渐次亮起夜风拂过石桥河面映出细碎微光".repeat(3)
+        for (width in listOf(156, 300)) {
+            val progress = mutableIntStateOf(0)
+            lateinit var layout: TextLayoutResult
+            ImageComposeScene(width, 600) {
+                CompositionLocalProvider(LocalSmoothStreaming provides true, LocalStreamingAnimation provides StreamingAnimation.Blur) {
+                    StreamingReplyText(source, 1, progress = progress, reasoning = width == 156) { layout = it }
+                }
+            }.use { scene ->
+                val steps = List(65) { scene.frame(); progress.intValue }.distinct().filter { it > 0 }
+                val ends = (0 until layout.lineCount).map { layout.getLineEnd(it).coerceAtMost(source.length) }.distinct()
+                assertTrue(ends.size > 2)
+                assertEquals(ends, steps)
+            }
+        }
+    }
+
+    @Test
+    fun pacedTextTracksElapsedTimeAcrossRefreshRates() {
+        fun sample(fps: Int): List<Int> {
+            val progress = mutableIntStateOf(0)
+            var text by mutableStateOf("沿岸的路灯渐次亮起")
+            return ImageComposeScene(800, 180) {
+                CompositionLocalProvider(LocalSmoothStreaming provides true) {
+                    StreamingReplyText(text, 1, progress = progress)
+                }
+            }.use { scene ->
+                buildList {
+                    for (frame in 0..fps) {
+                        if (frame == fps / 5) text += "夜风拂过石桥"
+                        if (frame == fps / 2) text += "河面映出细碎微光"
+                        scene.render((frame + 1) * 1_000_000_000L / fps).close()
+                        if (frame % (fps / 10) == 0) add(progress.intValue)
+                    }
+                    assertEquals(text.length, last())
+                }
+            }
+        }
+        val normal = sample(60)
+        val fast = sample(120)
+        assertTrue(normal.zip(fast).all { (a, b) -> kotlin.math.abs(a - b) <= 1 }, "$normal / $fast")
+    }
+
+    @Test
+    fun fastPacketsShareAWindowAndSlowPacketsReturnToCharacters() {
+        var source by mutableStateOf("第一行")
+        val progress = mutableIntStateOf(0)
+        ImageComposeScene(380, 600) {
+            CompositionLocalProvider(LocalSmoothStreaming provides true) {
+                StreamingReplyText(source, 1, progress = progress)
+            }
+        }.use { scene ->
+            repeat(3) { scene.frame() }
+            source += "\n"
+            val boundary = source.length
+            repeat(2) { scene.frame() }
+            source += "第二行"
+            val burst = List(24) { scene.frame(); progress.intValue }.distinct()
+            assertEquals(listOf(boundary, source.length), burst.filter { it >= boundary })
+            val before = source.length
+            source += "渐渐亮起"
+            val slow = List(20) { scene.frame(); progress.intValue }.distinct()
+            assertEquals((before..source.length).toList(), slow)
         }
     }
 
@@ -223,6 +366,248 @@ class MarkdownBodyTest {
         }
     }
 
+    private fun ImageComposeScene.cell(text: String): SemanticsNode {
+        val label = semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false).single {
+            it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text?.trim() == text
+        }
+        return generateSequence(label) { it.parent }.first { SemanticsProperties.CollectionItemInfo in it.config }
+    }
+
+    @Test
+    fun preparedMarkdownNeverExposesCharactersPastThePlaybackPosition() {
+        val source = "# 城市\n\n**沿岸**路灯\n\n> 海风拂过\n\n| 地点 | 时间 |\n| --- | --- |\n| 旧书店 | 入夜 |"
+        val document = assertNotNull(StreamParser().prepare(source).parts.first().document)
+        var end by mutableIntStateOf(0)
+        ImageComposeScene(320, 640) {
+            CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.None) {
+                StreamingMarkdown(document, source, ReplyMessageStyle, 0, end, 0, 0, null)
+            }
+        }.use { scene ->
+            for (index in 1..source.length) {
+                end = index
+                val labels = scene.frame()
+                assertEquals(source.take(index).filter(Char::isLetter), labels.joinToString("").filter(Char::isLetter),
+                    "第 $index 个字符 $labels")
+                assertFalse(labels.any { '|' in it || "**" in it }, labels.toString())
+                if (index == source.indexOf("地点") + 2 || index == source.length) {
+                    val table = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                        .mapNotNull { it.config.getOrNull(SemanticsProperties.CollectionInfo) }.single()
+                    assertEquals(2, table.columnCount)
+                    assertEquals(if (index == source.length) 2 else 1, table.rowCount)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun partialInlineCodeAndLinksHideTheirDelimitersAndDestination() {
+        val source = "准备 `open` [查看详情](https://example.invalid/path) 完成"
+        val document = assertNotNull(StreamParser().prepare(source).parts.first().document)
+        var end by mutableIntStateOf(0)
+        ImageComposeScene(340, 240) {
+            CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.None) {
+                StreamingMarkdown(document, source, ReplyMessageStyle, 0, end, 0, 0, null)
+            }
+        }.use { scene ->
+            for (index in 1..source.length) {
+                end = index
+                val text = scene.frame().joinToString("")
+                val expected = source.take(index).substringBefore('(') + source.take(index).substringAfter(')', "")
+                assertEquals(expected.filter(Char::isLetter), text.filter(Char::isLetter), "第 $index 个字符 $text")
+                assertFalse(text.any { it in "`[]()" }, text)
+            }
+        }
+    }
+
+    @Test
+    fun fencedCodeRevealsTheCurrentLineAndKeepsItWhenInterrupted() = runBlocking {
+        val start = "```kotlin\n"
+        val body = "val one = 1\nval two = 2"
+        val complete = start + body + "\n```"
+        val document = assertNotNull(StreamParser().prepare(complete).parts.first().document)
+        val interrupted = prepareMarkdown(start + body, null)
+        var end by mutableIntStateOf(0)
+        ImageComposeScene(380, 300) {
+            CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.None) {
+                if (end < 0) MarkdownBody(start + body, Modifier, ReplyMessageStyle, document = interrupted)
+                else StreamingMarkdown(document, complete, ReplyMessageStyle, 0, end, 0, 0, null)
+            }
+        }.use { scene ->
+            for (index in 1..body.length) {
+                end = start.length + index
+                assertEquals(body.take(index).trimEnd(), scene.frame().joinToString("").trimEnd(), "第 $index 个字符")
+            }
+            end = -1
+            assertEquals(body, scene.frame().single().trimEnd())
+        }
+    }
+
+    @Test
+    fun referenceLabelsCanStopAtEveryCharacter() {
+        val line = "看[书店]和[门廊][地点]"
+        val source = "$line\n\n[书店]: https://example.invalid/a\n[地点]: https://example.invalid/b"
+        val document = assertNotNull(StreamParser().prepare(source).parts.first().document)
+        var end by mutableIntStateOf(0)
+        ImageComposeScene(320, 240) {
+            CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.None) {
+                StreamingMarkdown(document, source, ReplyMessageStyle, 0, end, 0, 0, null)
+            }
+        }.use { scene ->
+            for (index in 1..line.length) {
+                end = index
+                val text = scene.frame().joinToString("")
+                assertEquals(line.take(index).substringBefore("][").filter(Char::isLetter),
+                    text.filter(Char::isLetter), "第 $index 个字符 $text")
+            }
+        }
+    }
+
+    @Test
+    fun recognizingATableOnlyReplacesTheVisibleHeaderOnce() {
+        val parser = StreamParser()
+        val heading = "**开头**\n\n"
+        val source = heading + "| 地点 | 时刻 |"
+        val before = parser.prepare(source).parts.first().document
+        val table = source + "\n| --- | --- |\n| 入口 |"
+        val recognized = assertNotNull(parser.prepare(table).parts.first().document)
+        assertNull(recognized.recognized(before, heading.length))
+        assertEquals(heading.length until source.length, recognized.recognized(before, source.length))
+        val longer = assertNotNull(parser.prepare("$table 夜晚 |").parts.first().document)
+        assertNull(longer.recognized(recognized, table.length))
+    }
+
+    @Test
+    fun halfRowKeepsColumnWidthAndRevealsOnlyTheArrivedCells() {
+        for (width in listOf(288, 480)) {
+            var source by mutableStateOf("| 地点 | 时间 |")
+            ImageComposeScene(width, 600) {
+                LuminaTheme(dark = width == 288) { StreamingReplyText(source, 1) }
+            }.use { scene ->
+                assertTrue(scene.awaitLine(source).contains(source))
+                source += "\n| --- | --- |\n| 第二"
+                val first = scene.awaitLine("第二")
+                assertFalse(first.any { '|' in it }, first.toString())
+                val left = scene.cell("第二")
+                assertEquals(1, left.config[SemanticsProperties.CollectionItemInfo].rowIndex)
+                assertEquals(0, left.config[SemanticsProperties.CollectionItemInfo].columnIndex)
+                val bounds = left.boundsInRoot
+                assertEquals(scene.cell("地点").size.width, left.size.width)
+                source += "个地点 | 夜"
+                assertTrue(scene.awaitLine("夜").any { it.trim() == "第二个地点" })
+                val continued = scene.cell("第二个地点")
+                assertEquals(bounds.left, continued.boundsInRoot.left)
+                assertEquals(bounds.right, continued.boundsInRoot.right)
+                val right = scene.cell("夜")
+                assertEquals(1, right.config[SemanticsProperties.CollectionItemInfo].columnIndex)
+                assertTrue(right.boundsInRoot.left >= bounds.right)
+            }
+        }
+    }
+
+    @Test
+    fun interruptedTableKeepsTheWidthOfTheUnfinishedRow() = runBlocking {
+        val text = "| 地点 | 时间 |\n| --- | --- |\n| 第二"
+        val preview = StreamParser().prepare(text)
+        val final = prepareMarkdown(text, null)
+        var live by mutableStateOf(true)
+        ImageComposeScene(280, 480) {
+            if (live) StreamingReplyText(preview, remember { ReplyPlayback() }, 1, Modifier, null, null) {}
+            else MarkdownBody(text, Modifier, ReplyMessageStyle, document = final)
+        }.use { scene ->
+            scene.frame()
+            val width = scene.cell("第二").size.width
+            live = false
+            scene.frame()
+            assertEquals(width, scene.cell("第二").size.width)
+            assertEquals(scene.cell("地点").size.width, scene.cell("第二").size.width)
+        }
+    }
+
+    @Test
+    fun narrowTableKeepsTheSelectedColumnThroughAppendAndHandoff() = runBlocking {
+        val start = "| 地点 | 时刻 |\n| --- | --- |\n| 入口 | 傍晚 |\n| 第二"
+        val end = start + "个地点 | 入夜 |"
+        val parser = StreamParser()
+        val playback = ReplyPlayback()
+        val scrolls = mutableMapOf<Pair<Int, Int>, ScrollState>()
+        var preview by mutableStateOf<MessageDisplay.Prepared?>(parser.prepare(start))
+        val final = prepareMarkdown(end, null)
+        ImageComposeScene(210, 460) {
+            CompositionLocalProvider(LocalBlockScrolls provides scrolls) {
+                val content = preview
+                if (content != null) StreamingReplyText(content, playback, 1, Modifier, null, null) {}
+                else MarkdownBody(end, Modifier, ReplyMessageStyle, document = final)
+            }
+        }.use { scene ->
+            fun secondColumn(): Float {
+                repeat(4) { scene.frame() }
+                return scene.cell("时刻").positionInRoot.x
+            }
+            val origin = secondColumn()
+            val scroll = scrolls.values.single()
+            assertTrue(scroll.maxValue > 0)
+            scroll.scrollTo(scroll.maxValue)
+            val selected = secondColumn()
+            assertTrue(selected < origin)
+            preview = parser.prepare(end)
+            assertEquals(selected, secondColumn())
+            preview = null
+            assertEquals(selected, secondColumn())
+        }
+    }
+
+    @Test
+    fun completingACellOnlyFadesInNewGlyphs() {
+        val parser = StreamParser()
+        val start = "| 地点 | 时刻 |\n| --- | --- |\n| 第二"
+        var content by mutableStateOf(parser.prepare(start))
+        val playback = ReplyPlayback()
+        ImageComposeScene(380, 360) {
+            CompositionLocalProvider(LocalStreamingAnimation provides StreamingAnimation.Blur) {
+                StreamingReplyText(content, playback, 1, Modifier, null, null) {}
+            }
+        }.use { scene ->
+            fun pixels() = scene.render(time++ * 16_666_667L).use { it.toComposeImageBitmap().toPixelMap() }
+            repeat(40) { pixels() }
+            val before = pixels()
+            val first = scene.cell("第二").boundsInRoot
+            content = parser.prepare("${start}个地点 | 夜")
+            val next = pixels()
+            repeat(40) { pixels() }
+            val final = pixels()
+            val completed = scene.cell("第二个地点").boundsInRoot
+            assertEquals(first, completed)
+            var ink = 0
+            var additions = 0
+            for (x in first.left.toInt() until first.right.toInt()) for (y in first.top.toInt() until first.bottom.toInt()) {
+                if (before[x, y] != final[x, y]) additions++
+                if (before[x, y] != before[first.left.toInt(), y]) ink++
+                assertEquals(before[x, y], next[x, y], "首帧保留第二，新增的字尚未出现 $x,$y")
+            }
+            assertTrue(ink > 0 && additions > 0)
+        }
+    }
+
+    @Test
+    fun snapshotsKeepTheirOwnTextAndOnlyReparseTheOpenEnd() {
+        val parser = StreamParser()
+        val source = "**开头**\n\n| 地点 |\n| --- |\n| 第二"
+        val first = parser.prepare(source)
+        val original = assertIs<MarkdownState.Success>(first.parts.first().document?.state)
+        val next = parser.prepare(source + "个地点 |")
+        val updated = assertIs<MarkdownState.Success>(next.parts.first().document?.state)
+        assertSame(original.node.children.first(), updated.node.children.first())
+        assertSame(original.referenceLinkHandler, updated.referenceLinkHandler)
+        assertEquals(source, original.content)
+        assertEquals(source.length, original.node.children.last().endOffset)
+        assertEquals(next.text.length, updated.node.children.last().endOffset)
+        val withPage = parser.prepare("${next.text}${HtmlSlot}**后文**")
+        assertSame(updated, withPage.parts.first().document?.state)
+        val rewritten = parser.prepare("**改写**${HtmlSlot}**后文**")
+        assertEquals("**改写**", assertIs<MarkdownState.Success>(rewritten.parts.first().document?.state).content)
+        assertSame(withPage.parts.last().document, rewritten.parts.last().document)
+    }
+
     @Test
     fun streamingTableRendersCompletedRowsBeforeTheNextRowFinishes() {
         val location = "山间小镇的街角有一家开了很多年的旧书店，窗台上摆满了鲜花。"
@@ -238,7 +623,11 @@ class MarkdownBodyTest {
             val layouts = mutableListOf<TextLayoutResult>()
             assertTrue(cell.config[SemanticsActions.GetTextLayoutResult].action!!(layouts))
             assertTrue(layouts.single().lineCount > 1 && !layouts.single().hasVisualOverflow)
-            assertTrue(first.last().contains("第二"))
+            assertEquals("第二", first[2])
+            assertFalse(first.any { '|' in it })
+            val half = scene.cell("第二")
+            assertEquals(2, half.config[SemanticsProperties.CollectionItemInfo].rowIndex)
+            assertEquals(0, half.config[SemanticsProperties.CollectionItemInfo].columnIndex)
             source += "个地点 |\n"
             val rows = scene.awaitLine("第二个地点").map { it.trim() }
             assertEquals(listOf("状态栏", location, "第二个地点"), rows.take(3))

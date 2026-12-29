@@ -48,12 +48,9 @@ internal fun PreloadTavernPages(chat: Conversation, scroll: LazyListState, displ
             val message = messages[index]
             if (message.fromUser || message.interrupted) return@getOrPut emptyList()
             val entry = display.entry(message, messages.lastIndex - index)
-            val input = entry.visibleText()
-            if ('<' !in input && chat.renderers.isEmpty()) return@getOrPut emptyList()
             val source = "酒馆 · 会话 ${chat.id} · 消息 ${message.id}"
             val shown = visible.entries.firstOrNull { it.key.first == message.id }?.value
-            val prepared = if (shown != null && shown.text == input && chat.renderers.isEmpty()) shown
-                else entry.prepare(input, frontend, source)
+            val prepared = entry.preload(frontend, source, shown) ?: return@getOrPut emptyList()
             val (text, pages) = prepared
             if (pages.isEmpty()) return@getOrPut emptyList()
             val reply = session.pageSizes.reply(chat.id, session.branch.id, message, text,

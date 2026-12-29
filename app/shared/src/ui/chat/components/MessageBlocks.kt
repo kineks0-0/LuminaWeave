@@ -14,6 +14,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.sdk.LocalBlockDiagnostics
 import io.github.kineks0_0.luminaweave.sdk.MarkdownBlockPlugin
 import io.github.kineks0_0.luminaweave.ui.components.LocalMarkdownImages
+import io.github.kineks0_0.luminaweave.ui.components.MessageFence
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 internal val LocalMessageBlocks = compositionLocalOf<MessageBlocks?> { null }
@@ -24,16 +25,17 @@ internal class MessageBlocks(
     private val branch: Branch,
     private val message: ChatMessage,
     val plugin: MarkdownBlockPlugin,
-    private val streaming: Boolean,
     val flinging: State<Boolean>,
     val firstMount: Mutex = Mutex()
 ) {
     val branchId get() = branch.id
 
     @Composable
-    fun Render(offset: Int, source: String, closed: Boolean) {
-        val block = "${plugin.id}:${LocalMessageSegment.current}:$offset"
-        val interactive = closed && !streaming && !message.interrupted
+    fun Render(fence: MessageFence, source: String) {
+        val block = "${plugin.id}:${LocalMessageSegment.current}:${fence.offset}"
+        // 生成结束后，仍在等定稿排版的预览卡片保持只读。
+        val streaming = fence.streaming
+        val interactive = fence.closed && !streaming && !message.interrupted
         val errors = if (streaming || message.contentRevision != 0) null
             else chat.requestLog()?.get(chat.id, message.id)?.renderErrors
         val report: ((String?) -> Unit)? = if (errors == null) null else { error ->

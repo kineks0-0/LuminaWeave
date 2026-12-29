@@ -1,27 +1,173 @@
 package io.github.kineks0_0.luminaweave.ui.chat
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
+import com.mikepenz.markdown.model.State as MarkdownState
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.plugin.variableKey
+import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
+import io.github.kineks0_0.luminaweave.domain.regex.DisplayOffsets
 import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.ui.chat.components.*
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.jetbrains.skia.Bitmap
-import kotlin.test.*
 
 class MessageDisplayTest {
+    @Test
+    fun delayedPreparationAllowsPlaybackAndScrollingAndCannotOverwriteANewerSnapshot() = runBlocking {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val done = CountDownLatch(1)
+        val calls = AtomicInteger()
+        val slow = object : AbstractList<RegexScript>() {
+            override val size = 1
+            override fun get(index: Int): RegexScript {
+                calls.incrementAndGet()
+                entered.countDown()
+                check(release.await(3, TimeUnit.SECONDS))
+                done.countDown()
+                return RegexScript(find = "第二版", replace = "迟到的正文")
+            }
+        }
+        val first = "沿岸的路灯依次亮起。".repeat(4)
+        val input = mutableStateOf(DisplayInput(first, emptyList(), Target.Reply, "", null))
+        val playback = ReplyPlayback()
+        lateinit var scroll: androidx.compose.foundation.ScrollState
+        ImageComposeScene(360, 480) {
+            scroll = rememberScrollState()
+            val content = rememberStreamContent(input.value.text, input.value)
+            CompositionLocalProvider(LocalSmoothStreaming provides true) {
+                Column(Modifier.verticalScroll(scroll)) {
+                    StreamingReplyText(content, playback, 1, Modifier, null, null) {}
+                    Spacer(Modifier.height(900.dp))
+                }
+            }
+        }.use { scene ->
+            var frame = 0L
+            fun advance() = scene.render(frame++ * 16_666_667L).close()
+            repeat(4) { advance() }
+            val before = playback.progress.intValue
+            try {
+                input.value = input.value.copy(text = "第二版", rules = slow)
+                advance()
+                assertTrue(entered.await(1, TimeUnit.SECONDS))
+                scroll.scrollTo(48)
+                repeat(20) { advance() }
+                assertEquals(48, scroll.value)
+                assertTrue(playback.progress.intValue > before)
+                assertEquals(first, playback.current?.text)
+                input.value = input.value.copy(text = "第三版", rules = emptyList())
+                advance()
+                assertEquals("第三版", playback.current?.text)
+            } finally {
+                release.countDown()
+            }
+            assertTrue(done.await(1, TimeUnit.SECONDS))
+            repeat(20) { advance(); delay(1) }
+            assertEquals(1, calls.get())
+            assertEquals("第三版", playback.current?.text)
+        }
+    }
+
+    @Test
+    fun animationFramesReuseTheParsedDocument() = runBlocking {
+        val source = "**书店**\n\n| 地点 | 时刻 |\n| --- | --- |\n| 门廊 | 傍晚 |\n| 书架 | 入夜 |"
+        val playback = ReplyPlayback()
+        ImageComposeScene(340, 460) {
+            val content = rememberStreamContent(source)
+            CompositionLocalProvider(LocalSmoothStreaming provides true) {
+                StreamingReplyText(content, playback, 1, Modifier, null, null) {}
+            }
+        }.use { scene ->
+            var frame = 0L
+            fun advance() = scene.render(frame++ * 16_666_667L).close()
+            while (playback.current?.text != source && frame < 100) {
+                advance()
+                delay(2)
+            }
+            val document = assertNotNull(playback.current?.parts?.first()?.document)
+            val positions = mutableSetOf<Int>()
+            repeat(90) {
+                advance()
+                assertSame(document, playback.current?.parts?.first()?.document)
+                positions.add(playback.visible)
+            }
+            assertTrue(positions.size > 2, positions.toString())
+            assertEquals(source.length, playback.visible)
+        }
+    }
+
+    @Test
+    fun playbackUsesTheDisplayedVersionAndKeepsPendingTextHidden() {
+        val previous = MessageDisplay.Prepared("她走进书店。")
+        val next = MessageDisplay.Prepared("她走进旧书店。门铃响了。")
+        val playback = ReplyPlayback()
+        playback.display(previous, previous.text.length, null, null)
+        playback.change(MessageDisplay.Prepared("她走进茶馆。"))
+        val change = playback.change(next)
+        assertEquals(ReplyChange(3, 3, 7), change)
+        playback.display(next, 7, change, null)
+        assertNull(playback.change(MessageDisplay.Prepared("她走进旧书店。有人来了。")))
+        assertEquals(ReplyChange(3, 4, 6), playback.change(previous))
+        assertEquals(ReplyChange(0, 7, 0), playback.change(MessageDisplay.Prepared("")))
+    }
+
+    @Test
+    fun rewriteKeepsTheNewCaptureInTheUnplayedSuffix() {
+        val rule = RegexScript(find = "书店。(门铃)", replace = "旧书店。$1")
+        val parser = StreamParser()
+        fun render(text: String) = parser.prepare(text, DisplayInput(text, listOf(rule), Target.Reply, "", null))
+        val previous = render("她走进书店。")
+        val next = render("她走进书店。门铃响了。")
+        val change = assertNotNull(next.changeFrom(previous, previous.text.length))
+        assertEquals("她走进旧书店。", next.text.take(change.visible))
+        assertEquals("门铃响了。", next.text.drop(change.visible))
+    }
+
+    @Test
+    fun regexAndFoldedPagesMapTheStartOfNewText() {
+        val chat = AppState(false).current
+        chat.library.globalScripts = listOf(
+            RegexScript(find = "门前", replace = "<div>门前</div>"),
+            RegexScript(find = "书店(?=铃)", replace = "图书馆"),
+            RegexScript(find = "图书馆", replace = "老图书馆")
+        )
+        fun render(raw: String): MessageDisplay.Prepared {
+            val input = chat.displayInput(ChatMessage(2, 1, false, raw), 0)
+            val offsets = DisplayOffsets(raw)
+            return MessageDisplay.Prepared(input.stream(true, offsets), offsets = offsets)
+        }
+        val previous = render("门前书店")
+        val next = render("门前书店铃声响起")
+        assertEquals("${HtmlSlot}老图书馆铃声响起", next.text)
+        val change = assertNotNull(next.changeFrom(previous, previous.text.length))
+        assertEquals("${HtmlSlot}老图书馆", next.text.take(change.visible))
+        assertEquals("铃声响起", next.text.drop(change.visible))
+    }
+
     @Test
     fun preparesPanelProfileWithWebContentOffCallerThread() = runBlocking<Unit> {
         val caller = Thread.currentThread()
@@ -59,7 +205,7 @@ class MessageDisplayTest {
         val entry = display.entry(message, 0)
         assertEquals(message.text, entry.text())
         val request = entry.request(hideTags = false, web = false)
-        val prepared = entry.present(request, "测试", replacing = false, behindPreview = false)
+        val prepared = entry.present(request, "测试")
         assertSame(prepared, display.entry(message, 0).ready(request))
         chat.library.globalScripts = listOf(RegexScript(name = "替换", find = "原始", replace = "最新",
             targets = listOf(Target.Reply.code), markdownOnly = true, maxDepth = 0))
@@ -67,6 +213,41 @@ class MessageDisplayTest {
         assertEquals("最新正文", entry.text())
         assertEquals(message.text, display.entry(message, 1).text())
         assertEquals("编辑", display.entry(message.copy(text = "编辑"), 1).text())
+    }
+
+    @Test
+    fun finalHistoryAndEditUseMatchingDocumentsAndPreserveTheRawMessage() = runBlocking {
+        val chat = AppState(false).current
+        chat.library.globalScripts = listOf(
+            RegexScript(find = "原始", replace = "**角色**", markdownOnly = true),
+            RegexScript(find = "原始", replace = "**用户**", targets = listOf(Target.User.code), markdownOnly = true)
+        )
+        val display = MessageDisplay(chat)
+        val raw = "原始\n\n| 地点 |\n| --- |\n| 书店 |\n\n```openui-lang\nroot = Col([])\n```"
+        val message = ChatMessage(2, 1, false, raw)
+        suspend fun render(owner: MessageDisplay, value: ChatMessage): MessageDisplay.Prepared {
+            val entry = owner.entry(value, 0)
+            val request = entry.request(hideTags = false, web = true)
+            return entry.present(request, "测试")
+        }
+        val final = render(display, message)
+        val document = assertNotNull(final.parts.single().document)
+        assertTrue(final.text.startsWith("**角色**"))
+        assertEquals(final.text, assertIs<MarkdownState.Success>(document.state).content)
+        assertEquals(final.text.indexOf("```"), document.fences.values.single().offset)
+        assertTrue(document.fences.values.single().closed)
+        val reopened = render(MessageDisplay(chat, display.cache), message)
+        assertSame(document, reopened.parts.single().document)
+        val sameEdit = message.copy(text = raw, contentRevision = 1)
+        val editing = display.entry(sameEdit, 0)
+        assertNull(editing.ready(editing.request(hideTags = false, web = true)))
+        assertSame(document, render(display, sameEdit).parts.single().document)
+        val changed = sameEdit.copy(text = raw.replace("书店", "茶馆"), contentRevision = 2)
+        val updated = render(display, changed)
+        assertNotSame(document, updated.parts.single().document)
+        assertTrue("茶馆" in updated.text && "书店" !in updated.text)
+        assertTrue(render(display, ChatMessage(1, 0, true, raw)).text.startsWith("**用户**"))
+        assertEquals(raw, message.text)
     }
 
     @Test
@@ -90,7 +271,10 @@ class MessageDisplayTest {
         assertEquals(chat.displayText(message, 0), final.visibleText())
         val prepared = final.prepare(final.visibleText(), chat.tavernFrontend, "测试")
         assertEquals(listOf(page, "<html>尾页</html>"), prepared.pages.map { it.html })
-        assertEquals(listOf("更新正文", "中间", ""), prepared.parts)
+        assertEquals(listOf("更新正文", "中间", ""), prepared.parts.map { it.text })
+        val misses = display.cache.pages.misses
+        assertSame(prepared, final.preload(assertNotNull(chat.tavernFrontend), "测试", prepared))
+        assertEquals(misses, display.cache.pages.misses)
         state.plugins.enableTavern(false)
         assertEquals(final.visibleText(), streaming.visibleText())
     }
@@ -151,6 +335,48 @@ class MessageDisplayTest {
             val shown = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
                 .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
             assertTrue(shown.any { it.text.startsWith(text.take(before)) })
+        }
+    }
+
+    @Test
+    fun returningToARewrittenStreamContinuesFromTheLastVisibleSnapshot() = runBlocking {
+        val chat = AppState(false).current
+        chat.library.globalScripts = listOf(RegexScript(find = "书店。(?=门铃)", replace = "旧书店。", markdownOnly = true))
+        val display = MessageDisplay(chat)
+        val playback = ReplyPlayback()
+        val original = ChatMessage(2, 1, false, "她走进书店。")
+        val message = mutableStateOf<ChatMessage?>(original)
+        ImageComposeScene(380, 300) {
+            message.value?.let {
+                val entry = display.entry(it, 0, streaming = true)
+                val content = entry.contentState(false, false, "回复", null, playback)
+                CompositionLocalProvider(LocalSmoothStreaming provides true) {
+                    StreamingReplyText(requireNotNull(content.preview), playback, it.id, Modifier, null, null) {}
+                }
+            }
+        }.use { scene ->
+            var frame = 0L
+            suspend fun advance() {
+                scene.render(frame++ * 16_666_667L).close()
+                delay(2)
+            }
+            withTimeout(3000) { while (playback.visible < original.text.length) advance() }
+            assertEquals(original.text.length, playback.visible)
+            message.value = null
+            advance()
+            message.value = original.copy(text = original.text + "门铃响了。")
+            val expected = "她走进旧书店。门铃响了。"
+            val positions = mutableListOf<Int>()
+            withTimeout(3000) {
+                while (playback.visible < expected.length) {
+                    advance()
+                    positions.add(playback.visible)
+                }
+            }
+            assertEquals(6, positions.first())
+            assertTrue(positions.zipWithNext().all { (a, b) -> b in a..a + 1 }, positions.toString())
+            assertEquals(expected, playback.current?.text)
+            assertEquals(expected.length, positions.last())
         }
     }
 

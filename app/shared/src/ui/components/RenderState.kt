@@ -34,11 +34,11 @@ internal fun plainLayoutState(
 internal fun markdownState(cache: RenderCache?, text: String) =
     renderState(cache, text, { cache?.markdown?.prepared(text) }) { prepareMarkdown(text, cache) }
 
-internal suspend fun prepareMarkdown(text: String, cache: RenderCache?): MarkdownState {
-    suspend fun parse(): MarkdownState {
+internal suspend fun prepareMarkdown(text: String, cache: RenderCache?): MarkdownDocument {
+    suspend fun parse(): MarkdownDocument {
         val start = TimeSource.Monotonic.markNow()
-        val result = withContext(Dispatchers.Default) { parseMarkdown(tableDisplayText(text)) }
-        if (result is MarkdownState.Success) cache?.markdown?.store(text, result, start.elapsedNow().inWholeNanoseconds)
+        val result = withContext(Dispatchers.Default) { MarkdownDocument(parseMarkdown(tableDisplayText(text))) }
+        if (result.state is MarkdownState.Success) cache?.markdown?.store(text, result, start.elapsedNow().inWholeNanoseconds)
         return result
     }
     return cache?.markdown?.load(text) { parse() } ?: parse()

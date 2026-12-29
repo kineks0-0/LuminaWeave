@@ -62,7 +62,7 @@ internal fun HtmlCodeLine(modifier: Modifier = Modifier) {
 @Composable
 internal fun TavernMessage(
     prepared: MessageDisplay.Prepared, message: ChatMessage, source: String,
-    replyKey: PageKey?, modifier: Modifier, onReady: (() -> Unit)? = null,
+    replyKey: PageKey?, modifier: Modifier, onReady: (() -> Unit)? = null, transition: ReplyTransition? = null,
     viewport: MessageViewport? = null, scrolling: () -> Boolean
 ) {
     val web = LocalTavernWeb.current
@@ -76,18 +76,18 @@ internal fun TavernMessage(
     // 识别完成后，正文片段仍在异步排版。保留整条回复高度直到所有片段就绪。
     val cache = LocalRenderCache.current
     val pending = remember(parts, cache) {
-        parts.indices.filter { it in prepared.markdownParts || cache != null && parts[it].length > MessageBlockSize }
+        parts.indices.filter { parts[it].markdown || cache != null && parts[it].text.length > MessageBlockSize }
             .toMutableStateList()
     }
     val body = if (replyKey == null) modifier else modifier.pageSize(replyKey, ready = pending.isEmpty())
     @Composable fun part(index: Int) {
-        val text = parts[index]
+        val text = parts[index].text
         if (text.isEmpty()) return
         val ready: (() -> Unit)? = if ((replyKey != null || onReady != null) && index in pending) ({
             if (pending.remove(index) && pending.isEmpty()) onReady?.invoke()
         }) else null
-        if (index in prepared.markdownParts) CompositionLocalProvider(LocalMessageSegment provides index) {
-            MarkdownBody(text, paragraph, style, behindPreview = onReady != null, onReady = ready)
+        if (parts[index].markdown) CompositionLocalProvider(LocalMessageSegment provides index) {
+            MarkdownBody(text, paragraph, style, behindPreview = onReady != null, document = parts[index].document, onReady = ready)
         } else if (text.length > MessageBlockSize && cache != null) {
             LongMessage(cache, text, paragraph, style, onReady = ready)
         } else ParagraphText(text, paragraph, style)
@@ -113,7 +113,9 @@ internal fun TavernMessage(
             }
             if (inline) {
                 val id = replyKey.copy(index = index, pageCount = pages.size)
-                InlinePage(id, prepared, message, "$source · 第 ${index + 1} 页", scrolling) { actions() }
+                Column(transition?.region(page.range.first)?.modifier ?: Modifier) {
+                    InlinePage(id, prepared, message, "$source · 第 ${index + 1} 页", scrolling) { actions() }
+                }
             } else actions()
         }
         part(pages.size)

@@ -39,7 +39,6 @@ import com.mikepenz.markdown.compose.components.MarkdownComponents
 import com.mikepenz.markdown.compose.elements.MarkdownText
 import com.mikepenz.markdown.model.State
 import io.github.kineks0_0.luminaweave.domain.chat.CardSize
-import io.github.kineks0_0.luminaweave.domain.chat.matchesFence
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalMessageBlocks
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageBlockSize
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalParagraphGap
@@ -57,6 +56,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+private const val NodesPerBlock = 32
+
+// 表格和引用可以在很短的正文中占满多屏，按现有分块上限决定是否只排版可见区域。
+internal val State.needsViewport: Boolean
+    get() = this is State.Success && (content.length > MessageBlockSize || node.children.size > NodesPerBlock)
+
 internal data class LayoutInput(
     val text: String, val width: Int, val style: TextStyle, val density: Density,
     val direction: LayoutDirection, val resolver: FontFamily.Resolver, val locales: LocaleList,
@@ -69,7 +74,7 @@ internal fun layoutInput(text: String, width: Int, style: TextStyle, images: Boo
     LayoutInput(text, width, style, LocalDensity.current, LocalLayoutDirection.current, LocalFontFamilyResolver.current,
         LocalLocaleList.current, images, LocalParagraphGap.current, cardLayout)
 
-private fun MarkdownTypography.styleFor(node: ASTNode): TextStyle? = when (node.type) {
+internal fun MarkdownTypography.styleFor(node: ASTNode): TextStyle? = when (node.type) {
     Elements.PARAGRAPH -> paragraph
     Elements.ATX_1, Elements.SETEXT_1 -> h1
     Elements.ATX_2, Elements.SETEXT_2 -> h2
@@ -80,7 +85,7 @@ private fun MarkdownTypography.styleFor(node: ASTNode): TextStyle? = when (node.
     else -> null
 }
 
-private fun ASTNode.textNode() = if (type == Elements.PARAGRAPH) this else children.firstOrNull {
+internal fun ASTNode.textNode() = if (type == Elements.PARAGRAPH) this else children.firstOrNull {
     it.type == MarkdownTokenTypes.ATX_CONTENT || it.type == MarkdownTokenTypes.SETEXT_CONTENT
 } ?: this
 
@@ -102,7 +107,7 @@ private fun State.Success.blocks(typography: MarkdownTypography) = buildList {
             if (start < index) add(Block(start, index))
             add(Block(index, index + 1, complex = true))
             start = index + 1
-        } else if (node.endOffset - nodes[start].startOffset >= MessageBlockSize / 2 || index - start >= 31) {
+        } else if (node.endOffset - nodes[start].startOffset >= MessageBlockSize / 2 || index - start + 1 >= NodesPerBlock) {
             add(Block(start, index + 1))
             start = index + 1
         }
@@ -296,15 +301,14 @@ internal fun MarkdownBlocks(
 ) {
     val first = if (firstLineAction == null) null else state.node.children.firstOrNull { it.type != MarkdownTokenTypes.EOL }
     val spacing = with(LocalDensity.current) { LocalMarkdownPadding.current.block.roundToPx() }
-    val short = state.content.length <= MessageBlockSize
     @Composable
     fun render(node: ASTNode) {
-        if (height?.cardLanguage != null && node.matchesFence(state.content, height.cardLanguage)) {
+        if (height?.cardLanguage != null && LocalMessageFences.current[node.startOffset]?.language == height.cardLanguage) {
             CardBlock(height, node.startOffset, spacing) { MarkdownElement(node, components, state.content) }
         } else if (node === first && firstLineAction != null) FirstLineWithAction(node, components, state.content, firstLineAction)
         else MarkdownElement(node, components, state.content)
     }
-    if (short) {
+    if (!state.needsViewport) {
         Column(modifier.messageHeight(height, ready = true)) { state.node.children.forEach { render(it) } }
         if (onReady != null) SideEffect(onReady)
         return
