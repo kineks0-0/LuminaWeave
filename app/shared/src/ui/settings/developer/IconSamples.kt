@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.settings.LauncherIconSamples
+import io.github.kineks0_0.luminaweave.ui.settings.components.SampleGrid
+import io.github.kineks0_0.luminaweave.ui.settings.components.SampleGroup
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import org.jetbrains.compose.resources.DrawableResource
 

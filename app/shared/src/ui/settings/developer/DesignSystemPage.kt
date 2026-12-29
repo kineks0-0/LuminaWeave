@@ -16,11 +16,11 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
-import androidx.compose.ui.unit.sp
 import io.github.kineks0_0.luminaweave.ui.components.*
+import io.github.kineks0_0.luminaweave.ui.settings.components.SampleGrid
+import io.github.kineks0_0.luminaweave.ui.settings.components.SampleGroup
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -77,36 +77,6 @@ internal fun DesignSystemPage(close: () -> Unit) {
         DetailPage(selected.title, { detail = null }) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 ControlExample(selected, samples)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun SampleGroup(title: String, caption: String = "", content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = GridGap)
-        .border(StrokeWidth.Thin, Soft, RoundedCornerShape(PanelRadius)).padding(Spacing.Lg.size)) {
-        FlowRow(Modifier.fillMaxWidth().padding(bottom = RowPadding), horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.padding(end = Spacing.Sm.size), style = SubheadingStyle)
-            if (caption.isNotEmpty()) Text(caption, style = NoteTextStyle)
-        }
-        content()
-    }
-}
-
-@Composable
-internal fun <T> SampleGrid(items: List<T>, columnWidth: TextUnit = 92.sp, cell: @Composable ColumnScope.(T) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = (maxWidth / with(LocalDensity.current) { columnWidth.toDp() }).toInt().coerceIn(1, 4)
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.Lg.size)) {
-            for (row in items.chunked(columns)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.Sm.size)) {
-                    for (item in row) {
-                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { cell(item) }
-                    }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                }
             }
         }
     }
