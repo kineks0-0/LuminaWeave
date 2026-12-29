@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.plugin
 
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernCompatibility
 import io.github.kineks0_0.luminaweave.domain.prompt.LocalPrompt
 import io.github.kineks0_0.luminaweave.plugins.IllustrationPlugin
 import io.github.kineks0_0.luminaweave.sdk.MarkdownBlockPlugin
@@ -41,12 +42,6 @@ internal val PluginPermissions = mapOf(
     RequestDecision to "自动请求判别模型或 LLM（可能产生费用）",
     RequestModel to "单独请求聊天模型"
 )
-
-internal object TavernCompatibility {
-    const val id = "luminaweave.tavern"
-    const val hostApi = 4
-    const val name = "酒馆兼容"
-}
 
 internal data class ChatFeatures(
     val scanAfterRegex: Boolean = false, val tavern: Boolean = false, val frontend: PluginPackage? = null, val mvu: Boolean = false,

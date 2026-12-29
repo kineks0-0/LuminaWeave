@@ -2,7 +2,7 @@ package io.github.kineks0_0.luminaweave.data.local.plugin
 
 import io.github.kineks0_0.luminaweave.data.local.database.*
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernCompatibility
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernCompatibility
 import io.github.kineks0_0.luminaweave.domain.plugin.ViewChoice
 import io.github.kineks0_0.luminaweave.domain.plugin.ViewSlot
 import kotlinx.serialization.json.*

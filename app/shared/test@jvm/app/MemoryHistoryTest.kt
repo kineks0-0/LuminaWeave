@@ -8,7 +8,7 @@ import io.github.kineks0_0.luminaweave.data.local.plugin.MemoryRow
 import io.github.kineks0_0.luminaweave.data.local.conversation.insert
 import io.github.kineks0_0.luminaweave.domain.character.withInventoryPath
 import io.github.kineks0_0.luminaweave.domain.chat.*
-import io.github.kineks0_0.luminaweave.domain.plugin.hiddenExtension
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenExtension
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.sdk.Change
 import kotlin.test.*

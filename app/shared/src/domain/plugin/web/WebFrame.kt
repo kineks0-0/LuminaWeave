@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.domain.plugin
+package io.github.kineks0_0.luminaweave.domain.plugin.web
 
 internal data class WebFrameKey(val chat: Int, val branch: Int, val message: Int, val revision: Int, val index: Int)
 

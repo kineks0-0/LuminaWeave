@@ -1,8 +1,8 @@
 package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernFrames
-import io.github.kineks0_0.luminaweave.domain.plugin.variableKey
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernFrames
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.variableKey
 import io.github.kineks0_0.luminaweave.ui.plugins.latestReply
 import kotlinx.serialization.json.*
 import kotlin.test.*

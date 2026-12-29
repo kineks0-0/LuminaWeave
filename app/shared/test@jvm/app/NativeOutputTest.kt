@@ -10,6 +10,8 @@ import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernCompatibility
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenExtension
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.domain.summary.forCompression
 import io.github.kineks0_0.luminaweave.plugins.*

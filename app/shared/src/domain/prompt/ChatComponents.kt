@@ -2,7 +2,7 @@ package io.github.kineks0_0.luminaweave.domain.prompt
 
 import io.github.kineks0_0.luminaweave.domain.chat.TurnData
 import kotlinx.serialization.json.jsonPrimitive
-import io.github.kineks0_0.luminaweave.domain.plugin.tavernMetadata
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.tavernMetadata
 import io.github.kineks0_0.luminaweave.domain.character.Role
 
 private fun String.withData(data: String?) = if (data == null) this else "$this\n\n$data"

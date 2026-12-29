@@ -1,5 +1,6 @@
-package io.github.kineks0_0.luminaweave.domain.plugin
+package io.github.kineks0_0.luminaweave.domain.plugin.tavern
 
+import io.github.kineks0_0.luminaweave.domain.plugin.web.tavernModule
 import kotlinx.serialization.json.*
 
 internal interface TavernItem {

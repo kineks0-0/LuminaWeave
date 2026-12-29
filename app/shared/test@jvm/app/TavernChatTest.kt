@@ -6,8 +6,8 @@ import io.github.kineks0_0.luminaweave.data.local.exchange.ChatFormat
 import io.github.kineks0_0.luminaweave.data.local.exchange.readChatArchive
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.BranchTree
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernRow
-import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernRow
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenFromPrompt
 import java.io.ByteArrayOutputStream
 import kotlin.test.*
 import kotlinx.serialization.json.*

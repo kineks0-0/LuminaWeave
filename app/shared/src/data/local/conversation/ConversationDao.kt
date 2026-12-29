@@ -2,7 +2,7 @@ package io.github.kineks0_0.luminaweave.data.local.conversation
 
 import androidx.room.*
 import io.github.kineks0_0.luminaweave.data.local.database.*
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernMessageOwner
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernMessageOwner
 
 @Dao
 internal interface ConversationDao {

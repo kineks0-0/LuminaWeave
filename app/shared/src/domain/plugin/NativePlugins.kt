@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.plugin
 
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernCompatibility
 import io.github.kineks0_0.luminaweave.plugins.*
 import io.github.kineks0_0.luminaweave.sdk.*
 import kotlinx.serialization.json.*

@@ -4,7 +4,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.render.TavernPageSizes
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernSession
 import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.data.local.render.signature
-import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.plugin.web.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.compose.ui.unit.IntSize

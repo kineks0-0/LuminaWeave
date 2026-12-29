@@ -3,7 +3,7 @@ package io.github.kineks0_0.luminaweave.app
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernRequests
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernWorker
 import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernScript
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.tavernPrompts
 import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.library.item

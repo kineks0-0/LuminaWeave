@@ -1,6 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.prompt
 
-import io.github.kineks0_0.luminaweave.domain.plugin.applyVariable
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.applyVariable
 import kotlin.random.Random
 
 private val macro = Regex("""\{\{(.*?)\}\}""", RegexOption.DOT_MATCHES_ALL)

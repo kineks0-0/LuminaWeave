@@ -5,8 +5,8 @@ import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
-import io.github.kineks0_0.luminaweave.domain.plugin.hiddenExtension
-import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenExtension
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.domain.regex.scripts
 import io.github.kineks0_0.luminaweave.domain.regex.scriptsJson
 import kotlin.io.encoding.Base64

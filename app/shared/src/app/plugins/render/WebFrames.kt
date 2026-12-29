@@ -9,8 +9,8 @@ import io.github.kineks0_0.luminaweave.data.local.render.deleteFrames
 import io.github.kineks0_0.luminaweave.data.local.render.readSizes
 import io.github.kineks0_0.luminaweave.data.local.render.saveWebFrame
 import io.github.kineks0_0.luminaweave.data.local.render.webFrame
-import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameKey
-import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameSize
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebFrameKey
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebFrameSize
 import kotlinx.coroutines.*
 
 internal class WebFrames(private val state: AppState, private val store: ChatStore?) {

@@ -27,7 +27,7 @@ import io.github.kineks0_0.luminaweave.ui.art.ArtSheet
 import io.github.kineks0_0.luminaweave.app.plugins.render.TavernPageSizes
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
-import io.github.kineks0_0.luminaweave.domain.plugin.needsStoryForDisplay
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.needsStoryForDisplay
 import io.github.kineks0_0.luminaweave.ui.art.ArtEditor
 import io.github.kineks0_0.luminaweave.ui.art.LocalArtState
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow

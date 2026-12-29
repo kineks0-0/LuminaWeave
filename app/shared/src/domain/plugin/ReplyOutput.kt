@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.domain.plugin
 
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.llm.*
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.domain.summary.SummaryHistory
 import io.github.kineks0_0.luminaweave.sdk.*

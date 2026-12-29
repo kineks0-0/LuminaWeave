@@ -25,6 +25,8 @@ import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import kotlin.uuid.Uuid
 import io.github.kineks0_0.luminaweave.domain.library.bookUses
 import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.*
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebDependency
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.regex.scripts
 import io.github.kineks0_0.luminaweave.domain.regex.ScriptOwner

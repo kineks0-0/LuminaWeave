@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.domain.plugin
+package io.github.kineks0_0.luminaweave.domain.plugin.web
 
 internal val DefaultPageHeight = 64..460
 

@@ -20,7 +20,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
+import io.github.kineks0_0.luminaweave.domain.plugin.web.TavernPage
 import io.github.kineks0_0.luminaweave.ui.chat.components.message.*
 import io.github.kineks0_0.luminaweave.ui.render.MessageViewport
 import io.github.kineks0_0.luminaweave.ui.render.animation.ReplyTransition

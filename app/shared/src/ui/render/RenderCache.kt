@@ -5,7 +5,7 @@ import io.github.kineks0_0.luminaweave.data.local.render.signature
 import io.github.kineks0_0.luminaweave.domain.chat.CachedHeight
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
+import io.github.kineks0_0.luminaweave.domain.plugin.web.TavernPage
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import kotlin.time.TimeSource
 import kotlinx.collections.immutable.persistentHashMapOf

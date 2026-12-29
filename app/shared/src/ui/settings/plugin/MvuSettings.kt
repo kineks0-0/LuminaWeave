@@ -9,7 +9,10 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernSession
 import io.github.kineks0_0.luminaweave.domain.chat.StoppedReply
 import io.github.kineks0_0.luminaweave.domain.llm.MvuFormat
-import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.RequestStrategy
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.matchesMvuTarget
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.mvuOptions
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.supportsMvuAnalysis
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.settings.components.NumberSetting
 import io.github.kineks0_0.luminaweave.ui.settings.model.IndependentModel

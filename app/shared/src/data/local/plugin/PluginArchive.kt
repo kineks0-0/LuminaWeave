@@ -3,7 +3,7 @@ package io.github.kineks0_0.luminaweave.data.local.plugin
 import io.github.kineks0_0.luminaweave.domain.plugin.nativePlugins
 import io.github.kineks0_0.luminaweave.domain.plugin.asPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernCompatibility
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernCompatibility
 import io.github.kineks0_0.luminaweave.domain.plugin.pluginScripts
 import io.github.kineks0_0.luminaweave.platform.readLimited
 import io.github.kineks0_0.luminaweave.resources.Res

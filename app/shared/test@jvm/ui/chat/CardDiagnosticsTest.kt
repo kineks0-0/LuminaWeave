@@ -7,7 +7,7 @@ import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.*
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
-import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebDependency
 import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatOptionsPanel
 import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPluginsPanel
 import io.github.kineks0_0.luminaweave.ui.chat.panels.cardLimitations

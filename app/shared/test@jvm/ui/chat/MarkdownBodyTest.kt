@@ -29,7 +29,7 @@ import javax.imageio.ImageIO
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
+import io.github.kineks0_0.luminaweave.domain.plugin.web.TavernPage
 import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.runBlocking

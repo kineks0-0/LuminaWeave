@@ -8,7 +8,7 @@ import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.library.*
 import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
-import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptText
 import io.github.kineks0_0.luminaweave.plugins.IllustrationPlugin
 import kotlinx.serialization.json.*

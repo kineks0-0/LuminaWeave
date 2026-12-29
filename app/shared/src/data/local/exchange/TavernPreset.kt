@@ -2,8 +2,8 @@ package io.github.kineks0_0.luminaweave.data.local.exchange
 
 import io.github.kineks0_0.luminaweave.data.local.preset.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
-import io.github.kineks0_0.luminaweave.domain.plugin.forScriptExport
-import io.github.kineks0_0.luminaweave.domain.plugin.withTavernTrees
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.forScriptExport
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.withTavernTrees
 import io.github.kineks0_0.luminaweave.domain.regex.presetScripts
 import io.github.kineks0_0.luminaweave.domain.regex.scriptsJson
 import kotlin.uuid.Uuid

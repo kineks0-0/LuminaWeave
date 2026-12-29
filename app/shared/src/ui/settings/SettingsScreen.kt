@@ -29,11 +29,11 @@ import io.github.kineks0_0.luminaweave.domain.prompt.PresetModule
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.demoModel
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
-import io.github.kineks0_0.luminaweave.domain.plugin.DefaultPageHeight
-import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
-import io.github.kineks0_0.luminaweave.domain.plugin.WebRestore
-import io.github.kineks0_0.luminaweave.domain.plugin.WebPreset
-import io.github.kineks0_0.luminaweave.domain.plugin.WebPerformance
+import io.github.kineks0_0.luminaweave.domain.plugin.web.DefaultPageHeight
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebDependency
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebRestore
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebPreset
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebPerformance
 import io.github.kineks0_0.luminaweave.ui.art.ImageServiceLink
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels

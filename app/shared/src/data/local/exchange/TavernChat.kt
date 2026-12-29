@@ -3,7 +3,7 @@ package io.github.kineks0_0.luminaweave.data.local.exchange
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernMessageOwner
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernMessageOwner
 import kotlinx.serialization.json.*
 
 private fun JsonElement.flag() = requireNotNull(jsonPrimitive.booleanOrNull)

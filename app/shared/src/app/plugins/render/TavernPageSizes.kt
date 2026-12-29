@@ -5,8 +5,8 @@ import io.github.kineks0_0.luminaweave.data.local.render.RenderStore
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.MessageEvents
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
-import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
-import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameKey
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebDependency
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebFrameKey
 
 internal class TavernPageSizes(events: MessageEvents, private val store: RenderStore? = null) {
     private var currentLayout: Layout? = null

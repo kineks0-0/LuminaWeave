@@ -8,7 +8,10 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
-import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernStory
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.needsStoryForDisplay
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.tavernPageOwner
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.withVariableCommands
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import kotlinx.coroutines.*
 import kotlin.test.*

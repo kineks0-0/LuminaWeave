@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.plugins.render.TavernPageSizes
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
+import io.github.kineks0_0.luminaweave.domain.plugin.web.TavernPage
 import io.github.kineks0_0.luminaweave.ui.plugins.*
 import io.github.kineks0_0.luminaweave.ui.render.webReply
 import io.github.kineks0_0.luminaweave.ui.theme.*

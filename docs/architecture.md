@@ -288,7 +288,7 @@ flowchart TD
 | [角色卡](../app/shared/src/data/local/exchange/CharacterCards.kt) | 从 PNG 或 JSON 读取 V2、V3 角色资料、开场白、示例对话和随卡世界书。保留原始 JSON，进入启用酒馆兼容的会话后再读取角色脚本。 |
 | [世界书](../app/shared/src/data/local/exchange/WorldBookJson.kt) | 将独立导入和角色卡附带的条目交给同一套[匹配与注入规则](#世界书如何匹配与注入)处理。角色世界书中的 `[initvar]` 条目还可提供 MVU 初始值。 |
 | [提示词预设](../app/shared/src/data/local/exchange/TavernPreset.kt) | 将可识别的标记映射到内置组件，按预设顺序还原文本片段、消息角色和注入深度，参与[主聊天组合](#从预设到消息列表)。 |
-| [正则脚本](../app/shared/src/domain/regex/RegexScript.kt)与[宏](../app/shared/src/domain/plugin/TavernMacros.kt) | 按规则处理模型输入或界面显示文本。宏可以读取当前路径上的变量，同一条消息的显示效果和发给模型的内容可以不同。 |
+| [正则脚本](../app/shared/src/domain/regex/RegexScript.kt)与[宏](../app/shared/src/domain/plugin/tavern/TavernMacros.kt) | 按规则处理模型输入或界面显示文本。宏可以读取当前路径上的变量，同一条消息的显示效果和发给模型的内容可以不同。 |
 
 ### 前端卡与网页渲染
 
@@ -298,7 +298,7 @@ flowchart TD
 
 ### 酒馆助手与脚本运行环境
 
-宿主根据[角色脚本使用的接口和依赖](../app/shared/src/domain/plugin/TavernScripts.kt)选择运行环境。
+宿主根据[角色脚本使用的接口和依赖](../app/shared/src/domain/plugin/tavern/TavernScripts.kt)选择运行环境。
 
 | 环境 | 职责 |
 | --- | --- |
@@ -341,7 +341,7 @@ flowchart TD
 1. **初始化**　宿主从角色世界书读取标题包含 `[initvar]` 的条目。引擎也可以读取开场白中的 `<initvar>`，生成初始的 `stat_data`。
 2. **重放更新**　引擎沿当前路径处理模型回复中的 `<UpdateVariable>`，支持旧版命令和 JSON Patch。例如，图中回复 1A 的更新可以写成 `<UpdateVariable>_.add('power', -3);</UpdateVariable>`。用户输入和已标记为停止生成的回复中的更新指令会被跳过。
 3. **校验变更**　角色脚本可通过 `registerMvuSchema` 注册 Zod 校验规则。网页提交的楼层变量未通过校验时，宿主保留原值。支持范围见 [Zod 兼容测试](../app/shared/test@jvm/app/TavernZodTest.kt)。
-4. **定位状态**　每条分支持有自己的 [TavernFrames](../app/shared/src/domain/plugin/TavernVariables.kt)，按消息 ID 和正文版本定位楼层状态。没有变更的楼层可以沿用上一层的值。编辑消息后，新的正文版本会参与后续重放。
+4. **定位状态**　每条分支持有自己的 [TavernFrames](../app/shared/src/domain/plugin/tavern/TavernVariables.kt)，按消息 ID 和正文版本定位楼层状态。没有变更的楼层可以沿用上一层的值。编辑消息后，新的正文版本会参与后续重放。
 
 #### 变量作用域
 
@@ -436,7 +436,7 @@ flowchart TD
 - **实例复用**　同一会话的缓存最多保留一个重置后的空闲实例。重置完成前，实例不会分配给另一条消息。消息编辑后，旧版本的页面失效。
 - **快照恢复**　启用[网页快照](../app/shared/src/app/plugins/render/WebFrames.kt)后，内嵌网页首次显示并完成布局时保存快照，回收时更新。页面已释放时可先按记录的高度显示静态画面。根据设置，网页可以在可见时、停留一段时间后或点击时恢复。静态快照本身无法交互。
 
-「酒馆兼容 → 网页性能」提供[节能、平衡、高性能和极致预设](../app/shared/src/domain/plugin/WebPreferences.kt)。频繁回看相同卡片时，增加离屏保留数量可以减少重载。内存紧张时，可减少保留数量。若只需回看画面，可以保留快照并按需恢复网页。
+「酒馆兼容 → 网页性能」提供[节能、平衡、高性能和极致预设](../app/shared/src/domain/plugin/web/WebPreferences.kt)。频繁回看相同卡片时，增加离屏保留数量可以减少重载。内存紧张时，可减少保留数量。若只需回看画面，可以保留快照并按需恢复网页。
 
 ### 性能监测与调试
 

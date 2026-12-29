@@ -12,10 +12,10 @@ import io.github.kineks0_0.luminaweave.data.local.plugin.saveTavernScopes
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.restrictsPrompts
-import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
-import io.github.kineks0_0.luminaweave.domain.plugin.GlobalResults
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenFromPrompt
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernScript
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.GlobalResults
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernStory
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import io.github.kineks0_0.luminaweave.domain.prompt.fromModelMessages

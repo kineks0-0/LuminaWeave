@@ -6,7 +6,7 @@ import io.github.kineks0_0.luminaweave.data.local.render.RenderStore
 import io.github.kineks0_0.luminaweave.data.local.render.signature
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
+import io.github.kineks0_0.luminaweave.domain.plugin.web.TavernPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*

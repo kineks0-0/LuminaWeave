@@ -9,9 +9,9 @@ import io.github.kineks0_0.luminaweave.data.local.conversation.prepareTavernHist
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
-import io.github.kineks0_0.luminaweave.domain.plugin.needsStoryForDisplay
-import io.github.kineks0_0.luminaweave.domain.plugin.variableKey
+import io.github.kineks0_0.luminaweave.domain.plugin.web.TavernPage
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.needsStoryForDisplay
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.variableKey
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayOffsets
 import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot

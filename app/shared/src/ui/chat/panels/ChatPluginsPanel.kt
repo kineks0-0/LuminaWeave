@@ -9,6 +9,9 @@ import io.github.kineks0_0.luminaweave.app.plugins.request.PluginPreview
 import io.github.kineks0_0.luminaweave.app.plugins.request.previewRequest
 import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure
 import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernFolder
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernScript
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebDependency
 import io.github.kineks0_0.luminaweave.plugins.Galgame
 import io.github.kineks0_0.luminaweave.plugins.MvuPlugin
 import io.github.kineks0_0.luminaweave.sdk.ChatPlugin

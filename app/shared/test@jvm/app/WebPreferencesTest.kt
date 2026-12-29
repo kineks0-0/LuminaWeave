@@ -1,6 +1,6 @@
 package io.github.kineks0_0.luminaweave.app
 
-import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.plugin.web.*
 import kotlin.test.*
 
 class WebPreferencesTest {

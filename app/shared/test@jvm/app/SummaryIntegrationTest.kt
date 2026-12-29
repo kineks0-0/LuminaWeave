@@ -6,8 +6,8 @@ import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.MessageBody
 import io.github.kineks0_0.luminaweave.domain.chat.MessagePage
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernMessageOwner
-import io.github.kineks0_0.luminaweave.domain.plugin.hiddenExtension
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernMessageOwner
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenExtension
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.messageContext
 import io.github.kineks0_0.luminaweave.domain.chat.recentContext

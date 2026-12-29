@@ -6,7 +6,7 @@ import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernScript
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.plugins.MvuPlugin
 import io.github.kineks0_0.luminaweave.sdk.VariableInput

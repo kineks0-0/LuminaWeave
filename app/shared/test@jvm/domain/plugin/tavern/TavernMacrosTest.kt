@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.domain.plugin
+package io.github.kineks0_0.luminaweave.domain.plugin.tavern
 
 import kotlinx.serialization.json.*
 import kotlin.test.*

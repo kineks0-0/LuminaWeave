@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.domain.plugin
+package io.github.kineks0_0.luminaweave.domain.plugin.web
 
 internal enum class WebDependency(val label: String) {
     Helper("酒馆助手注入"), JQuery("jQuery"), Lodash("Lodash"), Yaml("js-yaml"),

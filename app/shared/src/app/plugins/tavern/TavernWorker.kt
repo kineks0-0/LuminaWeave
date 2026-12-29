@@ -7,9 +7,9 @@ import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.function
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
-import io.github.kineks0_0.luminaweave.domain.plugin.tavernModule
-import io.github.kineks0_0.luminaweave.domain.plugin.tavernModuleSource
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernScript
+import io.github.kineks0_0.luminaweave.domain.plugin.web.tavernModule
+import io.github.kineks0_0.luminaweave.domain.plugin.web.tavernModuleSource
 import io.github.kineks0_0.luminaweave.plugins.MvuSyntax
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*

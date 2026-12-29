@@ -11,7 +11,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.ConversationStore
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
 import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
-import io.github.kineks0_0.luminaweave.domain.plugin.tavernPageOwner
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.tavernPageOwner
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.RequestSnapshot
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary

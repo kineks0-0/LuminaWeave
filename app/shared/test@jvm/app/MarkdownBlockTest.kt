@@ -51,7 +51,7 @@ import io.github.kineks0_0.luminaweave.sdk.LocalBlockDiagnostics
 import io.github.kineks0_0.luminaweave.sdk.MarkdownBlockPlugin
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
+import io.github.kineks0_0.luminaweave.domain.plugin.web.TavernPage
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import io.github.kineks0_0.luminaweave.ui.theme.ReplyMessageStyle
 import kotlinx.serialization.json.*

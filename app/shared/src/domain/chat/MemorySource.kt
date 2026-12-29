@@ -1,6 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.chat
 
-import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.domain.regex.applies
 import kotlinx.serialization.json.*

@@ -5,7 +5,7 @@ import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import kotlinx.serialization.json.*
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernScript
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext

@@ -8,7 +8,7 @@ import io.github.kineks0_0.luminaweave.domain.character.expandNames
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.compactText
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernStory
 import io.github.kineks0_0.luminaweave.domain.worldbook.BookPosition
 import io.github.kineks0_0.luminaweave.domain.worldbook.DefaultScanDepth
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook

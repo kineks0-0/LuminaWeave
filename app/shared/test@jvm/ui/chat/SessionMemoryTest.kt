@@ -21,6 +21,9 @@ import io.github.kineks0_0.luminaweave.domain.display.AppearanceSettings
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernFrames
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenExtension
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.variableKey
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import io.github.kineks0_0.luminaweave.domain.summary.*

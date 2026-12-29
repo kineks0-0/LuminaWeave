@@ -1,8 +1,8 @@
 package io.github.kineks0_0.luminaweave.domain.chat
 
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
-import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
-import io.github.kineks0_0.luminaweave.domain.plugin.visibleIndices
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernStory
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenFromPrompt
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.visibleIndices
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptInput
 import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.domain.regex.applies

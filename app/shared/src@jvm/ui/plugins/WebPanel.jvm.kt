@@ -3,7 +3,7 @@ package io.github.kineks0_0.luminaweave.ui.plugins
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
-import io.github.kineks0_0.luminaweave.domain.plugin.WebPreferences
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebPreferences
 
 @Composable
 internal actual fun WebMonitor(preferences: WebPreferences, developer: Boolean) = Unit

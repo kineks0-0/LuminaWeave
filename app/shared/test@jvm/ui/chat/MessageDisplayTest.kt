@@ -19,7 +19,7 @@ import com.mikepenz.markdown.model.State as MarkdownState
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
-import io.github.kineks0_0.luminaweave.domain.plugin.variableKey
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.variableKey
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayOffsets
 import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot

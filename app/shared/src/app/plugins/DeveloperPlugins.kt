@@ -13,6 +13,9 @@ import io.github.kineks0_0.luminaweave.data.local.render.PluginCacheStore
 import io.github.kineks0_0.luminaweave.data.local.settings.preference
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernCompatibility
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernItem
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernScript
 import io.github.kineks0_0.luminaweave.sdk.HomePlugin
 import io.github.kineks0_0.luminaweave.sdk.MemoryPlugin
 import kotlinx.coroutines.*

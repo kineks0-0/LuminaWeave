@@ -1,8 +1,8 @@
 package io.github.kineks0_0.luminaweave.data.local.render
 
 import io.github.kineks0_0.luminaweave.data.local.database.ChatStore
-import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameKey
-import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameSize
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebFrameKey
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebFrameSize
 
 // 启动时只读尺寸，图片等进入视口再读。
 internal suspend fun WebFrameDao.readSizes(): Map<WebFrameKey, WebFrameSize> {

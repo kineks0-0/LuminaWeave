@@ -54,7 +54,7 @@
 
 ## 离线依赖
 
-QuickJS 将支持的模块名和带版本的 CDN 路径映射到内置库，Android 网页和角色脚本也可通过 ESM 引用已启用的内置库，模块与具名导出见 [TavernModules](../../shared/src/domain/plugin/TavernModules.kt)。Android 的「网页依赖 → Vue 3」提供 Vue 3.5.22 的 ESM 浏览器构建，支持裸模块名及常见 unpkg、jsDelivr 和 esm.sh 地址。离线页面加载该模块时允许模板编译所需的 `unsafe-eval`，仍禁止联网。升级时同时更新 [模块和许可](../../shared/resources@android/tavern/)。
+QuickJS 将支持的模块名和带版本的 CDN 路径映射到内置库，Android 网页和角色脚本也可通过 ESM 引用已启用的内置库，模块与具名导出见 [TavernModules](../../shared/src/domain/plugin/web/TavernModules.kt)。Android 的「网页依赖 → Vue 3」提供 Vue 3.5.22 的 ESM 浏览器构建，支持裸模块名及常见 unpkg、jsDelivr 和 esm.sh 地址。离线页面加载该模块时允许模板编译所需的 `unsafe-eval`，仍禁止联网。升级时同时更新 [模块和许可](../../shared/resources@android/tavern/)。
 
 ## 回归基线
 

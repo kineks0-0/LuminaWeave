@@ -18,11 +18,11 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.tavernPages
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
-import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
-import io.github.kineks0_0.luminaweave.domain.plugin.localImports
-import io.github.kineks0_0.luminaweave.domain.plugin.tavernModuleSource
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernLibraryOrigin
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernScript
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebDependency
+import io.github.kineks0_0.luminaweave.domain.plugin.web.localImports
+import io.github.kineks0_0.luminaweave.domain.plugin.web.tavernModuleSource
+import io.github.kineks0_0.luminaweave.domain.plugin.web.TavernLibraryOrigin
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch

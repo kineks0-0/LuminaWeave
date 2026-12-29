@@ -5,8 +5,8 @@ import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
-import io.github.kineks0_0.luminaweave.domain.plugin.hiddenExtension
-import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenExtension
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenFromPrompt
 import kotlin.test.*
 import kotlinx.coroutines.runBlocking
 

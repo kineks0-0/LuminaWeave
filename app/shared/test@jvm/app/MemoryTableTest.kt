@@ -16,6 +16,8 @@ import io.github.kineks0_0.luminaweave.domain.character.withInventoryPath
 import io.github.kineks0_0.luminaweave.domain.character.withLocationPath
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernFrames
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.variableKey
 import io.github.kineks0_0.luminaweave.domain.prompt.BlockType
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptBlock
 import io.github.kineks0_0.luminaweave.plugins.LongTermMemory

@@ -7,7 +7,7 @@ import kotlinx.serialization.json.buildJsonArray
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernStory
 import io.github.kineks0_0.luminaweave.domain.worldbook.BookPosition
 import io.github.kineks0_0.luminaweave.domain.worldbook.DefaultScanDepth
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook

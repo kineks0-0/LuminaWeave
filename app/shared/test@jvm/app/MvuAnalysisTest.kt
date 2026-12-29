@@ -6,6 +6,9 @@ import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.library.TaskModel
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.plugin.*
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.MvuOptions
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.RequestStrategy
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernRow
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPurpose
 import kotlinx.coroutines.*

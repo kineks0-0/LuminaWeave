@@ -5,7 +5,7 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernCompatibility
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernCompatibility
 
 // Room 将版本 0 视为空库。仅为已有会话表的早期数据库补齐第一版结构。
 internal class ChatDriver : SQLiteDriver {

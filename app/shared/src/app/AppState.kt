@@ -57,8 +57,8 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.MessageEvents
 import io.github.kineks0_0.luminaweave.domain.chat.messageTime
-import io.github.kineks0_0.luminaweave.domain.plugin.WebPreferences
-import io.github.kineks0_0.luminaweave.domain.plugin.DefaultPageHeight
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebPreferences
+import io.github.kineks0_0.luminaweave.domain.plugin.web.DefaultPageHeight
 import io.github.kineks0_0.luminaweave.domain.library.ChatBooks
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData

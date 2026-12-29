@@ -1,8 +1,8 @@
 package io.github.kineks0_0.luminaweave.domain.character
 
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
-import io.github.kineks0_0.luminaweave.domain.plugin.readTavernHelper
-import io.github.kineks0_0.luminaweave.domain.plugin.withTavernTrees
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.readTavernHelper
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.withTavernTrees
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.delay

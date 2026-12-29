@@ -1,10 +1,10 @@
 package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernCompatibility
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernVueUrl
-import io.github.kineks0_0.luminaweave.domain.plugin.localTavernPage
-import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernCompatibility
+import io.github.kineks0_0.luminaweave.domain.plugin.web.TavernVueUrl
+import io.github.kineks0_0.luminaweave.domain.plugin.web.localTavernPage
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebDependency
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.tavernPages
 import io.github.kineks0_0.luminaweave.data.local.plugin.readPluginArchive
 import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend

@@ -1,7 +1,7 @@
 package io.github.kineks0_0.luminaweave.domain.summary
 
 import io.github.kineks0_0.luminaweave.domain.chat.*
-import io.github.kineks0_0.luminaweave.domain.plugin.hiddenFromPrompt
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 
 /** 定位原文时区分阶段、引用它的概述和当前真正发给模型的版本。下标从 0 开始。 */

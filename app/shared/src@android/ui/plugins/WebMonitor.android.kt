@@ -25,8 +25,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
-import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
-import io.github.kineks0_0.luminaweave.domain.plugin.WebPreferences
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebDependency
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebPreferences
 import io.github.kineks0_0.luminaweave.ui.components.CardSheet
 import io.github.kineks0_0.luminaweave.ui.render.LocalRenderCache
 import io.github.kineks0_0.luminaweave.ui.render.MessageStats

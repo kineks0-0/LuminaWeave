@@ -1,6 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.prompt
 
-import io.github.kineks0_0.luminaweave.domain.plugin.readTavernHelper
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.readTavernHelper
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.bindingScripts
 

@@ -1,8 +1,8 @@
 package io.github.kineks0_0.luminaweave.domain.chat
 
 import androidx.compose.runtime.*
-import io.github.kineks0_0.luminaweave.domain.plugin.MvuPreview
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernFrames
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.MvuPreview
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernFrames
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.domain.summary.RecompressionStatus
 import io.github.kineks0_0.luminaweave.domain.summary.SummaryKind

@@ -27,13 +27,13 @@ import io.github.kineks0_0.luminaweave.app.plugins.tavern.prepareTavernMessages
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.lodashLibrary
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.yamlLibrary
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.patchLibrary
-import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernVueUrl
-import io.github.kineks0_0.luminaweave.domain.plugin.localTavernPage
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernLibraryOrigin as LibraryOrigin
-import io.github.kineks0_0.luminaweave.domain.plugin.tavernModuleSource
-import io.github.kineks0_0.luminaweave.domain.plugin.moduleDependency
-import io.github.kineks0_0.luminaweave.domain.plugin.WebPerformance
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebDependency
+import io.github.kineks0_0.luminaweave.domain.plugin.web.TavernVueUrl
+import io.github.kineks0_0.luminaweave.domain.plugin.web.localTavernPage
+import io.github.kineks0_0.luminaweave.domain.plugin.web.TavernLibraryOrigin as LibraryOrigin
+import io.github.kineks0_0.luminaweave.domain.plugin.web.tavernModuleSource
+import io.github.kineks0_0.luminaweave.domain.plugin.web.moduleDependency
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebPerformance
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.webLibrary
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.zodWebLibrary
 import io.github.kineks0_0.luminaweave.domain.plugin.parseViewAction

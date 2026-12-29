@@ -1,8 +1,8 @@
 package io.github.kineks0_0.luminaweave.app.plugins.tavern
 
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
-import io.github.kineks0_0.luminaweave.domain.plugin.renameScripts
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernScript
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.renameScripts
 import io.github.kineks0_0.luminaweave.domain.regex.scriptsJson
 import io.github.kineks0_0.luminaweave.domain.prompt.BlockType
 import kotlinx.serialization.json.*

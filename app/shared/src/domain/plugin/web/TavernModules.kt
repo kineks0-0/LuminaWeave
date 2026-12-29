@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.domain.plugin
+package io.github.kineks0_0.luminaweave.domain.plugin.web
 
 // 脚本分流和 QuickJS 模块加载共用同一份依赖表。
 private const val npmCdn = """https://(?:unpkg\.com/|(?:cdn|gcore|testingcf)\.jsdelivr\.net/npm/|esm\.sh/)"""

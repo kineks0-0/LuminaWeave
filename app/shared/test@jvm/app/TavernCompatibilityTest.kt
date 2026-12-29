@@ -7,9 +7,9 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernFrames
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernStory
-import io.github.kineks0_0.luminaweave.domain.plugin.variableKey
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernFrames
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernStory
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.variableKey
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.domain.regex.*
 import io.github.kineks0_0.luminaweave.domain.regex.Target

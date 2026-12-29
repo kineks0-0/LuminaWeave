@@ -20,7 +20,7 @@ import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
 import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
-import io.github.kineks0_0.luminaweave.domain.plugin.TavernMessageOwner
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernMessageOwner
 import io.github.kineks0_0.luminaweave.domain.prompt.PresetModule
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptDraft
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart

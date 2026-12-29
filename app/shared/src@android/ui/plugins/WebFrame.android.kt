@@ -20,8 +20,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernSession
-import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameKey
-import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameSize
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebFrameKey
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebFrameSize
 import io.github.kineks0_0.luminaweave.ui.theme.SectionTextStyle
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.Dispatchers

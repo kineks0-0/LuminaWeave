@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.domain.plugin
+package io.github.kineks0_0.luminaweave.domain.plugin.tavern
 
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptRole
 import io.github.kineks0_0.luminaweave.domain.worldbook.*

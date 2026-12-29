@@ -1,6 +1,6 @@
 package io.github.kineks0_0.luminaweave.domain.chat
 
-import io.github.kineks0_0.luminaweave.domain.plugin.variableUsage
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.variableUsage
 import io.github.kineks0_0.luminaweave.domain.regex.PromptFilter
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject

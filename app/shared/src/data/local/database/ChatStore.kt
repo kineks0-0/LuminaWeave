@@ -21,12 +21,12 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
 import io.github.kineks0_0.luminaweave.StartupTimer
 import io.github.kineks0_0.luminaweave.domain.chat.ConversationStore
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
-import io.github.kineks0_0.luminaweave.domain.plugin.DefaultPageHeight
+import io.github.kineks0_0.luminaweave.domain.plugin.web.DefaultPageHeight
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.ViewChoice
-import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameKey
-import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameSize
-import io.github.kineks0_0.luminaweave.domain.plugin.WebPreferences
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebFrameKey
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebFrameSize
+import io.github.kineks0_0.luminaweave.domain.plugin.web.WebPreferences
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptSettings
 import io.github.kineks0_0.luminaweave.domain.update.UpdatePreferences

@@ -1,8 +1,8 @@
 package io.github.kineks0_0.luminaweave.data.local.exchange
 
 import io.github.kineks0_0.luminaweave.domain.character.Role
-import io.github.kineks0_0.luminaweave.domain.plugin.forScriptExport
-import io.github.kineks0_0.luminaweave.domain.plugin.withTavernTrees
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.forScriptExport
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.withTavernTrees
 import io.github.kineks0_0.luminaweave.domain.regex.scriptsJson
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.platform.portraitPng
