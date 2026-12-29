@@ -18,7 +18,6 @@ import io.github.kineks0_0.luminaweave.data.local.settings.applySettings
 import io.github.kineks0_0.luminaweave.domain.display.AppearanceSettings
 import androidx.room.RoomDatabase
 import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
-import io.github.kineks0_0.luminaweave.StartupTimer
 import io.github.kineks0_0.luminaweave.domain.chat.ConversationStore
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.plugin.web.DefaultPageHeight

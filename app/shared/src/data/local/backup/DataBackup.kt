@@ -11,7 +11,6 @@ import io.github.kineks0_0.luminaweave.data.local.plugin.readBuiltInPlugins
 import io.github.kineks0_0.luminaweave.data.local.preset.chatJson
 import io.github.kineks0_0.luminaweave.data.local.preset.json
 import io.github.kineks0_0.luminaweave.data.local.preset.readPresets
-import io.github.kineks0_0.luminaweave.StartupTimer
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.TaskModel

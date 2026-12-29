@@ -6,7 +6,6 @@ import androidx.room.immediateTransaction
 import androidx.room.useWriterConnection
 import io.github.kineks0_0.luminaweave.data.local.backup.withDatabaseAccess
 import io.github.kineks0_0.luminaweave.data.local.plugin.readBuiltInPlugins
-import io.github.kineks0_0.luminaweave.StartupTimer
 import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel

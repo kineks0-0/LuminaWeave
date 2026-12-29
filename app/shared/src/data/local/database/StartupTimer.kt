@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave
+package io.github.kineks0_0.luminaweave.data.local.database
 
 import kotlin.time.TimeSource
 
