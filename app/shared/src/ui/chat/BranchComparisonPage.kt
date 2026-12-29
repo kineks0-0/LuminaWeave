@@ -21,6 +21,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.kineks0_0.luminaweave.domain.chat.BranchComparison
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.ui.chat.components.originalText
 import io.github.kineks0_0.luminaweave.ui.components.Action
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
 import io.github.kineks0_0.luminaweave.ui.components.DetailPage

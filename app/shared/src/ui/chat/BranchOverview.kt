@@ -24,8 +24,8 @@ import io.github.kineks0_0.luminaweave.app.plugins.memory.MemoryLog
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.BranchComparison
 import io.github.kineks0_0.luminaweave.domain.chat.BranchTree
-import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.ui.chat.components.originalText
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
 import io.github.kineks0_0.luminaweave.ui.components.DetailPage
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
@@ -110,16 +110,6 @@ internal fun BranchOverview(chat: Conversation, log: MemoryLog, close: () -> Uni
             close()
         }
     }
-}
-
-@Composable
-internal fun originalText(message: ChatMessage): String {
-    if (message.page?.loaded != false) return message.text
-    val text by produceState("", message) {
-        message.page.preload()
-        value = message.text
-    }
-    return text
 }
 
 @Composable

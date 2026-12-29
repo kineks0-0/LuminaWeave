@@ -11,8 +11,8 @@ import io.github.kineks0_0.luminaweave.app.plugins.memory.MemoryEntry
 import io.github.kineks0_0.luminaweave.domain.chat.MemorySource
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.domain.summary.SummaryHistory
-import io.github.kineks0_0.luminaweave.ui.chat.SourceMessage
-import io.github.kineks0_0.luminaweave.ui.chat.SummarySources
+import io.github.kineks0_0.luminaweave.ui.chat.components.SourceMessage
+import io.github.kineks0_0.luminaweave.ui.chat.components.SummarySources
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 

@@ -52,7 +52,6 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.reasoning
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
-import io.github.kineks0_0.luminaweave.ui.chat.SummarySources
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.components.motionTween

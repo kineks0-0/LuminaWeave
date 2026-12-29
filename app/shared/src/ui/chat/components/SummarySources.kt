@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.chat
+package io.github.kineks0_0.luminaweave.ui.chat.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*

@@ -9,7 +9,7 @@ import androidx.compose.ui.Modifier
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.domain.chat.MemorySource
 import io.github.kineks0_0.luminaweave.domain.summary.*
-import io.github.kineks0_0.luminaweave.ui.chat.SummarySources
+import io.github.kineks0_0.luminaweave.ui.chat.components.SummarySources
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
