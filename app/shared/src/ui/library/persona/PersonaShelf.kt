@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.library
+package io.github.kineks0_0.luminaweave.ui.library.persona
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -25,6 +25,10 @@ import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.GridSwitch
 import io.github.kineks0_0.luminaweave.ui.components.LibraryCover
 import io.github.kineks0_0.luminaweave.ui.components.CheckRow
+import io.github.kineks0_0.luminaweave.ui.library.components.FullTextEditor
+import io.github.kineks0_0.luminaweave.ui.library.components.LinkedBooks
+import io.github.kineks0_0.luminaweave.ui.library.components.ProfileFields
+import io.github.kineks0_0.luminaweave.ui.library.components.TextFieldDraft
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
 

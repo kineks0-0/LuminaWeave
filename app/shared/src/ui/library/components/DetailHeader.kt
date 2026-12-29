@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.library
+package io.github.kineks0_0.luminaweave.ui.library.components
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState

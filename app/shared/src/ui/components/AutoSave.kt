@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.library
+package io.github.kineks0_0.luminaweave.ui.components
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text

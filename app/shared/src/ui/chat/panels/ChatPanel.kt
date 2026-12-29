@@ -60,7 +60,7 @@ import io.github.kineks0_0.luminaweave.ui.settings.preset.PresetPicker
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
-import io.github.kineks0_0.luminaweave.ui.library.PersonaPicker
+import io.github.kineks0_0.luminaweave.ui.library.persona.PersonaPicker
 import io.github.kineks0_0.luminaweave.ui.settings.model.ModelPicker
 import io.github.kineks0_0.luminaweave.ui.settings.model.ServiceForm
 import io.github.kineks0_0.luminaweave.ui.settings.PredictionSettings

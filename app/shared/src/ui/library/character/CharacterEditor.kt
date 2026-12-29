@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.library
+package io.github.kineks0_0.luminaweave.ui.library.character
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -11,8 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
@@ -26,21 +24,25 @@ import io.github.kineks0_0.luminaweave.domain.character.withInventoryPath
 import io.github.kineks0_0.luminaweave.domain.character.withLocationPath
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.ui.art.CharacterArt
-import io.github.kineks0_0.luminaweave.ui.components.inputBackground
-import io.github.kineks0_0.luminaweave.ui.components.rememberInputState
-import io.github.kineks0_0.luminaweave.ui.components.rememberAvatarPicker
-import io.github.kineks0_0.luminaweave.ui.components.PanelRow
-import io.github.kineks0_0.luminaweave.ui.components.SwitchRow
-import io.github.kineks0_0.luminaweave.ui.components.DetailPage
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
-import io.github.kineks0_0.luminaweave.ui.components.Glyph
+import io.github.kineks0_0.luminaweave.ui.components.DetailPage
+import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
 import io.github.kineks0_0.luminaweave.ui.components.Expandable
+import io.github.kineks0_0.luminaweave.ui.components.Glyph
+import io.github.kineks0_0.luminaweave.ui.components.PanelRow
 import io.github.kineks0_0.luminaweave.ui.components.Portrait
 import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
+import io.github.kineks0_0.luminaweave.ui.components.SwitchRow
+import io.github.kineks0_0.luminaweave.ui.components.inputBackground
+import io.github.kineks0_0.luminaweave.ui.components.rememberAutoSave
+import io.github.kineks0_0.luminaweave.ui.components.rememberAvatarPicker
+import io.github.kineks0_0.luminaweave.ui.components.rememberInputState
+import io.github.kineks0_0.luminaweave.ui.library.components.AutoTextEditor
+import io.github.kineks0_0.luminaweave.ui.library.components.FullTextEditor
+import io.github.kineks0_0.luminaweave.ui.library.components.TextFieldDraft
+import io.github.kineks0_0.luminaweave.ui.library.script.ScriptShelf
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
-
-internal class TextFieldDraft(val title: String, val value: String, val hint: String = "", val apply: (String) -> Unit)
 
 @Composable
 internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
@@ -227,29 +229,10 @@ internal fun CharacterEditor(state: AppState, draft: CharacterDraft) {
 }
 
 @Composable
-internal fun FullTextEditor(field: TextFieldDraft, close: () -> Unit) {
-    var text by remember { mutableStateOf(field.value) }
-    AutoTextEditor(field.title, text, { text = it }, close, field.hint) {
-        TextButton({ field.apply(text); close() }) { Text("完成", fontSize = RowTextStyle.fontSize) }
-    }
-}
-
-@Composable
-internal fun AutoTextEditor(
-    title: String, text: String, change: (String) -> Unit, close: () -> Unit, hint: String = "", actions: @Composable () -> Unit
-) {
-    val focus = remember { FocusRequester() }
-    DetailPage("编辑$title", close, actions, titleInset = TouchTarget) {
-        val body = rememberInputState(text, change = change)
-        BasicTextField(body.state, Modifier.fillMaxSize().padding(vertical = Spacing.Lg.size).inputBackground()
-            .padding(Spacing.Lg.size).focusRequester(focus)
-            .semantics { contentDescription = title },
-            inputTransformation = body, cursorBrush = SolidColor(Ink), textStyle = EditorTextStyle, decorator = { input ->
-                Box {
-                    if (text.isEmpty() && hint.isNotEmpty()) Text(hint, style = EditorTextStyle, color = Muted)
-                    input()
-                }
-            })
-        LaunchedEffect(Unit) { focus.requestFocus() }
+internal fun SettingHeader(expanded: Boolean, toggle: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(vertical = 18.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("角色设定", Modifier.weight(1f), style = LocalTextStyle.current.merge(SubheadingStyle))
+        DisclosureArrow(expanded, size = IconSizes.Medium)
     }
 }

@@ -20,7 +20,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.ui.components.*
-import io.github.kineks0_0.luminaweave.ui.library.rememberAutoSave
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable

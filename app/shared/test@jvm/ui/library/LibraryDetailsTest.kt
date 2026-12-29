@@ -21,9 +21,11 @@ import io.github.kineks0_0.luminaweave.data.local.library.libraryImageLoader
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role as CharacterRole
 import io.github.kineks0_0.luminaweave.domain.library.LibraryDrafts
+import io.github.kineks0_0.luminaweave.ui.components.AutoSave
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
 import io.github.kineks0_0.luminaweave.domain.worldbook.*
 import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
+import io.github.kineks0_0.luminaweave.ui.library.character.CharacterEditor
 import io.github.kineks0_0.luminaweave.ui.theme.LocalCompactLayout
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import kotlin.test.*

@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.library
+package io.github.kineks0_0.luminaweave.ui.library.character
 
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
@@ -11,6 +11,7 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.ui.library.Library
 import io.github.kineks0_0.luminaweave.ui.sessions.SessionList
 import kotlin.test.*
 

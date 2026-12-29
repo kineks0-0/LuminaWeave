@@ -14,7 +14,7 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.ui.components.*
-import io.github.kineks0_0.luminaweave.ui.library.ScriptShelf
+import io.github.kineks0_0.luminaweave.ui.library.script.ScriptShelf
 import io.github.kineks0_0.luminaweave.ui.settings.components.GroupDivider
 import io.github.kineks0_0.luminaweave.ui.settings.components.NumberSetting
 import io.github.kineks0_0.luminaweave.ui.theme.*

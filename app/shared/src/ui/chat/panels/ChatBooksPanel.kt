@@ -11,7 +11,7 @@ import io.github.kineks0_0.luminaweave.domain.library.ChatBooks
 import io.github.kineks0_0.luminaweave.domain.library.bookUses
 import io.github.kineks0_0.luminaweave.ui.components.PanelRow
 import io.github.kineks0_0.luminaweave.ui.components.PanelTitle
-import io.github.kineks0_0.luminaweave.ui.library.BookLinkSheet
+import io.github.kineks0_0.luminaweave.ui.library.components.BookLinkSheet
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable

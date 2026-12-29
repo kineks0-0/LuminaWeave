@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.library
+package io.github.kineks0_0.luminaweave.ui.library.character
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -7,48 +7,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
-import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
-import io.github.kineks0_0.luminaweave.ui.components.CardSheet
-import io.github.kineks0_0.luminaweave.ui.components.UnsupportedRow
 import io.github.kineks0_0.luminaweave.ui.components.AppTextField
-import io.github.kineks0_0.luminaweave.ui.components.Glyph
-import io.github.kineks0_0.luminaweave.ui.components.LibraryCover
-import io.github.kineks0_0.luminaweave.ui.components.rememberCoverPicker
-import io.github.kineks0_0.luminaweave.ui.components.rememberAvatarPicker
-import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
+import io.github.kineks0_0.luminaweave.ui.components.CardSheet
 import io.github.kineks0_0.luminaweave.ui.components.CheckRow
+import io.github.kineks0_0.luminaweave.ui.components.Glyph
+import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
+import io.github.kineks0_0.luminaweave.ui.components.UnsupportedRow
+import io.github.kineks0_0.luminaweave.ui.library.components.LinkedBooks
 import io.github.kineks0_0.luminaweave.ui.theme.*
-
-@Composable
-internal fun ProfileFields(
-    label: String, name: String, image: LibraryImage?, rename: (String) -> Unit, pick: (LibraryImage) -> Unit,
-    fallbackRole: Role? = null, avatar: Boolean = false
-) {
-    var failed by remember { mutableStateOf(false) }
-    val onImage: (LibraryImage?) -> Unit = { data ->
-        failed = data == null
-        if (data != null) pick(data)
-    }
-    val choose = if (avatar) rememberAvatarPicker(onImage) else rememberCoverPicker(onImage)
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(84.dp).clickable(onClick = choose)) {
-            LibraryCover(name, image, Modifier.fillMaxSize().clip(CircleShape), fallbackRole)
-            Box(Modifier.align(Alignment.BottomEnd).background(PageSurface, CircleShape).padding(5.dp)) {
-                Glyph(AppIcons.Camera, "选择图片", 18)
-            }
-        }
-        AppTextField(name, rename, Modifier.weight(1f).padding(start = 16.dp), singleLine = true,
-            label = { Text(label) })
-    }
-    if (failed) Text("无法读取图片，请重新选择", color = MaterialTheme.colorScheme.error)
-}
 
 @Composable
 internal fun BookLinks(state: AppState, draft: CharacterDraft) {
@@ -87,34 +58,6 @@ internal fun BookLinks(state: AppState, draft: CharacterDraft) {
         }
     }
     LinkedBooks(state.library, draft.linkedBooks) { state.characterDraft = draft.copy(linkedBooks = it) }
-}
-
-@Composable
-internal fun LinkedBooks(library: LibraryData, linked: List<String>, change: (List<String>) -> Unit) {
-    var showLinks by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clickable { showLinks = true }.padding(vertical = 15.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Glyph(AppIcons.Book, size = 20)
-        Text("关联世界书", Modifier.padding(start = IconGap), fontWeight = Title)
-        Text(linked.mapNotNull { library.name(it) }.joinToString("、"),
-            Modifier.weight(1f).padding(horizontal = 10.dp), color = Muted)
-        Glyph(AppIcons.Plus, size = 20)
-    }
-    if (showLinks) BookLinkSheet("关联世界书", library, linked, { showLinks = false }, change)
-}
-
-@Composable
-internal fun BookLinkSheet(
-    title: String, library: LibraryData, linked: List<String>, close: () -> Unit, change: (List<String>) -> Unit
-) {
-    CardSheet(title, close) {
-        val choices = library.items.filter { it.kind == Kind.Book }
-        if (choices.isEmpty()) Text("暂无世界书", color = Muted)
-        for (item in choices) CheckRow(item.title, item.id in linked) { checked ->
-            change(if (checked) linked + item.id else linked - item.id)
-        }
-        TextButton(close, Modifier.align(Alignment.End)) { Text("完成") }
-    }
 }
 
 @Composable
@@ -175,5 +118,25 @@ internal fun DuplicateNames(
             val action = if (updating) "确认覆盖" else "另存"
             Text(if (startChat) "${action}并开始会话" else action, fontSize = RowTextStyle.fontSize)
         }
+    }
+}
+
+@Composable
+internal fun CharacterImportError(state: AppState) {
+    state.importError?.let { error ->
+        val close = { state.importError = null }
+        PanelDialog(onDismissRequest = close,
+            title = { Text("无法导入角色卡") },
+            text = { Text(error.message.orEmpty()) },
+            confirmButton = {
+                error.plainPng?.let { image ->
+                    TextButton({
+                        val draft = CharacterDraft()
+                        state.characterDraft = draft.copy(role = draft.role.copy(avatar = LibraryImage.Bytes(image)))
+                        close()
+                    }) { Text("用作头像") }
+                } ?: TextButton(close) { Text("知道了") }
+            },
+            dismissButton = { if (error.plainPng != null) TextButton(close) { Text("取消") } })
     }
 }

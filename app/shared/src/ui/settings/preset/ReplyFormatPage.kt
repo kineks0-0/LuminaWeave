@@ -13,7 +13,7 @@ import io.github.kineks0_0.luminaweave.sdk.*
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.settings.components.NumberSetting
 import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsLink
-import io.github.kineks0_0.luminaweave.ui.settings.model.ConfiguredModels
+import io.github.kineks0_0.luminaweave.ui.settings.model.IndependentModel
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable
@@ -71,30 +71,6 @@ internal fun ReplyFormatPage(state: AppState, preset: PromptPreset, back: () -> 
                     host.plan(it, it.active, it.messages, it.draft.trim(), preset.id).format).filter { text -> text.isNotBlank() }.joinToString("\n")
             }
             Text(preview?.ifBlank { "本轮无需额外格式" } ?: "暂无会话", style = RowTextStyle)
-        }
-    }
-}
-
-@Composable
-internal fun IndependentModel(
-    state: AppState, storage: PluginStorage, preset: String, title: String = "独立模型",
-    hint: String = "独立请求可能产生额外费用"
-) {
-    var picking by remember { mutableStateOf(false) }
-    val key = "model:$preset"
-    val model = storage.get(key).orEmpty()
-    val follow = if (preset == "judge") "跟随全局" else "跟随快速模型"
-    val label = if (model.isBlank()) follow else state.library.name(model) ?: "请重新选择"
-    PanelRow(AppIcons.Sliders, title, label) { picking = true }
-    Text(hint, style = NoteTextStyle)
-    if (picking) CardSheet(title, { picking = false }) {
-        PanelRow(AppIcons.Document, follow, selected = model.isBlank()) {
-            storage.put(key, "")
-            picking = false
-        }
-        ConfiguredModels(state.library, model, accepts = { it.modalities.chat || (preset == "judge" && it.modalities.decisions) }) { _, config ->
-            storage.put(key, config.id)
-            picking = false
         }
     }
 }

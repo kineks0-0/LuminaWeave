@@ -8,7 +8,7 @@ import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import io.github.kineks0_0.luminaweave.domain.display.AppearanceSettings
-import io.github.kineks0_0.luminaweave.ui.library.EntryEditor
+import io.github.kineks0_0.luminaweave.ui.library.worldbook.EntryEditor
 import io.github.kineks0_0.luminaweave.ui.settings.Settings
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.test.*

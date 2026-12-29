@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.library
+package io.github.kineks0_0.luminaweave.ui.library.script
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*

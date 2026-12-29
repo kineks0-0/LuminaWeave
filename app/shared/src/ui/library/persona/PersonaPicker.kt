@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.library
+package io.github.kineks0_0.luminaweave.ui.library.persona
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*

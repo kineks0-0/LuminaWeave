@@ -8,7 +8,7 @@ import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.domain.plugin.OpenUILevel
 import io.github.kineks0_0.luminaweave.domain.plugin.openUILevel
-import io.github.kineks0_0.luminaweave.ui.library.OpenUISettings
+import io.github.kineks0_0.luminaweave.ui.library.plugin.OpenUISettings
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import kotlin.test.*
 

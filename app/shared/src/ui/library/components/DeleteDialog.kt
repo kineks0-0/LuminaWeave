@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.library
+package io.github.kineks0_0.luminaweave.ui.library.components
 
 import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
 import androidx.compose.foundation.*

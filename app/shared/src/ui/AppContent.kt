@@ -62,11 +62,11 @@ import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.components.motionTween
 import io.github.kineks0_0.luminaweave.ui.components.selectionPill
-import io.github.kineks0_0.luminaweave.ui.library.CharacterImportError
-import io.github.kineks0_0.luminaweave.ui.library.CharacterEditor
+import io.github.kineks0_0.luminaweave.ui.library.character.CharacterImportError
+import io.github.kineks0_0.luminaweave.ui.library.character.CharacterEditor
 import io.github.kineks0_0.luminaweave.ui.library.RolePanel
-import io.github.kineks0_0.luminaweave.ui.library.ScriptPage
-import io.github.kineks0_0.luminaweave.ui.library.DeleteDialog
+import io.github.kineks0_0.luminaweave.ui.library.script.ScriptPage
+import io.github.kineks0_0.luminaweave.ui.library.components.DeleteDialog
 import io.github.kineks0_0.luminaweave.ui.library.Library
 import io.github.kineks0_0.luminaweave.ui.sessions.SessionList
 import io.github.kineks0_0.luminaweave.ui.sessions.SessionDialogs

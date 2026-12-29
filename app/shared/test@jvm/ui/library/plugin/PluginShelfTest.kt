@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.library
+package io.github.kineks0_0.luminaweave.ui.library.plugin
 
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.semantics.*
