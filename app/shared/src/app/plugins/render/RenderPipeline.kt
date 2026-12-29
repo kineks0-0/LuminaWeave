@@ -5,10 +5,10 @@ import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.runScript
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
+import io.github.kineks0_0.luminaweave.domain.plugin.RenderNodeDeclaration
 import io.github.kineks0_0.luminaweave.domain.signature
 import io.github.kineks0_0.luminaweave.sdk.RenderCachePolicy
 import io.github.kineks0_0.luminaweave.sdk.RenderContext
-import io.github.kineks0_0.luminaweave.sdk.RenderNode
 import io.github.kineks0_0.luminaweave.sdk.RenderPoint
 import io.github.kineks0_0.luminaweave.ui.render.RenderCache
 import kotlinx.coroutines.*
@@ -22,7 +22,7 @@ internal suspend fun PluginPackage.validateRenderNodes() {
     }
 }
 
-internal suspend fun PluginPackage.renderNode(id: String, input: String, context: RenderContext): String? {
+private suspend fun PluginPackage.renderScriptNode(id: String, input: String, context: RenderContext): String? {
     val output = runScript("渲染 · $id", """
         const callback = renderNodes.get(renderId())
         const value = await callback(renderInput(), JSON.parse(renderContext()))
@@ -46,7 +46,10 @@ internal suspend fun PluginPackage.renderNode(id: String, input: String, context
 }
 
 internal class RenderPipeline(plugins: List<PluginPackage>, frontend: PluginPackage? = null) {
-    private class Step(val owner: PluginPackage, val node: RenderNode) {
+    private class Step(val owner: PluginPackage, val node: RenderNodeDeclaration) {
+        val render: suspend (String, RenderContext) -> String? = node.native?.render ?: { input, context ->
+            owner.renderScriptNode(node.id, input, context)
+        }
         val key = "node/${owner.id}/${node.id}"
         val version by lazy {
             signature(owner.script, buildJsonArray {
@@ -84,7 +87,7 @@ internal class RenderPipeline(plugins: List<PluginPackage>, frontend: PluginPack
             if (deferUpdates && index > publisher && index > lastStatic && value == input) continue
             val before = value
             suspend fun run() = withContext(Dispatchers.Default) {
-                withTimeoutOrNull(2_000) { node.render(before, context) ?: before }
+                withTimeoutOrNull(2_000) { step.render(before, context) ?: before }
                     ?: error("渲染节点超时")
             }
             try {

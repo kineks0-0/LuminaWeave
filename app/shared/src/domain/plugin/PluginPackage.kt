@@ -5,10 +5,9 @@ import io.github.kineks0_0.luminaweave.domain.prompt.LocalPrompt
 import io.github.kineks0_0.luminaweave.plugins.IllustrationPlugin
 import io.github.kineks0_0.luminaweave.sdk.MarkdownBlockPlugin
 import io.github.kineks0_0.luminaweave.sdk.NativePlugin
-import io.github.kineks0_0.luminaweave.sdk.RenderPoint
-import io.github.kineks0_0.luminaweave.sdk.RenderNode
 import io.github.kineks0_0.luminaweave.sdk.RenderCachePolicy
-import io.github.kineks0_0.luminaweave.app.plugins.render.renderNode
+import io.github.kineks0_0.luminaweave.sdk.RenderNode
+import io.github.kineks0_0.luminaweave.sdk.RenderPoint
 import kotlinx.serialization.json.*
 
 internal const val ReadRoles = "role.list"
@@ -50,6 +49,15 @@ internal data class ChatFeatures(
     val compactBlocks: Map<String, String> = emptyMap(), val renderers: List<PluginPackage> = emptyList()
 )
 
+internal class RenderNodeDeclaration(
+    val id: String, val stage: RenderPoint, val priority: Int, val cache: RenderCachePolicy,
+    val version: String, val incremental: Boolean, val native: RenderNode? = null
+) {
+    constructor(node: RenderNode) : this(
+        node.id, node.stage, node.priority, node.cache, node.version, node.incremental, node
+    )
+}
+
 internal data class PluginPackage(
     val manifest: String,
     val script: String,
@@ -74,8 +82,8 @@ internal data class PluginPackage(
         require(name.jsonPrimitive.isString && name.jsonPrimitive.content.isNotBlank())
         slot to name.jsonPrimitive.content
     }.toMap()
-    val renderNodes = native?.renderNodes ?: info["renderNodes"]?.jsonArray.orEmpty().map { declaration ->
-        val node = declaration.jsonObject
+    val renderNodes = native?.renderNodes?.map(::RenderNodeDeclaration) ?: info["renderNodes"]?.jsonArray.orEmpty().map {
+        val node = it.jsonObject
         val key = node.field("id")
         val point = when (node.field("stage")) {
             "afterRegex" -> RenderPoint.AfterRegex
@@ -90,10 +98,8 @@ internal data class PluginPackage(
         }
         val update = node["update"]?.jsonPrimitive?.content ?: "once"
         require(update == "once" || update == "incremental") { "未知的渲染更新方式" }
-        RenderNode(key, point, node["priority"]?.jsonPrimitive?.int ?: 0, policy,
-            node["version"]?.jsonPrimitive?.content ?: version, update == "incremental") { input, context ->
-            renderNode(key, input, context)
-        }
+        RenderNodeDeclaration(key, point, node["priority"]?.jsonPrimitive?.int ?: 0, policy,
+            node["version"]?.jsonPrimitive?.content ?: version, update == "incremental")
     }
     val browserNode = if (tavernPages) renderNodes.singleOrNull { it.incremental } else null
     val watch = if (browserNode == null) emptyList() else info.getValue("renderNodes").jsonArray.single()

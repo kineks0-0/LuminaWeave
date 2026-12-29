@@ -45,6 +45,22 @@ class RenderPipelineTest {
     }
 
     @Test
+    fun nativeAndScriptNullResultsKeepAndCacheUpstreamText() = runBlocking {
+        var calls = 0
+        val pass = RenderNode("mark", RenderPoint.AfterRegex) { _, _ ->
+            calls++
+            null
+        }
+        val pipeline = RenderPipeline(listOf(native(pass), js("return null")))
+        val cache = RenderCache()
+        repeat(2) {
+            assertEquals(message.text, pipeline.render(RenderPoint.AfterRegex, message.text, 1, 1, message, cache))
+        }
+        assertEquals(1, calls)
+        assertEquals(2, cache.nodes.hits)
+    }
+
+    @Test
     fun onlyRegisteredDownstreamConsumersReceiveUpdates() = runBlocking<Unit> {
         val bundle = readTavernFrontend()
         bundle.validateRenderNodes()
