@@ -1,10 +1,10 @@
 package io.github.kineks0_0.luminaweave.data.local.settings
 
 import io.github.kineks0_0.luminaweave.data.local.database.*
-import io.github.kineks0_0.luminaweave.data.local.preset.migrateScanDepth
 import io.github.kineks0_0.luminaweave.domain.library.PredictionTiming
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
+import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.update.UpdatePreferences
 
 internal suspend fun ChatDatabase.applySettings(library: LibraryData, previousVersion: Int, prefs: Map<String, Int>) {
@@ -21,6 +21,17 @@ internal suspend fun ChatDatabase.applySettings(library: LibraryData, previousVe
     library.tokenUnit = TokenUnit.entries[prefs["tokenUnit"] ?: 0]
     library.scanDepth = prefs["scanDepth"] ?: if (previousVersion in 1..5) migrateScanDepth(library) else library.scanDepth
 }
+
+// 旧深度只计历史。默认预设关闭世界书时，优先从开启世界书的预设迁移。
+internal suspend fun ChatDatabase.migrateScanDepth(library: LibraryData): Int {
+    val default = library.preset(0)
+    val preset = (listOf(default) + PromptPreset.builtIns).firstOrNull { library.settingsFor(it).worldBooks } ?: default
+    val depth = (presets().presetDepth(preset.id) ?: 5) + 1
+    settings().insertPreference(PreferenceRow("scanDepth", depth))
+    return depth
+}
+
+internal fun ChatStore.saveScanDepth(depth: Int) = preference("scanDepth", depth)
 
 internal fun ChatStore.saveUpdates(settings: UpdatePreferences) {
     writer.enqueue {

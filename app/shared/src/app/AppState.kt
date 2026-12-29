@@ -30,12 +30,12 @@ import io.github.kineks0_0.luminaweave.data.local.model.*
 import io.github.kineks0_0.luminaweave.data.local.plugin.readBuiltInPlugins
 import io.github.kineks0_0.luminaweave.data.local.preset.assignPreset
 import io.github.kineks0_0.luminaweave.data.local.preset.deletePreset
-import io.github.kineks0_0.luminaweave.data.local.preset.saveScanDepth
 import io.github.kineks0_0.luminaweave.data.local.render.RenderStore
 import io.github.kineks0_0.luminaweave.data.local.render.trimWebFrames
 import io.github.kineks0_0.luminaweave.data.local.settings.pageHeight
 import io.github.kineks0_0.luminaweave.data.local.settings.preference
 import io.github.kineks0_0.luminaweave.data.local.settings.retries
+import io.github.kineks0_0.luminaweave.data.local.settings.saveScanDepth
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
 import io.github.kineks0_0.luminaweave.data.remote.OpenAIChatClient
 import io.github.kineks0_0.luminaweave.data.remote.ModelCatalog

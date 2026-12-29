@@ -4,7 +4,6 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import io.github.kineks0_0.luminaweave.data.local.database.*
-import io.github.kineks0_0.luminaweave.data.local.settings.preference
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptSettings
@@ -49,15 +48,6 @@ internal suspend fun PresetDao.readPresets(data: LibraryData) {
     }
 }
 
-// 旧深度只计历史。默认预设关闭世界书时，优先从开启世界书的预设迁移。
-internal suspend fun ChatDatabase.migrateScanDepth(library: LibraryData): Int {
-    val default = library.preset(0)
-    val preset = (listOf(default) + PromptPreset.builtIns).firstOrNull { library.settingsFor(it).worldBooks } ?: default
-    val depth = (presets().presetDepth(preset.id) ?: 5) + 1
-    settings().insertPreference(PreferenceRow("scanDepth", depth))
-    return depth
-}
-
 internal fun ChatStore.assignPreset(chat: Int, preset: PromptPreset) =
     writer.enqueue { presets().putPresetUse(PresetUseRow(chat, preset.id)) }
 
@@ -65,5 +55,3 @@ internal suspend fun ChatStore.deletePreset(preset: PromptPreset) = writer.commi
     presets().updatePresetUsePreset(PromptPreset.Standard.id, preset.id)
     presets().deletePromptSettingByPreset(preset.id)
 }
-
-internal fun ChatStore.saveScanDepth(depth: Int) = preference("scanDepth", depth)
