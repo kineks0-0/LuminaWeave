@@ -29,9 +29,10 @@ internal class Branch(
     awaitingFirstChunk: Boolean = false,
     visited: Long = 0,
     // 后续分叉共用开场版本 ID。-1 表示与卡片开场无关的原剧情。
-    var opening: Int = -1,
+    opening: Int = -1,
     var position: Int = 0
 ) {
+    var opening by mutableIntStateOf(opening)
     val messages = path.toMutableStateList()
 
     // 首段之后只有末行订阅实时消息。列表和分支树共享首段时的不可变快照。

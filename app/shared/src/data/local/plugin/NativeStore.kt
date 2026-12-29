@@ -32,6 +32,9 @@ internal interface NativeDao {
     @Insert
     suspend fun append(rows: List<MemoryRow>)
 
+    @Upsert
+    suspend fun saveOperations(rows: List<MemoryRow>)
+
     @Query("UPDATE branch SET memoryVersion=:version, previousMemoryVersion=:previous WHERE chat=:chat AND id=:branch")
     suspend fun switchMemory(chat: Int, branch: Int, version: Int, previous: Int?): Int
 

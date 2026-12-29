@@ -351,6 +351,7 @@ internal class Conversation(
     }
 
     fun select(branch: Branch, node: Int = 0) {
+        if (savingMessage) return
         val destination = when {
             node == HistoryStart && branch.messages.isEmpty() -> 0
             node == branch.messages.lastOrNull()?.id -> 0
@@ -362,6 +363,7 @@ internal class Conversation(
     }
 
     fun returnToOrigin() {
+        if (savingMessage) return
         val origin = returnPosition
         returnPosition = null
         moveTo(origin?.first ?: active, origin?.second ?: 0)
@@ -390,7 +392,7 @@ internal class Conversation(
 
     /** 仅首次进入时创建起点。已有开场保留消息原文，后续分叉按各自最后的访问位置恢复。 */
     fun selectOpening(openingId: Int) {
-        if (active.opening == openingId || openingId !in openings) return
+        if (savingMessage || active.opening == openingId || openingId !in openings) return
         // 切换开场不是回看历史，不能把另一段剧情记成「回到原处」的目标。
         returnPosition = null
         val existing = lastBranch(openingId)
@@ -773,23 +775,47 @@ internal class Conversation(
         pendingPrediction = null
     }
 
-    suspend fun deleteReply(message: ChatMessage): Boolean {
-        if (busy || !canReplaceReply(message)) return false
+    suspend fun deleteMessage(
+        message: ChatMessage, following: Boolean, commit: suspend (MessageDeletion) -> Boolean
+    ): Boolean {
+        if (busy) return false
         val branch = active
+        val index = messages.indexOfFirst { it.id == message.id && it.contentRevision == message.contentRevision }
+        if (index < 0) return false
         savingMessage = true
         try {
-            val index = branch.messages.lastIndex
+            val suffix = branch.messages.toList().subList(index, branch.messages.size)
+            val copies = if (following || suffix.size == 1) emptyMap() else {
+                val firstId = nextMessageId
+                withContext(Dispatchers.Default) {
+                    copyAfterDeletion(suffix, branch.id, firstId)
+                }
+            }
+            val deletion = MessageDeletion(this, index, suffix, copies)
             branch.cancelSummaryTasks(index)
-            val versions = branch.summaries.affectedBy(index)
-            if (store?.deleteReply(id, branch.id, message, nextMessageId, versions) == false) {
+            if (!withContext(NonCancellable) { commit(deletion) }) {
                 notice = "删除失败，请重试"
                 return false
             }
             branch.clearReplyTasks()
-            branch.invalidateSummaries(versions)
-            library.personas.remove(PersonaUse(id, branch.id, message.id))
-            branch.messages.removeAt(index)
+            branch.summaries.removeAll { it.at > index }
+            branch.summaries.addAll(deletion.summaries)
+            for ((use, persona) in deletion.personas) {
+                if (persona == null) library.personas.remove(use) else library.personas[use] = persona
+            }
+            nextMessageId = deletion.nextId
+            branch.messages.removeRange(index, branch.messages.size)
+            branch.messages.addAll(copies.values)
+            branch.opening = deletion.opening
+            branch.position = deletion.position
+            cursor = deletion.position
+            returnPosition = if (cursor == 0) null else returnPosition?.let { (origin, node) ->
+                origin to if (origin === branch) deletion.remap(node) else node
+            }
+            if (deletion.clearRequest) lastRequest = null
+            branch.awaitingFirstChunk = false
             branch.error = null
+            notice = null
             return true
         } finally {
             savingMessage = false

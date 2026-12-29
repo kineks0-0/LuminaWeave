@@ -653,14 +653,14 @@ class TranscriptTest {
             settle { findText("渲染后回复内容") != null && findText("渲染后用户输入") != null }
             longClick("渲染后回复内容")
             settle()
-            assertEquals(listOf("复制", "编辑", "在新分支生成", "重新生成并替换", "回到这里", "查看分支", "查看关联摘要", "删除回复"), menuLabels())
+            assertEquals(listOf("复制", "编辑", "重新生成", "在新分支生成", "回到这里", "查看分支", "查看关联摘要", "删除"), menuLabels())
             assertTrue(nodeWithText("复制").config[SemanticsActions.OnClick].action!!())
             settle { copied != null }
             assertEquals("渲染后回复内容", copied)
 
             longClick("渲染后用户输入")
             settle()
-            assertEquals(listOf("复制", "编辑", "编辑后重发", "在新分支生成", "回到这里", "查看分支", "查看关联摘要"), menuLabels())
+            assertEquals(listOf("复制", "编辑", "编辑后重发", "在新分支生成", "回到这里", "查看分支", "查看关联摘要", "删除"), menuLabels())
             assertTrue(nodeWithText("复制").config[SemanticsActions.OnClick].action!!())
             settle { copied != "渲染后回复内容" }
             assertEquals("渲染后用户输入", copied)
@@ -680,12 +680,23 @@ class TranscriptTest {
             assertEquals(listOf("更多操作", "生成插图", "查看关联摘要"), menuLabels())
             click("更多操作")
             settle()
-            click("删除回复")
+            click("删除")
             settle()
-            nodeWithText("删除回复？")
+            nodeWithText("删除消息？")
             click("取消")
             settle()
             assertEquals(reply, chat.messages.last())
+
+            longClick("渲染后用户输入")
+            settle()
+            click("删除")
+            settle()
+            val single = nodeWithText("仅删除此条")
+            assertTrue(single.config[SemanticsProperties.Selected])
+            click("删除此条及之后的 1 条消息")
+            settle()
+            click("删除")
+            settle { chat.messages.isEmpty() }
         }
     }
 

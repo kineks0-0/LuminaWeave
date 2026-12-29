@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.data.local.conversation
 
+import io.github.kineks0_0.luminaweave.data.local.art.ArtRecord
 import io.github.kineks0_0.luminaweave.data.local.art.removeOwner
 import io.github.kineks0_0.luminaweave.data.local.database.*
 import io.github.kineks0_0.luminaweave.data.local.library.removeItem
@@ -9,6 +10,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.blockPrefix
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.chat.ConversationStore
+import io.github.kineks0_0.luminaweave.domain.chat.MessageDeletion
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
 import io.github.kineks0_0.luminaweave.domain.persona.PersonaUse
 import io.github.kineks0_0.luminaweave.domain.plugin.tavern.tavernPageOwner
@@ -16,6 +18,7 @@ import io.github.kineks0_0.luminaweave.domain.prompt.PromptPreset
 import io.github.kineks0_0.luminaweave.domain.prompt.RequestSnapshot
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
+import io.github.kineks0_0.luminaweave.data.local.plugin.MemoryRow
 import io.github.kineks0_0.luminaweave.data.local.plugin.NativeRow
 import kotlinx.coroutines.Deferred
 import kotlinx.serialization.json.*
@@ -89,21 +92,6 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         }
     }
 
-    override suspend fun deleteReply(chat: Int, branch: Int, reply: ChatMessage, nextId: Int, versions: List<Int>) =
-        writer.commit {
-            val dao = conversations()
-            check(dao.removeTip(chat, branch, reply.id, reply.parentId) == 1)
-            if (versions.isNotEmpty()) dao.invalidateSummaries(chat, branch, versions)
-            dao.deleteExtensions(chat, reply.id)
-            dao.deleteMessageByChatAndId(chat, reply.id)
-            library().deletePersonaUseByChatAndBranchAndNode(chat, branch, reply.id)
-            frames().deleteWebFrameByChatAndMessage(chat, reply.id)
-            renders().forget(chat, reply.id)
-            if (art().removeReplyArt(chat.toString(), reply.id) > 0) art().clearUnusedImages()
-            // 记忆与插件进度按消息 ID 关联，重启后也不能复用已删除的编号。
-            nativeData().put(NativeRow(chat, "host:chat", "nextMessageId", nextId.toString()))
-        }
-
     override fun reject(chat: Int, branch: Branch, user: Int, restoreDraft: Boolean) {
         val parent = branch.messages.lastOrNull()?.id ?: 0
         val draft = storedDraft(branch.draft, branch.draftData)
@@ -113,11 +101,6 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
             conversations().deleteMessageByChatAndId(chat, user)
             conversations().updateBranchTip(parent, draft, chat, branch.id)
         }
-    }
-
-    private suspend fun ChatDatabase.insertSummary(chat: Int, branch: Int, summary: MemorySummary) {
-        conversations().insertChatSummary(ChatSummaryRow(chat, branch, summary.version, summary.at,
-            summary.covered, summary.baseVersion, summary.text, summary.stale, summary.details))
     }
 
     override suspend fun saveSummaries(chat: Int, branch: Int, records: List<MemorySummary>) = writer.commit {
@@ -174,6 +157,45 @@ internal class RoomConversationStore(private val writer: StorageWriter) : Conver
         }
     }
 }
+
+private suspend fun ChatDatabase.insertSummary(chat: Int, branch: Int, summary: MemorySummary) {
+    conversations().insertChatSummary(ChatSummaryRow(chat, branch, summary.version, summary.at,
+        summary.covered, summary.baseVersion, summary.text, summary.stale, summary.details))
+}
+
+internal suspend fun ChatStore.deleteMessages(
+    chat: Int, change: MessageDeletion, artwork: List<ArtRecord>, memories: List<MemoryRow>, progress: List<NativeRow>
+) =
+    writer.commit {
+        val dao = conversations()
+        val branch = change.branch
+        check(dao.rewritePath(chat, branch, change.oldTip, change.tip, change.position, change.opening) == 1)
+        dao.updateChatActive(branch, change.position, chat)
+        dao.deleteSummariesAfter(chat, branch, change.prefix)
+        for (record in change.summaries) insertSummary(chat, branch, record)
+        if (memories.isNotEmpty()) nativeData().saveOperations(memories)
+        for (row in progress) nativeData().put(row)
+        if (change.clearRequest) {
+            dao.deleteRequestPartByChat(chat)
+            dao.deleteRequestScopeByChat(chat)
+        }
+        for (row in change.copies.values) saveMessage(chat, row)
+        for ((use, persona) in change.personas) {
+            if (persona == null) library().deletePersonaUseByChatAndBranchAndNode(chat, branch, use.node)
+            else library().insertPersonaUse(PersonaUseRow(chat, branch, use.node, persona))
+        }
+        for (row in artwork) art().put(row)
+        for (id in change.orphans) {
+            dao.deleteExtensions(chat, id)
+            dao.deleteMessageByChatAndId(chat, id)
+            frames().deleteWebFrameByChatAndMessage(chat, id)
+            renders().forget(chat, id)
+        }
+        val removed = change.orphans.chunked(500).sumOf { art().removeReplyArt(chat.toString(), it) }
+        if (removed > 0) art().clearUnusedImages()
+        // 记忆与插件进度按消息 ID 关联，重启后也不能复用已删除的编号。
+        nativeData().put(NativeRow(chat, "host:chat", "nextMessageId", change.nextId.toString()))
+    }
 
 internal suspend fun ChatStore.deleteSelection(
     chats: List<Int>, roles: List<LibraryItem>, replacement: LibraryItem?, choosingRole: Boolean

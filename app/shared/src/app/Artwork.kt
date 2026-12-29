@@ -11,6 +11,9 @@ import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
 import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptText
 import io.github.kineks0_0.luminaweave.plugins.IllustrationPlugin
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 import kotlin.uuid.Uuid
 
@@ -85,7 +88,8 @@ internal data class Illustration(
     val detail: String = "", val plugin: String = "",
     val inputs: List<LibraryImage> = emptyList(), val inputCount: Int = 0, val hasBase: Boolean = false,
     val ratio: ImageRatio = ImageRatio.Auto, val style: String = "",
-    val styleInputs: List<LibraryImage> = emptyList(), val aspect: Float? = null
+    val styleInputs: List<LibraryImage> = emptyList(), val aspect: Float? = null,
+    val taskId: String = id
 ) {
     val drawingPrompt get() = prompt.withArtStyle(style)
     val base get() = if (hasBase) inputs.firstOrNull() else null
@@ -290,6 +294,40 @@ internal class Artwork(private val store: ChatStore?) {
         return result
     }
 
+    // 分支拆开后，多个插图记录共用一次生成结果。只在写结果和迁移记录时互斥。
+    private val drawingLock = Mutex()
+
+    fun pending(taskId: String) = drawings.values.flatMap { items ->
+        items.filter { it.pending && it.taskId == taskId }
+    }
+
+    suspend fun finish(task: Illustration, bytes: ByteArray? = null, error: String = "") = drawingLock.withLock {
+        val targets = pending(task.taskId)
+        val first = targets.firstOrNull { it.id == task.id } ?: targets.firstOrNull() ?: throw CancellationException()
+        val result = if (bytes == null) first.copy(error = error) else
+            first.copy(inputs = emptyList(), styleInputs = emptyList(), inputCount = 0, hasBase = false)
+        val saved = update(result, bytes)
+        for (item in targets) if (item !== first) update(saved.copy(id = item.id, message = item.message))
+        saved
+    }
+
+    suspend fun remapMessages(
+        chat: Int, change: MessageDeletion, commit: suspend (List<ArtRecord>) -> Boolean
+    ): Boolean = drawingLock.withLock {
+        val copies = change.copies.flatMap { (old, copy) ->
+            list(chat, old).map { item ->
+                val id = if (old in change.orphans) item.id else "chat:$chat:art:${artId()}"
+                item.copy(id = id, message = copy.id)
+            }
+        }
+        val rows = copies.map { it.record() }
+        if (!commit(rows)) return@withLock false
+        for (id in change.orphans) forget(chat, id)
+        for (row in rows) records[row.id] = row
+        copies.forEach(::index)
+        true
+    }
+
     fun imageUses() = records.values.filter { it.image.isNotEmpty() }.groupBy { it.image }
 
     suspend fun removeImages(ids: Set<String>): Boolean {
@@ -327,6 +365,10 @@ internal class Artwork(private val store: ChatStore?) {
     fun delete(item: Illustration) {
         drawings[item.chat to item.message] = list(item.chat, item.message) - item
         remove(item.id)
+    }
+
+    private fun forget(chat: Int, message: Int) {
+        drawings.remove(chat to message)?.forEach { records.remove(it.id) }
     }
 
     fun forget(kind: String, id: String) {

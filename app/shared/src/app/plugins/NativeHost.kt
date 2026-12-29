@@ -202,6 +202,29 @@ internal class NativeHost(
         }
     }
 
+    suspend fun remapMemory(
+        chat: Conversation, change: MessageDeletion, commit: suspend (List<MemoryRow>, List<NativeRow>) -> Boolean
+    ) = log(chat).remapMessages(change) { rows ->
+        if (change.copies.isEmpty()) return@remapMessages commit(rows, emptyList())
+        val offsets = change.copies.keys.withIndex().associate { it.value to it.index }
+        val progress = buildList {
+            for ((key, versions) in memoryProgress) {
+                val (owner, plugin, name) = key
+                if (owner != chat.id) continue
+                val batch = name.substringBefore('/')
+                val id = batch.substringAfterLast(':').toIntOrNull() ?: continue
+                val copy = change.copies[id] ?: continue
+                // 版本从批末倒排。跨过删除点的批次需重新提取，完整保留的批次沿用进度。
+                if (versions.count { it == ',' } > offsets.getValue(id)) continue
+                val next = batch.substringBeforeLast(':') + ":" + copy.id + name.drop(batch.length)
+                add(NativeRow(owner, plugin, next, versions))
+            }
+        }
+        if (!commit(rows, progress)) return@remapMessages false
+        progress.forEach(::load)
+        true
+    }
+
     internal suspend fun switchMemory(chat: Conversation, branch: Branch, draft: MemoryDraft?) {
         log(chat).switchVersion(chat, branch, draft) { rows, retired ->
             if (retired != null) memoryProgress.keys.removeAll { it.first == chat.id && it.second.startsWith(retired) }

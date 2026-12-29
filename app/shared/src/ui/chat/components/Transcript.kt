@@ -349,7 +349,7 @@ internal fun Transcript(
                     if (message.interrupted && !streaming) {
                         HintRow {
                             Text("生成中断", color = Muted)
-                            TextButton({ regenerate(message) }, enabled = storyReady && !chat.busy) { Text("重新生成") }
+                            TextButton({ regenerate(message) }, enabled = storyReady && !chat.busy) { Text("在新分支生成") }
                         }
                     }
                     if (openingPicker) {

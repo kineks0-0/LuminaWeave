@@ -90,7 +90,7 @@ internal suspend fun PluginPackage.sendDecisionResult(message: Int, id: String, 
 
 internal suspend fun PluginPackage.sendImageResult(item: Illustration) {
     val event = buildJsonObject {
-        put("taskId", item.id.substringAfterLast(':'))
+        put("taskId", item.taskId.substringAfterLast(':'))
         put("messageId", item.message)
         if (item.error.isEmpty()) put("imageId", item.image) else put("error", item.error)
     }

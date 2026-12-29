@@ -55,7 +55,10 @@ internal data class TavernRow(val original: ChatMessage?, val patch: JsonObject)
             extensions = extensions).withVariableCommands()
     }
 
-    fun message(id: Int, parent: Int, sender: String?, from: Int, to: Int, keys: MutableMap<String, String>): ChatMessage {
+    fun message(
+        id: Int, parent: Int, sender: String?, from: Int, to: Int, keys: MutableMap<String, String>,
+        preserveCommands: Boolean = false
+    ): ChatMessage {
         val text = patch["text"]?.jsonPrimitive?.content ?: requireNotNull(original).text
         val user = patch["role"]?.let { it.jsonPrimitive.content == "user" } ?: requireNotNull(original).fromUser
         val metadata = this.metadata
@@ -79,7 +82,8 @@ internal data class TavernRow(val original: ChatMessage?, val patch: JsonObject)
             if (metadata.isNotEmpty()) put(TavernMessageOwner, MessageExtension(item.contentRevision, metadata.toString()))
             if (page.isNotEmpty()) put(tavernPageOwner(to), MessageExtension(item.contentRevision, page.toString()))
         }
-        return item.copy(extensions).withVariableCommands()
+        val row = item.copy(extensions)
+        return if (preserveCommands) row.keepVariableCommands() else row.withVariableCommands()
     }
 }
 

@@ -105,8 +105,12 @@ internal interface ConversationDao {
     @Query("DELETE FROM message_extension WHERE chat=:chat AND message=:message")
     suspend fun deleteExtensions(chat: Int, message: Int)
 
-    @Query("UPDATE branch SET tip=:parent, waiting=0 WHERE chat=:chat AND id=:branch AND tip=:reply")
-    suspend fun removeTip(chat: Int, branch: Int, reply: Int, parent: Int): Int
+    @Query("""UPDATE branch SET tip=:tip, position=:position, opening=:opening, waiting=0
+        WHERE chat=:chat AND id=:branch AND tip=:oldTip""")
+    suspend fun rewritePath(chat: Int, branch: Int, oldTip: Int, tip: Int, position: Int, opening: Int): Int
+
+    @Query("DELETE FROM chat_summary WHERE chat=:chat AND branch=:branch AND atCount>:prefix")
+    suspend fun deleteSummariesAfter(chat: Int, branch: Int, prefix: Int)
 
     @Query("DELETE FROM message_extension WHERE chat=:chat")
     suspend fun deleteMessageExtensionByChat(chat: Int)

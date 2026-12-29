@@ -109,6 +109,12 @@ private fun ChatMessage.variableCommands() = buildJsonObject {
     for (match in variableMacro.findAll(text)) put(match.range.first.toString(), match.value)
 }
 
+// 删除前文后移到首位的回复仍沿用已记录的命令，不能按开场白重新解析正文。
+internal fun ChatMessage.keepVariableCommands(): ChatMessage {
+    if (parentId != 0 || fromUser || extension(VariablesOwner) != null || "{{" !in text) return this
+    return copy(extensions = extensions + (VariablesOwner to MessageExtension(contentRevision, "{}")))
+}
+
 internal fun ChatMessage.withVariableCommands(): ChatMessage {
     if (fromUser || interrupted || "{{" !in text) return this
     val commands = variableCommands()

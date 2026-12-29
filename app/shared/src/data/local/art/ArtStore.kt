@@ -42,8 +42,8 @@ internal interface ArtDao {
     suspend fun deleteRecords(kind: String, owner: String): Int
 
     @Query("""DELETE FROM art_record WHERE kind='chat' AND owner=:owner AND id LIKE 'chat:' || :owner || ':art:%'
-        AND json_extract(payload, '$.message')=:message""")
-    suspend fun removeReplyArt(owner: String, message: Int): Int
+        AND json_extract(payload, '$.message') IN (:messages)""")
+    suspend fun removeReplyArt(owner: String, messages: List<Int>): Int
 
     @Query("DELETE FROM art_image WHERE id NOT IN (SELECT image FROM art_record)")
     suspend fun clearUnusedImages()

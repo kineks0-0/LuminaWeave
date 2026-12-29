@@ -12,6 +12,13 @@ internal data class MemorySource(
 ) {
     val label get() = if (range.first == range.last) "第 ${range.first + 1} 条" else "第 ${range.first + 1}–${range.last + 1} 条"
 
+    fun afterDeletion(index: Int): MemorySource? = when {
+        index in range -> null
+        index > range.last -> this
+        else -> copy(range = range.first - 1..range.last - 1,
+            filtered = filtered.mapKeys { it.key - 1 }, revisions = revisions.mapKeys { it.key - 1 })
+    }
+
     fun json() = buildJsonObject {
         put("start", range.first)
         put("end", range.last)

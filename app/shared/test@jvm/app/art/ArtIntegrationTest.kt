@@ -300,6 +300,41 @@ class ArtIntegrationTest {
     }
 
     @Test
+    fun deletionKeepsRunningAndQueuedDrawingsOnSurvivingMessages() = runBlocking {
+        val state = sampleState()
+        state.addImageService("http://localhost")
+        val shared = listOf(ChatMessage(1, 0, true, "出发"), ChatMessage(2, 1, false, "钟楼"))
+        val branch = Branch(1, shared + ChatMessage(3, 2, false, "车站"))
+        val chat = state.createChat(Role.Assistant, "", "", listOf(branch, Branch(2, shared)))
+        state.chats.add(0, chat)
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val sent = mutableListOf<String>()
+        val jobs = ImageTasks(state, this, client, {}, ImageClient { _, prompt, _ ->
+            sent.add(prompt)
+            started.complete(Unit)
+            finish.await()
+            byteArrayOf(1, 2)
+        })
+        jobs.submit(Illustration(chat.id, 2, 0, "远景"), emptyList())
+        started.await()
+        jobs.submit(Illustration(chat.id, 3, 0, "近景"), emptyList())
+        assertTrue(state.deleteMessage(chat.messages.first()))
+        val clock = chat.messages.first().id
+        val station = chat.messages.last().id
+        fun picture(id: Int) = state.art.list(chat.id, id).single()
+        assertTrue(picture(clock).pending && picture(2).pending && picture(station).pending)
+        assertTrue(state.art.list(chat.id, 3).isEmpty())
+        finish.complete(Unit)
+        withTimeout(5000) { while (jobs.busy) yield() }
+        assertEquals(listOf("远景", "近景"), sent)
+        assertEquals(picture(2).image, picture(clock).image)
+        assertNotEquals(picture(2).id, picture(clock).id)
+        assertTrue(picture(clock).image.isNotEmpty() && picture(station).image.isNotEmpty())
+        assertTrue(state.art.list(chat.id, 3).isEmpty())
+    }
+
+    @Test
     fun queuedAndRunningImagesCanBeCancelledWithoutRetry() = runBlocking {
         val state = sampleState()
         state.addImageService("http://localhost")

@@ -3,6 +3,10 @@ package io.github.kineks0_0.luminaweave.app.state
 import androidx.lifecycle.viewModelScope
 import io.github.kineks0_0.luminaweave.app.*
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
+import io.github.kineks0_0.luminaweave.app.plugins.memory.batchKey
+import io.github.kineks0_0.luminaweave.app.plugins.memory.checkedIndices
+import io.github.kineks0_0.luminaweave.app.plugins.memory.markChecked
+import io.github.kineks0_0.luminaweave.data.local.conversation.insert
 import io.github.kineks0_0.luminaweave.data.local.database.ChatStore
 import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
@@ -19,6 +23,13 @@ import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.demoModel
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernStory
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.tavernPageOwner
+import io.github.kineks0_0.luminaweave.domain.plugin.tavern.withVariableCommands
+import io.github.kineks0_0.luminaweave.domain.chat.MemorySource
+import io.github.kineks0_0.luminaweave.domain.chat.StoppedReply
+import io.github.kineks0_0.luminaweave.domain.summary.SummaryKind
+import io.github.kineks0_0.luminaweave.sdk.Change
 import kotlin.test.*
 import kotlinx.coroutines.*
 
@@ -612,7 +623,7 @@ class AppStateTest {
         withTimeout(5000) { while (chat.busy) delay(10) }
         assertEquals("保存失败，请重试", chat.notice)
         assertSame(reply, chat.messages.last())
-        assertFalse(chat.deleteReply(reply))
+        assertFalse(state.deleteMessage(reply))
         assertEquals("删除失败，请重试", chat.notice)
         assertSame(reply, chat.messages.last())
         assertEquals(0, events)
@@ -695,7 +706,7 @@ class AppStateTest {
                 assertEquals("下一条草稿", chat.draft)
             }
             assertTrue(chat.active.summaries.single().stale)
-            assertFalse(chat.deleteReply(old))
+            assertFalse(state.deleteMessage(old))
         }
         reopen(path) { state ->
             val chat = state.current
@@ -704,7 +715,7 @@ class AppStateTest {
             assertNull(reply.extension("old"))
             assertTrue(reply.text.endsWith("海边"))
             state.art.update(Illustration(chat.id, reply.id, 2, "海边"))
-            state.deleteReply(reply)
+            assertTrue(state.deleteMessage(reply))
             withTimeout(3000) { while (chat.messages.size != 1 || state.art.list(chat.id, reply.id).isNotEmpty()) delay(10) }
             assertFalse(chat.saveExtension(reply.id, "late", MessageExtension(2, "迟到")))
             assertEquals("下一条草稿", chat.draft)
@@ -724,7 +735,184 @@ class AppStateTest {
     }
 
     @Test
-    fun sharedRepliesOpeningsAndHistoryCannotBeReplacedOrDeleted() = runBlocking {
+    fun deletingSharedHistoryRebuildsOnlyTheCurrentPath() = withDatabase { path ->
+        val store = ChatStore(path)
+        val initial = AppState(false, store)
+        initial.restore()
+        val shared = listOf(
+            ChatMessage(1, 0, false, "出发"),
+            ChatMessage(2, 1, true, "去哪里？"),
+            ChatMessage(3, 2, false, "钟楼", extensions = mapOf(
+                tavernPageOwner(1) to MessageExtension(0, """{"messages":{"3:0":{"floor":3}}}""")
+            ))
+        )
+        val east = Branch(1, shared + ChatMessage(4, 3, true, "走东门", senderId = "ink", sentAt = "昨天"), opening = 0)
+        val west = Branch(2, shared + ChatMessage(5, 3, true, "走西门"), opening = 0)
+        val saved = initial.createChat(Role.Lan, "删除测试", "", listOf(east, west))
+        store.insert(listOf(saved))
+        val summary = MemorySummary(1, 3, 3, null, "到钟楼")
+        assertTrue(store.saveSummary(saved.id, 1, summary))
+        assertTrue(store.saveSummary(saved.id, 2, summary))
+        store.closeAfter(initial)
+
+        reopen(path) { state ->
+            val chat = state.chats.single { it.id == saved.id }
+            state.open(chat)
+            chat.draft = "明天见"
+            state.selectPersona(state.library.items.single { it.id == "boat" })
+            state.art.update(Illustration(chat.id, 3, 0, "钟楼"), byteArrayOf(1, 2))
+            chat.select(chat.active, 3)
+            assertTrue(state.deleteMessage(chat.messages[1]))
+            assertEquals(listOf("出发", "钟楼"), chat.messages.map { it.text })
+            assertTrue(chat.historyPosition > 5)
+            assertEquals(2, chat.branches.size)
+            assertEquals(listOf(1, 2, 3, 5), chat.branches.last().messages.map { it.id })
+            assertEquals(1, chat.messages.last().parentId)
+            assertEquals("明天见", chat.draft)
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            assertEquals(saved.id, chat.id)
+            val clock = chat.messages.last()
+            assertEquals("钟楼", clock.text)
+            assertEquals("""{"floor":3}""", TavernStory(chat.messages, 1).data(clock).toString())
+            val picture = state.art.list(chat.id, clock.id).single()
+            val original = state.art.list(chat.id, 3).single()
+            assertNotEquals(picture.id, original.id)
+            assertEquals(original.image, picture.image)
+            assertTrue(chat.active.summaries.isEmpty())
+            assertEquals(summary, chat.branches.last().summaries.single())
+            chat.select(chat.active)
+            assertEquals("boat", state.library.persona(chat))
+            assertEquals("ink", chat.messages.last().senderId)
+            assertEquals("昨天", chat.messages.last().sentAt)
+            chat.select(chat.active, clock.id)
+            assertTrue(state.deleteMessage(clock, following = true))
+            assertFalse(chat.inHistory)
+            assertEquals("出发", chat.messages.single().text)
+            assertTrue(state.art.list(chat.id, clock.id).isEmpty())
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            assertEquals("明天见", chat.draft)
+            assertEquals(1, chat.active.id)
+            assertTrue(state.deleteMessage(chat.messages.single()))
+            assertTrue(chat.messages.isEmpty())
+            assertEquals(-1, chat.active.opening)
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            assertTrue(chat.messages.isEmpty())
+            assertEquals(-1, chat.active.opening)
+            assertEquals("明天见", chat.draft)
+            chat.select(chat.branches.last())
+            assertEquals(0, chat.active.opening)
+            assertEquals(listOf("出发", "去哪里？", "钟楼", "走西门"), chat.messages.map { it.text })
+            assertEquals("钟楼", state.art.list(chat.id, 3).single().prompt)
+        }
+    }
+
+    @Test
+    fun deletionNeverActivatesUnrecordedVariableCommands() = runBlocking {
+        for (stopped in listOf(true, false)) {
+            val state = AppState(false)
+            val path = listOf(ChatMessage(1, 0, true, "起点"), ChatMessage(2, 1, true, "追问"),
+                ChatMessage(3, 2, false, "{{incglobalvar::trips}}{{setvar::n::1}}",
+                    extensions = if (stopped) mapOf(StoppedReply to MessageExtension(0, "1")) else emptyMap()))
+            val chat = state.createChat(Role.Assistant, "", "", listOf(Branch(1, path)))
+            state.chats.add(0, chat)
+            for (message in path.take(2).asReversed()) {
+                assertTrue(state.deleteMessage(message))
+                val story = TavernStory(chat.messages, 1)
+                assertTrue(story.values.isEmpty())
+                assertTrue(story.pendingGlobals.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun deletingEarlierMessageKeepsIndependentMemoriesAndSummaries() = withDatabase { path ->
+        val store = ChatStore(path)
+        val initial = AppState(false, store)
+        initial.restore()
+        val shared = listOf(ChatMessage(1, 0, false, "约定"), ChatMessage(2, 1, true, "绕路"),
+            ChatMessage(3, 2, false, "抵达"))
+        val current = shared + ChatMessage(4, 3, true, "进城")
+        val saved = initial.createChat(Role.Lan, "回放", "", listOf(Branch(1, current), Branch(2, shared)))
+        store.insert(listOf(saved))
+        val manual = MemorySummary(1, 3, 1, null, "约定修订", manual = true)
+        val evidence = MemorySource(2..2, mapOf(2 to "到达"))
+        val stage = MemorySummary(2, 3, 3, null, "抵达", source = evidence, kind = SummaryKind.Stage)
+        assertTrue(store.saveSummary(saved.id, 1, manual))
+        assertTrue(store.saveSummary(saved.id, 1, stage))
+        store.closeAfter(initial)
+        reopen(path) { state ->
+            val chat = state.chats.single { it.id == saved.id }
+            state.open(chat)
+            val log = state.plugins.native.log(chat)
+            assertTrue(log.append(shared.take(1), listOf(Change(null, "旧约定"))))
+            assertTrue(log.append(shared, listOf(Change("M1", null), Change(null, "手写"))))
+            assertTrue(log.append(shared, listOf(Change(null, "绕路")), evidence = MemorySource(1..2)))
+            assertTrue(log.append(shared, listOf(Change(null, "到达")), evidence = evidence))
+            assertTrue(log.append(current, listOf(Change("M3", "手写修订"))))
+            val progress = state.plugins.native.storage("memory", chat.id)
+            progress.markChecked(current, 2..3)
+            progress.put(batchKey(chat.preset.id, current[2], "location"), "0")
+            progress.put(batchKey(chat.preset.id, current[2], "event"), "0,0")
+            assertTrue(state.deleteMessage(chat.messages[1]))
+            assertEquals(setOf(1, 2), progress.checkedIndices(chat.messages))
+            assertEquals("0", progress.get(batchKey(chat.preset.id, shared.last(), "location")))
+            assertEquals("0,0", progress.get(batchKey(chat.preset.id, shared.last(), "event")))
+            assertEquals(listOf("手写修订", "到达"), log.at(chat.messages).map { it.content })
+            assertEquals(listOf("手写", "绕路", "到达"), log.at(chat.branches.last().messages).map { it.content })
+        }
+        reopen(path) { state ->
+            val chat = state.current
+            val log = state.plugins.native.log(chat)
+            val progress = state.plugins.native.storage("memory", chat.id)
+            assertEquals(setOf(1, 2), progress.checkedIndices(chat.messages))
+            assertEquals("0", progress.get(batchKey(chat.preset.id, chat.messages[1], "location")))
+            assertNull(progress.get(batchKey(chat.preset.id, chat.messages[1], "event")))
+            val shifted = MemorySource(1..1, mapOf(1 to "到达"))
+            assertEquals(listOf("M3", "M5"), log.at(chat.messages).map { it.id })
+            assertEquals("手写修订", log.at(chat.messages).first().content)
+            assertEquals(shifted, log.position(chat).entries.last().source)
+            assertEquals(listOf(manual.copy(at = 2), stage.copy(at = 2, covered = 2, source = shifted)),
+                chat.active.summaries.toList())
+            assertTrue(state.deleteMessage(chat.messages[1], following = true))
+            assertEquals(manual.copy(at = 1), chat.active.summaries.single())
+            assertEquals("旧约定", log.at(chat.messages).single().content)
+        }
+    }
+
+    @Test
+    fun deletingMiddleReplyKeepsUserTurnsAndRemapsHistory() = runBlocking {
+        val state = AppState(false)
+        val path = listOf(
+            ChatMessage(1, 0, true, "出发"),
+            ChatMessage(2, 1, false, "{{setvar::体力::9}}").withVariableCommands(),
+            ChatMessage(3, 2, true, "爬山"),
+            ChatMessage(4, 3, false, "{{addvar::体力::-2}}").withVariableCommands(),
+            ChatMessage(5, 4, true, "休息")
+        )
+        val chat = state.createChat(Role.Assistant, "山路", "", listOf(Branch(1, path)))
+        state.chats.add(0, chat)
+        chat.select(chat.active, 4)
+        chat.select(chat.active, 3)
+        assertTrue(state.deleteMessage(path[1]))
+        assertEquals(listOf("出发", "爬山"), chat.messages.map { it.text })
+        chat.returnToOrigin()
+        assertEquals(3, chat.messages.size)
+        assertEquals("-2", TavernStory(chat.messages, 1).values["体力"])
+        assertEquals("休息", chat.active.messages.last().text)
+        assertTrue(state.deleteMessage(chat.messages.first(), following = true))
+        assertTrue(chat.active.messages.isEmpty())
+        assertFalse(chat.inHistory)
+        assertEquals(1, chat.branches.size)
+    }
+
+    @Test
+    fun sharedRepliesOpeningsAndHistoryCannotBeReplaced() = runBlocking {
         val state = AppState(false)
         val opening = ChatMessage(1, 0, false, "开场")
         val user = ChatMessage(2, 1, true, "问题")
@@ -738,7 +926,6 @@ class AppStateTest {
         chat.branches.add(Branch(2, first.messages + ChatMessage(4, 3, true, "继续")))
         chat.regenerate(this, reply, replace = true)
         assertFalse(chat.busy)
-        assertFalse(chat.deleteReply(reply))
         val start = Branch(3, listOf(ChatMessage(5, 0, false, "另一个开场")))
         chat.branches.add(start)
         chat.select(start)

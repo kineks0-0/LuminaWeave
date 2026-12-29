@@ -218,17 +218,19 @@ internal class MemoryLog(
         for (i in start until rows.size) {
             val row = rows[i]
             val data = row.details?.let { Json.parseToJsonElement(it).jsonObject }
-            val move = moved(row.fact, row.sequence)
+            // 共享消息复制后有独立的日志主键，事实 ID 和目录移动仍按最初的写入顺序回放。
+            val sequence = data?.get("originalSequence")?.jsonPrimitive?.int ?: row.sequence
+            val move = moved(row.fact, sequence)
             // 新增和恢复跟随目录。回看时旧 ID 可能已被移到其他目录。
             val add = data != null && (data["add"] == JsonPrimitive(true) || "restoredFrom" in data)
             val id = if (add) {
                 val key = data.getValue("path").jsonPrimitive.content.memoryPath()
-                paths[key]?.id ?: if (row.fact in facts) "M${row.sequence}" else row.fact
+                paths[key]?.id ?: if (row.fact in facts) "M$sequence" else row.fact
             } else move?.target ?: row.fact
             val at = positions.getValue(row.message) + 1
             val source = MemorySource.read(data)
             val manual = data?.get("manual") == JsonPrimitive(true)
-            val from = data?.get("moveFrom")?.jsonPrimitive?.content?.let { moved(it, row.sequence)?.target ?: it }
+            val from = data?.get("moveFrom")?.jsonPrimitive?.content?.let { moved(it, sequence)?.target ?: it }
             val previous = facts[from ?: id]
             val before = previous?.fact?.takeIf { revisions != null && it.isCurrent(paths) }
             var replaced: Fact? = null
@@ -237,7 +239,7 @@ internal class MemoryLog(
                 if (before == null) continue
             } else {
                 // 同路径新增自带完整正文，最早的消息被编辑后仍可独立生效。
-                if (previous == null && !add && id != "M${row.sequence}") continue
+                if (previous == null && !add && id != "M$sequence") continue
                 val change = readChange(id, row.content, data).let {
                     // 更新正文时重复传入原路径，不代表要求把记录移回去。
                     if (!add && move != null && it.path?.memoryPath() == move.sourcePath) it.copy(path = null) else it
@@ -252,7 +254,7 @@ internal class MemoryLog(
                     // 旧目录重新新增后，当时对它的后续编辑跟随这条新记录。
                     moves[row.fact] = move.copy(target = id)
                 } else if (previous != null && previous.fact.table == null && previous.fact.uniquePath != fact.uniquePath) {
-                    moves[previous.fact.id] = Move(previous.fact.uniquePath, id, row.sequence)
+                    moves[previous.fact.id] = Move(previous.fact.uniquePath, id, sequence)
                 }
                 val current = paths[fact.uniquePath]
                 if (source != null && from == null && current?.id == id && current.content == fact.content) continue
@@ -277,13 +279,47 @@ internal class MemoryLog(
                 val new = after?.fact?.inHistory()
                 if (mapped && old?.table == "item" && new != null && old.path == new.path && old.fields == new.fields) continue
                 val origins = if (after?.fact?.uniquePath == null) emptyList() else after.dependencies + after.evidence
-                revisions.add(MemoryRevision(row.sequence, at, manual, source, old, new,
+                revisions.add(MemoryRevision(sequence, at, manual, source, old, new,
                     replaced?.takeIf { before != null }, data?.get("restoredFrom")?.jsonPrimitive?.int, origins))
             }
         }
         if (revisions != null) return null
         return Snapshot(rows, facts, paths, schemas, moves).also { snapshot = it }
     }
+
+    suspend fun remapMessages(change: MessageDeletion, commit: suspend (List<MemoryRow>) -> Boolean): Boolean =
+        lock.withLock {
+            if (change.copies.isEmpty() || operations.isEmpty()) return@withLock commit(emptyList())
+            var next = lastSequence
+            val rows = operations.mapNotNull { row ->
+                val copy = change.copies[row.message] ?: return@mapNotNull null
+                if (row.revision != copy.contentRevision) return@mapNotNull null
+                val data = row.details?.let { Json.parseToJsonElement(it).jsonObject } ?: return@mapNotNull null
+                val source = MemorySource.read(data)?.afterDeletion(change.prefix)
+                if (source == null && data["manual"] != JsonPrimitive(true)) return@mapNotNull null
+                val shared = row.message !in change.orphans
+                val details = buildJsonObject {
+                    for ((key, value) in data) put(key, value)
+                    if (shared && "originalSequence" !in data) put("originalSequence", row.sequence)
+                    if (source != null) put("source", source.json())
+                    data["origins"]?.jsonArray?.let { origins ->
+                        putJsonArray("origins") {
+                            for (origin in origins) {
+                                val shifted = MemorySource.fromJson(origin.jsonObject).afterDeletion(change.prefix)
+                                if (shifted != null) add(shifted.json())
+                            }
+                        }
+                    }
+                }
+                row.copy(sequence = if (shared) ++next else row.sequence, message = copy.id, details = details.toString())
+            }
+            if (!commit(rows)) return@withLock false
+            val moved = rows.associateBy { it.sequence }
+            val last = lastSequence
+            for (i in operations.indices) moved[operations[i].sequence]?.let { operations[i] = it }
+            operations.addAll(rows.filter { it.sequence > last })
+            true
+        }
 
     // 重建期间只写临时日志。记录、整理进度和分支指向在同一事务中切换。
     suspend fun switchVersion(

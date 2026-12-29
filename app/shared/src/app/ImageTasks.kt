@@ -6,6 +6,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.PluginContext
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.generateSummaries
 import io.github.kineks0_0.luminaweave.app.plugins.request.*
+import io.github.kineks0_0.luminaweave.data.local.art.ArtRecord
 import io.github.kineks0_0.luminaweave.data.remote.*
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.*
@@ -90,13 +91,13 @@ internal class ImageTasks(
 
         suspend fun draw(task: Illustration, manual: Boolean) = queue.withPermit {
             val endUpdate = if (manual) state.beginLiveGeneration?.invoke(
-                LiveGeneration(task.chat, stop = { cancel(task) })
+                LiveGeneration(task.chat, stop = { art.pending(task.taskId).forEach(::cancel) })
             ) else null
             var completed = false
             try {
                 val bytes = generate(task.drawingPrompt, task.inputs + task.styleInputs, task.ratio)
                 currentCoroutineContext().ensureActive()
-                val saved = art.update(task.copy(inputs = emptyList(), styleInputs = emptyList(), inputCount = 0, hasBase = false), bytes)
+                val saved = art.finish(task, bytes)
                 completed = true
                 saved
             } finally {
@@ -111,8 +112,23 @@ internal class ImageTasks(
     }
 
     fun cancel(item: Illustration) {
-        pending.remove(item.id)?.cancel()
         art.delete(item)
+        cancelUnused(item.taskId)
+    }
+
+    private fun cancelUnused(taskId: String) {
+        if (art.pending(taskId).isEmpty()) pending.remove(taskId)?.cancel()
+    }
+
+    suspend fun remapMessages(
+        chat: Int, change: MessageDeletion, commit: suspend (List<ArtRecord>) -> Boolean
+    ): Boolean {
+        val removed = change.orphans.flatMap { id -> art.list(chat, id).filter { it.pending } }
+        if (!art.remapMessages(chat, change, commit)) return false
+        for ((old, copy) in change.copies) errors[chat to old]?.let { errors[chat to copy.id] = it }
+        for (id in change.orphans) errors.remove(chat to id)
+        for (item in removed) cancelUnused(item.taskId)
+        return true
     }
 
     fun forget(chat: Int) {
@@ -152,7 +168,7 @@ internal class ImageTasks(
     }
 
     private fun Target.enqueue(item: Illustration, refs: List<LibraryImage>, plugin: PluginPackage? = null) {
-        val task = art.update(item.copy(error = "", image = "", inputs = refs, inputCount = refs.size))
+        val task = art.update(item.copy(error = "", image = "", inputs = refs, inputCount = refs.size, taskId = item.id))
         launch(task.id) {
             val result = try {
                 draw(task, manual = plugin == null)
@@ -163,7 +179,7 @@ internal class ImageTasks(
                     imageError.value = e.message
                     e.summary
                 } else e.artHint()
-                art.update(task.copy(error = hint))
+                art.finish(task, error = hint)
             }
             if (plugin != null && plugin.id != ArtPluginId && plugin in state.plugins.chatPlugins) {
                 try { plugin.sendImageResult(result) }

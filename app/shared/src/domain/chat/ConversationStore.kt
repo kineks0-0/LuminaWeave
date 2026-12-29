@@ -17,7 +17,6 @@ internal interface ConversationStore {
     fun request(chat: Int, snapshot: RequestSnapshot)
     suspend fun saveSummary(chat: Int, branch: Int, summary: MemorySummary) = saveSummaries(chat, branch, listOf(summary))
     suspend fun saveSummaries(chat: Int, branch: Int, records: List<MemorySummary>): Boolean
-    suspend fun deleteReply(chat: Int, branch: Int, reply: ChatMessage, nextId: Int, versions: List<Int>): Boolean
     fun updateReply(chat: Int, message: ChatMessage)
     fun stopWaiting(chat: Int, branch: Int, tip: Int)
     fun reject(chat: Int, branch: Branch, user: Int, restoreDraft: Boolean)

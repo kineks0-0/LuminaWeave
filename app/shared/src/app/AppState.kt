@@ -1371,12 +1371,17 @@ internal class AppState(
         if (modelReady) current.regenerate(viewModelScope, message, replace = true) else panel = Panel.Model
     }
 
-    fun deleteReply(message: ChatMessage) {
+    fun confirmDeleteMessage(message: ChatMessage, following: Boolean) {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { deleteMessage(message, following) }
+    }
+
+    suspend fun deleteMessage(message: ChatMessage, following: Boolean = false): Boolean {
         val chat = current
-        viewModelScope.launch {
-            if (chat.deleteReply(message)) {
-                imageTasks.errors.remove(chat.id to message.id)
-                art.list(chat.id, message.id).forEach(imageTasks::cancel)
+        return chat.deleteMessage(message, following) { change ->
+            plugins.native.remapMemory(chat, change) { rows, progress ->
+                imageTasks.remapMessages(chat.id, change) { artwork ->
+                    store?.deleteMessages(chat.id, change, artwork, rows, progress) != false
+                }
             }
         }
     }

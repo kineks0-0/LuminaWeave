@@ -3,9 +3,12 @@ package io.github.kineks0_0.luminaweave.ui.chat.components.message
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
@@ -18,6 +21,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -25,6 +29,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.foundation.text.selection.SelectionContainer
+import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.plugins.request.ImageTags
 import io.github.kineks0_0.luminaweave.ui.art.ArtSheet
 import io.github.kineks0_0.luminaweave.app.plugins.render.TavernPageSizes
@@ -168,24 +173,8 @@ internal fun ColumnScope.MessageItem(
         state.art.refs(chat.role.id).selected(chat.role), message, close = { draw = false })
     var menu by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
-    var deleting by remember(chat, message.id, message.contentRevision) { mutableStateOf(false) }
-    if (deleting && state != null) {
-        val hasArt = state.art.list(chat.id, message.id).isNotEmpty()
-        PanelDialog(
-            onDismissRequest = { deleting = false },
-            title = { Text("删除回复？") },
-            text = { Text(if (hasArt) "这条回复和关联插图将一并删除，无法撤销。" else "这条回复将被删除，无法撤销。") },
-            dismissButton = { TextButton({ deleting = false }) { Text("取消") } },
-            confirmButton = {
-                TextButton({
-                    deleting = false
-                    state.deleteReply(message)
-                }, enabled = !chat.busy && chat.canReplaceReply(message)) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
-                }
-            }
-        )
-    }
+    var deleting by remember(chat.active, message.id, message.contentRevision) { mutableStateOf(false) }
+    if (deleting && state != null) DeleteMessageDialog(state, chat, message) { deleting = false }
     var press by remember { mutableStateOf<IntOffset?>(null) }
     var shortHeight by remember(replyContent != null) { mutableStateOf<Int?>(null) }
     val clipboard = LocalClipboardManager.current
@@ -324,15 +313,17 @@ internal fun ColumnScope.MessageItem(
                     }
                 }
                 Divider()
-                if (message.fromUser) ActionItem("编辑后重发", AppIcons.Rewind) { editInComposer(message) }
+                if (message.fromUser) ActionItem("编辑后重发", AppIcons.Rewind, enabled = !chat.savingMessage) {
+                    editInComposer(message)
+                }
                 val canGenerate = chat.storyReady && !chat.busy
+                if (tail) ActionItem("重新生成", AppIcons.Retry, enabled = canGenerate) {
+                    state.replaceReply(message)
+                }
                 if (message.fromUser && chat.active.messages.lastOrNull()?.id == message.id) {
                     ActionItem("重新生成", AppIcons.Retry, enabled = canGenerate) { regenerate(message) }
                 } else {
                     ActionItem("在新分支生成", AppIcons.Branch, enabled = canGenerate) { regenerate(message) }
-                }
-                if (tail) ActionItem("重新生成并替换", AppIcons.Retry, enabled = canGenerate) {
-                    state.replaceReply(message)
                 }
                 Divider()
                 ActionItem("回到这里", AppIcons.Rewind) { chat.select(chat.active, message.id) }
@@ -344,10 +335,52 @@ internal fun ColumnScope.MessageItem(
                 if (canDraw) ActionItem("生成插图", AppIcons.Camera) { draw = true }
                 if (summary) ActionItem("查看关联摘要", AppIcons.ListChecks) { state.showMemory(message.id) }
             }
-            if (!more && tail) {
+            if (!more && state != null && !streaming) {
                 Divider()
-                ActionItem("删除回复", AppIcons.Delete, enabled = !chat.busy, destructive = true) { deleting = true }
+                ActionItem("删除", AppIcons.Delete, enabled = !chat.busy, destructive = true) { deleting = true }
             }
         }
     }
+}
+
+@Composable
+private fun DeleteMessageDialog(state: AppState, chat: Conversation, message: ChatMessage, close: () -> Unit) {
+    val path = chat.active.messages
+    val index = path.indexOfFirst { it.id == message.id }
+    if (index < 0) return
+    val after = path.lastIndex - index
+    var following by remember(after) { mutableStateOf(false) }
+    val end = if (following) path.lastIndex else index
+    val hasArt = (index..end).any { state.art.list(chat.id, path[it].id).isNotEmpty() }
+    PanelDialog(
+        onDismissRequest = close,
+        title = { Text("删除消息？") },
+        text = {
+            Column {
+                if (after > 0) {
+                    Column(Modifier.selectableGroup()) {
+                        for (all in listOf(false, true)) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = TouchTarget)
+                                .selectable(following == all, role = Role.RadioButton) { following = all },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(IconGap)) {
+                                RadioButton(following == all, null)
+                                Text(if (all) "删除此条及之后的 $after 条消息" else "仅删除此条")
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(Spacing.Sm.size))
+                }
+                if (hasArt) Text("关联插图将一并删除。")
+                Text("仅影响当前分支，无法撤销。")
+            }
+        },
+        dismissButton = { TextButton(close) { Text("取消") } },
+        confirmButton = {
+            TextButton({
+                close()
+                state.confirmDeleteMessage(message, following)
+            }, enabled = !chat.busy) { Text("删除", color = MaterialTheme.colorScheme.error) }
+        }
+    )
 }
