@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.chat.panels
+package io.github.kineks0_0.luminaweave.ui.chat.panels.prompt
 
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*

@@ -28,7 +28,7 @@ import io.github.kineks0_0.luminaweave.plugins.LongTermMemory
 import io.github.kineks0_0.luminaweave.sdk.Change
 import io.github.kineks0_0.luminaweave.sdk.MemoryColumn
 import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPanel
-import io.github.kineks0_0.luminaweave.ui.chat.panels.MemoryPanel
+import io.github.kineks0_0.luminaweave.ui.chat.panels.memory.MemoryPanel
 import io.github.kineks0_0.luminaweave.ui.components.SheetPages
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import kotlin.test.*

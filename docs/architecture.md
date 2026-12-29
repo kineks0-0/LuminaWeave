@@ -180,7 +180,7 @@ flowchart TD
 
 ### 预览、预算与发送
 
-[发送前预览](../app/shared/src/ui/chat/panels/PromptPreview.kt)和普通发送共用当前草稿的组合结果。开启开发者模式后，在预览中点「调试」即可查看 `PromptTrace` 记录的命中、跳过和正则替换原因。排查开头的例子时，可以从世界书条目 A 追溯到「模型回复 1」中的关键词 K。
+[发送前预览](../app/shared/src/ui/chat/panels/prompt/PromptPreview.kt)和普通发送共用当前草稿的组合结果。开启开发者模式后，在预览中点「调试」即可查看 `PromptTrace` 记录的命中、跳过和正则替换原因。排查开头的例子时，可以从世界书条目 A 追溯到「模型回复 1」中的关键词 K。
 
 发送前，[TokenBudget](../app/shared/src/domain/llm/TokenBudget.kt) 优先使用对应模型的分词资源，资源不可用时按文本估算。[ContextBudget](../app/shared/src/domain/summary/ContextBudget.kt) 根据模型输入上限、历史条数和近期原文保留设置计算压缩范围。若摘要在发送前更新，会话会重新组合消息并复核预算。最终仍超出上限时，本轮请求不会发出。
 

@@ -2,7 +2,7 @@ package io.github.kineks0_0.luminaweave.ui.chat
 
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
-import io.github.kineks0_0.luminaweave.ui.chat.panels.reviewPrompt
+import io.github.kineks0_0.luminaweave.ui.chat.panels.prompt.reviewPrompt
 import kotlin.test.*
 
 class PromptReviewTest {

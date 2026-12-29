@@ -14,7 +14,7 @@ import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.ui.chat.components.requestOverview
-import io.github.kineks0_0.luminaweave.ui.chat.panels.*
+import io.github.kineks0_0.luminaweave.ui.chat.panels.prompt.*
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import io.github.kineks0_0.luminaweave.ui.theme.Palette
 import io.github.kineks0_0.luminaweave.ui.theme.RemovalInk

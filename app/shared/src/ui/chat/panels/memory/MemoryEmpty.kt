@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui.chat.panels
+package io.github.kineks0_0.luminaweave.ui.chat.panels.memory
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*

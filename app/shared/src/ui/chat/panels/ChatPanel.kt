@@ -42,6 +42,11 @@ import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.plugins.memory.inventory
 import io.github.kineks0_0.luminaweave.ui.art.WallpaperEdit
 import io.github.kineks0_0.luminaweave.ui.art.WallpaperPanel
+import io.github.kineks0_0.luminaweave.ui.chat.panels.memory.InventoryContent
+import io.github.kineks0_0.luminaweave.ui.chat.panels.memory.MemoryModelPicker
+import io.github.kineks0_0.luminaweave.ui.chat.panels.memory.MemoryPanel
+import io.github.kineks0_0.luminaweave.ui.chat.panels.prompt.PromptPreview
+import io.github.kineks0_0.luminaweave.ui.chat.panels.prompt.UsagePanel
 import io.github.kineks0_0.luminaweave.ui.components.FadeThrough
 import io.github.kineks0_0.luminaweave.ui.components.motionTween
 import io.github.kineks0_0.luminaweave.ui.components.UnsupportedRow
