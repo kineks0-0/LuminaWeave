@@ -62,6 +62,7 @@ import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.components.motionTween
 import io.github.kineks0_0.luminaweave.ui.components.selectionPill
+import io.github.kineks0_0.luminaweave.ui.components.softKeyboardVisible
 import io.github.kineks0_0.luminaweave.ui.library.character.CharacterImportError
 import io.github.kineks0_0.luminaweave.ui.library.character.CharacterEditor
 import io.github.kineks0_0.luminaweave.ui.library.RolePanel
@@ -353,9 +354,6 @@ private fun LoadingContent() {
         CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
     }
 }
-
-@Composable
-internal expect fun softKeyboardVisible(): Boolean
 
 @Composable
 private fun Navigation(current: Tab, background: Color, tint: Color, select: (Tab) -> Unit) {

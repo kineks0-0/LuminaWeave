@@ -23,7 +23,6 @@ import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.ui.chat.components.request.ReadingSearch
 import io.github.kineks0_0.luminaweave.ui.chat.components.request.findHits
 import io.github.kineks0_0.luminaweave.ui.components.*
-import io.github.kineks0_0.luminaweave.ui.softKeyboardVisible
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

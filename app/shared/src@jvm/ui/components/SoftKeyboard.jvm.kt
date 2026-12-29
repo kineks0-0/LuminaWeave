@@ -1,4 +1,4 @@
-package io.github.kineks0_0.luminaweave.ui
+package io.github.kineks0_0.luminaweave.ui.components
 
 import androidx.compose.runtime.Composable
 

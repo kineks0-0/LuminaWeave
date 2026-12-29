@@ -23,7 +23,6 @@ import io.github.kineks0_0.luminaweave.ui.art.Picture
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.render.ChatHint
 import io.github.kineks0_0.luminaweave.ui.render.HintRow
-import io.github.kineks0_0.luminaweave.ui.softKeyboardVisible
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
