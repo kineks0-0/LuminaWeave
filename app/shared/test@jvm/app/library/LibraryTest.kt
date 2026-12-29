@@ -22,10 +22,22 @@ import io.github.kineks0_0.luminaweave.domain.worldbook.KeyCondition
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 class LibraryTest {
+    @Test
+    fun loadingStoredScriptsDoesNotReenterTheSameCalculation() = withDatabase { path ->
+        reopen(path) { state ->
+            val chat = state.chats.last()
+            assertFalse(assertIs<StoredList<*>>(chat.role.scripts).parsed)
+            val event = async { chat.scripts }
+            assertTrue(chat.scripts.isEmpty())
+            assertTrue(event.await().isEmpty())
+        }
+    }
+
     @Test
     fun overwriteKeepsHistoryAndAvatarButReplacesCardAndLinks() = withDatabase { path ->
         val old = readCharacterCard("""{"name":"灯塔","first_mes":"日出","alternate_greetings":["午后"],
@@ -126,7 +138,10 @@ class LibraryTest {
             val entries = assertIs<StoredList<WorldEntry>>(state.library.worldBooks.getValue(id).entries)
             assertEquals(1, entries.size)
             assertFalse(entries.parsed)
-            assertEquals("港口", entries.single().text)
+            val queued = async { entries.single() }
+            val entry = entries.single()
+            assertEquals("港口", entry.text)
+            assertSame(entry, queued.await())
         }
     }
 

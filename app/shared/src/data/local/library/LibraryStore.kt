@@ -21,10 +21,14 @@ import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
 import kotlinx.serialization.json.*
 import io.github.kineks0_0.luminaweave.domain.library.LibraryDrafts
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.future.future
 
-private fun <T> stored(read: suspend () -> T) = lazy { runBlocking(Dispatchers.IO) { read() } }
+// 资料可能在酒馆快照计算中首次加载，等待数据库时不能重入当前线程的会话监听。
+private fun <T> readStored(read: suspend () -> T) = CoroutineScope(Dispatchers.IO).future { read() }.get()
+
+private fun <T> stored(read: suspend () -> T) = lazy { readStored(read) }
 
 internal suspend fun LibraryDao.readLibrary(seed: Boolean, eagerCards: Boolean, currentRole: String?): LibraryData {
     val data = LibraryData()
@@ -129,7 +133,7 @@ private suspend fun LibraryDao.readBooks(data: LibraryData) {
         val original = WorldBook(id, row.title, imported, raw)
         data.worldBooks[id] = if (!row.edited) original else {
             val edited = StoredList(row.entryCount) {
-                val saved = runBlocking(Dispatchers.IO) { decodeEntries(entries(id), rules(id)) }
+                val saved = readStored { decodeEntries(entries(id), rules(id)) }
                 if (raw.value.isEmpty()) saved else original.restoreLockedEntries(saved)
             }
             original.copy(entries = edited, cover = if (row.hasCover) LibraryImage.Stored(id, ::bookCover) else null)
