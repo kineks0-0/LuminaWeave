@@ -13,8 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,14 +37,17 @@ import io.github.kineks0_0.luminaweave.domain.plugin.WebPerformance
 import io.github.kineks0_0.luminaweave.ui.art.ImageServiceLink
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
+import io.github.kineks0_0.luminaweave.ui.settings.components.GroupDivider
+import io.github.kineks0_0.luminaweave.ui.settings.components.NumberSetting
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsHeading
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsLink
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsSection
 import io.github.kineks0_0.luminaweave.ui.settings.model.ConfiguredModels
 import io.github.kineks0_0.luminaweave.ui.settings.model.TokenResourceSettings
 import io.github.kineks0_0.luminaweave.ui.settings.model.modelGroups
-import io.github.kineks0_0.luminaweave.ui.settings.preset.NumberSetting
 import io.github.kineks0_0.luminaweave.ui.settings.storage.DataTransfer
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.flow.drop
-import org.jetbrains.compose.resources.DrawableResource
 
 @Composable
 internal fun Settings(state: AppState, scroll: ScrollState = rememberScrollState()) {
@@ -218,12 +219,6 @@ internal fun DisplayPage(state: AppState) {
             SwitchRow("显示会话选项按钮", state.showComposerOptions, state::changeShowComposerOptions)
         }
     }
-}
-
-@Composable
-internal fun SettingsHeading(title: String) {
-    Text(title, Modifier.semantics { heading() }.padding(top = 14.dp, bottom = 6.dp),
-        style = SectionTextStyle, fontWeight = Title)
 }
 
 @Composable
@@ -476,14 +471,6 @@ private fun StepperSetting(
 }
 
 @Composable
-internal fun SettingsSection(title: String, action: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().heightIn(min = ItemHeight), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = SectionTextStyle)
-        action()
-    }
-}
-
-@Composable
 private fun ModelSetting(state: AppState, label: String, id: String?, panel: Panel) {
     BoxWithConstraints(Modifier.fillMaxWidth().clickable { state.panel = panel }) {
         // 按当前字号给标签和模型名留出空间，窄屏时两行共用同一个点击区。
@@ -565,33 +552,6 @@ private fun ModelValue(library: LibraryData, id: String?, isChat: Boolean) {
                 Text(provider, style = NoteTextStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-    }
-}
-
-@Composable
-internal fun GroupDivider() {
-    HorizontalDivider(Modifier.padding(vertical = GroupSpacing / 2))
-}
-
-@Composable
-internal fun SettingsLink(
-    name: String, value: String = "", icon: DrawableResource? = null,
-    trailing: @Composable (() -> Unit)? = null, click: () -> Unit
-) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = ItemHeight).padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) {
-            Glyph(icon, tint = Color.Unspecified)
-            Spacer(Modifier.width(IconGap))
-        }
-        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(name, Modifier.padding(end = 8.dp), style = RowTextStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (value.isNotEmpty()) Text(value, Modifier.widthIn(max = with(LocalDensity.current) { 164.sp.toDp() })
-                .padding(end = 4.dp), color = Muted, fontSize = ValueTextSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        trailing?.invoke()
-        Box(Modifier.size(IconSize), contentAlignment = Alignment.Center) { Glyph(AppIcons.ChevronRight, size = IconSizes.Medium) }
     }
 }
 

@@ -33,7 +33,7 @@ import io.github.kineks0_0.luminaweave.platform.cropAvatar
 import io.github.kineks0_0.luminaweave.ui.chat.components.message.ReasoningLabel
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.settings.appearance.ChatSample
-import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import org.jetbrains.compose.resources.DrawableResource
 import kotlinx.coroutines.CancellationException

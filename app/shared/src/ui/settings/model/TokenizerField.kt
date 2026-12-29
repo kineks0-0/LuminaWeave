@@ -14,7 +14,7 @@ import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
 import io.github.kineks0_0.luminaweave.ui.components.motionTween
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.platform.getPlatform
-import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable

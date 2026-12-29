@@ -26,7 +26,7 @@ import io.github.kineks0_0.luminaweave.data.local.backup.*
 import io.github.kineks0_0.luminaweave.platform.rememberBackupPicker
 import io.github.kineks0_0.luminaweave.platform.rememberBackupSaver
 import io.github.kineks0_0.luminaweave.ui.components.*
-import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.*
 

@@ -20,7 +20,7 @@ import io.github.kineks0_0.luminaweave.domain.library.*
 import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
 import io.github.kineks0_0.luminaweave.domain.llm.ResourceState
 import io.github.kineks0_0.luminaweave.ui.components.*
-import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt

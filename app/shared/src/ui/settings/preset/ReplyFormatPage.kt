@@ -11,7 +11,8 @@ import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.sdk.*
 import io.github.kineks0_0.luminaweave.ui.components.*
-import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
+import io.github.kineks0_0.luminaweave.ui.settings.components.NumberSetting
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.settings.model.ConfiguredModels
 import io.github.kineks0_0.luminaweave.ui.theme.*
 

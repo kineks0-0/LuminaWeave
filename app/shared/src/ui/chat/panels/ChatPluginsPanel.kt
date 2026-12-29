@@ -16,9 +16,9 @@ import io.github.kineks0_0.luminaweave.sdk.MemoryPlugin
 import io.github.kineks0_0.luminaweave.ui.art.ArtGroups
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.settings.preset.MemoryPanel
 import io.github.kineks0_0.luminaweave.ui.settings.plugin.MvuSheet
-import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch

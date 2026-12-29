@@ -12,8 +12,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.ui.components.*
-import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
-import io.github.kineks0_0.luminaweave.ui.settings.SettingsSection
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsLink
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsSection
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.serialization.json.*
 import kotlin.math.roundToInt

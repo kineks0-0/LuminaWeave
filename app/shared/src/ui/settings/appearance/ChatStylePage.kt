@@ -23,7 +23,7 @@ import io.github.kineks0_0.luminaweave.ui.render.ParagraphText
 import io.github.kineks0_0.luminaweave.ui.render.animation.userBubble
 import io.github.kineks0_0.luminaweave.ui.render.replyBubble
 import io.github.kineks0_0.luminaweave.ui.render.webReply
-import io.github.kineks0_0.luminaweave.ui.settings.SettingsSection
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsSection
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 private enum class ChatStyleTab(val title: String) { Bubble("气泡"), Text("文字排版"), Gap("消息间距") }

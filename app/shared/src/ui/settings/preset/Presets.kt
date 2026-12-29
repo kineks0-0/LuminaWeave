@@ -3,21 +3,20 @@ package io.github.kineks0_0.luminaweave.ui.settings.preset
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.library.ScriptShelf
-import io.github.kineks0_0.luminaweave.ui.settings.GroupDivider
+import io.github.kineks0_0.luminaweave.ui.settings.components.GroupDivider
+import io.github.kineks0_0.luminaweave.ui.settings.components.NumberSetting
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
@@ -257,19 +256,4 @@ private fun PresetRules(settings: PromptSettings, compressing: Boolean, update: 
     HorizontalDivider()
     if (compressing) NumberSetting("保留最近原文", settings.keepRecent, 0) { update(settings.copy(keepRecent = it)) }
     else NumberSetting("历史消息上限", settings.historyLimit, 1) { update(settings.copy(historyLimit = it)) }
-}
-
-@Composable
-internal fun NumberSetting(label: String, value: Int, min: Int, unit: String = "条", change: (Int) -> Unit) {
-    var text by remember(value) { mutableStateOf(value.toString()) }
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = RowTextStyle)
-        AppTextField(text, { input ->
-            if (input.all(Char::isDigit)) {
-                text = input
-                input.toIntOrNull()?.takeIf { it >= min }?.let(change)
-            }
-        }, Modifier.width(110.dp), singleLine = true, suffix = { Text(unit) },
-            isError = (text.toIntOrNull() ?: -1) < min, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-    }
 }

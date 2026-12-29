@@ -9,8 +9,8 @@ import io.github.kineks0_0.luminaweave.domain.plugin.TavernSend
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.ui.components.SheetDetail
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
-import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.settings.TavernSettings
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 private val unsupportedExtension = Regex("""\b(?:(?:uninstall|reinstall|install|update)Extension|(?:get|upload|delete)TavernFile)\s*\(""")

@@ -11,8 +11,8 @@ import io.github.kineks0_0.luminaweave.domain.chat.StoppedReply
 import io.github.kineks0_0.luminaweave.domain.llm.MvuFormat
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.ui.components.*
+import io.github.kineks0_0.luminaweave.ui.settings.components.NumberSetting
 import io.github.kineks0_0.luminaweave.ui.settings.preset.IndependentModel
-import io.github.kineks0_0.luminaweave.ui.settings.preset.NumberSetting
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable

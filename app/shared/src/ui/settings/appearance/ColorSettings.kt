@@ -20,7 +20,7 @@ import io.github.kineks0_0.luminaweave.domain.display.Paint
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.render.animation.userBubble
 import io.github.kineks0_0.luminaweave.ui.render.replyBubble
-import io.github.kineks0_0.luminaweave.ui.settings.SettingsSection
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsSection
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.roundToInt
 

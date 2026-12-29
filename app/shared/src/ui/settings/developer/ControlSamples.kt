@@ -14,8 +14,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.ui.components.*
-import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
-import io.github.kineks0_0.luminaweave.ui.settings.preset.NumberSetting
+import io.github.kineks0_0.luminaweave.ui.settings.components.NumberSetting
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 internal enum class SampleControl(val title: String, val component: String) {

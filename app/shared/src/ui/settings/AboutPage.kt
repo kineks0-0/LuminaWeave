@@ -17,6 +17,7 @@ import io.github.kineks0_0.luminaweave.domain.update.Repository
 import io.github.kineks0_0.luminaweave.ui.components.SwitchRow
 import io.github.kineks0_0.luminaweave.ui.components.DetailPage
 import io.github.kineks0_0.luminaweave.ui.render.MarkdownBody
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource

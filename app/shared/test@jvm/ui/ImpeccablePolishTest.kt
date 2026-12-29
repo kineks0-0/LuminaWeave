@@ -32,7 +32,7 @@ import io.github.kineks0_0.luminaweave.ui.components.DetailOverlay
 import io.github.kineks0_0.luminaweave.ui.components.UnderlineTabs
 import io.github.kineks0_0.luminaweave.ui.components.rememberTabPagerState
 import io.github.kineks0_0.luminaweave.ui.sessions.SessionList
-import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
+import io.github.kineks0_0.luminaweave.ui.settings.components.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*

@@ -11,7 +11,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.ServicePreset
 import io.github.kineks0_0.luminaweave.domain.llm.ServiceProtocol
-import io.github.kineks0_0.luminaweave.ui.settings.GroupDivider
+import io.github.kineks0_0.luminaweave.ui.settings.components.GroupDivider
 import io.github.kineks0_0.luminaweave.ui.theme.AppIcons
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.SectionTextStyle
