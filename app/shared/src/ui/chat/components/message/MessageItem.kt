@@ -176,23 +176,26 @@ internal fun ColumnScope.MessageItem(
             })
         }
         .semantics { onLongClick("消息操作") { press = null; menu = true; true } }
-    val transition = if (message.fromUser || replyContent != null) null else
+    val source = "酒馆 · 会话 ${chat.id} · 消息 ${message.id}"
+    val active = if (streaming) replay?.playback ?: liveReply else null
+    var lastPlayback by remember(display, message.id, message.contentRevision) {
+        mutableStateOf(active ?: ReplyPlayback())
+    }
+    val playback = active ?: lastPlayback
+    if (playback !== lastPlayback) SideEffect { lastPlayback = playback }
+    val content = if (replyContent != null) null else {
+        val entry = remember(display, message, depth, streaming) { display.entry(message, depth, streaming) }
+        entry.contentState(hideTags, supportsWebPanels, source, replay, playback)
+    }
+    val prepared = content?.prepared
+    val pages = prepared?.pages
+    // 将 WebView 录入整条回复的离屏模糊层会导致 Android 渲染线程崩溃。
+    val transition = if (message.fromUser || replyContent != null || !pages.isNullOrEmpty()) null else
         key(display, message.contentRevision) { rememberReplyTransition(message.id) }
     Box(actions.then(transition?.modifier() ?: Modifier)) {
         val messageStyle = LocalStyles.current.message(message.fromUser)
-        if (replyContent != null) replyContent() else {
-            val entry = remember(display, message, depth, streaming) { display.entry(message, depth, streaming) }
-            val source = "酒馆 · 会话 ${chat.id} · 消息 ${message.id}"
-            val active = if (streaming) replay?.playback ?: liveReply else null
-            var lastPlayback by remember(display, message.id, message.contentRevision) {
-                mutableStateOf(active ?: ReplyPlayback())
-            }
-            val playback = active ?: lastPlayback
-            if (playback !== lastPlayback) SideEffect { lastPlayback = playback }
-            val content = entry.contentState(hideTags, supportsWebPanels, source, replay, playback)
+        if (content == null) replyContent?.invoke() else {
             val preview = content.preview
-            val prepared = content.prepared
-            val pages = prepared?.pages
             if (content.pending) {
                 display.Pending(message.id)
             } else if (message.fromUser && depth == 0 && message.id in display.pending) {
