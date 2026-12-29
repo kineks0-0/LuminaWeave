@@ -134,21 +134,22 @@ class MarkdownBodyTest {
 
     @Test
     fun pacedStreamDoesNotRevealFutureText() {
-        var source by mutableStateOf("**第一段**\n\n")
-        val progress = mutableIntStateOf(0)
+        val parser = StreamParser()
+        var content by mutableStateOf(parser.prepare("**第一段**\n\n"))
+        val playback = ReplyPlayback()
         ImageComposeScene(380, 600) {
             CompositionLocalProvider(LocalSmoothStreaming provides true) {
-                StreamingReplyText(source, 1, progress = progress)
+                StreamingReplyText(content, playback, 1, Modifier, null, null) {}
             }
         }.use { scene ->
             scene.frame()
-            source += "第二段\n\n末尾"
+            content = parser.prepare(content.text + "第二段\n\n末尾")
             repeat(4) { scene.frame() }
-            assertTrue(progress.intValue < 7)
+            assertTrue(playback.progress.intValue < 7)
             assertFalse(scene.frame().any { "第二段" in it })
             repeat(60) { scene.frame() }
             assertTrue("第一段" in scene.frame())
-            source += "新增内容"
+            content = parser.prepare(content.text + "新增内容")
             repeat(60) { scene.frame() }
             assertEquals("第一段第二段末尾新增内容", scene.frame().joinToString("").filter { it.isLetter() })
         }
