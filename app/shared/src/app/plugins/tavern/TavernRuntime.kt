@@ -11,6 +11,7 @@ import io.github.kineks0_0.luminaweave.data.local.database.ChatStore
 import io.github.kineks0_0.luminaweave.data.local.plugin.saveTavernScopes
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.chat.readChatSnapshot
 import io.github.kineks0_0.luminaweave.domain.chat.restrictsPrompts
 import io.github.kineks0_0.luminaweave.domain.plugin.tavern.hiddenFromPrompt
 import io.github.kineks0_0.luminaweave.domain.plugin.tavern.TavernScript
@@ -162,7 +163,8 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         val messages = lock.withLock {
             val js = worker?.takeIf { current === owner } ?: return@withLock original
             val (updated, actions) = withContext(Dispatchers.Default) {
-                js.prepareRequest(request(original)) to js.drain()
+                val input = readChatSnapshot { request(original) }
+                js.prepareRequest(input) to js.drain()
             }
             applyActions(current, actions, interactive = false)
             updated
@@ -263,10 +265,12 @@ internal class TavernRuntime(private val state: AppState, private val store: Cha
         // 全局增减与楼层执行结果一同保存，重放、预览和切换分支都不重复执行。
         val globals = withContext(Dispatchers.Default) {
             current.prepareHistory()
-            if (!current.active() || current.chat.story?.pendingGlobals.isNullOrEmpty()) return@withContext emptyList()
-            val frames = current.branch.tavernFrames
-            val latest = frames.copy(scopes = buildJsonObject { scopes["global"]?.let { put("global", it) } })
-            TavernStory(current.chat.storyPath, current.branch.id, latest).pendingGlobals
+            readChatSnapshot {
+                if (!current.active() || current.chat.story?.pendingGlobals.isNullOrEmpty()) return@readChatSnapshot emptyList()
+                val frames = current.branch.tavernFrames
+                val latest = frames.copy(scopes = buildJsonObject { scopes["global"]?.let { put("global", it) } })
+                TavernStory(current.chat.storyPath, current.branch.id, latest).pendingGlobals
+            }
         }
         if (current !== session) return@withLock
         for ((message, marker, next) in globals) {

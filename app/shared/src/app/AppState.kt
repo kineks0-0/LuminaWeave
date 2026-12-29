@@ -55,6 +55,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryPageSize
 import io.github.kineks0_0.luminaweave.domain.chat.ChatStatus
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.chat.readChatSnapshot
 import io.github.kineks0_0.luminaweave.domain.chat.MessageEvents
 import io.github.kineks0_0.luminaweave.domain.chat.messageTime
 import io.github.kineks0_0.luminaweave.domain.plugin.web.WebPreferences
@@ -474,7 +475,7 @@ internal class AppState(
             val helper = if (chat.tavernFrontend != null) launch { chat.role.tavernHelper } else null
             if (chat.variablesEnabled) chat.prepareTavernHistory()
             rules.join()
-            chat.prepareDisplay()
+            readChatSnapshot { chat.prepareDisplay() }
             helper?.join()
             tavern.session?.prepareInput()
         }
@@ -666,7 +667,7 @@ internal class AppState(
             if (chat.tavernFrontend != null) launch { chat.role.tavernHelper }
             chat.scripts
             if (chat.branches.size > 1) chat.tree
-            if (chat.messages.size <= HistoryPageSize) {
+            if (readChatSnapshot { chat.messages.size } <= HistoryPageSize) {
                 val _ = chat.role.openings.size
             }
         }

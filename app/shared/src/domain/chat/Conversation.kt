@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.domain.chat
 
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.character.streamSimulatedReply
@@ -72,6 +73,17 @@ internal const val HistoryStart = -1
 internal const val PendingHistoryStart = Int.MIN_VALUE
 
 internal enum class ChatStatus { Draft, Saved, Hidden }
+
+// 后台计算期间主线程可能切换分支。让路径和游标来自同一快照，避免旧结果被缓存到新位置。
+internal fun <T> readChatSnapshot(read: () -> T): T {
+    if (Snapshot.current.readOnly) return read()
+    val snapshot = Snapshot.takeSnapshot()
+    return try {
+        snapshot.enter(read)
+    } finally {
+        snapshot.dispose()
+    }
+}
 
 /** 单个会话的剧情路径和回复任务。用户切换分支后，回复仍写入发起请求的分支。 */
 internal class Conversation(
@@ -161,10 +173,12 @@ internal class Conversation(
         val loading = storyLoading
         loading.lock.withLock {
             while (variablesEnabled && loading === storyLoading) {
-                val path = storyPath
+                val path = readChatSnapshot { storyPath }
                 if (loading.prepared?.path !== path) load(path)
-                if (loading !== storyLoading || path !== storyPath) continue
-                loading.prepared = storyReplay
+                val replay = readChatSnapshot {
+                    if (loading === storyLoading && path === storyPath) storyReplay else null
+                } ?: continue
+                loading.prepared = replay
                 return@withLock
             }
         }

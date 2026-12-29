@@ -1,13 +1,16 @@
 package io.github.kineks0_0.luminaweave.app.library
 
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.app.*
+import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernSession
 import io.github.kineks0_0.luminaweave.data.local.library.StoredList
 import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
+import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
@@ -18,6 +21,8 @@ import io.github.kineks0_0.luminaweave.domain.worldbook.BookPosition
 import io.github.kineks0_0.luminaweave.domain.worldbook.KeyCondition
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 class LibraryTest {
@@ -151,6 +156,29 @@ class LibraryTest {
     private val role = Role("messenger", "信使", openings = listOf("{{user}}，码头见", "{{user}}，钟楼见"),
         examples = "今晚停航")
     private val profile = Persona(name = "小川", bio = "船长", avatar = LibraryImage.Bytes(byteArrayOf(1, 2)))
+
+    @Test
+    fun switchingOpeningsDuringTavernReadKeepsTheHistoryPersona() = runBlocking(Dispatchers.Default) {
+        val state = AppState(false)
+        state.plugins.loadFrontend()
+        val port = Branch(1, listOf(ChatMessage(1, 0, false, "码头"), ChatMessage(2, 1, true, "出发")), opening = 0)
+        val tower = Branch(2, listOf(ChatMessage(3, 0, false, "钟楼")), opening = 1)
+        val chat = state.createChat(role, "", "", listOf(port, tower))
+        state.chats.add(0, chat)
+        chat.select(port, 1)
+        state.selectPersona(profile.item)
+        chat.selectOpening(1)
+        val session = TavernSession(state)
+
+        // 后台已经选中钟楼分支，读取消息时主线程切回码头的历史节点。
+        Snapshot.observe(readObserver = {
+            if (it === tower.messages) runBlocking(Dispatchers.Main) { chat.selectOpening(0) }
+        }) { assertNotNull(session.draft) }
+
+        assertSame(port, chat.active)
+        assertEquals(profile.id, state.library.persona(chat))
+        assertEquals(listOf(1), chat.messages.map { it.id })
+    }
 
     @Test
     fun differentOpeningsKeepDraftPositionAndPersonaAcrossRestart() = withDatabase { path ->

@@ -15,6 +15,7 @@ import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.chat.readChatSnapshot
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
 import io.github.kineks0_0.luminaweave.domain.chat.StoppedReply
@@ -224,7 +225,8 @@ internal class TavernSession(
         }
     }
 
-    val draft by derivedStateOf {
+    val draft get() = readChatSnapshot { draftState.value }
+    private val draftState = derivedStateOf {
         if (background == null && (!currentPath() || engine == null && !bridge)) return@derivedStateOf null
         val path = background ?: chat.storyPath
         val story = if (background != null) TavernReplay(path, branch.id, null) else chat.storyReplay ?: return@derivedStateOf null
@@ -479,8 +481,10 @@ internal class TavernSession(
         val next = TavernFrames(initial, stats, data.getValue("scopes").jsonObject, applied, details)
         val frames = branch.tavernFrames.takeIf { it == next } ?: next
         // 全局变量参与历史正文展开。楼层状态、脚本作用域等更新只需替换各自的快照。
-        val replay = if (background == null && frames.global != branch.tavernGlobals && currentPath() && chat.storyReady)
-            TavernReplay(chat.storyPath, branch.id, frames.global) else null
+        val replay = readChatSnapshot {
+            if (background == null && frames.global != branch.tavernGlobals && currentPath() && chat.storyReady)
+                TavernReplay(chat.storyPath, branch.id, frames.global) else null
+        }
         fun publication(page: JsonObject?): Publication {
             val web = prepared?.takeIf { it.input == data && it.page == page } ?: PageState(data, page)
             return Publication(frames, replay, web)
