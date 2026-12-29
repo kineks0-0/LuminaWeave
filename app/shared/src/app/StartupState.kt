@@ -1,7 +1,7 @@
 package io.github.kineks0_0.luminaweave.app
 
 import androidx.compose.runtime.*
-import io.github.kineks0_0.luminaweave.data.local.errorTrace
+import io.github.kineks0_0.luminaweave.data.local.database.errorTrace
 
 internal sealed interface StartupState {
     data object Loading : StartupState

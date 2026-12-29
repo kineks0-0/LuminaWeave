@@ -1,8 +1,8 @@
 package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.app.plugins.TavernWorker
-import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
-import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
+import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import kotlinx.serialization.json.*
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript

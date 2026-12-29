@@ -15,20 +15,20 @@ HSLio/github/kineks0_0/luminaweave/app/AppState;->restore(**)**
 HSLio/github/kineks0_0/luminaweave/app/AppState;->applyDisplay(**)**
 HSLio/github/kineks0_0/luminaweave/app/AppState;->applySaved(**)**
 HSLio/github/kineks0_0/luminaweave/app/plugins/DeveloperPlugins;->restore(**)**
-Lio/github/kineks0_0/luminaweave/data/local/StorageWriter;
-HSLio/github/kineks0_0/luminaweave/data/local/StorageWriter**->**(**)**
-HSLio/github/kineks0_0/luminaweave/data/local/ChatStoreKt;->restore(**)**
-HSLio/github/kineks0_0/luminaweave/data/local/LibraryStoreKt;->read*(**)**
-HSLio/github/kineks0_0/luminaweave/data/local/ModelStoreKt;->readModels(**)**
-HSLio/github/kineks0_0/luminaweave/data/local/PresetStoreKt;->readPresets(**)**
-HSLio/github/kineks0_0/luminaweave/data/local/PromptSettingsJsonKt;->read*(**)**
+Lio/github/kineks0_0/luminaweave/data/local/database/StorageWriter;
+HSLio/github/kineks0_0/luminaweave/data/local/database/StorageWriter**->**(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/database/ChatStoreKt;->restore(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/library/LibraryStoreKt;->read*(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/model/ModelStoreKt;->readModels(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/preset/PresetStoreKt;->readPresets(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/preset/PromptSettingsJsonKt;->read*(**)**
 # 预设 JSON 解析，升级 kotlinx.serialization 时复查内部类名。
 HSLkotlinx/serialization/json/internal/JsonTreeReader;->read*(**)**
 HSLkotlinx/serialization/json/internal/StringJsonLexer;->**(**)**
 HSLkotlinx/serialization/json/internal/AbstractJsonLexer;->**(**)**
-HSLio/github/kineks0_0/luminaweave/data/local/ConversationHistoryKt;->read*(**)**
-HSLio/github/kineks0_0/luminaweave/data/local/PluginArchiveKt;->readBuiltInPlugins(**)**
-HSLio/github/kineks0_0/luminaweave/data/local/PluginStoreKt;->readPlugins(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/conversation/ConversationHistoryKt;->read*(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/plugin/PluginArchiveKt;->readBuiltInPlugins(**)**
+HSLio/github/kineks0_0/luminaweave/data/local/plugin/PluginStoreKt;->readPlugins(**)**
 
 # 聊天页、输入框与侧栏
 Lio/github/kineks0_0/luminaweave/ui/chat/ChatScreenKt;

@@ -2,8 +2,8 @@ package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
-import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
-import io.github.kineks0_0.luminaweave.data.local.signature
+import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
+import io.github.kineks0_0.luminaweave.data.local.render.signature
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL

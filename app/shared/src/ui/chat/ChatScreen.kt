@@ -2,7 +2,7 @@ package io.github.kineks0_0.luminaweave.ui.chat
 
 import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.art.LocalArtState
-import io.github.kineks0_0.luminaweave.data.local.prepareTavernHistory
+import io.github.kineks0_0.luminaweave.data.local.conversation.prepareTavernHistory
 import io.github.kineks0_0.luminaweave.ui.plugins.FloatingTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.TavernPanelCard

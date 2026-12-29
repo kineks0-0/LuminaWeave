@@ -2,9 +2,9 @@ package io.github.kineks0_0.luminaweave.app
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import io.github.kineks0_0.luminaweave.data.local.ChatStore
-import io.github.kineks0_0.luminaweave.data.local.chatJson
-import io.github.kineks0_0.luminaweave.data.local.readPromptSettings
+import io.github.kineks0_0.luminaweave.data.local.database.ChatStore
+import io.github.kineks0_0.luminaweave.data.local.preset.chatJson
+import io.github.kineks0_0.luminaweave.data.local.preset.readPromptSettings
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage

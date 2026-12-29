@@ -1,7 +1,7 @@
 package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
-import io.github.kineks0_0.luminaweave.data.local.*
+import io.github.kineks0_0.luminaweave.data.local.backup.*
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernCompatibility

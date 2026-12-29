@@ -41,7 +41,7 @@ import io.github.kineks0_0.luminaweave.ui.chat.components.rememberReplyTransitio
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
 import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
-import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
+import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*

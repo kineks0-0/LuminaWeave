@@ -1,7 +1,8 @@
 package io.github.kineks0_0.luminaweave.app
 
 import androidx.compose.runtime.*
-import io.github.kineks0_0.luminaweave.data.local.*
+import io.github.kineks0_0.luminaweave.data.local.art.*
+import io.github.kineks0_0.luminaweave.data.local.database.ChatStore
 import io.github.kineks0_0.luminaweave.domain.character.ArtReferences
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.*

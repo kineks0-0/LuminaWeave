@@ -5,8 +5,8 @@ import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.worldbook.*
-import io.github.kineks0_0.luminaweave.data.local.BackupGroup
-import io.github.kineks0_0.luminaweave.data.local.DataBackup
+import io.github.kineks0_0.luminaweave.data.local.backup.BackupGroup
+import io.github.kineks0_0.luminaweave.data.local.backup.DataBackup
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream

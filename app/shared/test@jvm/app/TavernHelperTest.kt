@@ -6,8 +6,8 @@ import io.github.kineks0_0.luminaweave.app.plugins.TavernWorker
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
 import io.github.kineks0_0.luminaweave.app.plugins.runScript
 import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
-import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
-import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
+import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
+import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.library.ChatBooks
 import java.io.File
 import kotlinx.coroutines.Dispatchers

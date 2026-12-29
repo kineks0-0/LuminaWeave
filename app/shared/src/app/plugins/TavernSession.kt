@@ -8,8 +8,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.CancellationException
 import io.github.kineks0_0.luminaweave.app.AppState
-import io.github.kineks0_0.luminaweave.data.local.preloadTavernHistory
-import io.github.kineks0_0.luminaweave.data.local.prepareTavernHistory
+import io.github.kineks0_0.luminaweave.data.local.conversation.preloadTavernHistory
+import io.github.kineks0_0.luminaweave.data.local.conversation.prepareTavernHistory
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
 import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
 import io.github.kineks0_0.luminaweave.app.navigation.Tab

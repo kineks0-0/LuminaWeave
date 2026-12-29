@@ -20,7 +20,7 @@ import io.github.kineks0_0.luminaweave.ui.art.ArtGroups
 import io.github.kineks0_0.luminaweave.ui.settings.IndependentModel
 import io.github.kineks0_0.luminaweave.ui.settings.TavernSettings
 import io.github.kineks0_0.luminaweave.ui.settings.MvuLayoutSetting
-import io.github.kineks0_0.luminaweave.data.local.readPluginArchive
+import io.github.kineks0_0.luminaweave.data.local.plugin.readPluginArchive
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.platform.FileKind
 import io.github.kineks0_0.luminaweave.platform.rememberFilePicker

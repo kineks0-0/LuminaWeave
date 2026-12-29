@@ -8,8 +8,8 @@ import io.github.kineks0_0.luminaweave.app.openTransfer
 import io.github.kineks0_0.luminaweave.app.reopen
 import io.github.kineks0_0.luminaweave.app.withDatabase
 import io.github.kineks0_0.luminaweave.app.sampleState
-import io.github.kineks0_0.luminaweave.data.local.BackupGroup
-import io.github.kineks0_0.luminaweave.data.local.DataBackup
+import io.github.kineks0_0.luminaweave.data.local.backup.BackupGroup
+import io.github.kineks0_0.luminaweave.data.local.backup.DataBackup
 import io.github.kineks0_0.luminaweave.domain.plugin.hiddenExtension
 import io.github.kineks0_0.luminaweave.ui.sessions.ExportChatDialog
 import java.io.ByteArrayOutputStream

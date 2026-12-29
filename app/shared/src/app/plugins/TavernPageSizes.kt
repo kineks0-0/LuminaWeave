@@ -1,7 +1,7 @@
 package io.github.kineks0_0.luminaweave.app.plugins
 
 import androidx.compose.ui.unit.IntSize
-import io.github.kineks0_0.luminaweave.data.local.RenderStore
+import io.github.kineks0_0.luminaweave.data.local.render.RenderStore
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.MessageEvents
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage

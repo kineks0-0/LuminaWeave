@@ -3,8 +3,8 @@ package io.github.kineks0_0.luminaweave.app
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import io.github.kineks0_0.luminaweave.data.local.StoredList
-import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.data.local.library.StoredList
+import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage

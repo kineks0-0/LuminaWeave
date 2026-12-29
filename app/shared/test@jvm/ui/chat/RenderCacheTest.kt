@@ -23,8 +23,8 @@ import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.reopen
 import io.github.kineks0_0.luminaweave.app.withDatabase
-import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
-import io.github.kineks0_0.luminaweave.data.local.signature
+import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
+import io.github.kineks0_0.luminaweave.data.local.render.signature
 import io.github.kineks0_0.luminaweave.domain.chat.CardSize
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput

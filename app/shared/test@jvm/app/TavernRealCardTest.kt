@@ -11,9 +11,9 @@ import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.domain.plugin.withTavernEntries
 import io.github.kineks0_0.luminaweave.app.plugins.TavernWorker
 import io.github.kineks0_0.luminaweave.app.plugins.zodWebLibrary
-import io.github.kineks0_0.luminaweave.data.local.CharacterExport
-import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
-import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
+import io.github.kineks0_0.luminaweave.data.local.exchange.CharacterExport
+import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
+import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
 import io.github.kineks0_0.luminaweave.domain.plugin.readTavernHelper
 import kotlinx.coroutines.Dispatchers

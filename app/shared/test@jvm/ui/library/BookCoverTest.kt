@@ -4,7 +4,7 @@ import io.github.kineks0_0.luminaweave.app.Lan
 import coil3.PlatformContext
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
-import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
+import io.github.kineks0_0.luminaweave.data.local.library.libraryImageLoader
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier

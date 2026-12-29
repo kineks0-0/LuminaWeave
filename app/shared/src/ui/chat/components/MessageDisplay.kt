@@ -5,7 +5,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.ImageTags
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.RenderPipeline
 import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
-import io.github.kineks0_0.luminaweave.data.local.prepareTavernHistory
+import io.github.kineks0_0.luminaweave.data.local.conversation.prepareTavernHistory
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage

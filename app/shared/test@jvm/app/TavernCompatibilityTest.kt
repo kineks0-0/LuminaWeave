@@ -1,7 +1,7 @@
 package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.app.plugins.composeRequest
-import io.github.kineks0_0.luminaweave.data.local.*
+import io.github.kineks0_0.luminaweave.data.local.exchange.*
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.library.item

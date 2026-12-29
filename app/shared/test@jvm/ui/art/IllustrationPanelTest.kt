@@ -20,7 +20,7 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.ArtUse
 import io.github.kineks0_0.luminaweave.app.Illustration
 import io.github.kineks0_0.luminaweave.app.StylePreset
-import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
+import io.github.kineks0_0.luminaweave.data.local.library.libraryImageLoader
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.display.AppearanceSettings

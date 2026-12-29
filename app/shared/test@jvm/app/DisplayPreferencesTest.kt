@@ -2,7 +2,7 @@ package io.github.kineks0_0.luminaweave.app
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import io.github.kineks0_0.luminaweave.data.local.ChatStore
+import io.github.kineks0_0.luminaweave.data.local.database.ChatStore
 import kotlin.test.*
 
 class DisplayPreferencesTest {

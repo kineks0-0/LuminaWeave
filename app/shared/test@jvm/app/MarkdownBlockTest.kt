@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.plugins.tavernPrompts
-import io.github.kineks0_0.luminaweave.data.local.*
+import io.github.kineks0_0.luminaweave.data.local.conversation.history
+import io.github.kineks0_0.luminaweave.data.local.conversation.insert
+import io.github.kineks0_0.luminaweave.data.local.database.ChatStore
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.*

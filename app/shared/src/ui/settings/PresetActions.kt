@@ -26,8 +26,8 @@ import io.github.kineks0_0.luminaweave.ui.components.Expandable
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.MoreButton
 import io.github.kineks0_0.luminaweave.ui.components.PopupMenu
-import io.github.kineks0_0.luminaweave.data.local.exportPreset
-import io.github.kineks0_0.luminaweave.data.local.importPreset
+import io.github.kineks0_0.luminaweave.data.local.exchange.exportPreset
+import io.github.kineks0_0.luminaweave.data.local.exchange.importPreset
 import io.github.kineks0_0.luminaweave.platform.FileKind
 import io.github.kineks0_0.luminaweave.platform.rememberNamedFilePicker
 import io.github.kineks0_0.luminaweave.platform.rememberJsonSaver

@@ -3,7 +3,7 @@ package io.github.kineks0_0.luminaweave.app
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
-import io.github.kineks0_0.luminaweave.data.local.ChatStore
+import io.github.kineks0_0.luminaweave.data.local.database.ChatStore
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
 import io.github.kineks0_0.luminaweave.domain.llm.ChatClient
 import kotlin.io.path.createTempDirectory

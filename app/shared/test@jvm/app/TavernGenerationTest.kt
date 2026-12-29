@@ -2,10 +2,10 @@ package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.app.plugins.TavernRequests
 import io.github.kineks0_0.luminaweave.app.plugins.TavernWorker
-import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
+import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernScript
 import io.github.kineks0_0.luminaweave.app.plugins.tavernPrompts
-import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptPart

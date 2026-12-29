@@ -3,9 +3,9 @@ package io.github.kineks0_0.luminaweave.app
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.app.plugins.MemoryLog
-import io.github.kineks0_0.luminaweave.data.local.ChatStore
-import io.github.kineks0_0.luminaweave.data.local.MemoryRow
-import io.github.kineks0_0.luminaweave.data.local.insert
+import io.github.kineks0_0.luminaweave.data.local.database.ChatStore
+import io.github.kineks0_0.luminaweave.data.local.plugin.MemoryRow
+import io.github.kineks0_0.luminaweave.data.local.conversation.insert
 import io.github.kineks0_0.luminaweave.domain.character.withInventoryPath
 import io.github.kineks0_0.luminaweave.domain.chat.*
 import io.github.kineks0_0.luminaweave.domain.plugin.hiddenExtension

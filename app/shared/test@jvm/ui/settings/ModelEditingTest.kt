@@ -13,7 +13,7 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import coil3.PlatformContext
 import com.sun.net.httpserver.HttpServer
 import io.github.kineks0_0.luminaweave.app.AppState
-import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
+import io.github.kineks0_0.luminaweave.data.local.library.libraryImageLoader
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
 import io.github.kineks0_0.luminaweave.domain.library.item
 import io.github.kineks0_0.luminaweave.domain.display.AppearanceSettings

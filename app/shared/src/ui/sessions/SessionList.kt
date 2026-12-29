@@ -27,7 +27,7 @@ import io.github.kineks0_0.luminaweave.ui.components.PopupMenu
 import io.github.kineks0_0.luminaweave.ui.components.Portrait
 import io.github.kineks0_0.luminaweave.ui.components.SearchRow
 import io.github.kineks0_0.luminaweave.ui.theme.*
-import io.github.kineks0_0.luminaweave.data.local.SessionPreview
+import io.github.kineks0_0.luminaweave.data.local.conversation.SessionPreview
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale

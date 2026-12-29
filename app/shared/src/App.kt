@@ -34,8 +34,8 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.LiveGeneration
 import io.github.kineks0_0.luminaweave.app.StartupState
 import coil3.compose.LocalPlatformContext
-import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
-import io.github.kineks0_0.luminaweave.data.local.chatStoreFactory
+import io.github.kineks0_0.luminaweave.data.local.library.libraryImageLoader
+import io.github.kineks0_0.luminaweave.data.local.database.chatStoreFactory
 import io.github.kineks0_0.luminaweave.ui.AppContent
 import io.github.kineks0_0.luminaweave.ui.StartupRecoveryScreen
 import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache

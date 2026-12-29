@@ -10,7 +10,8 @@ import androidx.compose.ui.use
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.clearDatabase
-import io.github.kineks0_0.luminaweave.data.local.*
+import io.github.kineks0_0.luminaweave.data.local.backup.*
+import io.github.kineks0_0.luminaweave.data.local.database.ChatStore
 import io.github.kineks0_0.luminaweave.domain.display.AppearanceSettings
 import io.github.kineks0_0.luminaweave.ui.ErrorDetailsButton
 import io.github.kineks0_0.luminaweave.ui.StartupRecoveryScreen

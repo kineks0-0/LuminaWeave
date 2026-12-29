@@ -26,7 +26,7 @@ import coil3.request.ImageRequest
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
-import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
+import io.github.kineks0_0.luminaweave.data.local.library.libraryImageLoader
 import io.github.kineks0_0.luminaweave.ui.AppContent
 import io.github.kineks0_0.luminaweave.ui.chat.components.ChatHint
 import io.github.kineks0_0.luminaweave.ui.theme.Ink

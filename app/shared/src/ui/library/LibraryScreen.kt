@@ -19,8 +19,8 @@ import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
-import io.github.kineks0_0.luminaweave.data.local.importBook
-import io.github.kineks0_0.luminaweave.data.local.ShelfPreview
+import io.github.kineks0_0.luminaweave.data.local.exchange.importBook
+import io.github.kineks0_0.luminaweave.data.local.library.ShelfPreview
 import kotlinx.coroutines.*
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem

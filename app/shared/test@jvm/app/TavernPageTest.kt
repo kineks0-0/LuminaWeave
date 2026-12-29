@@ -1,13 +1,13 @@
 package io.github.kineks0_0.luminaweave.app
 
-import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernCompatibility
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernVueUrl
 import io.github.kineks0_0.luminaweave.domain.plugin.localTavernPage
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.app.plugins.tavernPages
-import io.github.kineks0_0.luminaweave.data.local.readPluginArchive
-import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
+import io.github.kineks0_0.luminaweave.data.local.plugin.readPluginArchive
+import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL

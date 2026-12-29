@@ -17,7 +17,7 @@ import androidx.navigationevent.NavigationEventInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import coil3.PlatformContext
 import io.github.kineks0_0.luminaweave.app.sampleState
-import io.github.kineks0_0.luminaweave.data.local.libraryImageLoader
+import io.github.kineks0_0.luminaweave.data.local.library.libraryImageLoader
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role as CharacterRole
 import io.github.kineks0_0.luminaweave.domain.library.LibraryDrafts

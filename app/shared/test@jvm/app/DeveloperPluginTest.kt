@@ -2,7 +2,7 @@ package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.app.plugins.TimelinePlugin
 import io.github.kineks0_0.luminaweave.app.samples.ExperienceSamples
-import io.github.kineks0_0.luminaweave.data.local.readPluginArchive
+import io.github.kineks0_0.luminaweave.data.local.plugin.readPluginArchive
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry

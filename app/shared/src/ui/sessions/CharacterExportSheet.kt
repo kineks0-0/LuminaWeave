@@ -5,8 +5,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import io.github.kineks0_0.luminaweave.app.AppState
-import io.github.kineks0_0.luminaweave.data.local.CharacterExport
-import io.github.kineks0_0.luminaweave.data.local.cardBook
+import io.github.kineks0_0.luminaweave.data.local.exchange.CharacterExport
+import io.github.kineks0_0.luminaweave.data.local.exchange.cardBook
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.platform.rememberFileWriter
 import io.github.kineks0_0.luminaweave.ui.components.*

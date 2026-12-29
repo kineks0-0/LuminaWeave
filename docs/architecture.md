@@ -71,8 +71,8 @@ flowchart TD
 
 从数据结构看，消息之间的父子关系构成**有向无环图（DAG）**。每条 [ChatMessage](../app/shared/src/domain/chat/ChatMessage.kt) 最多有一个父节点，可以有多个子节点，因此路径可以分叉，但无法重新汇合到同一节点。每个根节点对应一棵消息树，多个独立的根节点构成森林。
 
-- **存储**　[RoomConversationStore](../app/shared/src/data/local/RoomConversationStore.kt) 实现了 [ConversationStore](../app/shared/src/domain/chat/ConversationStore.kt) 接口。在[数据库](../app/shared/src/data/local/ChatEntities.kt)中， `MessageRow.parent` 记录父消息 ID，`BranchRow.tip` 记录分支末尾的消息 ID。共享消息只存一份。
-- **还原**　[ConversationHistory](../app/shared/src/data/local/ConversationHistory.kt) 从分支末尾沿 `parentId` 回溯，遇到 `0` 时停止，再反转消息列表，得到从根节点到分支末尾的完整路径。
+- **存储**　[RoomConversationStore](../app/shared/src/data/local/conversation/RoomConversationStore.kt) 实现了 [ConversationStore](../app/shared/src/domain/chat/ConversationStore.kt) 接口。在[数据库](../app/shared/src/data/local/database/ChatEntities.kt)中， `MessageRow.parent` 记录父消息 ID，`BranchRow.tip` 记录分支末尾的消息 ID。共享消息只存一份。
+- **还原**　[ConversationHistory](../app/shared/src/data/local/conversation/ConversationHistory.kt) 从分支末尾沿 `parentId` 回溯，遇到 `0` 时停止，再反转消息列表，得到从根节点到分支末尾的完整路径。
 - **展示**　[BranchTree](../app/shared/src/domain/chat/BranchTree.kt) 按消息 ID 合并各条路径中的共享节点，生成分支总览。图中的第 1 轮对话虽然出现在五条路径里，界面上只显示一次。
 
 ## 提示词与模型调用
@@ -137,7 +137,7 @@ flowchart TD
 3. **排列输出**　[PromptComposition.result](../app/shared/src/domain/prompt/PromptComposition.kt) 按步骤取出组件结果，处理分组、合并和注入。例如，角色设定与用户身份连续输出时，两段文字合成一条系统消息，预览仍能分别定位来源。
 4. **生成消息列表**　每个 `PromptPart` 都区分消息角色 `role` 和内容用途 `purpose`。自定义指令即使以 `user` 身份发送，也不会因此被当作聊天历史参与压缩。模型客户端读取角色和正文，来源、用途和调试记录留在本地。
 
-[酒馆预设导入器](../app/shared/src/data/local/TavernPreset.kt)将能识别的标记映射到内置组件，把普通文本转换为可编辑的提示词块。导入后的预设沿用同一套组合流程。[酒馆文本宏](../app/shared/src/domain/prompt/V2BetaMacros.kt)按启用顺序展开，片段之间可以传递本次组合内的临时变量。
+[酒馆预设导入器](../app/shared/src/data/local/exchange/TavernPreset.kt)将能识别的标记映射到内置组件，把普通文本转换为可编辑的提示词块。导入后的预设沿用同一套组合流程。[酒馆文本宏](../app/shared/src/domain/prompt/V2BetaMacros.kt)按启用顺序展开，片段之间可以传递本次组合内的临时变量。
 
 ### 世界书如何匹配与注入
 
@@ -196,7 +196,7 @@ flowchart TD
 
 [原生 SDK](../app/plugin-sdk/README.md) 将 Kotlin 与 Compose 接口独立为 KMP 库。内置插件只依赖公开接口和所需的库。[宿主](../app/shared/src/app/plugins/NativeHost.kt)提供会话上下文，管理模型调用、缓存和持久化。原生与 JS 插件共用原来的开关和会话界面选择。
 
-长期记忆的[操作记录](../app/shared/src/data/local/NativeStore.kt)按会话、消息 ID 和正文版本保存，随会话备份。重启后首次读取时，[MemoryLog](../app/shared/src/app/plugins/MemoryLog.kt)按当前路径上的消息位置和节点内写入顺序重放。每个会话只在内存中保留一份快照。已有操作仍是当前路径的完整前缀时，只重放新增操作。共同节点的迟到结果对所有经过该版本的分支生效。目录、表格和背包按同一位置取值。场所、物品和事件共用长期记忆的更新设置。已映射 MVU 时，[背包](../app/shared/src/app/plugins/Inventory.kt)从变量清单取值。
+长期记忆的[操作记录](../app/shared/src/data/local/plugin/NativeStore.kt)按会话、消息 ID 和正文版本保存，随会话备份。重启后首次读取时，[MemoryLog](../app/shared/src/app/plugins/MemoryLog.kt)按当前路径上的消息位置和节点内写入顺序重放。每个会话只在内存中保留一份快照。已有操作仍是当前路径的完整前缀时，只重放新增操作。共同节点的迟到结果对所有经过该版本的分支生效。目录、表格和背包按同一位置取值。场所、物品和事件共用长期记忆的更新设置。已映射 MVU 时，[背包](../app/shared/src/app/plugins/Inventory.kt)从变量清单取值。
 
 [场景召回](../app/shared/src/app/plugins/SceneMemory.kt)先查询本地记录，沿用聊天辅助已有的查询词。用户查看「此地往事」只读取该场所的事件行。主聊天可以用剩余预算补充被合并的阶段细节。复用请求快照时排除召回内容和主聊天的格式要求。
 
@@ -229,7 +229,7 @@ flowchart TD
 
 ### 插件生命周期
 
-1. **安装与试运行**　[PluginArchive](../app/shared/src/data/local/PluginArchive.kt) 读取清单和脚本。[DeveloperPlugins](../app/shared/src/app/plugins/DeveloperPlugins.kt) 用示例数据试运行外部插件声明的入口，通过后才保存。新安装的外部插件默认关闭。
+1. **安装与试运行**　[PluginArchive](../app/shared/src/data/local/plugin/PluginArchive.kt) 读取清单和脚本。[DeveloperPlugins](../app/shared/src/app/plugins/DeveloperPlugins.kt) 用示例数据试运行外部插件声明的入口，通过后才保存。新安装的外部插件默认关闭。
 2. **启用与会话选择**　应用级插件可通过 `onActivate` 响应启动。会话插件须先全局启用，之后优先采用当前会话的开关设置，未单独设置时沿用插件默认值。启用插件后，用户还可以选择它提供的界面。
 3. **停用与更新**　停用时，宿主取消插件任务并移除监听。同 ID 更新会保留原有开关和会话选择，已启用的插件会重新启动。
 4. **卸载**　卸载外部插件时，宿主清除安装记录和关联的会话设置。内置插件可以停用。
@@ -285,9 +285,9 @@ flowchart TD
 
 | 酒馆资源 | 导入与使用方式 |
 | --- | --- |
-| [角色卡](../app/shared/src/data/local/CharacterCards.kt) | 从 PNG 或 JSON 读取 V2、V3 角色资料、开场白、示例对话和随卡世界书。保留原始 JSON，进入启用酒馆兼容的会话后再读取角色脚本。 |
-| [世界书](../app/shared/src/data/local/WorldBookJson.kt) | 将独立导入和角色卡附带的条目交给同一套[匹配与注入规则](#世界书如何匹配与注入)处理。角色世界书中的 `[initvar]` 条目还可提供 MVU 初始值。 |
-| [提示词预设](../app/shared/src/data/local/TavernPreset.kt) | 将可识别的标记映射到内置组件，按预设顺序还原文本片段、消息角色和注入深度，参与[主聊天组合](#从预设到消息列表)。 |
+| [角色卡](../app/shared/src/data/local/exchange/CharacterCards.kt) | 从 PNG 或 JSON 读取 V2、V3 角色资料、开场白、示例对话和随卡世界书。保留原始 JSON，进入启用酒馆兼容的会话后再读取角色脚本。 |
+| [世界书](../app/shared/src/data/local/exchange/WorldBookJson.kt) | 将独立导入和角色卡附带的条目交给同一套[匹配与注入规则](#世界书如何匹配与注入)处理。角色世界书中的 `[initvar]` 条目还可提供 MVU 初始值。 |
+| [提示词预设](../app/shared/src/data/local/exchange/TavernPreset.kt) | 将可识别的标记映射到内置组件，按预设顺序还原文本片段、消息角色和注入深度，参与[主聊天组合](#从预设到消息列表)。 |
 | [正则脚本](../app/shared/src/domain/regex/RegexScript.kt)与[宏](../app/shared/src/domain/plugin/TavernMacros.kt) | 按规则处理模型输入或界面显示文本。宏可以读取当前路径上的变量，同一条消息的显示效果和发给模型的内容可以不同。 |
 
 ### 前端卡与网页渲染
@@ -360,7 +360,7 @@ flowchart TD
 
 ### 启动与按需加载
 
-[StorageWriter](../app/shared/src/data/local/StorageWriter.kt) 打开数据库后先读取显示设置。[AppState.restore](../app/shared/src/app/AppState.kt) 应用这些设置时，酒馆网页适配包也在并行加载。界面可以先按用户的外观设置显示，再等待资料库和会话恢复。
+[StorageWriter](../app/shared/src/data/local/database/StorageWriter.kt) 打开数据库后先读取显示设置。[AppState.restore](../app/shared/src/app/AppState.kt) 应用这些设置时，酒馆网页适配包也在并行加载。界面可以先按用户的外观设置显示，再等待资料库和会话恢复。
 
 正常启动时，应用优先恢复首个会话的消息路径。其他会话先读取预览和分支信息，打开时再加载历史。启用酒馆兼容的会话还会预读当前路径上的消息，供角色脚本和变量重放使用。
 
@@ -370,10 +370,10 @@ flowchart TD
 
 | 数据 | 加载与释放方式 |
 | --- | --- |
-| 草稿与消息 | [后台写入队列](../app/shared/src/data/local/StorageWriter.kt)按操作顺序把草稿、发送和流式回复写入 Room，避免较早的写入覆盖后续内容。 |
-| 历史正文 | [ConversationHistory](../app/shared/src/data/local/ConversationHistory.kt) 将长对话的消息正文分页加载。向前浏览时预读较早的页面，切换会话时释放原会话已加载的正文页。 |
+| 草稿与消息 | [后台写入队列](../app/shared/src/data/local/database/StorageWriter.kt)按操作顺序把草稿、发送和流式回复写入 Room，避免较早的写入覆盖后续内容。 |
+| 历史正文 | [ConversationHistory](../app/shared/src/data/local/conversation/ConversationHistory.kt) 将长对话的消息正文分页加载。向前浏览时预读较早的页面，切换会话时释放原会话已加载的正文页。 |
 | 共享历史 | 多条[分支](#会话与分支)通过消息 ID 引用共同的历史，分叉时无需把已有正文重复写入数据库。 |
-| 头像与封面 | [Coil 图片加载器](../app/shared/src/data/local/LibraryImages.kt)按显示尺寸加载图片。同一图片的并发请求排队复用解码结果，不同图片可以并行解码。原图由资料库保存，加载器不再额外建立磁盘缓存。 |
+| 头像与封面 | [Coil 图片加载器](../app/shared/src/data/local/library/LibraryImages.kt)按显示尺寸加载图片。同一图片的并发请求排队复用解码结果，不同图片可以并行解码。原图由资料库保存，加载器不再额外建立磁盘缓存。 |
 
 ### 长消息与渲染缓存
 
@@ -395,7 +395,7 @@ flowchart TD
 
 - **复用计算**　相同输入同时请求网页识别或 Markdown 解析时，后续请求等待已有任务。任务失败时不缓存失败结果。
 - **复用布局**　[长文本](../app/shared/src/ui/chat/components/LongMessage.kt)按换行分段，先测量各段尺寸以确定占用空间，绘制时跳过不可见段落。宽度或文字样式变化后，按新条件获取排版尺寸。
-- **持久化缓存**　[RenderStore](../app/shared/src/data/local/RenderStore.kt) 可持久化长消息的显示处理结果和网页识别结果。读取时核对该阶段的输入，写入时核对消息版本。例如，修改适配脚本后，即使正文相同，也要重新识别网页。
+- **持久化缓存**　[RenderStore](../app/shared/src/data/local/render/RenderStore.kt) 可持久化长消息的显示处理结果和网页识别结果。读取时核对该阶段的输入，写入时核对消息版本。例如，修改适配脚本后，即使正文相同，也要重新识别网页。
 - **尺寸占位**　[正文尺寸](../app/shared/src/ui/components/MessageHeight.kt)和 Android 内嵌网页的[混排高度](../app/shared/src/app/plugins/TavernPageSizes.kt)共用消息渲染缓存的 `height` 阶段。显示文本、排版参数和气泡内可用宽度匹配时，网页识别和 Markdown 排版期间按正文上次的实测宽高占位。内嵌网页铺满可用宽度，混排回复合并保存整条回复与各页的高度，动画期间记录目标高度。复用混排记录时还会核对分支、正文版本和适配脚本。识别前按整条回复占位，识别后按各页高度布局，正文片段排版完成后再更新总高度。关闭或清理网页快照不影响这些记录。
 
 ### 流式输出与滚动跟随

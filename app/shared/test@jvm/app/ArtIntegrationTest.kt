@@ -6,8 +6,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.encoding.Base64
 import io.github.kineks0_0.luminaweave.platform.portraitPng
 import io.github.kineks0_0.luminaweave.app.plugins.*
-import io.github.kineks0_0.luminaweave.data.local.readBuiltInPlugins
-import io.github.kineks0_0.luminaweave.data.local.CharacterExport
+import io.github.kineks0_0.luminaweave.data.local.plugin.readBuiltInPlugins
+import io.github.kineks0_0.luminaweave.data.local.exchange.CharacterExport
 import io.github.kineks0_0.luminaweave.data.remote.OpenAIChatClient
 import io.github.kineks0_0.luminaweave.data.remote.ImageApi
 import io.github.kineks0_0.luminaweave.data.remote.ImageClient

@@ -2,8 +2,8 @@ package io.github.kineks0_0.luminaweave.app
 
 import androidx.compose.runtime.snapshots.Snapshot
 import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
-import io.github.kineks0_0.luminaweave.data.local.importPreset
-import io.github.kineks0_0.luminaweave.data.local.readCharacterCard
+import io.github.kineks0_0.luminaweave.data.local.exchange.importPreset
+import io.github.kineks0_0.luminaweave.data.local.exchange.readCharacterCard
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.MessageExtension
 import io.github.kineks0_0.luminaweave.domain.library.item

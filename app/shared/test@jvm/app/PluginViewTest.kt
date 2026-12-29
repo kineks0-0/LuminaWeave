@@ -1,7 +1,7 @@
 package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.app.plugins.*
-import io.github.kineks0_0.luminaweave.data.local.readBuiltInPlugins
+import io.github.kineks0_0.luminaweave.data.local.plugin.readBuiltInPlugins
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import java.io.File
 import io.github.kineks0_0.luminaweave.plugins.*

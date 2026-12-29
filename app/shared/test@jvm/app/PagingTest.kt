@@ -27,7 +27,7 @@ import kotlinx.coroutines.withTimeout
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import io.github.kineks0_0.luminaweave.data.local.preloadTavernHistory
+import io.github.kineks0_0.luminaweave.data.local.conversation.preloadTavernHistory
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.plugin.TavernMessageOwner
 import kotlinx.coroutines.async

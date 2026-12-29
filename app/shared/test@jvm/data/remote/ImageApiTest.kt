@@ -2,7 +2,7 @@ package io.github.kineks0_0.luminaweave.data.remote
 
 import com.sun.net.httpserver.HttpServer
 import io.github.kineks0_0.luminaweave.app.ModelOptions
-import io.github.kineks0_0.luminaweave.data.local.CharacterExport
+import io.github.kineks0_0.luminaweave.data.local.exchange.CharacterExport
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.llm.ChatService
 import io.github.kineks0_0.luminaweave.domain.llm.ChatFailure

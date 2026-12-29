@@ -3,8 +3,8 @@ package io.github.kineks0_0.luminaweave.app
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import io.github.kineks0_0.luminaweave.app.plugins.*
-import io.github.kineks0_0.luminaweave.data.local.BackupGroup
-import io.github.kineks0_0.luminaweave.data.local.DataBackup
+import io.github.kineks0_0.luminaweave.data.local.backup.BackupGroup
+import io.github.kineks0_0.luminaweave.data.local.backup.DataBackup
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.ui.chat.BranchMemory
 import java.io.ByteArrayOutputStream

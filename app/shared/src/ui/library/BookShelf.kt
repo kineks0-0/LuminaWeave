@@ -29,8 +29,8 @@ import io.github.kineks0_0.luminaweave.domain.worldbook.*
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import io.github.kineks0_0.luminaweave.platform.rememberJsonSaver
-import io.github.kineks0_0.luminaweave.data.local.exportJson
-import io.github.kineks0_0.luminaweave.data.local.StoredList
+import io.github.kineks0_0.luminaweave.data.local.exchange.exportJson
+import io.github.kineks0_0.luminaweave.data.local.library.StoredList
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

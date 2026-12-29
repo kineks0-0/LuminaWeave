@@ -4,7 +4,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
-import io.github.kineks0_0.luminaweave.data.local.withDatabaseAccess
+import io.github.kineks0_0.luminaweave.data.local.backup.withDatabaseAccess
 import io.github.kineks0_0.luminaweave.ui.theme.PanelSurface
 import java.io.File
 import java.nio.file.Files
