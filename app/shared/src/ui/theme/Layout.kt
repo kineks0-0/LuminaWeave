@@ -61,6 +61,7 @@ internal const val PressMillis = 90
 internal const val FeedbackMillis = 150
 internal const val TransitionMillis = 220
 internal const val BlurRevealMillis = 500
+internal const val HeightTransitionMillis = 550
 internal val MotionEasing = FastOutSlowInEasing
 
 internal val ComposerElevation = 7.dp

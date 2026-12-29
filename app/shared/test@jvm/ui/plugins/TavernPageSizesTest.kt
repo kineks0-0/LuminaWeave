@@ -1,6 +1,10 @@
 package io.github.kineks0_0.luminaweave.ui.plugins
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -8,10 +12,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
-import io.github.kineks0_0.luminaweave.ui.components.blockTransition
+import io.github.kineks0_0.luminaweave.ui.components.messageViewport
 import io.github.kineks0_0.luminaweave.ui.chat.components.PageSlot
-import io.github.kineks0_0.luminaweave.ui.chat.components.replyTransition
+import io.github.kineks0_0.luminaweave.ui.chat.components.FollowBottomEffect
+import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingFollow
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.StreamingFollow
 import io.github.kineks0_0.luminaweave.app.plugins.TavernPageSizes
 import io.github.kineks0_0.luminaweave.data.local.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
@@ -151,7 +157,7 @@ class TavernPageSizesTest {
         val target = mutableStateOf(180)
         ImageComposeScene(320, 600) {
             Column {
-                PageSlot(key, !ready.value, true, Modifier.fillMaxWidth().onSizeChanged { shown = it.height }) {
+                PageSlot(!ready.value, Modifier.fillMaxWidth().onSizeChanged { shown = it.height }.messageViewport()) {
                     Spacer(Modifier.fillMaxWidth().heightIn(64.dp, 460.dp)
                         .onSizeChanged { measured = it.height }.pageSize(key, ready.value).height(target.value.dp))
                 }
@@ -175,58 +181,84 @@ class TavernPageSizesTest {
             assertTrue(shown in line + 1 until 380)
             assertEquals(380, measured)
             assertEquals(380, key.reply.height(0, 320))
-            frames(20)
+            frames(44)
             assertEquals(380, shown)
         }
     }
 
     @Test
-    fun replyTransitionStartsAtLastStreamHeightWithoutResizingContent() {
-        var shown = 0
-        var content = 0
-        val preparing = mutableStateOf(true)
-        val body = mutableStateOf(24.dp)
-        ImageComposeScene(320, 600) {
-            Column {
-                Box(Modifier.fillMaxWidth().onSizeChanged { shown = it.height }) {
-                    if (preparing.value) Spacer(Modifier.height(160.dp))
-                    Spacer(replyTransition(160, preparing.value).height(body.value).onSizeChanged { content = it.height })
+    fun bottomStaysAlignedDuringReplyAndPageHeightChanges() {
+        for (mode in StreamingFollow.entries) {
+            val follow = mutableStateOf(true)
+            val receiving = mutableStateOf(true)
+            val body = mutableStateOf(48)
+            val web = mutableStateOf(100)
+            lateinit var scroll: LazyListState
+            ImageComposeScene(320, 420) {
+                scroll = rememberLazyListState(2)
+                CompositionLocalProvider(LocalStreamingFollow provides mode) {
+                    FollowBottomEffect(scroll, 2, receiving.value, { follow.value }) {
+                        LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 24.dp)) {
+                            item { Spacer(Modifier.height(600.dp)) }
+                            item {
+                                Box(Modifier.messageViewport()) {
+                                    Column {
+                                        Spacer(Modifier.height(body.value.dp))
+                                        PageSlot(false, Modifier.fillMaxWidth()) {
+                                            Spacer(Modifier.fillMaxWidth().height(web.value.dp))
+                                        }
+                                    }
+                                }
+                            }
+                            item { Spacer(Modifier) }
+                        }
+                    }
                 }
+            }.use { scene ->
+                var frame = 0L
+                fun render() = scene.render(frame++ * 16_666_667L).close()
+                fun tail() = scroll.layoutInfo.visibleItemsInfo.single { it.index == 1 }
+                fun verify(count: Int) = List(count) {
+                    render()
+                    val row = tail()
+                    assertEquals(396, row.offset + row.size, "$mode frame $frame")
+                    row.size
+                }
+                repeat(4) { render() }
+                body.value = 120
+                val growing = verify(8)
+                body.value = 170
+                val continued = verify(44)
+                assertTrue(growing.distinct().size > 3)
+                assertTrue(continued.first() - growing.last() in 0..20)
+                assertEquals(270, continued.last())
+                receiving.value = false
+                web.value = 380
+                assertTrue(verify(7).distinct().size > 2)
+                web.value = 150
+                assertEquals(320, verify(44).last())
+                follow.value = false
+                web.value = 360
+                repeat(18) { render() }
+                assertTrue(scroll.canScrollForward)
             }
-        }.use { scene ->
-            var time = 0L
-            fun frames(count: Int) = repeat(count) { scene.render(time++ * 16_666_667L).close() }
-            frames(24)
-            assertEquals(160, shown)
-            assertEquals(24, content)
-            body.value = 360.dp
-            frames(4)
-            assertEquals(160, shown)
-            assertEquals(360, content)
-            preparing.value = false
-            frames(1)
-            assertEquals(160, shown)
-            assertEquals(360, content)
-            frames(5)
-            assertTrue(shown in 161..359)
-            frames(24)
-            assertEquals(360, shown)
         }
     }
 
     @Test
-    fun replacedBlocksAnimateIndependentlyAcrossRecognitionResults() {
+    fun replacedBlocksUseFinalSizesWhileOnlyTheMessageAnimates() {
         val first = PageKey(sizes.reply(1, 1, message, "原文", layout))
         val second = PageKey(sizes.reply(1, 1, message, "替换后", layout))
         val current = mutableStateOf(first)
         var text = 0
         var page = 0
+        var shown = 0
         ImageComposeScene(320, 640) {
             val key = current.value
-            Column(Modifier.fillMaxWidth().pageSize(key, ready = true)) {
-                Spacer(Modifier.onSizeChanged { text = it.height }.blockTransition(key.reply.transitions)
+            Column(Modifier.fillMaxWidth().onSizeChanged { shown = it.height }.messageViewport().pageSize(key, ready = true)) {
+                Spacer(Modifier.onSizeChanged { text = it.height }
                     .height(if (key == first) 60.dp else 240.dp))
-                PageSlot(key.copy(index = 0), false, true, Modifier.onSizeChanged { page = it.height }) {
+                PageSlot(false, Modifier.onSizeChanged { page = it.height }) {
                     Spacer(Modifier.fillMaxWidth().height(if (key == first) 300.dp else 180.dp))
                 }
             }
@@ -236,14 +268,16 @@ class TavernPageSizesTest {
             frames(4)
             current.value = second
             frames(6)
-            assertTrue(text in 61..239)
-            assertTrue(page in 181..299)
+            assertEquals(240, text)
+            assertEquals(180, page)
+            assertTrue(shown in 361..419)
             assertEquals(420, second.reply.height(null, 320))
             current.value = first
             frames(6)
             assertEquals(360, first.reply.height(null, 320))
-            assertEquals(0, second.reply.transitions.target(0))
-            frames(20)
+            assertEquals(420, second.reply.height(null, 320))
+            frames(44)
+            assertEquals(360, shown)
             assertEquals(60, text)
             assertEquals(300, page)
         }
@@ -261,9 +295,9 @@ class TavernPageSizesTest {
         var content = 0
         ImageComposeScene(360, 640) {
             Column {
-                Column(Modifier.width(width.value.dp).pageSize(reply, ready = true)) {
+                Column(Modifier.width(width.value.dp).onSizeChanged { shown = it.height }
+                    .messageViewport(animate.value).pageSize(reply, ready = true)) {
                     Spacer(Modifier.fillMaxWidth().heightIn(64.dp, 460.dp)
-                        .onSizeChanged { shown = it.height }.blockTransition(page.reply.transitions, animate.value)
                         .pageSize(page, ready.value).height(height.value.dp).onSizeChanged { content = it.height })
                     Spacer(Modifier.height(20.dp))
                 }
@@ -272,33 +306,40 @@ class TavernPageSizesTest {
             var time = 0L
             fun frames(count: Int) = repeat(count) { scene.render(time++ * 16_666_667L).close() }
             frames(4)
-            assertEquals(200, shown)
+            assertEquals(220, shown)
             ready.value = true
             frames(6)
             val midway = shown
-            assertTrue(midway in 201..399, "过渡高度 $midway")
+            assertTrue(midway in 221..419, "过渡高度 $midway")
             assertEquals(400, content)
             assertEquals(400, reply.reply.height(0, 320))
             assertEquals(420, reply.reply.height(null, 320))
             height.value = 120
-            frames(8)
-            assertTrue(shown in 121 until midway, "反向过渡高度 $shown")
-            frames(16)
-            assertEquals(120, shown)
+            frames(1)
+            assertEquals(120, content)
+            val turningPoint = shown
+            repeat(7) {
+                val before = shown
+                frames(1)
+                assertTrue(shown in 141..before)
+            }
+            assertTrue(shown < turningPoint)
+            frames(44)
+            assertEquals(140, shown)
             height.value = 350
             frames(5)
             animate.value = false
             frames(2)
-            assertEquals(350, shown)
+            assertEquals(370, shown)
             assertEquals(370, reply.reply.height(null, 320))
             animate.value = true
             frames(3)
             width.value = 300
             height.value = 180
             frames(1)
-            assertEquals(180, shown)
+            assertEquals(200, shown)
             frames(4)
-            assertEquals(180, shown)
+            assertEquals(200, shown)
         }
     }
 }

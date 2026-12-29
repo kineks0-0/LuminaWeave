@@ -145,7 +145,8 @@ private suspend fun LayoutInput.measureParagraphs(
         for (node in nodes) {
             if (node.type == MarkdownTokenTypes.EOL) continue
             val nodeStyle = typography.styleFor(node) ?: continue
-            val annotated = text.buildMarkdownAnnotatedString(node.textNode(), nodeStyle, settings)
+            val annotated = if (node.type == Elements.PARAGRAPH) text.paragraphText(node, settings)
+                else text.buildMarkdownAnnotatedString(node.textNode(), nodeStyle, settings)
             val size = measurer.measure(annotated, nodeStyle, constraints = bounds).size
             height += size.height
             if (node.extraParagraph()) height += with(density) { paragraph.dp.roundToPx() }
@@ -169,7 +170,8 @@ private fun FirstLineWithAction(
     }
     val settings = annotatorSettings()
     val text = remember(content, node, style, settings) {
-        content.buildMarkdownAnnotatedString(node.textNode(), style, settings)
+        if (node.type == Elements.PARAGRAPH) content.paragraphText(node, settings)
+        else content.buildMarkdownAnnotatedString(node.textNode(), style, settings)
     }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -191,9 +193,9 @@ private fun FirstLineWithAction(
 }
 
 @Composable
-private fun CardBlock(height: MessageHeight, offset: Int, spacing: Int, modifier: Modifier, content: @Composable () -> Unit) {
+private fun CardBlock(height: MessageHeight, offset: Int, spacing: Int, content: @Composable () -> Unit) {
     @Composable fun card() {
-        Column(modifier.layout { measurable, constraints ->
+        Column(Modifier.layout { measurable, constraints ->
             val child = measurable.measure(constraints)
             val size = height.card(constraints.maxWidth, offset, CardSize(child.width, child.height), spacing)
             layout(constraints.constrainWidth(size.width), constraints.constrainHeight(size.height)) { child.place(0, 0) }
@@ -298,8 +300,7 @@ internal fun MarkdownBlocks(
     @Composable
     fun render(node: ASTNode) {
         if (height?.cardLanguage != null && node.matchesFence(state.content, height.cardLanguage)) {
-            val block = if (short) Modifier.blockTransition(height.transitions) else Modifier
-            CardBlock(height, node.startOffset, spacing, block) { MarkdownElement(node, components, state.content) }
+            CardBlock(height, node.startOffset, spacing) { MarkdownElement(node, components, state.content) }
         } else if (node === first && firstLineAction != null) FirstLineWithAction(node, components, state.content, firstLineAction)
         else MarkdownElement(node, components, state.content)
     }
@@ -350,8 +351,7 @@ internal fun MarkdownBlocks(
         Layout(modifier = placement.messageHeight(height, ready = measured != null, estimates = estimates), content = {
             for (index in shown) key(index) {
                 val block = layout.blocks[index]
-                val body = if (height != null && block.complex) Modifier.blockTransition(height.transitions) else Modifier
-                Column(body.layout { measurable, constraints ->
+                Column(Modifier.layout { measurable, constraints ->
                     val child = measurable.measure(constraints)
                     val actual = IntSize(child.width, child.height)
                     val canRecord = measured != null && (!block.complex || height?.provisional != true)

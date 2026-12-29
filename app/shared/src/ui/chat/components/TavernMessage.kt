@@ -1,7 +1,5 @@
 package io.github.kineks0_0.luminaweave.ui.chat.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,19 +10,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.ui.util.lerp
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
@@ -36,22 +32,29 @@ import io.github.kineks0_0.luminaweave.ui.plugins.WebBridge
 import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernWeb
 import io.github.kineks0_0.luminaweave.ui.plugins.PageKey
 import io.github.kineks0_0.luminaweave.ui.plugins.pageSize
-import io.github.kineks0_0.luminaweave.ui.components.blockTransition
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
+import io.github.kineks0_0.luminaweave.ui.components.MessageViewport
 import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
-import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.plugins.WebPanel
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun webParagraph() = if (ChatStyles.reply.enabled && !ChatStyles.wrapReply) Modifier.replyBubble() else Modifier
+internal fun webParagraph(viewport: MessageViewport?): Modifier {
+    if (!ChatStyles.reply.enabled || ChatStyles.wrapReply) return Modifier
+    // 独立气泡沿用普通正文的宽度和起点，网页留白只作用于网页。
+    return Modifier.layout { measurable, constraints ->
+        val inset = WebReplyInset.roundToPx()
+        val child = measurable.measure(constraints.offset(horizontal = 2 * inset))
+        layout(constraints.constrainWidth(child.width), child.height) { child.placeRelative(-inset, 0) }
+    }.replyBubble(viewport)
+}
 
 @Composable
-internal fun HtmlCodeLine() {
-    Text("</> HTML", Modifier.fillMaxWidth().background(Quiet, RoundedCornerShape(Radius.Xs))
+internal fun HtmlCodeLine(modifier: Modifier = Modifier) {
+    Text("</> HTML", modifier.fillMaxWidth().background(Quiet, RoundedCornerShape(Radius.Xs))
         .padding(horizontal = Spacing.Md.size, vertical = Spacing.Sm.size),
         style = TypeScale.Caption, fontFamily = FontFamily.Monospace, color = Ink, maxLines = 1)
 }
@@ -59,14 +62,15 @@ internal fun HtmlCodeLine() {
 @Composable
 internal fun TavernMessage(
     prepared: MessageDisplay.Prepared, message: ChatMessage, source: String,
-    replyKey: PageKey?, modifier: Modifier, onReady: (() -> Unit)? = null, scrolling: () -> Boolean
+    replyKey: PageKey?, modifier: Modifier, onReady: (() -> Unit)? = null,
+    viewport: MessageViewport? = null, scrolling: () -> Boolean
 ) {
     val web = LocalTavernWeb.current
     SideEffect { web.hasPages = true }
     var opened by remember(prepared.pages) { mutableStateOf<TavernPage?>(null) }
     var raw by remember { mutableStateOf(false) }
     val style = LocalTextStyle.current.merge(LocalStyles.current.message(false))
-    val paragraph = webParagraph()
+    val paragraph = webParagraph(viewport)
     val pages = prepared.pages
     val parts = prepared.parts
     // 识别完成后，正文片段仍在异步排版。保留整条回复高度直到所有片段就绪。
@@ -79,15 +83,14 @@ internal fun TavernMessage(
     @Composable fun part(index: Int) {
         val text = parts[index]
         if (text.isEmpty()) return
-        val block = Modifier.blockTransition(replyKey?.reply?.transitions, web.performance.animate && onReady == null).then(paragraph)
         val ready: (() -> Unit)? = if ((replyKey != null || onReady != null) && index in pending) ({
             if (pending.remove(index) && pending.isEmpty()) onReady?.invoke()
         }) else null
         if (index in prepared.markdownParts) CompositionLocalProvider(LocalMessageSegment provides index) {
-            MarkdownBody(text, block, style, behindPreview = onReady != null, onReady = ready)
+            MarkdownBody(text, paragraph, style, behindPreview = onReady != null, onReady = ready)
         } else if (text.length > MessageBlockSize && cache != null) {
-            LongMessage(cache, text, block, style, onReady = ready)
-        } else ParagraphText(text, block, style)
+            LongMessage(cache, text, paragraph, style, onReady = ready)
+        } else ParagraphText(text, paragraph, style)
     }
     Column(body, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((index, page) in pages.withIndex()) {
@@ -162,7 +165,6 @@ private fun InlinePage(
     var folded by remember(id) {
         mutableStateOf(id.reply.fromStream && !id.reply.measured(index) && web.preview.canPreload)
     }
-    val animate = web.performance.animate && visible
     val viewport = Modifier.fillMaxWidth().onGloballyPositioned {
         val inWindow = !it.boundsInWindow().isEmpty
         // 流式交接的高度过渡会短暂裁掉已开始加载的网页。首帧前仅在滚动时回收。
@@ -177,7 +179,7 @@ private fun InlinePage(
         }
     }
     Column(viewport) {
-        PageSlot(id, folded, animate, Modifier.fillMaxWidth()) {
+        PageSlot(folded, Modifier.fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().heightIn(limits.first.dp, limits.last.dp), propagateMinConstraints = true) {
                 if ((visible || mounted) && web.session?.loading != true) {
                     WebPanel(page.html, !page.isolated, source, click = null, pageKey = id, bridge = page.bridge(message),
@@ -189,47 +191,21 @@ private fun InlinePage(
                 } else Spacer(Modifier.fillMaxWidth().pageSize(id, ready = false))
             }
         }
-        // 操作栏跟随可见底边移动，收起时也不会提前跳到网页的最终高度。
-        Column(Modifier.blockTransition(id.reply.transitions, animate)) {
-            if (!folded) {
-                Spacer(Modifier.height(6.dp))
-                actions()
-            }
+        if (!folded) {
+            Spacer(Modifier.height(6.dp))
+            actions()
         }
     }
 }
 
 // 折叠行决定列表占位，网页在同一位置按自己的高度加载。就绪后只展开外层视口。
 @Composable
-internal fun PageSlot(
-    id: PageKey, folded: Boolean, animate: Boolean, modifier: Modifier, content: @Composable () -> Unit
-) {
-    Box(modifier.blockTransition(id.reply.transitions, animate)) {
+internal fun PageSlot(folded: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    Box(modifier) {
         val layer = if (folded) Modifier.matchParentSize().wrapContentHeight(Alignment.Top, unbounded = true)
             .alpha(0f).clearAndSetSemantics { } else Modifier.fillMaxWidth()
         Box(layer) { content() }
         if (folded) HtmlCodeLine()
-    }
-}
-
-// 分块排版期间由流式末帧占位，正式正文按实际高度测量，就绪后再过渡整条回复。
-@Composable
-internal fun BoxScope.replyTransition(initial: Int, preparing: Boolean): Modifier {
-    if (preparing) return Modifier.matchParentSize().wrapContentHeight(Alignment.Top, unbounded = true)
-        .drawWithContent { }.clearAndSetSemantics { }
-    val duration = TransitionMillis * LocalMotionScale.current
-    if (initial == 0 || duration <= 0) return Modifier
-    var finished by remember { mutableStateOf(false) }
-    if (finished) return Modifier
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        progress.animateTo(1f, tween(duration, easing = MotionEasing))
-        finished = true
-    }
-    return Modifier.clipToBounds().layout { measurable, constraints ->
-        val reply = measurable.measure(constraints)
-        val height = lerp(initial, reply.height, progress.value)
-        layout(reply.width, constraints.constrainHeight(height)) { reply.place(0, 0) }
     }
 }
 

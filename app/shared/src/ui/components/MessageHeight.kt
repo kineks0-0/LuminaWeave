@@ -1,11 +1,18 @@
 package io.github.kineks0_0.luminaweave.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -15,54 +22,139 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import io.github.kineks0_0.luminaweave.domain.signature
 import io.github.kineks0_0.luminaweave.domain.chat.CachedHeight
 import io.github.kineks0_0.luminaweave.domain.chat.CardSize
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalParagraphGap
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalMessageBlocks
-import io.github.kineks0_0.luminaweave.ui.theme.TransitionMillis
+import io.github.kineks0_0.luminaweave.ui.theme.HeightTransitionMillis
+import io.github.kineks0_0.luminaweave.ui.theme.LocalStyles
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 
-// 各块独立展开或收起，整条消息始终缓存最终高度。
-internal class BlockTransitions {
-    private val remaining = mutableMapOf<Any, Int>()
+internal val LocalHeightFrame = staticCompositionLocalOf<() -> Unit> { {} }
 
-    fun update(block: Any, delta: Int) {
-        if (delta == 0) remaining.remove(block) else remaining[block] = delta
+internal class MessageViewport(ready: Boolean = true, previous: MessageViewport? = null) {
+    var ready by mutableStateOf(ready)
+    var animate = true
+    var width: Int = previous?.width ?: -1
+    var target: Int = previous?.let { it.motion?.pixels ?: it.target } ?: 0
+    var motion: HeightMotion? = null
+
+    var coordinates: LayoutCoordinates? = null
+    val bubbles = mutableStateMapOf<Any, Rect>()
+
+    suspend fun play(active: HeightMotion, onHeightFrame: () -> Unit) {
+        var previous = withFrameNanos { it }
+        while (motion === active) withFrameNanos { now ->
+            if (motion !== active) return@withFrameNanos
+            val before = active.pixels
+            if (active.advance(now - previous)) motion = null
+            if (active.pixels != before) onHeightFrame()
+            previous = now
+        }
+    }
+}
+
+internal class HeightMotion(initial: Int) {
+    var pixels by mutableIntStateOf(initial)
+        private set
+    private var value = initial.toFloat()
+    private var velocity = 0f
+    private var origin = value
+    private var delta = 0f
+    private var tangent = 0f
+    private var elapsed = 0L
+    private var duration = 0L
+
+    fun retarget(target: Int, scale: Float) {
+        origin = value
+        delta = target - origin
+        elapsed = 0L
+        val first = duration == 0L
+        duration = (HeightTransitionMillis * 1_000_000L * scale).toLong()
+        // 首段二次缓出。中途改高时用三次 Hermite 曲线承接速度，反向归零，限制斜率避免越界。
+        tangent = if (first) 2 * delta else
+            (velocity * duration).coerceIn(minOf(0f, 3 * delta), maxOf(0f, 3 * delta))
     }
 
-    fun target(height: Int) = if (remaining.isEmpty()) height else height + remaining.values.sum()
+    fun advance(nanos: Long): Boolean {
+        elapsed += nanos
+        val t = (elapsed.toFloat() / duration).coerceAtMost(1f)
+        val left = 1f - t
+        value = origin + delta * t * t * (3 - 2 * t) + tangent * t * left * left
+        velocity = left * (6 * delta * t + tangent * (1 - 3 * t)) / duration
+        pixels = value.roundToInt()
+        return elapsed >= duration
+    }
 }
 
-private class BlockHeight {
-    var width = -1
-    var target = 0
-    var animation: Animatable<Int, AnimationVector1D>? = null
+// 每个实际挂载的气泡只提供尺寸。背景在文字模糊层之外绘制，网页之间的独立段落各自保留圆角。
+internal fun Modifier.bubbleBounds(viewport: MessageViewport): Modifier = composed {
+    val key = remember { Any() }
+    DisposableEffect(viewport) { onDispose { viewport.bubbles.remove(key) } }
+    onPlaced { child ->
+        val parent = viewport.coordinates ?: return@onPlaced
+        viewport.bubbles[key] = Rect(parent.localPositionOf(child, Offset.Zero), child.size.toSize())
+    }
 }
 
-// 首次测量不启动动画。后续只在布局阶段读取过渡高度，子树仍按实际尺寸排版。
 @Composable
-internal fun Modifier.blockTransition(transitions: BlockTransitions? = null, enabled: Boolean = true): Modifier {
-    val block = remember { BlockHeight() }
-    if (transitions != null) DisposableEffect(transitions) { onDispose { transitions.update(block, 0) } }
-    val scope = rememberCoroutineScope()
-    val motion = motionTween<Int>(TransitionMillis)
-    return clipToBounds().layout { measurable, constraints ->
-        val child = measurable.measure(constraints)
-        val target = child.height
-        if (!enabled || motion.durationMillis <= 0 || block.width != constraints.maxWidth) {
-            block.animation = null
-        } else if (target != block.target) {
-            val animation = block.animation ?: Animatable(block.target, Int.VectorConverter).also { block.animation = it }
-            scope.launch { animation.animateTo(target, motion) }
+private fun Modifier.replyBackground(viewport: MessageViewport): Modifier {
+    val colors = LocalStyles.current
+    val spec = colors.settings.reply
+    if (!spec.enabled) return this
+    val fill = colors.fill(false)
+    return onPlaced { viewport.coordinates = it }.drawWithContent {
+        var bottom = size.height
+        for (rect in viewport.bubbles.values) {
+            val last = rect.bottom >= viewport.target
+            val edge = if (last) size.height else minOf(rect.bottom, size.height)
+            if (edge <= rect.top) continue
+            val bounds = Size(rect.width, edge - rect.top)
+            val radius = minOf(spec.radius.dp.toPx(), bounds.minDimension / 2f)
+            drawRoundRect(fill, rect.topLeft, bounds, CornerRadius(radius))
+            if (rect.bottom > size.height) bottom = maxOf(rect.top, size.height - spec.vertical.dp.toPx())
         }
-        block.width = constraints.maxWidth
-        block.target = target
-        val shown = constraints.constrainHeight(block.animation?.value ?: target)
-        transitions?.update(block, target - shown)
+        clipRect(bottom = bottom) { this@drawWithContent.drawContent() }
+    }
+}
+
+// 内容按真实尺寸测量，只有整条消息向列表报告的可见高度参与动画。
+@Composable
+internal fun Modifier.messageViewport(
+    enabled: Boolean = true, viewport: MessageViewport = remember { MessageViewport() }
+): Modifier {
+    val scope = rememberCoroutineScope()
+    val onHeightFrame = LocalHeightFrame.current
+    val motionScale = LocalMotionScale.current
+    return clipToBounds().replyBackground(viewport).layout { measurable, constraints ->
+        val child = measurable.measure(constraints)
+        // 等待异步排版时沿用同宽的上一次高度，首次占位不作为过渡起点。
+        if (!viewport.ready) {
+            val height = if (viewport.width == constraints.maxWidth) viewport.motion?.pixels ?: viewport.target else child.height
+            return@layout layout(child.width, constraints.constrainHeight(height)) { child.place(0, 0) }
+        }
+        val scale = motionScale * (scope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f)
+        if (!enabled || !viewport.animate || scale <= 0 || viewport.width != constraints.maxWidth) {
+            viewport.motion = null
+        } else if (child.height != viewport.target) {
+            val current = viewport.motion
+            val motion = current ?: HeightMotion(viewport.target)
+            motion.retarget(child.height, scale)
+            if (current == null) {
+                viewport.motion = motion
+                scope.launch { viewport.play(motion, onHeightFrame) }
+            }
+        }
+        viewport.width = constraints.maxWidth
+        viewport.target = child.height
+        val shown = constraints.constrainHeight(viewport.motion?.pixels ?: child.height)
         layout(child.width, shown) { child.place(0, 0) }
     }
 }
@@ -121,7 +213,6 @@ internal class MessageHeight(
     private val key = chat to message.id
     private var saved = cache.heights.prepared(key) ?: message.cachedHeight
     val cardLayout = profile.takeIf { cardLanguage != null }
-    val transitions = BlockTransitions()
     private var cards = emptyMap<Int, CardSize>()
     private var cardWidth = 0
     private val emptyCards = if (cardLanguage != null) mutableSetOf<Int>() else null
@@ -161,10 +252,8 @@ internal class MessageHeight(
         }
     }
 
-    fun record(maxWidth: Int, width: Int, measured: Int) {
-        if (provisional) return
-        val height = transitions.target(measured)
-        if (height <= 0) return
+    fun record(maxWidth: Int, width: Int, height: Int) {
+        if (provisional || height <= 0) return
         val sizes = if (cardWidth == maxWidth) cards else get(maxWidth)?.cards.orEmpty()
         val value = CachedHeight("$profile/$maxWidth", height, width = width, cards = sizes)
         if (value == saved) return

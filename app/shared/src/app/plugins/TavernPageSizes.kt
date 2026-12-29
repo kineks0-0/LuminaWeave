@@ -7,7 +7,6 @@ import io.github.kineks0_0.luminaweave.domain.chat.MessageEvents
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.domain.plugin.WebFrameKey
-import io.github.kineks0_0.luminaweave.ui.components.BlockTransitions
 
 internal class TavernPageSizes(events: MessageEvents, private val store: RenderStore? = null) {
     private var currentLayout: Layout? = null
@@ -95,17 +94,14 @@ internal class TavernPageSizes(events: MessageEvents, private val store: RenderS
             }
         }
 
-        val transitions = BlockTransitions()
-
         fun height(index: Int?, width: Int) = sizes[index]?.takeIf { it.width == width }?.height
         fun placeholder(index: Int?, width: Int) = height(index, width)
             ?: placeholders?.get(index)?.takeIf { it.width == width }?.height
         fun measured(index: Int) = index in sizes
 
         fun record(index: Int?, size: IntSize) {
-            val target = if (index == null) IntSize(size.width, transitions.target(size.height)) else size
-            if (sizes[index] != target) {
-                sizes[index] = target
+            if (sizes[index] != size) {
+                sizes[index] = size
                 dirty = true
             }
             // 子页先测量，整条回复测量结束时合并写入，跳过占位和逐帧动画。
@@ -114,7 +110,7 @@ internal class TavernPageSizes(events: MessageEvents, private val store: RenderS
             val pages = (0..last).map { height(it, size.width) ?: 0 }
             if (pages.all { it == 0 }) return
             store.save(frame.chat, source, "height", input + size.width,
-                pages.joinToString(",", prefix = "${target.height},"))
+                pages.joinToString(",", prefix = "${size.height},"))
             dirty = false
         }
     }

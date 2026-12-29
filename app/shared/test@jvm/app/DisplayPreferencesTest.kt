@@ -140,8 +140,8 @@ class DisplayPreferencesTest {
     }
 
     @Test
-    fun streamingFollowDefaultsToSpringAndPersistsAcrossRestart() = withDatabase { path ->
-        reopen(path) { state -> assertEquals(StreamingFollow.Spring, state.streamingFollow) }
+    fun streamingFollowDefaultsToHeightAndPersistsAcrossRestart() = withDatabase { path ->
+        reopen(path) { state -> assertEquals(StreamingFollow.Height, state.streamingFollow) }
         for (mode in StreamingFollow.entries) {
             reopen(path) { state -> state.changeStreamingFollow(mode) }
             reopen(path) { state -> assertEquals(mode, state.streamingFollow) }

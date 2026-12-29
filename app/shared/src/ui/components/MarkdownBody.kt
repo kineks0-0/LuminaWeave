@@ -29,10 +29,12 @@ import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.size.Scale
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import com.mikepenz.markdown.annotator.AnnotatorSettings
 import com.mikepenz.markdown.annotator.DefaultAnnotatorSettings
 import com.mikepenz.markdown.annotator.annotatorSettings
 import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
@@ -92,6 +94,11 @@ private class RemoteImages(private val width: Int, private val cache: RenderCach
 internal fun ASTNode.extraParagraph() = type == MarkdownElementTypes.PARAGRAPH &&
     startOffset > 0 && parent?.type == MarkdownElementTypes.MARKDOWN_FILE
 
+// 正文字号和字距由 TextStyle 提供，行内只叠加 Markdown 标注。
+internal fun String.paragraphText(node: ASTNode, settings: AnnotatorSettings) = buildAnnotatedString {
+    buildMarkdownAnnotatedString(this@paragraphText, node, settings)
+}
+
 private val components = markdownComponents(
     codeFence = { model ->
         val blocks = LocalMessageBlocks.current
@@ -107,7 +114,7 @@ private val components = markdownComponents(
         val gap = if (model.node.extraParagraph()) LocalParagraphGap.current else 0
         val style = model.typography.paragraph
         val modifier = Modifier.padding(top = gap.dp)
-        val text = model.content.buildMarkdownAnnotatedString(model.node, style, annotatorSettings())
+        val text = model.content.paragraphText(model.node, annotatorSettings())
         // 只有链接和行内内容需要额外的交互节点或图片尺寸状态。
         if (text.getLinkAnnotations(0, text.length).isEmpty() && text.getStringAnnotations(0, text.length).isEmpty()) {
             MarkdownBasicText(text, style, LocalMarkdownAnimations.current.animateTextSize(modifier))
@@ -252,9 +259,7 @@ internal fun MarkdownBody(
                 if (text.length > MessageBlockSize || firstLineAction != null || height?.cardLanguage != null) {
                     MarkdownBlocks(document, elements, body, style, cache, height, onReady, firstLineAction, behindPreview)
                 } else {
-                    // 从首次实测开始过渡，异步解析的占位高度不参与动画。
-                    val block = if (height != null) body.blockTransition() else body
-                    MarkdownSuccess(document, elements, block.messageHeight(height, ready = true))
+                    MarkdownSuccess(document, elements, body.messageHeight(height, ready = true))
                     if (onReady != null) SideEffect(onReady)
                 }
             },

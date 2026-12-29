@@ -216,8 +216,7 @@ private fun BubbleSample(user: Boolean) {
         }
         return
     }
-    val separate = ChatStyles.reply.enabled && !ChatStyles.wrapReply
-    val part = if (separate) Modifier.replyBubble() else Modifier
+    val part = webParagraph(null)
     val ink = if (ChatStyles.wrapReply) colors.background(false).foreground() else colors.ink
     Column(Modifier.webReply().fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("她指了指车站。", part, style = colors.message(false))

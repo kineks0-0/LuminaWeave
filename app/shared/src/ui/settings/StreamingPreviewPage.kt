@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -18,6 +19,7 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.StreamingAnimation
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
 import io.github.kineks0_0.luminaweave.ui.chat.components.FollowBottomEffect
+import io.github.kineks0_0.luminaweave.ui.chat.components.animateStreamHeight
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalSmoothStreaming
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingAnimation
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingFollow
@@ -122,7 +124,7 @@ internal fun StreamingPreviewPage(state: AppState, close: () -> Unit) {
                 LocalParagraphGap provides ChatStyles.type(false).paragraph,
                 LocalMotionScale provides scale
             ) {
-                PreviewTranscript(phase == PreviewPhase.Done) {
+                PreviewTranscript(phase == PreviewPhase.Done) { viewport ->
                     when (phase) {
                         PreviewPhase.Waiting -> WaitingIndicator(Modifier.padding(horizontal = 4.dp))
                         PreviewPhase.Thinking -> ReasoningSection(
@@ -142,7 +144,7 @@ internal fun StreamingPreviewPage(state: AppState, close: () -> Unit) {
                                 StreamingReplyText(
                                     text = reply,
                                     messageId = replay,
-                                    modifier = Modifier.replyBubble()
+                                    modifier = Modifier.replyBubble(viewport)
                                 )
                             }
                         }
@@ -155,7 +157,7 @@ internal fun StreamingPreviewPage(state: AppState, close: () -> Unit) {
                             )
                             ParagraphText(
                                 reply,
-                                Modifier.replyBubble(),
+                                Modifier.replyBubble(viewport),
                                 style = LocalStyles.current.message(false)
                             )
                         }
@@ -167,18 +169,24 @@ internal fun StreamingPreviewPage(state: AppState, close: () -> Unit) {
 }
 
 @Composable
-private fun PreviewTranscript(done: Boolean, content: @Composable ColumnScope.() -> Unit) {
+private fun PreviewTranscript(done: Boolean, content: @Composable ColumnScope.(MessageViewport) -> Unit) {
     val scroll = rememberLazyListState()
-    if (done) LaunchedEffect(scroll) { scroll.requestScrollToItem(1) }
-    else FollowBottomEffect(scroll, bottomIndex = 1, receiving = true)
-    LazyColumn(
-        Modifier.fillMaxWidth().height(240.dp)
-            .background(PageSurface, RoundedCornerShape(PanelRadius)).padding(Spacing.Lg.size),
-        state = scroll,
-        userScrollEnabled = done
-    ) {
-        item { Column(verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size), content = content) }
-        item { Spacer(Modifier) }
+    val dragging by scroll.interactionSource.collectIsDraggedAsState()
+    FollowBottomEffect(scroll, bottomIndex = 1, receiving = !done, enabled = { !done || !dragging && !scroll.canScrollForward }) {
+        if (done) LaunchedEffect(scroll) { scroll.requestScrollToItem(1) }
+        LazyColumn(
+            Modifier.fillMaxWidth().height(240.dp)
+                .background(PageSurface, RoundedCornerShape(PanelRadius)).padding(Spacing.Lg.size),
+            state = scroll,
+            userScrollEnabled = done
+        ) {
+            item {
+                val viewport = remember { MessageViewport() }
+                Column(Modifier.fillMaxWidth().messageViewport(animateStreamHeight(), viewport),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.Sm.size)) { content(viewport) }
+            }
+            item { Spacer(Modifier) }
+        }
     }
 }
 

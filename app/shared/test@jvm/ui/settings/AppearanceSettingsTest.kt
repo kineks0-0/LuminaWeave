@@ -8,7 +8,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.*
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.*
 import io.github.kineks0_0.luminaweave.data.local.*
@@ -115,6 +117,29 @@ class AppearanceSettingsTest {
         assertEquals(352, width(false, true))
         assertEquals(352, width(true, false))
         assertEquals(236, width(true, true))
+    }
+
+    @Test
+    fun insertingWebPageKeepsIndependentBubblePositionAndWidth() {
+        val settings = style.copy(wrapWeb = false)
+        var plain: Pair<Float, Int>? = null
+        var mixed: Pair<Float, Int>? = null
+        ImageComposeScene(360, 480) {
+            LuminaTheme(false, settings) {
+                Box(Modifier.width(360.dp)) {
+                    Box(Modifier.replyBubble().fillMaxWidth().onGloballyPositioned {
+                        plain = it.positionInRoot().x to it.size.width
+                    })
+                    Box(Modifier.webReply().fillMaxWidth()) {
+                        Box(webParagraph(null).fillMaxWidth().onGloballyPositioned {
+                            mixed = it.positionInRoot().x to it.size.width
+                        })
+                    }
+                }
+            }
+        }.use { it.render(0L).close() }
+        assertNotNull(plain)
+        assertEquals(plain, mixed)
     }
 
     @Test

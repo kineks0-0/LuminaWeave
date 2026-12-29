@@ -165,8 +165,7 @@ class WebFramesTest {
             val reply = state.tavern.pageSizes.reply(chat.id, chat.active.id, chat.messages.last(), text, layout, signature = signature)
             reply.record(0, IntSize(320, 140))
             reply.record(1, IntSize(320, 270))
-            reply.transitions.update(1, 50)
-            reply.record(null, IntSize(320, 450))
+            reply.record(null, IntSize(320, 500))
         }
         reopen(path) { state ->
             assertFalse(state.webPreferences.preview.enabled)

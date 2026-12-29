@@ -50,6 +50,7 @@ import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
 import io.github.kineks0_0.luminaweave.ui.components.MarkdownBody
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import io.github.kineks0_0.luminaweave.ui.components.rememberMessageHeight
+import io.github.kineks0_0.luminaweave.ui.components.messageViewport
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import io.github.kineks0_0.luminaweave.ui.theme.ReplyMessageStyle
 import kotlinx.serialization.json.*
@@ -149,7 +150,7 @@ class MarkdownBlockTest {
         var shown = 0
         suspend fun saved() = cache.heights.read(chat.id to reply.id)
         ImageComposeScene(320, 640) {
-            Column(Modifier.onSizeChanged { shown = it.height }) {
+            Column(Modifier.onSizeChanged { shown = it.height }.messageViewport()) {
                 CompositionLocalProvider(LocalMessageBlocks provides blocks) {
                     val height = rememberMessageHeight(cache, chat.id, reply, reply.text, ReplyMessageStyle)
                     MarkdownBody(reply.text, Modifier, ReplyMessageStyle, cache, height)
@@ -159,7 +160,7 @@ class MarkdownBlockTest {
             var frame = 0L
             fun frames(count: Int) = repeat(count) { scene.render(frame++ * 16_666_667L).close() }
             withTimeout(5000) { while (saved()?.cards.isNullOrEmpty()) { frames(1); delay(5) } }
-            frames(3)
+            frames(44)
             val initial = shown
             val card = assertNotNull(saved()).cards.values.single()
             target = 180
@@ -167,13 +168,13 @@ class MarkdownBlockTest {
             assertTrue(shown in initial + 1 until initial + 120)
             assertEquals(initial + 120, saved()?.pixels)
             assertEquals(card.height + 120, saved()?.cards?.values?.single()?.height)
-            frames(20)
+            frames(44)
             assertEquals(initial + 120, shown)
             target = 60
             frames(6)
             assertTrue(shown in initial + 1 until initial + 120)
             assertEquals(initial, saved()?.pixels)
-            frames(20)
+            frames(44)
             assertEquals(initial, shown)
         }
     }
@@ -207,7 +208,9 @@ class MarkdownBlockTest {
             scroll = rememberScrollState()
             CompositionLocalProvider(LocalMessageBlocks provides blocks) {
                 val height = rememberMessageHeight(cache, chat.id, message, text, ReplyMessageStyle)
-                MarkdownBody(text, Modifier.verticalScroll(scroll), ReplyMessageStyle, cache, height)
+                Column(Modifier.verticalScroll(scroll).messageViewport()) {
+                    MarkdownBody(text, Modifier, ReplyMessageStyle, cache, height)
+                }
             }
         }.use { scene ->
             var time = 0L
@@ -217,18 +220,19 @@ class MarkdownBlockTest {
                     frames(1)
                     delay(3)
                 }
+                frames(44)
                 scroll.scrollTo(scroll.maxValue / 2)
                 while (!active || cache.heights.read(chat.id to message.id)?.cards.isNullOrEmpty()) {
                     frames(1)
                     delay(3)
                 }
             }
-            frames(24)
+            frames(44)
             val before = scroll.maxValue
             target = 184
             frames(6)
             assertTrue(scroll.maxValue in before + 1 until before + 120)
-            frames(24)
+            frames(44)
             val full = scroll.maxValue
             assertEquals(before + 120, full)
             assertEquals(1, mounts)

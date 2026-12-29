@@ -1,6 +1,5 @@
 package io.github.kineks0_0.luminaweave.ui.chat.components
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -25,6 +24,7 @@ import io.github.kineks0_0.luminaweave.app.StreamingAnimation
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
 import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
+import io.github.kineks0_0.luminaweave.ui.components.MessageViewport
 import io.github.kineks0_0.luminaweave.ui.components.StreamingMarkdownPrefix
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.PI
@@ -32,7 +32,7 @@ import kotlin.math.sin
 
 internal val LocalStreamingAnimation = staticCompositionLocalOf { StreamingAnimation.Blur }
 internal val LocalSmoothStreaming = staticCompositionLocalOf { false }
-internal val LocalStreamingFollow = compositionLocalOf { StreamingFollow.Spring }
+internal val LocalStreamingFollow = compositionLocalOf { StreamingFollow.Height }
 
 private const val CursorId = "stream_cursor"
 private const val StreamBlockSize = 768
@@ -40,13 +40,10 @@ private const val StreamBlockSize = 768
 private data class FadeSegment(val start: Int, val end: Int, val bornNanos: Long = -1L, val layerStart: Long = -1L)
 
 @Composable
-internal fun Modifier.streamingHeight(): Modifier {
-    if (LocalStreamingFollow.current != StreamingFollow.Height) return this
-    val scale = LocalMotionScale.current
-    return if (scale <= 0) this else fillMaxWidth().animateContentSize(
-        tween(FeedbackMillis * 2 * scale, easing = FastOutLinearInEasing)
-    )
-}
+internal fun animateStreamHeight() = LocalMotionScale.current > 0 && (
+    LocalStreamingFollow.current == StreamingFollow.Height ||
+        LocalSmoothStreaming.current && LocalStreamingAnimation.current != StreamingAnimation.None
+)
 
 @Composable
 internal fun WaitingIndicator(modifier: Modifier = Modifier) {
@@ -125,6 +122,7 @@ internal fun StreamingReplyText(
     messageId: Int,
     modifier: Modifier = Modifier,
     progress: MutableIntState = remember(messageId) { mutableIntStateOf(0) },
+    viewport: MessageViewport? = null,
     reasoning: Boolean = false,
     onTextLayout: (TextLayoutResult) -> Unit = {}
 ) {
@@ -170,10 +168,10 @@ internal fun StreamingReplyText(
     }
     val parts = remember(text, reasoning) { if (!reasoning && HtmlSlot in text) text.split(HtmlSlot) else null }
     if (parts == null) {
-        Column(Modifier.streamingHeight().then(modifier)) { segment(text, visible, 0, false) }
+        Column(modifier) { segment(text, visible, 0, false) }
         return
     }
-    Column(Modifier.streamingHeight().then(modifier), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         var offset = 0
         for ((index, part) in parts.withIndex()) {
             val complete = visible > offset + part.length
@@ -182,7 +180,7 @@ internal fun StreamingReplyText(
             val source = if (complete) remember(body) { body.trimEnd() } else body
             val end = (visible - start).coerceAtMost(source.length)
             if (end > 0) key(index) {
-                Column(webParagraph()) { segment(source, end, start, complete) }
+                Column(webParagraph(viewport)) { segment(source, end, start, complete) }
             }
             if (!complete) break
             HtmlCodeLine()

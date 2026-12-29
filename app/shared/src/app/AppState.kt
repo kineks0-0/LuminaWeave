@@ -301,7 +301,7 @@ internal class AppState(
         tavernPanelLayout = layout
         store?.preference("tavernPanelLayout", layout.ordinal)
     }
-    var streamingFollow by mutableStateOf(StreamingFollow.Spring)
+    var streamingFollow by mutableStateOf(StreamingFollow.Height)
         private set
     fun changeStreamingFollow(value: StreamingFollow) {
         streamingFollow = value
@@ -520,7 +520,7 @@ internal class AppState(
         hideCompletedReasoning = saved.hideCompletedReasoning
         smoothStreaming = saved.smoothStreaming
         tavernPanelLayout = TavernPanelLayout.entries.getOrNull(saved.tavernPanelLayout) ?: TavernPanelLayout.Hidden
-        streamingFollow = StreamingFollow.entries.getOrNull(saved.streamingFollow) ?: StreamingFollow.Spring
+        streamingFollow = StreamingFollow.entries.getOrNull(saved.streamingFollow) ?: StreamingFollow.Height
         if (saved.initial) {
             chats.add(newChat(library.roles.first()))
             store.insert(chats)

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListDefaults
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -53,6 +54,9 @@ import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.ui.chat.SummarySources
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
+import io.github.kineks0_0.luminaweave.ui.components.LocalHeightFrame
+import io.github.kineks0_0.luminaweave.ui.components.MessageViewport
+import io.github.kineks0_0.luminaweave.ui.components.messageViewport
 import io.github.kineks0_0.luminaweave.ui.components.motionTween
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
@@ -155,6 +159,9 @@ internal fun Transcript(
     }
     val awaiting = chat.active.awaitingFirstChunk && !inHistory
     val bottomIndex = messages.size + if (awaiting) 1 else 0
+    // 等待区与首段正文占据同一个列表位置，交接时沿用思考区的可见高度。
+    val pendingViewport = remember(branch, path.size + if (awaiting) 1 else 0) { MessageViewport() }
+    val animateStream = animateStreamHeight()
     // 相邻回复刚离屏时保留排版，折返不必重新组合整条消息。
     val window = remember { if (web.height != null) LazyLayoutCacheWindow(aheadFraction = .25f, behindFraction = .5f) else null }
     val scroll = rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex)
@@ -247,7 +254,7 @@ internal fun Transcript(
                 if (index >= 0) scroll.requestScrollToItem(index)
             }
         }
-    } else FollowBottomEffect(scroll, bottomIndex, receiving || replay != null) { autoFollow }
+    }
 
     val edit: (ChatMessage, Int?) -> Unit = { message, shortHeight ->
         expanded = null
@@ -271,10 +278,7 @@ internal fun Transcript(
                 top < topPx && bottom > topPx + headerHeightPx * 0.5f
             }
         }
-        LazyColumn(
-            Modifier.fillMaxSize(), state = scroll, cacheWindow = window ?: LazyListDefaults.cacheWindow(scroll),
-            contentPadding = PaddingValues(TranscriptInset, top + 22.dp, TranscriptInset, bottom + 22.dp)
-        ) {
+        val rows: LazyListScope.() -> Unit = {
             itemsIndexed(messages, key = { _, message -> message.id }) { index, row ->
                 val depth = messages.lastIndex - index
                 val streaming = depth == 0 && receiving && !awaiting && !row.fromUser
@@ -299,34 +303,41 @@ internal fun Transcript(
                     if (inline && editing?.id == message.id) {
                         MessageEditor(chat, message, true) { editing = null }
                     } else {
-                        val reasoning = if (hideCompletedReasoning && !streaming) null else
-                            remember(message.extensions, message.contentRevision) { message.reasoning() }
-                        if (reasoning != null) {
-                            val thought = displayedText(chat.reasoningInput(reasoning.text, depth), cache)
-                            if (thought.isNotBlank()) {
-                                val isExpanded = expandedReasonings[message.id] ?: false
-                                ReasoningSection(
-                                    text = thought,
-                                    expanded = isExpanded,
-                                    onToggle = { expandedReasonings[message.id] = !isExpanded },
-                                    cache = cache, seconds = reasoning.seconds
-                                )
-                            }
-                        }
                         val playback = replay?.takeIf { it.message == message }
                         val showStream = streaming || playback != null
                         val content = if (message.fromUser || showStream) null else replyContent(message)
-                        val blocks = chat.markdownPlugin?.takeUnless { message.fromUser }?.let { plugin ->
-                            remember(chat, chat.active, message, plugin, showStream, flinging) {
-                                MessageBlocks(chat, chat.active, message, plugin, showStream, flinging, firstMount)
-                            }
+                        val viewport = remember(message.id) {
+                            MessageViewport(ready = showStream || content != null,
+                                previous = if (streaming) pendingViewport else null)
                         }
-                        CompositionLocalProvider(
-                            LocalParagraphGap provides ChatStyles.type(message.fromUser).paragraph,
-                            LocalMessageBlocks provides blocks
-                        ) {
-                            MessageItem(chat, message, depth, showStream, scroll, edit, regenerate, editInComposer,
-                                expand, content, display, progress, playback)
+                        val body = if (message.fromUser) Modifier else Modifier.messageViewport(!showStream || animateStream, viewport)
+                        Column(body.fillMaxWidth()) {
+                            val reasoning = if (hideCompletedReasoning && !streaming) null else
+                                remember(message.extensions, message.contentRevision) { message.reasoning() }
+                            if (reasoning != null) {
+                                val thought = displayedText(chat.reasoningInput(reasoning.text, depth), cache)
+                                if (thought.isNotBlank()) {
+                                    val isExpanded = expandedReasonings[message.id] ?: false
+                                    ReasoningSection(
+                                        text = thought,
+                                        expanded = isExpanded,
+                                        onToggle = { expandedReasonings[message.id] = !isExpanded },
+                                        cache = cache, seconds = reasoning.seconds
+                                    )
+                                }
+                            }
+                            val blocks = chat.markdownPlugin?.takeUnless { message.fromUser }?.let { plugin ->
+                                remember(chat, chat.active, message, plugin, showStream, flinging) {
+                                    MessageBlocks(chat, chat.active, message, plugin, showStream, flinging, firstMount)
+                                }
+                            }
+                            CompositionLocalProvider(
+                                LocalParagraphGap provides ChatStyles.type(message.fromUser).paragraph,
+                                LocalMessageBlocks provides blocks
+                            ) {
+                                MessageItem(chat, message, depth, showStream, scroll, edit, regenerate, editInComposer,
+                                    expand, content, display, progress, playback, viewport)
+                            }
                         }
                         if (!message.fromUser && !streaming) ReplyArt(chat, message)
                         if (storyReady && panel != null && !message.fromUser && !message.interrupted && !streaming) {
@@ -374,31 +385,36 @@ internal fun Transcript(
             }
             if (awaiting) item(key = "pending_reply") {
                 if (receiving) {
-                    val thought = displayedText(chat.reasoningInput(chat.pendingReasoning, 0), cache)
-                    if (thought.isNotBlank()) {
-                        DisposableEffect(Unit) {
-                            onDispose { pendingVisible = false }
-                        }
-                        ReasoningSection(
-                            text = thought,
-                            cache = cache, expanded = pendingReasoningExpanded,
-                            headerPinned = showStickyHeader,
-                            onToggle = togglePendingReasoning,
-                            seconds = null,
-                            started = chat.reasoningStart,
-                            onPositioned = { coords ->
-                                if (coords.isAttached) {
-                                    val top = coords.positionInRoot().y
-                                    pendingTopInRoot = top
-                                    pendingBottomInRoot = top + coords.size.height
-                                    pendingVisible = true
-                                }
+                    Column(Modifier.fillMaxWidth().messageViewport(animateStream, pendingViewport)) {
+                        val thought = displayedText(chat.reasoningInput(chat.pendingReasoning, 0), cache)
+                        if (thought.isNotBlank()) {
+                            DisposableEffect(Unit) {
+                                onDispose { pendingVisible = false }
                             }
-                        )
-                    } else {
-                        // 为思考标题预留高度，避免切换时贴底滚动打断点击。
-                        Box(Modifier.heightIn(min = TouchTarget), contentAlignment = Alignment.CenterStart) {
-                            ChatHint { WaitingIndicator(Modifier.padding(horizontal = 4.dp)) }
+                            ReasoningSection(
+                                text = thought,
+                                cache = cache, expanded = pendingReasoningExpanded,
+                                headerPinned = showStickyHeader,
+                                onToggle = togglePendingReasoning,
+                                seconds = null,
+                                started = chat.reasoningStart,
+                                onPositioned = { coords ->
+                                    if (coords.isAttached) {
+                                        val top = coords.positionInRoot().y
+                                        pendingTopInRoot = top
+                                        pendingBottomInRoot = top + coords.size.height
+                                        pendingVisible = true
+                                    }
+                                }
+                            )
+                        } else {
+                            // 等待区与首行正文等高，首个分片到达时列表无需回退。
+                            val reply = ChatStyles.reply
+                            val padding = if (reply.enabled) reply.vertical.dp else 0.dp
+                            val line = with(density) { LocalStyles.current.message(false).lineHeight.toDp() }
+                            Box(Modifier.padding(vertical = padding).heightIn(min = line), contentAlignment = Alignment.CenterStart) {
+                                ChatHint { WaitingIndicator(Modifier.padding(horizontal = 4.dp)) }
+                            }
                         }
                     }
                 } else HintRow {
@@ -411,6 +427,16 @@ internal fun Transcript(
             }
             // 独立的末尾定位点，长于一屏的消息也能直接滚到最后一行。
             item(key = "transcript_end") { Spacer(Modifier) }
+        }
+
+        // 折叠态的思考标题直接就位，避免跟随滚动打断展开手势。
+        val streamingBody = receiving && (!awaiting || pendingReasoningExpanded)
+        FollowBottomEffect(scroll, bottomIndex, streamingBody || replay != null, { autoFollow && editor == null && !dragging }) {
+            LazyColumn(
+                Modifier.fillMaxSize(), state = scroll, cacheWindow = window ?: LazyListDefaults.cacheWindow(scroll),
+                contentPadding = PaddingValues(TranscriptInset, top + 22.dp, TranscriptInset, bottom + 22.dp),
+                content = rows
+            )
         }
 
         if (storyReady && !receiving) PreloadTavernPages(chat, scroll, display, messages)
@@ -464,26 +490,23 @@ private fun LazyListState.bottomGap(): Int {
 }
 
 @Composable
-internal fun FollowBottomEffect(scroll: LazyListState, bottomIndex: Int, receiving: Boolean, enabled: () -> Boolean = { true }) {
+internal fun FollowBottomEffect(
+    scroll: LazyListState, bottomIndex: Int, receiving: Boolean,
+    enabled: () -> Boolean = { true }, content: @Composable () -> Unit
+) {
+    // 高度动画在测量前固定末尾定位点，列表用本帧高度排版，不再滞后一帧追赶。
+    val pin by rememberUpdatedState {
+        if (enabled() && !scroll.isScrollInProgress && !scroll.canScrollForward) {
+            scroll.requestScrollToItem(bottomIndex)
+        }
+    }
+    val onHeightFrame = remember(scroll) { { pin() } }
+    CompositionLocalProvider(LocalHeightFrame provides onHeightFrame, content = content)
     if (!enabled()) return
     val mode = LocalStreamingFollow.current
-    if (mode == StreamingFollow.Height) {
-        // 消息自身逐帧增高，列表只负责在下次测量时对齐底部。
-        LaunchedEffect(scroll, bottomIndex, receiving) {
-            snapshotFlow {
-                if (scroll.isScrollInProgress) return@snapshotFlow null
-                val height = if (receiving) scroll.layoutInfo.visibleItemsInfo.lastOrNull { it.index == bottomIndex - 1 }?.size else null
-                height to scroll.canScrollForward
-            }.collect { end ->
-                if (end != null && (end.first != null || end.second)) scroll.requestScrollToItem(bottomIndex)
-            }
-        }
-        return
-    }
-
     val motionScale = LocalMotionScale.current
     val shortDistance = with(LocalDensity.current) { JumpThreshold.roundToPx() }
-    val isReceiving by rememberUpdatedState(receiving)
+    val animateScroll by rememberUpdatedState(receiving && !animateStreamHeight())
     LaunchedEffect(scroll, mode, motionScale, shortDistance) {
         snapshotFlow {
             if (!scroll.isScrollInProgress && scroll.canScrollForward) scroll.layoutInfo else null
@@ -491,7 +514,7 @@ internal fun FollowBottomEffect(scroll: LazyListState, bottomIndex: Int, receivi
             if (info == null) return@collect
             val gap = scroll.bottomGap()
             val scale = motionScale * (coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f)
-            if (isReceiving && scale > 0 && gap in 1..info.viewportSize.height) {
+            if (animateScroll && mode != StreamingFollow.Height && scale > 0 && gap in 1..info.viewportSize.height) {
                 launch { scroll.followBottom(mode, scale, shortDistance) }
             } else {
                 scroll.requestScrollToItem(info.totalItemsCount - 1)

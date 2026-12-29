@@ -14,6 +14,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.kineks0_0.luminaweave.domain.display.*
+import io.github.kineks0_0.luminaweave.ui.components.MessageViewport
+import io.github.kineks0_0.luminaweave.ui.components.bubbleBounds
 
 internal fun Color.contrast(other: Color): Float {
     val a = luminance() + .05f
@@ -98,15 +100,20 @@ internal fun Modifier.bubbleWidth(spec: Bubble, user: Boolean): Modifier {
 }
 
 @Composable
-internal fun Modifier.replyBubble(): Modifier {
+internal fun Modifier.replyBubble(viewport: MessageViewport? = null): Modifier {
     val spec = ChatStyles.reply
     val base = bubbleWidth(spec, false)
-    return if (!spec.enabled) base else base.background(LocalStyles.current.fill(false), RoundedCornerShape(spec.radius.dp))
-        .padding(horizontal = spec.horizontal.dp, vertical = spec.vertical.dp)
+    if (!spec.enabled) return base
+    val background = if (viewport != null) base.bubbleBounds(viewport)
+        else base.background(LocalStyles.current.fill(false), RoundedCornerShape(spec.radius.dp))
+    return background.padding(horizontal = spec.horizontal.dp, vertical = spec.vertical.dp)
 }
 
+internal val WebReplyInset = Spacing.Xs.size
+
 @Composable
-internal fun Modifier.webReply() = if (ChatStyles.wrapReply) replyBubble() else padding(horizontal = 4.dp)
+internal fun Modifier.webReply(viewport: MessageViewport? = null) =
+    if (ChatStyles.wrapReply) replyBubble(viewport) else padding(horizontal = WebReplyInset)
 
 // 网页前后的正文也参与整条回复的高度占位，单改颜色时继续复用快照。
 internal fun AppearanceSettings.webLayout(): String {

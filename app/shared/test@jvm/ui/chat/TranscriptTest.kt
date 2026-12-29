@@ -482,7 +482,6 @@ class TranscriptTest {
         val chat = AppState(false).current
         val reply = ChatMessage(1, 0, false, "沿岸的路灯渐次亮起。".repeat(300))
         chat.active.messages.add(reply)
-        chat.active.summaries.add(MemorySummary(1, 1, 1, null, "抵达东岸。"))
         var lookups = 0
         ImageComposeScene(360, 640) {
             Transcript(chat, {}, {}, {}, {}, replyContent = {
@@ -491,7 +490,10 @@ class TranscriptTest {
             })
         }.use { scene ->
             var time = 0L
-            fun settle() = repeat(3) { scene.render(time++ * 16_666_667L).close() }
+            fun settle() = repeat(3) {
+                Snapshot.sendApplyNotifications()
+                scene.render(time++ * 16_666_667L).close()
+            }
             fun bottom(text: String) = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
                 .singleOrNull { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == text }
                 ?.boundsInRoot?.bottom
@@ -501,6 +503,9 @@ class TranscriptTest {
             }
 
             awaitLayout(reply.text)
+            val summary = MemorySummary(1, 1, 1, null, "抵达东岸。")
+            chat.active.summaries.add(summary)
+            awaitLayout(summary.label)
             val initial = lookups
             assertTrue(initial > 0)
             val end = assertNotNull(bottom(reply.text))
@@ -937,7 +942,7 @@ class TranscriptTest {
             val bottom = assertNotNull(nodeContaining("中段新增内容")).boundsInRoot.bottom
             tailChunk.complete(Unit)
             withTimeout(3000) { while ("尾段自动跟随标记" !in chat.messages.last().text) delay(2) }
-            val positions = List(12) {
+            val positions = List(if (mode == StreamingFollow.Height) 46 else 12) {
                 settle(1)
                 assertNotNull(nodeContaining("尾段自动跟随标记")).positionInRoot.y
             }
@@ -949,7 +954,7 @@ class TranscriptTest {
             val emit = append.await()
             fun replyTop() = assertNotNull(nodeContaining("尾段自动跟随标记")).positionInRoot.y
             val start = replyTop()
-            val steps = List(24) { frame ->
+            val steps = List(if (mode == StreamingFollow.Height) 52 else 24) { frame ->
                 if (frame == 0 || frame == 5) emit("\n六行一批".repeat(6))
                 if (frame == 3) time += 120_000_000L
                 settle(1)
