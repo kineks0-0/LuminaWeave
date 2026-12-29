@@ -3,7 +3,6 @@ package io.github.kineks0_0.luminaweave.data.local.conversation
 import androidx.room.immediateTransaction
 import androidx.room.useWriterConnection
 import io.github.kineks0_0.luminaweave.data.local.art.ArtRecord
-import io.github.kineks0_0.luminaweave.data.local.backup.BackupGroup
 import io.github.kineks0_0.luminaweave.data.local.database.BranchRow
 import io.github.kineks0_0.luminaweave.data.local.database.ChatStore
 import io.github.kineks0_0.luminaweave.data.local.plugin.MemoryRow
@@ -83,6 +82,11 @@ internal suspend fun ChatStore.history(chatId: Int, role: Role, active: Int? = n
     }
 }
 
+internal val chatChildTables: Array<out String> = arrayOf(
+    "branch", "message", "message_extension", "chat_summary", "request_scope", "request_part", "chat_book",
+    "persona_use", "model_use", "preset_use", "chat_plugin", "plugin_view", "memory_operation", "native_data"
+)
+
 internal class CopiedChat(val chat: SavedChat, val settings: List<NativeRow>, val operations: List<MemoryRow>)
 
 internal suspend fun ChatStore.copyChat(
@@ -98,8 +102,7 @@ internal suspend fun ChatStore.copyChat(
                 dao.insertChat(id, role.id, title, time, active, ChatStatus.Saved.name)
                 if (node != 0) dao.updateChatActive(active, node, id)
                 // 会话内的分支和消息 ID 保持不变，只替换所属会话。正文留在数据库内按页读取。
-                for (table in BackupGroup.Chats.tables) {
-                    if (table == "chat") continue
+                for (table in chatChildTables) {
                     val fields = db.usePrepared("SELECT * FROM $table LIMIT 0") { rows ->
                         (0 until rows.getColumnCount()).joinToString { index ->
                             val name = rows.getColumnName(index)

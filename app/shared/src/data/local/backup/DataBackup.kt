@@ -5,6 +5,7 @@ import androidx.room.immediateTransaction
 import androidx.room.useWriterConnection
 import androidx.sqlite.SQLiteStatement
 import io.github.kineks0_0.luminaweave.data.local.art.*
+import io.github.kineks0_0.luminaweave.data.local.conversation.chatChildTables
 import io.github.kineks0_0.luminaweave.data.local.database.*
 import io.github.kineks0_0.luminaweave.data.local.library.*
 import io.github.kineks0_0.luminaweave.data.local.plugin.readBuiltInPlugins
@@ -29,8 +30,7 @@ import kotlinx.serialization.json.*
 
 internal enum class BackupGroup(val label: String, vararg val tables: String) {
     Preferences("应用设置", "preference", "update_settings"),
-    Chats("聊天记录与分支", "chat", "branch", "message", "message_extension", "chat_summary",
-        "request_scope", "request_part", "chat_book", "persona_use", "model_use", "preset_use", "chat_plugin", "plugin_view", "memory_operation", "native_data"),
+    Chats("聊天记录与分支", "chat", *chatChildTables),
     Characters("角色卡与头像", "library", "character_card", "regex_script", "pinned_role", "editor_draft"),
     Personas("用户身份", "library", "persona", "persona_use"),
     Books("世界书与关联", "library", "world_book", "book_edit", "book_entry", "book_rules", "global_book", "role_book", "persona_book", "editor_draft"),
