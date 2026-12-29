@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.app.plugins
 
+import io.github.kineks0_0.luminaweave.app.applyViewAction
 import io.github.kineks0_0.luminaweave.app.enableBuiltIn
 import io.github.kineks0_0.luminaweave.app.reopen
 import io.github.kineks0_0.luminaweave.app.withDatabase

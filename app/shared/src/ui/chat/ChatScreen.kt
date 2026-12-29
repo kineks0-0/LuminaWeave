@@ -57,8 +57,8 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.StartupState
+import io.github.kineks0_0.luminaweave.app.applyViewAction
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
-import io.github.kineks0_0.luminaweave.app.plugins.applyViewAction
 import io.github.kineks0_0.luminaweave.app.plugins.PluginContext
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation

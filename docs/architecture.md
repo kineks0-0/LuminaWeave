@@ -240,7 +240,7 @@ flowchart TD
 
 宿主根据[能力声明](../app/shared/src/domain/plugin/PluginPackage.kt)和当前操作提供数据。例如，`message.edited` 允许接收编辑事件，读取消息正文还需要 `message.read`。插件可通过 `host.hasPermission` 查询能力是否可用。
 
-界面插件通过 [PluginLayout](../app/shared/src/domain/plugin/PluginView.kt) 返回组件树和动作列表。首页和会话内容区还可附带离线 HTML。网页脚本与 QuickJS 回调分开执行，两种界面共用同一份动作列表。用户点选后，[宿主](../app/shared/src/app/plugins/ViewActions.kt) 会核对分支、消息版本和当前选中的插件，避免旧页面的操作写入新会话。
+界面插件通过 [PluginLayout](../app/shared/src/domain/plugin/PluginView.kt) 返回组件树和动作列表。首页和会话内容区还可附带离线 HTML。网页脚本与 QuickJS 回调分开执行，两种界面共用同一份动作列表。用户点选后，[宿主](../app/shared/src/app/ViewActions.kt) 会核对分支、消息版本和当前选中的插件，避免旧页面的操作写入新会话。
 
 ### 与提示词系统的协作
 
