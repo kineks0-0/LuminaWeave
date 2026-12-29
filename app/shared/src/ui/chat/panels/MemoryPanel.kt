@@ -24,7 +24,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.Tokenizers
 import io.github.kineks0_0.luminaweave.domain.summary.*
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.library.CardSheet
-import io.github.kineks0_0.luminaweave.ui.settings.ConfiguredModels
+import io.github.kineks0_0.luminaweave.ui.settings.model.ConfiguredModels
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable

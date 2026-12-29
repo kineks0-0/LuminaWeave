@@ -17,7 +17,7 @@ import io.github.kineks0_0.luminaweave.resources.*
 import io.github.kineks0_0.luminaweave.ui.components.icon
 import io.github.kineks0_0.luminaweave.ui.components.modelIcon
 import io.github.kineks0_0.luminaweave.ui.components.serviceIcon
-import io.github.kineks0_0.luminaweave.ui.settings.modelGroups
+import io.github.kineks0_0.luminaweave.ui.settings.model.modelGroups
 import kotlin.test.*
 
 class ModelServicesTest {

@@ -10,7 +10,7 @@ import io.github.kineks0_0.luminaweave.data.remote.compactCatalog
 import io.github.kineks0_0.luminaweave.domain.library.*
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.llm.Modality.*
-import io.github.kineks0_0.luminaweave.ui.settings.save
+import io.github.kineks0_0.luminaweave.ui.settings.model.save
 import java.io.ByteArrayOutputStream
 import kotlin.test.*
 import kotlinx.serialization.json.*

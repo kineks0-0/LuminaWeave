@@ -42,7 +42,7 @@ import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingAnimatio
 import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingFollow
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPanel
-import io.github.kineks0_0.luminaweave.ui.settings.StreamingPreviewPage
+import io.github.kineks0_0.luminaweave.ui.settings.appearance.StreamingPreviewPage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking

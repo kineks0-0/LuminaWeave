@@ -32,7 +32,7 @@ import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
 import io.github.kineks0_0.luminaweave.platform.cropAvatar
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.chat.components.ReasoningLabel
-import io.github.kineks0_0.luminaweave.ui.settings.ChatSample
+import io.github.kineks0_0.luminaweave.ui.settings.appearance.ChatSample
 import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import org.jetbrains.compose.resources.DrawableResource

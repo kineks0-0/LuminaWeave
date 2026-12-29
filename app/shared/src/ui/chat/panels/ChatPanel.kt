@@ -51,13 +51,13 @@ import io.github.kineks0_0.luminaweave.ui.components.PanelTitle
 import io.github.kineks0_0.luminaweave.ui.components.SheetPages
 import io.github.kineks0_0.luminaweave.ui.components.SegmentedTabs
 import io.github.kineks0_0.luminaweave.ui.components.SegmentTab
-import io.github.kineks0_0.luminaweave.ui.settings.PresetPicker
+import io.github.kineks0_0.luminaweave.ui.settings.preset.PresetPicker
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.kineks0_0.luminaweave.ui.library.PersonaPicker
-import io.github.kineks0_0.luminaweave.ui.settings.ModelPicker
-import io.github.kineks0_0.luminaweave.ui.settings.ServiceForm
+import io.github.kineks0_0.luminaweave.ui.settings.model.ModelPicker
+import io.github.kineks0_0.luminaweave.ui.settings.model.ServiceForm
 import io.github.kineks0_0.luminaweave.ui.settings.PredictionSettings
 import io.github.kineks0_0.luminaweave.ui.theme.*
 

@@ -2,7 +2,7 @@ package io.github.kineks0_0.luminaweave.app
 
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.ui.components.promptSourceColor
-import io.github.kineks0_0.luminaweave.ui.settings.PresetExample
+import io.github.kineks0_0.luminaweave.ui.settings.preset.PresetExample
 import kotlin.test.*
 
 class PresetExampleTest {

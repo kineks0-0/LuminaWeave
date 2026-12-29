@@ -17,7 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.ui.art.ArtGroups
-import io.github.kineks0_0.luminaweave.ui.settings.IndependentModel
+import io.github.kineks0_0.luminaweave.ui.settings.preset.IndependentModel
 import io.github.kineks0_0.luminaweave.ui.settings.TavernSettings
 import io.github.kineks0_0.luminaweave.ui.settings.MvuLayoutSetting
 import io.github.kineks0_0.luminaweave.data.local.plugin.readPluginArchive

@@ -34,8 +34,8 @@ import io.github.kineks0_0.luminaweave.app.Wallpaper
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.library.*
 import io.github.kineks0_0.luminaweave.ui.components.*
-import io.github.kineks0_0.luminaweave.ui.settings.ColorRow
-import io.github.kineks0_0.luminaweave.ui.settings.Swatch
+import io.github.kineks0_0.luminaweave.ui.settings.appearance.ColorRow
+import io.github.kineks0_0.luminaweave.ui.settings.appearance.Swatch
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers

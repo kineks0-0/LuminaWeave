@@ -7,8 +7,8 @@ import io.github.kineks0_0.luminaweave.ui.plugins.FloatingTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.TavernPanelCard
 import io.github.kineks0_0.luminaweave.app.TavernPanelLayout
-import io.github.kineks0_0.luminaweave.ui.settings.TokenPrompt
-import io.github.kineks0_0.luminaweave.ui.settings.chatLabel
+import io.github.kineks0_0.luminaweave.ui.settings.model.TokenPrompt
+import io.github.kineks0_0.luminaweave.ui.settings.model.chatLabel
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.platform.FileKind
 import io.github.kineks0_0.luminaweave.platform.rememberFilePicker

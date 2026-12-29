@@ -18,12 +18,12 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.llm.ChatModel
 import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
 import io.github.kineks0_0.luminaweave.domain.plugin.ArtPluginId
-import io.github.kineks0_0.luminaweave.ui.settings.ConfiguredModels
+import io.github.kineks0_0.luminaweave.ui.settings.model.ConfiguredModels
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.prompt.PromptText
 import io.github.kineks0_0.luminaweave.ui.components.*
-import io.github.kineks0_0.luminaweave.ui.settings.LibraryEditor
-import io.github.kineks0_0.luminaweave.ui.settings.PromptTextRow
+import io.github.kineks0_0.luminaweave.ui.settings.preset.LibraryEditor
+import io.github.kineks0_0.luminaweave.ui.settings.preset.PromptTextRow
 import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch

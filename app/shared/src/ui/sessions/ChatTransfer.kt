@@ -17,7 +17,7 @@ import io.github.kineks0_0.luminaweave.platform.rememberFilePicker
 import io.github.kineks0_0.luminaweave.platform.rememberFileSaver
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.library.CardSheet
-import io.github.kineks0_0.luminaweave.ui.settings.rememberImportBackup
+import io.github.kineks0_0.luminaweave.ui.settings.storage.rememberImportBackup
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

@@ -26,7 +26,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.TavernSession
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.plugins.MvuPlugin
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
-import io.github.kineks0_0.luminaweave.ui.settings.variableRows
+import io.github.kineks0_0.luminaweave.ui.settings.plugin.variableRows
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 internal val LocalTavernPanel = compositionLocalOf<TavernPanel?> { null }
@@ -135,7 +135,7 @@ internal fun TavernPanelCard(panel: TavernPanel, modifier: Modifier, drag: Modif
                 val frames = session.branch.tavernFrames
                 val message = panel.viewing ?: path.lastOrNull()
                 val index = if (panel.viewing == null) path.lastIndex else path.indexOf(message)
-                if (panel.viewing == null) io.github.kineks0_0.luminaweave.ui.settings.MvuActions(session)
+                if (panel.viewing == null) io.github.kineks0_0.luminaweave.ui.settings.plugin.MvuActions(session)
                 MvuPlugin.Panel(frames.stat(message), frames.stat(path.getOrNull(index - 1)))
             } else ScriptSlot(panel, full)
         }

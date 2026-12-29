@@ -9,9 +9,9 @@ import io.github.kineks0_0.luminaweave.data.remote.bundledCatalog
 import io.github.kineks0_0.luminaweave.data.remote.compactCatalog
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
-import io.github.kineks0_0.luminaweave.ui.settings.ModelSources
-import io.github.kineks0_0.luminaweave.ui.settings.modelGroups
-import io.github.kineks0_0.luminaweave.ui.settings.save
+import io.github.kineks0_0.luminaweave.ui.settings.model.ModelSources
+import io.github.kineks0_0.luminaweave.ui.settings.model.modelGroups
+import io.github.kineks0_0.luminaweave.ui.settings.model.save
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import kotlin.test.*

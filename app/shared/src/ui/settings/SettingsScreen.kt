@@ -40,6 +40,11 @@ import io.github.kineks0_0.luminaweave.ui.art.ImageServiceLink
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.library.CardSheet
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
+import io.github.kineks0_0.luminaweave.ui.settings.model.ConfiguredModels
+import io.github.kineks0_0.luminaweave.ui.settings.model.TokenResourceSettings
+import io.github.kineks0_0.luminaweave.ui.settings.model.modelGroups
+import io.github.kineks0_0.luminaweave.ui.settings.preset.NumberSetting
+import io.github.kineks0_0.luminaweave.ui.settings.storage.DataTransfer
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.flow.drop
 import org.jetbrains.compose.resources.DrawableResource
@@ -258,6 +263,9 @@ internal fun DeveloperOptionsPage(state: AppState) {
 
 @Composable
 internal expect fun LauncherIconSetting()
+
+@Composable
+internal expect fun LauncherIconSamples()
 
 @Composable
 internal fun MvuLayoutSetting(state: AppState) {

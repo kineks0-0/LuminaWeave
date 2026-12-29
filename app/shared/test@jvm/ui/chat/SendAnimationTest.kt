@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.*
 import io.github.kineks0_0.luminaweave.ui.chat.components.*
-import io.github.kineks0_0.luminaweave.ui.settings.SendPreviewPage
+import io.github.kineks0_0.luminaweave.ui.settings.appearance.SendPreviewPage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*
