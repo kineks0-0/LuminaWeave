@@ -65,7 +65,7 @@ class TavernCompatibilityTest {
         val document = "${fence}html\n\\<p>面板\\</p>\n$fence"
         val rule = RegexScript(find = "(?<line>正文)", replace = "$panel$1\n$document\n$<line>\n$code")
         val input = DisplayInput("正文", listOf(rule), Target.Reply, "", null)
-        assertEquals("${HtmlSlot}正文\n$HtmlSlot\n正文\n$code", input.preview())
+        assertEquals("${HtmlSlot}正文\n$HtmlSlot\n正文\n$code", input.stream(web = true))
         assertEquals("${panel}正文\n$document\n正文\n$code", input.render())
         assertSame(rule.streaming, rule.streaming)
     }
@@ -76,9 +76,23 @@ class TavernCompatibilityTest {
             "<style>" to "</style>", "```html\n" to "\n```")) {
             val rules = listOf(RegexScript(find = "开始", replace = open), RegexScript(find = "结束", replace = close))
             val input = DisplayInput("前文开始内容结束后文", rules, Target.Reply, "", null)
-            assertEquals("前文${HtmlSlot}后文", input.preview().foldStreamingHtml())
+            assertEquals("前文${HtmlSlot}后文", input.stream(web = true))
             assertEquals("前文${open}内容${close}后文", input.render())
         }
+    }
+
+    @Test
+    fun streamingOffsetsPreserveCapturedSuffixesAcrossPagesAndFailedRules() {
+        val raw = "开头<div>网页</div>书店。门铃"
+        val offsets = DisplayOffsets(raw)
+        val rule = RegexScript(find = "书店。(门铃)", replace = "旧书店。$1")
+        val shown = DisplayInput(raw, listOf(rule), Target.Reply, "", null).stream(true, offsets)
+        assertEquals("开头${HtmlSlot}旧书店。门铃", shown)
+        val boundary = raw.indexOf("门铃")
+        assertEquals(shown.indexOf("门铃"), offsets.position(boundary))
+        val broken = RegexScript(find = "开|门", replace = "$&字")
+        assertEquals(shown, broken.transform(shown, offsets) { if (it.startsWith("门")) error("无效替换") else it })
+        assertEquals(shown.indexOf("门铃"), offsets.position(boundary))
     }
 
     @Test

@@ -31,7 +31,7 @@ internal val macroToken = Regex("""\{\{[^{}]+\}\}""")
 private val thought = Regex("""(<(think|thinking|thought)>)(.*?)(</\2>)""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
 
 // 模板只折叠一次。模型直接输出的网页从起始标签或 HTML 围栏开始占一行。
-internal fun String.foldStreamingHtml(completeOnly: Boolean = false): String {
+internal fun String.foldStreamingHtml(completeOnly: Boolean = false, offsets: DisplayOffsets? = null): String {
     if ('<' !in this && '`' !in this) return this
     val result = StringBuilder()
     var cursor = 0
@@ -42,8 +42,10 @@ internal fun String.foldStreamingHtml(completeOnly: Boolean = false): String {
     fun slot(end: Int, fenced: Boolean) {
         // 连续的样式、内容、脚本和酒馆网页识别结果共用一个位置。
         if (fenced || !raw || !substring(cursor, start).isBlank()) {
-            result.append(this, cursor, start).append(HtmlSlot)
-        }
+            result.append(this, cursor, start)
+            offsets?.replace(result.length, end - start, 1)
+            result.append(HtmlSlot)
+        } else offsets?.replace(result.length, end - cursor, 0)
         raw = !fenced
         cursor = end
     }
@@ -165,13 +167,14 @@ internal data class RegexScript(
         }
     }
 
-    fun transform(text: String, expand: (String) -> String = { it }): String {
+    fun transform(text: String, offsets: DisplayOffsets? = null, expand: (String) -> String = { it }): String {
         if (text.isEmpty() || find.isEmpty()) return text
         val expression = when (substitute) {
             1 -> Expression(expand(find))
             2 -> Expression(macroToken.replace(find) { Regex.escape(expand(it.value)) })
             else -> compiled
         }
+        val checkpoint = offsets?.size ?: 0
         return runCatching {
             val matches = expression.matches(text).iterator()
             if (!matches.hasNext()) return text
@@ -190,21 +193,61 @@ internal data class RegexScript(
                         }
                         trim.fold(value.orEmpty()) { str, item -> str.replace(expand(item), "") }
                     }
-                    append(expand(result))
+                    val value = expand(result)
+                    offsets?.replace(length, match.values.first(), value)
+                    append(value)
                     cursor = match.start + match.values.first().length
                     if (!expression.global) break
                 }
                 append(text, cursor, text.length)
             }
-        }.getOrDefault(text)
+        }.getOrElse {
+            offsets?.restore(checkpoint)
+            text
+        }
+    }
+}
+
+// 各次替换的起点都在上一步的输出中。按原顺序映射上一版原文的末尾，分开替换与追加。
+internal class DisplayOffsets(val source: String) {
+    private class Edit(val start: Int, val removed: Int, val added: Int)
+    private val edits = mutableListOf<Edit>()
+    val size get() = edits.size
+
+    fun restore(size: Int) = edits.subList(size, edits.size).clear()
+
+    // 规则可能匹配到新分片，再把末尾的捕获组原样放回。该段仍按原文进度播放。
+    fun replace(start: Int, before: String, after: String) {
+        if (before.length == after.length) return
+        val suffix = before.commonSuffixWith(after).length
+        replace(start, before.length - suffix, after.length - suffix)
+    }
+
+    fun replace(start: Int, removed: Int, added: Int) {
+        if (removed != added) edits.add(Edit(start, removed, added))
+    }
+
+    fun position(offset: Int): Int {
+        var end = offset
+        for (edit in edits) if (end > edit.start) {
+            end = maxOf(edit.start, end - edit.removed) + edit.added
+        }
+        return end
     }
 }
 
 internal data class DisplayInput(
     val text: String, val rules: List<RegexScript>, val target: Target, val character: String, val user: String?
 ) {
-    fun render() = rules.transformText(text, target) { expandNames(it, character, user) }
-    fun preview() = rules.transformText(text, target, streaming = true) { expandNames(it, character, user) }
+    fun render() = transform(false, null)
+
+    fun stream(web: Boolean, offsets: DisplayOffsets? = null): String {
+        val value = transform(web, offsets)
+        return if (web) value.foldStreamingHtml(offsets = offsets) else value
+    }
+
+    private fun transform(web: Boolean, offsets: DisplayOffsets?) =
+        rules.transformText(text, target, streaming = web, offsets = offsets) { expandNames(it, character, user) }
 }
 
 internal fun RegexScript.applies(target: Target, depth: Int?, display: Boolean): Boolean {
@@ -242,16 +285,21 @@ internal class PromptFilter {
 }
 
 private fun List<RegexScript>.transformText(
-    text: String, target: Target, streaming: Boolean = false, expand: (String) -> String
+    text: String, target: Target, streaming: Boolean = false, offsets: DisplayOffsets? = null, expand: (String) -> String
 ): String {
     var result = text
     for (rule in this) {
         val script = if (streaming) rule.streaming else rule
         if (target.code in script.targets) {
-            result = script.transform(result, expand)
+            result = script.transform(result, offsets, expand)
         } else {
+            var shift = 0
             result = thought.replace(result) {
-                it.groupValues[1] + script.transform(it.groupValues[3], expand) + it.groupValues[4]
+                val content = it.groupValues[3]
+                val value = script.transform(content, expand = expand)
+                offsets?.replace(it.range.first + shift + it.groupValues[1].length, content, value)
+                shift += value.length - content.length
+                it.groupValues[1] + value + it.groupValues[4]
             }
         }
     }

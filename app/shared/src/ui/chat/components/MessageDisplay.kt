@@ -16,7 +16,6 @@ import io.github.kineks0_0.luminaweave.domain.plugin.TavernPage
 import io.github.kineks0_0.luminaweave.domain.plugin.needsStoryForDisplay
 import io.github.kineks0_0.luminaweave.domain.plugin.variableKey
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
-import io.github.kineks0_0.luminaweave.domain.regex.foldStreamingHtml
 import io.github.kineks0_0.luminaweave.sdk.RenderPoint
 import io.github.kineks0_0.luminaweave.ui.components.PageInput
 import io.github.kineks0_0.luminaweave.ui.components.RenderCache
@@ -102,9 +101,8 @@ internal class MessageDisplay(
         suspend fun text(input: DisplayInput, preview: Boolean = this.preview): String {
             val start = if (MessageStats.enabled) TimeSource.Monotonic.markNow() else null
             val value = when {
-                preview -> withContext(Dispatchers.Default) { input.preview().foldStreamingHtml() }
-                input.rules.isEmpty() -> input.text
-                streaming -> withContext(Dispatchers.Default) { input.render() }
+                !preview && input.rules.isEmpty() -> input.text
+                streaming -> withContext(Dispatchers.Default) { input.stream(preview) }
                 else -> cache.display(input, chat.id, message)
             }
             if (start != null) MessageStats.textNanos = start.elapsedNow().inWholeNanoseconds
