@@ -224,22 +224,24 @@ class TavernMvuTest {
         val card = readCharacterCard("""{"name":"航海","description":"记录","first_mes":"登船",
             "extensions":{"tavern_helper":{"scripts":[{"enabled":true,"id":"voyage","content":"for (const type of ['character','global','script','preset']) if (!getVariables({type}).n) replaceVariables({n:1},{type})"}]}}}
         """.encodeToByteArray())
-        reopen(path) { state ->
-            state.plugins.enableTavern(true)
-            assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
-            state.tavern.refresh()
-            state.tavern.refresh()
-            val names = setOf("script:voyage", "global", "character", "preset")
-            assertEquals(names, state.current.active.tavernFrames.scopes.keys)
-            state.start(state.chats.last().role)
-            state.tavern.refresh()
-            assertEquals(setOf("global", "preset"), state.current.active.tavernFrames.scopes.keys)
-        }
-        reopen(path) { state ->
-            state.open(state.chats.first { it.role.title == "航海" })
-            val scopes = state.tavern.session!!.prepareInput()!!.getValue("scopes").jsonObject
-            assertEquals(4, scopes.size)
-            assertTrue(scopes.values.all { it.toString() == """{"n":1}""" })
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path) { state ->
+                state.plugins.enableTavern(true)
+                assertTrue(state.saveCharacter(card.copy(allowCardScripts = true), true))
+                state.tavern.refresh()
+                state.tavern.refresh()
+                val names = setOf("script:voyage", "global", "character", "preset")
+                assertEquals(names, state.current.active.tavernFrames.scopes.keys)
+                state.start(state.chats.last().role)
+                state.tavern.refresh()
+                assertEquals(setOf("global", "preset"), state.current.active.tavernFrames.scopes.keys)
+            }
+            reopen(path) { state ->
+                state.open(state.chats.first { it.role.title == "航海" })
+                val scopes = state.tavern.session!!.prepareInput()!!.getValue("scopes").jsonObject
+                assertEquals(4, scopes.size)
+                assertTrue(scopes.values.all { it.toString() == """{"n":1}""" })
+            }
         }
     }
 

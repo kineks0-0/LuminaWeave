@@ -154,21 +154,23 @@ class MvuAnalysisTest {
 
     @Test
     fun draftOnlyAdapterCannotAppendOrRequestGeneration() = withDatabase { path ->
-        reopen(path) { state ->
-            state.setup()
-            val bundled = state.current.tavernFrontend!!
-            val manifest = Json.parseToJsonElement(bundled.manifest).jsonObject
-            val permissions = manifest.getValue("declarations").jsonArray.filterNot {
-                it.jsonObject["name"] == JsonPrimitive(TavernSend)
+        withContext(Dispatchers.Main.immediate) {
+            reopen(path) { state ->
+                state.setup()
+                val bundled = state.current.tavernFrontend!!
+                val manifest = Json.parseToJsonElement(bundled.manifest).jsonObject
+                val permissions = manifest.getValue("declarations").jsonArray.filterNot {
+                    it.jsonObject["name"] == JsonPrimitive(TavernSend)
+                }
+                val old = JsonObject(manifest + ("declarations" to JsonArray(permissions)))
+                state.plugins.install(bundled.copy(manifest = old.toString()))
+                val session = state.tavern.session!!
+                val opening = state.current.messages.first()
+                assertTrue(session.apply(opening, """{"draft":"留作草稿"}"""))
+                assertFalse(session.apply(opening, """{"send":"禁止发送","trigger":true}"""))
+                assertEquals("留作草稿", state.current.draft)
+                assertEquals(listOf(opening), state.current.messages.toList())
             }
-            val old = JsonObject(manifest + ("declarations" to JsonArray(permissions)))
-            state.plugins.install(bundled.copy(manifest = old.toString()))
-            val session = state.tavern.session!!
-            val opening = state.current.messages.first()
-            assertTrue(session.apply(opening, """{"draft":"留作草稿"}"""))
-            assertFalse(session.apply(opening, """{"send":"禁止发送","trigger":true}"""))
-            assertEquals("留作草稿", state.current.draft)
-            assertEquals(listOf(opening), state.current.messages.toList())
         }
     }
 
