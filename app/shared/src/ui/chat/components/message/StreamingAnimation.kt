@@ -221,7 +221,7 @@ internal fun StreamingReplyText(
             val end = (visible - part.start).coerceAtMost(part.text.length)
             val complete = part.page != null && visible > part.page
             if (!web || end > 0) key(index) {
-                CompositionLocalProvider(LocalMessageSegment provides index) {
+                CompositionLocalProvider(LocalMessageSegment provides index, LocalPendingReveals provides playback.pendingReveals) {
                     Column(if (web) webParagraph(viewport) else Modifier) { segment(part, end, complete) }
                 }
             }

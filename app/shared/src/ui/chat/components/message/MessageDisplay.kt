@@ -1,6 +1,7 @@
 package io.github.kineks0_0.luminaweave.ui.chat.components.message
 
 import androidx.compose.runtime.*
+import io.github.kineks0_0.luminaweave.app.StreamingAnimation
 import io.github.kineks0_0.luminaweave.app.plugins.request.ImageTags
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.app.plugins.render.RenderPipeline
@@ -8,6 +9,7 @@ import io.github.kineks0_0.luminaweave.app.plugins.tavern.tavernPages
 import io.github.kineks0_0.luminaweave.data.local.conversation.prepareTavernHistory
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
+import io.github.kineks0_0.luminaweave.domain.chat.StoppedReply
 import io.github.kineks0_0.luminaweave.domain.plugin.PluginPackage
 import io.github.kineks0_0.luminaweave.domain.plugin.web.TavernPage
 import io.github.kineks0_0.luminaweave.domain.plugin.tavern.needsStoryForDisplay
@@ -16,7 +18,9 @@ import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayOffsets
 import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
 import io.github.kineks0_0.luminaweave.sdk.RenderPoint
+import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.render.*
+import io.github.kineks0_0.luminaweave.ui.render.animation.LocalStreamingAnimation
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -91,7 +95,7 @@ internal class MessageDisplay(
     inner class Entry(val message: ChatMessage, val depth: Int, val streaming: Boolean) {
         val owner get() = this@MessageDisplay
         val input = derivedStateOf(structuralEqualityPolicy()) { chat.displayInput(message, depth) }
-        val preview get() = streaming && chat.tavernFrontend != null
+        val foldStreamingPages get() = chat.tavernFrontend != null
 
         suspend fun text(): String {
             message.page?.preload()
@@ -100,7 +104,7 @@ internal class MessageDisplay(
         }
 
         private suspend fun text(input: DisplayInput): String = MessageStats.measureText {
-            val web = preview
+            val web = streaming && foldStreamingPages
             when {
                 !web && input.rules.isEmpty() -> input.text
                 streaming -> withContext(Dispatchers.Default) { input.stream(web) }
@@ -219,17 +223,22 @@ internal fun MessageDisplay.Entry.contentState(
     hideTags: Boolean, web: Boolean, source: String, replay: ReplyReplay?, playback: ReplyPlayback
 ): MessageContent {
     val request = request(hideTags, web)
-    val previewState = remember(owner, message.id, message.contentRevision) {
+    val previewState = remember(owner, message.id, message.contentRevision, playback) {
         mutableStateOf(if (streaming) playback.current else null)
     }
     var lastStream by previewState
-    if (streaming) {
-        val input = if (replay == null) request.input else request.input.copy(text = replay.text)
-        val prepared = key(owner, message.id, message.contentRevision) {
-            rememberStreamContent(input.text, input, preview, previewState)
+    val playing = !streaming && lastStream != null && !message.interrupted && message.extension(StoppedReply) == null &&
+        LocalMotionScale.current > 0 && when (LocalStreamingAnimation.current) {
+            StreamingAnimation.Blur, StreamingAnimation.Fade -> playback.hasPendingReveal(request.input.text)
+            else -> false
         }
-        return MessageContent(request, prepared, null, pending = false, fromStream = true, onReady = null)
-    }
+    val preview = if (streaming || playing) {
+        val input = if (replay == null) request.input else request.input.copy(text = replay.text)
+        key(previewState) {
+            rememberStreamContent(input.text, input, foldStreamingPages, previewState)
+        }
+    } else lastStream
+    if (streaming) return MessageContent(request, preview, null, pending = false, fromStream = true, onReady = null)
     // 同一条消息的动态节点可以沿用上一版，编辑和切换分支必须重新取值。
     var previous by remember(this, request.frontend, request.pipeline) { mutableStateOf<MessageDisplay.Prepared?>(null) }
     val direct = remember(request) { request.plainSnapshot() }
@@ -238,15 +247,15 @@ internal fun MessageDisplay.Entry.contentState(
     }.value
     val prepared = result ?: previous
     val fromStream = lastStream != null
-    val retain = fromStream && (prepared == null || prepared.retainPreview)
-    var measuring by remember(prepared) { mutableStateOf(prepared?.needsLayout == true) }
+    // 定稿预排版与末段渐显并行，两者都完成后才撤下预览。
+    var measuring by remember(prepared) {
+        mutableStateOf(if (fromStream) prepared?.retainPreview == true else prepared?.needsLayout == true)
+    }
+    val retain = fromStream && (playing || prepared == null || measuring)
     SideEffect {
         previous = prepared
         if (!retain) lastStream = null
     }
-    val onReady: (() -> Unit)? = if (retain || measuring) ({
-        measuring = false
-        lastStream = null
-    }) else null
-    return MessageContent(request, if (retain) lastStream else null, prepared, result == null, fromStream, onReady)
+    val onReady: (() -> Unit)? = if (measuring) ({ measuring = false }) else null
+    return MessageContent(request, if (retain) preview else null, prepared, result == null, fromStream, onReady)
 }

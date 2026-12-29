@@ -3,20 +3,26 @@ package io.github.kineks0_0.luminaweave.ui.chat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import com.mikepenz.markdown.model.State as MarkdownState
 import io.github.kineks0_0.luminaweave.app.AppState
+import io.github.kineks0_0.luminaweave.app.StreamingAnimation
 import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.plugin.tavern.variableKey
@@ -28,6 +34,7 @@ import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import io.github.kineks0_0.luminaweave.ui.chat.components.message.*
 import io.github.kineks0_0.luminaweave.ui.render.MessageBlockSize
+import io.github.kineks0_0.luminaweave.ui.render.animation.LocalStreamingAnimation
 import io.github.kineks0_0.luminaweave.ui.render.messageBlocks
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -39,6 +46,96 @@ import kotlinx.coroutines.withTimeout
 import org.jetbrains.skia.Bitmap
 
 class MessageDisplayTest {
+    private class Reply(text: String) {
+        private val chat = AppState(false).current
+        val display = MessageDisplay(chat)
+        var message by mutableStateOf(ChatMessage(2, 1, false, text))
+        var streaming by mutableStateOf(true)
+        var playback by mutableStateOf(ReplyPlayback())
+
+        fun scene(smooth: Boolean = false) = ImageComposeScene(380, 360) {
+            CompositionLocalProvider(
+                LocalSmoothStreaming provides smooth,
+                LocalStreamingAnimation provides StreamingAnimation.Blur
+            ) {
+                Column {
+                    MessageItem(chat, message, 0, streaming, rememberLazyListState(),
+                        { _, _ -> }, {}, {}, {}, null, display, playback)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun finishingKeepsTheLastGlyphOnItsOriginalRevealCurve() {
+        // 把光标留在取样区外，只比较末字。
+        val text = "灯            "
+        fun frames(finish: Boolean): List<List<Float>> {
+            val reply = Reply(text)
+            return reply.scene().use { scene ->
+                val samples = List(38) { frame ->
+                    if (finish && frame == 6) reply.streaming = false
+                    scene.render(frame * 16_666_667L).use {
+                        val pixels = it.toComposeImageBitmap().toPixelMap()
+                        List(36 * 48) { i -> pixels[i % 36, i / 36].alpha }
+                    }
+                }
+                val labels = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                    .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
+                assertEquals(listOf(if (finish) text else text + "●"), labels)
+                samples
+            }
+        }
+        val reference = frames(false)
+        val completed = frames(true)
+        assertTrue(reference.distinct().size > 10)
+        for (frame in 6..30) assertTrue(reference[frame] == completed[frame], "第 $frame 帧的末字提前变清晰")
+    }
+
+    @Test
+    fun cachedFinalTableWaitsForTheLastPacketAndItsCells() = runBlocking {
+        val first = "| 地点 | 时刻 |\n| --- | --- |\n| 门廊 | 傍晚 |"
+        val reply = Reply(first)
+        val last = reply.message.copy(text = first + "\n| 旧书店 | 入夜 |")
+        val entry = reply.display.entry(last, 0)
+        val final = entry.present(entry.request(false, false), "回复")
+        reply.scene(smooth = true).use { scene ->
+            var frame = 0L
+            suspend fun advance() {
+                scene.render(frame++ * 16_666_667L).close()
+                delay(2)
+            }
+            withTimeout(3000) { while (reply.playback.visible < first.length) advance() }
+            repeat(36) { advance() }
+            // 最后一行和生成结束同帧到达，定稿命中缓存时也要先播完这一行。
+            reply.message = last
+            reply.streaming = false
+            advance()
+            assertEquals(first.length, reply.playback.visible)
+            withTimeout(3000) { while (reply.playback.visible < last.text.length) advance() }
+            repeat(8) { advance() }
+            assertNotNull(reply.playback.current?.offsets)
+            repeat(30) { advance() }
+            assertEquals(final, reply.playback.current)
+        }
+    }
+
+    @Test
+    fun restartingDuringTheLastRevealUsesTheNewPlayback() {
+        val reply = Reply("窗外的灯亮了。")
+        reply.scene(smooth = true).use { scene ->
+            var frame = 0L
+            fun advance() = scene.render(frame++ * 16_666_667L).close()
+            repeat(8) { advance() }
+            reply.streaming = false
+            advance()
+            reply.playback = ReplyPlayback()
+            reply.streaming = true
+            repeat(24) { advance() }
+            assertEquals(reply.message.text.length, reply.playback.visible)
+        }
+    }
+
     @Test
     fun delayedPreparationAllowsPlaybackAndScrollingAndCannotOverwriteANewerSnapshot() = runBlocking {
         val entered = CountDownLatch(1)

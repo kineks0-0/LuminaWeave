@@ -202,7 +202,7 @@ internal fun ColumnScope.MessageItem(
                 // 提问气泡替换异步占位时，等待区仍贴住底边。
                 SideEffect(LocalHeightFrame.current)
             }
-            if (preview != null) {
+            if (preview != null) key(playback) {
                 StreamingReplyText(
                     content = preview, playback = playback,
                     messageId = message.id,
@@ -217,7 +217,7 @@ internal fun ColumnScope.MessageItem(
                 viewport?.ready = content.ready
                 if (preview == null && prepared != null && content.onReady == null) playback.finish(prepared, transition.takeIf { animate })
             }
-            if (preview != null && prepared == null) return@Box
+            if (preview != null && prepared?.retainPreview != true) return@Box
             val retain = preview != null
             val onReady = content.onReady
             val frontend = content.frontend

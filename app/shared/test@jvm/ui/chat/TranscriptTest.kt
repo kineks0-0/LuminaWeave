@@ -838,6 +838,11 @@ class TranscriptTest {
 
                 finish.complete(Unit)
                 withTimeout(3000) { while (chat.busy) delay(2) }
+                if (style == StreamingAnimation.Blur) {
+                    settle(4)
+                    assertEquals(fullReply, chat.messages.last().text)
+                    assertTrue(fullReply + cursor in allTexts(), "生成结束时保留仍在渐显的正文")
+                }
                 settle(8)
                 assertTrue(allTexts().any { it == fullReply }, "expected exact flushed reply for $style, got ${allTexts()}")
             }

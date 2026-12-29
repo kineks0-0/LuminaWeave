@@ -20,6 +20,7 @@ import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 internal val LocalStreamingAnimation = staticCompositionLocalOf { StreamingAnimation.Blur }
+internal val LocalPendingReveals = staticCompositionLocalOf<MutableIntState?> { null }
 
 internal const val CursorId = "stream_cursor"
 
@@ -44,6 +45,15 @@ internal fun FadeStreamingText(
     val segments = remember(messageId) { mutableStateListOf<FadeSegment>() }
     var frameNanos by remember(messageId) { mutableLongStateOf(0L) }
     var animating by remember(messageId) { mutableStateOf(false) }
+
+    // 正文和各个单元格可以同时渐显。只有最后一个组件播完或离开时，整条回复才可交接。
+    val pending = LocalPendingReveals.current
+    if (pending != null && startOffset < visible && (animating || visible > prevLength)) {
+        DisposableEffect(pending) {
+            pending.intValue++
+            onDispose { pending.intValue-- }
+        }
+    }
 
     SideEffect {
         if (visible < prevLength) {

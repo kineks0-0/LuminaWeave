@@ -13,7 +13,8 @@ import kotlin.random.Random
 import kotlinx.coroutines.delay
 
 internal class ReplyReplay(val message: ChatMessage, private val source: String) {
-    val playback = ReplyPlayback()
+    // 中途停止回放时直接恢复原消息。
+    val playback = ReplyPlayback(playToEnd = false)
     var text by mutableStateOf("")
         private set
 
@@ -26,6 +27,7 @@ internal class ReplyReplay(val message: ChatMessage, private val source: String)
             delay(Random.nextLong(35, 145))
         }
         delay(TransitionMillis.toLong())
+        playback.playToEnd = true
     }
 }
 
@@ -65,7 +67,12 @@ internal fun Prepared.changeFrom(old: Prepared, visible: Int): ReplyChange? {
 }
 
 // 只在画面提交后推进基准。后台跳过的版本不会成为下一次动画的起点。
-internal class ReplyPlayback(val progress: MutableIntState = mutableIntStateOf(0)) {
+internal class ReplyPlayback(val progress: MutableIntState = mutableIntStateOf(0), var playToEnd: Boolean = true) {
+    val pendingReveals = mutableIntStateOf(0)
+    private var displayedSource by mutableStateOf<String?>(null)
+
+    fun hasPendingReveal(source: String) = playToEnd && (displayedSource != source || pendingReveals.intValue > 0)
+
     var current: Prepared? = null
         private set
     var visible = 0
@@ -96,6 +103,8 @@ internal class ReplyPlayback(val progress: MutableIntState = mutableIntStateOf(0
         transition?.update(next, change)
         current = next
         visible = end
+        // 末包和结束信号可能同帧到达，按已上屏的原文判断解析和出字是否都已追上。
+        displayedSource = if (end == next.text.length) next.offsets?.source ?: next.text else null
     }
 
     fun finish(next: Prepared, transition: ReplyTransition?) {
@@ -112,5 +121,6 @@ internal class ReplyPlayback(val progress: MutableIntState = mutableIntStateOf(0
         }
         current = next
         visible = next.text.length
+        displayedSource = null
     }
 }
