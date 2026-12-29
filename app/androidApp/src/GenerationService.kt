@@ -18,6 +18,7 @@ class GenerationService : Service() {
     companion object {
         private const val Channel = "generation"
         private const val NotificationId = 1
+        private const val CompletedTag = "completed"
         private const val UpdateId = "generationId"
         private const val ChatId = "generationChatId"
         private val main = Handler(Looper.getMainLooper())
@@ -25,7 +26,24 @@ class GenerationService : Service() {
         private var running: GenerationService? = null
         private var nextId = 0
         private val updates = mutableListOf<Update>()
-        var appVisible = false
+        private var appVisible = false
+
+        fun onAppStart(context: Context) {
+            appVisible = true
+            running?.apply {
+                stopRefresh()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            }
+            val manager = context.getSystemService(NotificationManager::class.java)
+            for (notice in manager.activeNotifications) {
+                if (notice.tag == CompletedTag) manager.cancel(CompletedTag, notice.id)
+            }
+        }
+
+        fun onAppStop() {
+            appVisible = false
+            if (tasks > 0) running?.showForeground()
+        }
 
         fun show(generation: LiveGeneration): (Boolean) -> Unit {
             val update = Update(++nextId, generation)
@@ -45,7 +63,7 @@ class GenerationService : Service() {
             if (tasks++ == 0) {
                 val intent = Intent(context, GenerationService::class.java)
                 try {
-                    context.startForegroundService(intent)
+                    if (appVisible) context.startService(intent) else context.startForegroundService(intent)
                 } catch (_: IllegalStateException) {
                     unavailable(context)
                 } catch (_: SecurityException) {
@@ -88,6 +106,7 @@ class GenerationService : Service() {
     private fun stopRefresh() = main.removeCallbacks(tick)
 
     private fun refresh() {
+        if (appVisible) return
         stopRefresh()
         notifications.notify(NotificationId, notification())
         scheduleRefresh()
@@ -118,7 +137,7 @@ class GenerationService : Service() {
             .setAutoCancel(true)
             .build()
         // 完成通知按会话合并，独立于前台服务的生命周期。
-        notifications.notify("completed", chatId, notification)
+        notifications.notify(CompletedTag, chatId, notification)
     }
 
     private fun notification(): Notification {
@@ -149,12 +168,17 @@ class GenerationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         notifications.createNotificationChannel(NotificationChannel(Channel, "模型生成", NotificationManager.IMPORTANCE_LOW))
+        running = this
+        if (!appVisible) showForeground()
+        if (tasks == 0) stopSelf(startId)
+        return START_NOT_STICKY
+    }
+
+    private fun showForeground() {
         try {
             startForeground(NotificationId, notification())
-            running = this
             stopRefresh()
             scheduleRefresh()
-            if (tasks == 0) stopSelf(startId)
         } catch (_: IllegalStateException) {
             unavailable(this)
             stopSelf()
@@ -162,7 +186,6 @@ class GenerationService : Service() {
             unavailable(this)
             stopSelf()
         }
-        return START_NOT_STICKY
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {

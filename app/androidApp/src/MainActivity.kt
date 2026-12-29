@@ -21,11 +21,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        GenerationService.appVisible = true
+        GenerationService.onAppStart(this)
     }
 
     override fun onStop() {
-        GenerationService.appVisible = false
+        GenerationService.onAppStop()
         super.onStop()
     }
 
