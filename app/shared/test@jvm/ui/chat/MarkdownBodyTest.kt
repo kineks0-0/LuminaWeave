@@ -4,6 +4,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.*
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.*
@@ -503,6 +504,32 @@ class MarkdownBodyTest {
                 val right = scene.cell("夜")
                 assertEquals(1, right.config[SemanticsProperties.CollectionItemInfo].columnIndex)
                 assertTrue(right.boundsInRoot.left >= bounds.right)
+            }
+        }
+    }
+
+    @Test
+    fun tableCellStylesMatchAtHandoff() = runBlocking {
+        val text = "| 地点 | 时刻 |\n| --- | --- |\n| 门廊 | 傍晚 |\n| **旧**书店 | 入夜 |"
+        val document = prepareMarkdown(text, null)
+        val style = ReplyMessageStyle.copy(color = Palette.Gray950)
+        var live by mutableStateOf(true)
+        ImageComposeScene(380, 360) {
+            if (live) StreamingMarkdown(document, text, style, 0, text.length, text.length, 0, null)
+            else MarkdownBody(text, Modifier, style, document = document)
+        }.use { scene ->
+            fun styles() = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.spanStyles }
+            val labels = scene.frame().map { it.trim() }
+            assertEquals(listOf("地点", "时刻", "门廊", "傍晚", "旧书店", "入夜"), labels)
+            val preview = styles()
+            live = false
+            assertEquals(labels, scene.frame().map { it.trim() })
+            for ((before, after) in preview.zip(styles())) {
+                val base = before.first()
+                assertEquals(Color.Unspecified, base.item.color)
+                assertEquals(after.first(), base.copy(item = base.item.copy(color = style.color)))
+                assertEquals(after.drop(1), before.drop(1))
             }
         }
     }

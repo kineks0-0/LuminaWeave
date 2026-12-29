@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.heading
@@ -19,6 +20,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import com.mikepenz.markdown.annotator.annotatorSettings
+import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
 import com.mikepenz.markdown.compose.LocalMarkdownColors
 import com.mikepenz.markdown.compose.LocalMarkdownDimens
 import com.mikepenz.markdown.compose.LocalMarkdownPadding
@@ -189,7 +191,10 @@ private fun MessageRow(
             }) {
                 val end = minOf(visible, cell.endOffset)
                 val slice = remember(cell, end) { cell.visibleTo(end) }
-                val text = remember(slice, settings) { source.paragraphText(slice, settings) }
+                val text = remember(slice, style, settings) {
+                    // 沿用定稿的排版，颜色由底层文字提供，避免覆盖模糊渐显的透明度。
+                    source.buildMarkdownAnnotatedString(slice, style.copy(color = Color.Unspecified), settings)
+                }
                 if (text.needsInlineContent()) MarkdownTableBasicText(source, slice, style, maxLines = Int.MAX_VALUE)
                 else RevealText(text, slice.startOffset, style)
             }
