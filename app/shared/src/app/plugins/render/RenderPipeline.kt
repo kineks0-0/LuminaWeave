@@ -10,7 +10,7 @@ import io.github.kineks0_0.luminaweave.sdk.RenderCachePolicy
 import io.github.kineks0_0.luminaweave.sdk.RenderContext
 import io.github.kineks0_0.luminaweave.sdk.RenderNode
 import io.github.kineks0_0.luminaweave.sdk.RenderPoint
-import io.github.kineks0_0.luminaweave.ui.components.RenderCache
+import io.github.kineks0_0.luminaweave.ui.render.RenderCache
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import kotlin.time.TimeSource

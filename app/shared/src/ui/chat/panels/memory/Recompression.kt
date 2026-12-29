@@ -11,7 +11,6 @@ import io.github.kineks0_0.luminaweave.domain.chat.MemorySource
 import io.github.kineks0_0.luminaweave.domain.summary.*
 import io.github.kineks0_0.luminaweave.ui.chat.SummarySources
 import io.github.kineks0_0.luminaweave.ui.components.*
-import io.github.kineks0_0.luminaweave.ui.library.CardSheet
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 internal data class RecompressionTarget(val record: MemorySummary, val index: Int? = null)

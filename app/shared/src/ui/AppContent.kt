@@ -9,6 +9,7 @@ import io.github.kineks0_0.luminaweave.ui.chat.LocalChatNavigationPadding
 import io.github.kineks0_0.luminaweave.ui.chat.LocalChatSettled
 import io.github.kineks0_0.luminaweave.ui.chat.LocalChatVisible
 import androidx.compose.animation.core.animateFloatAsState
+import io.github.kineks0_0.luminaweave.ui.render.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.settings.storage.StoragePage
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,7 +28,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.RectangleShape
 import io.github.kineks0_0.luminaweave.ui.art.ImageErrorDialog
-import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.art.WallpaperEdit
 import io.github.kineks0_0.luminaweave.ui.art.WallpaperLayer
 import io.github.kineks0_0.luminaweave.ui.art.wallpaperColors

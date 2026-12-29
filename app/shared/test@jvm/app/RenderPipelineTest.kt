@@ -6,8 +6,8 @@ import io.github.kineks0_0.luminaweave.data.local.plugin.readTavernFrontend
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.plugin.*
 import io.github.kineks0_0.luminaweave.sdk.*
-import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
-import io.github.kineks0_0.luminaweave.ui.components.RenderCache
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.MessageDisplay
+import io.github.kineks0_0.luminaweave.ui.render.RenderCache
 import kotlinx.coroutines.*
 import kotlin.test.*
 

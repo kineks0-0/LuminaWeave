@@ -36,7 +36,6 @@ import io.github.kineks0_0.luminaweave.data.local.render.trimWebFrames
 import io.github.kineks0_0.luminaweave.data.local.settings.pageHeight
 import io.github.kineks0_0.luminaweave.data.local.settings.preference
 import io.github.kineks0_0.luminaweave.data.local.settings.retries
-import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import io.github.kineks0_0.luminaweave.data.remote.ChatCompletions
 import io.github.kineks0_0.luminaweave.data.remote.OpenAIChatClient
 import io.github.kineks0_0.luminaweave.data.remote.ModelCatalog
@@ -83,6 +82,7 @@ import io.github.kineks0_0.luminaweave.domain.library.LibraryDrafts
 import io.github.kineks0_0.luminaweave.domain.worldbook.EntryDraft
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldBook
 import io.github.kineks0_0.luminaweave.domain.worldbook.WorldEntry
+import io.github.kineks0_0.luminaweave.ui.render.RenderCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable

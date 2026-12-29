@@ -34,7 +34,7 @@ import coil3.request.SuccessResult
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.platform.FileKind
 import io.github.kineks0_0.luminaweave.platform.rememberFilePicker
-import io.github.kineks0_0.luminaweave.ui.art.wallpaperBitmap
+import io.github.kineks0_0.luminaweave.platform.wallpaperBitmap
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*

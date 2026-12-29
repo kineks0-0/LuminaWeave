@@ -15,8 +15,8 @@ import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
 import io.github.kineks0_0.luminaweave.data.local.exchange.exportPreset
 import io.github.kineks0_0.luminaweave.data.local.exchange.importPreset
-import io.github.kineks0_0.luminaweave.ui.chat.components.ComposerPrediction
-import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
+import io.github.kineks0_0.luminaweave.ui.chat.components.composer.ComposerPrediction
+import io.github.kineks0_0.luminaweave.ui.chat.components.composer.MessageComposer
 import kotlinx.coroutines.*
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.*

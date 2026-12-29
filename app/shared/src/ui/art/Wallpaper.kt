@@ -14,7 +14,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.CompositingStrategy
-import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -33,15 +32,17 @@ import io.github.kineks0_0.luminaweave.app.Artwork
 import io.github.kineks0_0.luminaweave.app.Wallpaper
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.library.*
+import io.github.kineks0_0.luminaweave.platform.wallpaperBitmap
 import io.github.kineks0_0.luminaweave.ui.components.*
+import io.github.kineks0_0.luminaweave.ui.render.BarSource
+import io.github.kineks0_0.luminaweave.ui.render.ChatBarColors
+import io.github.kineks0_0.luminaweave.ui.render.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.settings.appearance.ColorRow
 import io.github.kineks0_0.luminaweave.ui.settings.appearance.Swatch
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-internal expect fun coil3.Image.wallpaperBitmap(): ImageBitmap
 
 internal val supportsWallpaperBlur = BlurEffect(1f, 1f).isSupported()
 
@@ -82,22 +83,6 @@ internal fun WallpaperLayer(wall: Wallpaper, sampled: (Pair<Color, Color>) -> Un
                 bitmap.edgeColor(size, true) to bitmap.edgeColor(size, false)
             })
         }
-    }
-}
-
-internal class BarSource(val layer: GraphicsLayer, val blurred: GraphicsLayer?) {
-    var origin by mutableStateOf(Offset.Zero)
-
-    fun capture(offscreen: Boolean = false) = Modifier.onGloballyPositioned { origin = it.positionInRoot() }.drawWithContent {
-        layer.compositingStrategy = if (offscreen) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-        layer.record { this@drawWithContent.drawContent() }
-        // 提示共用壁纸的模糊层，不采集聊天列表或内嵌网页。
-        blurred?.let {
-            val radius = 9.dp.toPx()
-            it.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
-            it.record { drawLayer(layer) }
-        }
-        drawLayer(layer)
     }
 }
 
@@ -151,13 +136,6 @@ internal fun Modifier.barBackdrop(
         drawContent()
     }
 }
-
-internal data class ChatBarColors(
-    val top: Color, val bottom: Color, val topBlur: Float, val bottomBlur: Float,
-    val wallpaper: BarSource? = null, val hintStyle: HintStyle? = null
-)
-
-internal val LocalChatBars = compositionLocalOf<ChatBarColors?> { null }
 
 @Composable
 internal fun ChatBarColors.withWallpaper(wall: Wallpaper?): ChatBarColors {

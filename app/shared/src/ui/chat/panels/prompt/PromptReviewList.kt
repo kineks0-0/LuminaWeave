@@ -15,8 +15,8 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextDecoration
 import io.github.kineks0_0.luminaweave.domain.llm.TokenUnit
 import io.github.kineks0_0.luminaweave.domain.prompt.*
-import io.github.kineks0_0.luminaweave.ui.chat.components.ReadingText
-import io.github.kineks0_0.luminaweave.ui.chat.components.SearchHit
+import io.github.kineks0_0.luminaweave.ui.chat.components.request.ReadingText
+import io.github.kineks0_0.luminaweave.ui.chat.components.request.SearchHit
 import io.github.kineks0_0.luminaweave.ui.components.DisclosureArrow
 import io.github.kineks0_0.luminaweave.ui.components.PromptSourceMark
 import io.github.kineks0_0.luminaweave.ui.theme.*

@@ -1,11 +1,10 @@
 package io.github.kineks0_0.luminaweave.ui.chat.components
 
-import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.art.ReplyArt
-import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
-import io.github.kineks0_0.luminaweave.ui.components.LocalBlockScrolls
+import io.github.kineks0_0.luminaweave.ui.chat.components.composer.MessageEditor
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.*
+import io.github.kineks0_0.luminaweave.ui.chat.components.request.RequestDetails
 import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernWeb
-import io.github.kineks0_0.luminaweave.ui.components.RenderCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FloatSpringSpec
 import androidx.compose.animation.core.Spring
@@ -56,38 +55,17 @@ import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.ui.chat.SummarySources
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
 import io.github.kineks0_0.luminaweave.ui.components.LocalMotionScale
-import io.github.kineks0_0.luminaweave.ui.components.LocalHeightFrame
-import io.github.kineks0_0.luminaweave.ui.components.MessageViewport
-import io.github.kineks0_0.luminaweave.ui.components.messageViewport
 import io.github.kineks0_0.luminaweave.ui.components.motionTween
+import io.github.kineks0_0.luminaweave.ui.render.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import io.github.kineks0_0.luminaweave.domain.regex.DisplayInput
 import io.github.kineks0_0.luminaweave.domain.chat.MessagePage
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryPageSize
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.launch
-import kotlin.random.Random
 
 private val JumpThreshold = 48.dp
-
-internal class ReplyReplay(val message: ChatMessage, private val source: String) {
-    val playback = ReplyPlayback()
-    var text by mutableStateOf("")
-        private set
-
-    suspend fun play() {
-        var end = 0
-        while (end < source.length) {
-            end = (end + Random.nextInt(1, 8)).coerceAtMost(source.length)
-            if (end < source.length && source[end - 1].isHighSurrogate()) end++
-            text = source.take(end)
-            delay(Random.nextLong(35, 145))
-        }
-        delay(TransitionMillis.toLong())
-    }
-}
 
 @Composable
 internal fun pageReady(page: MessagePage?): Boolean {

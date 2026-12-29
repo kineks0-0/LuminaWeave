@@ -20,8 +20,8 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.domain.llm.*
 import io.github.kineks0_0.luminaweave.domain.prompt.*
-import io.github.kineks0_0.luminaweave.ui.chat.components.ReadingSearch
-import io.github.kineks0_0.luminaweave.ui.chat.components.findHits
+import io.github.kineks0_0.luminaweave.ui.chat.components.request.ReadingSearch
+import io.github.kineks0_0.luminaweave.ui.chat.components.request.findHits
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.softKeyboardVisible
 import io.github.kineks0_0.luminaweave.ui.theme.*

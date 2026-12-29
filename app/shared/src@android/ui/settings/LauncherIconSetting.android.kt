@@ -22,8 +22,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import io.github.kineks0_0.luminaweave.ui.components.CardSheet
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
-import io.github.kineks0_0.luminaweave.ui.library.CardSheet
 import io.github.kineks0_0.luminaweave.ui.settings.developer.SampleGrid
 import io.github.kineks0_0.luminaweave.ui.settings.developer.SampleGroup
 import io.github.kineks0_0.luminaweave.ui.theme.*

@@ -2,6 +2,7 @@ package io.github.kineks0_0.luminaweave.app.plugins.tavern
 
 import androidx.compose.runtime.*
 import androidx.lifecycle.viewModelScope
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.MessageDisplay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -11,7 +12,6 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.data.local.conversation.preloadTavernHistory
 import io.github.kineks0_0.luminaweave.data.local.conversation.prepareTavernHistory
 import io.github.kineks0_0.luminaweave.ui.plugins.supportsWebPanels
-import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation

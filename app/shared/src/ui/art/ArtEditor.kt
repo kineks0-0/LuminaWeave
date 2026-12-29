@@ -30,8 +30,8 @@ import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
 import io.github.kineks0_0.luminaweave.domain.library.TaskModel
 import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
 import io.github.kineks0_0.luminaweave.platform.cropAvatar
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.ReasoningLabel
 import io.github.kineks0_0.luminaweave.ui.components.*
-import io.github.kineks0_0.luminaweave.ui.chat.components.ReasoningLabel
 import io.github.kineks0_0.luminaweave.ui.settings.appearance.ChatSample
 import io.github.kineks0_0.luminaweave.ui.settings.SettingsLink
 import io.github.kineks0_0.luminaweave.ui.theme.*

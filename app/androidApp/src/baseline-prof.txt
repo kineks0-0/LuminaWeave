@@ -33,14 +33,14 @@ HSLio/github/kineks0_0/luminaweave/data/local/plugin/PluginStoreKt;->readPlugins
 # 聊天页、输入框与侧栏
 Lio/github/kineks0_0/luminaweave/ui/chat/ChatScreenKt;
 HSLio/github/kineks0_0/luminaweave/ui/chat/ChatScreenKt**->**(**)**
-Lio/github/kineks0_0/luminaweave/ui/chat/components/MessageComposerKt;
-HSLio/github/kineks0_0/luminaweave/ui/chat/components/MessageComposerKt**->**(**)**
+Lio/github/kineks0_0/luminaweave/ui/chat/components/composer/MessageComposerKt;
+HSLio/github/kineks0_0/luminaweave/ui/chat/components/composer/MessageComposerKt**->**(**)**
 HSLandroidx/compose/material3/ScaffoldKt**->**(**)**
 HSLio/github/kineks0_0/luminaweave/ui/chat/components/TranscriptKt**->**(**)**
-HSLio/github/kineks0_0/luminaweave/ui/chat/components/MessageItemKt**->**(**)**
-HSLio/github/kineks0_0/luminaweave/ui/chat/components/MessageDisplay**->**(**)**
-HSLio/github/kineks0_0/luminaweave/ui/chat/components/ComposerPredictionKt**->**(**)**
-HSLio/github/kineks0_0/luminaweave/ui/chat/components/PredictionLayoutKt**->**(**)**
+HSLio/github/kineks0_0/luminaweave/ui/chat/components/message/MessageItemKt**->**(**)**
+HSLio/github/kineks0_0/luminaweave/ui/chat/components/message/MessageDisplay**->**(**)**
+HSLio/github/kineks0_0/luminaweave/ui/chat/components/composer/ComposerPredictionKt**->**(**)**
+HSLio/github/kineks0_0/luminaweave/ui/chat/components/composer/PredictionLayoutKt**->**(**)**
 HSLio/github/kineks0_0/luminaweave/ui/sessions/SidebarKt**->**(**)**
 
 # 角色书架首页

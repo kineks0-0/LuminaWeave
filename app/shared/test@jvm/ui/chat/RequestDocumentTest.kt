@@ -1,7 +1,9 @@
 package io.github.kineks0_0.luminaweave.ui.chat
 
 import io.github.kineks0_0.luminaweave.domain.llm.RequestPart
-import io.github.kineks0_0.luminaweave.ui.chat.components.*
+import io.github.kineks0_0.luminaweave.ui.chat.components.request.SearchHit
+import io.github.kineks0_0.luminaweave.ui.chat.components.request.findHits
+import io.github.kineks0_0.luminaweave.ui.chat.components.request.requestDocument
 import kotlin.test.*
 
 class RequestDocumentTest {

@@ -19,9 +19,9 @@ import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
 import io.github.kineks0_0.luminaweave.platform.portraitPng
 import io.github.kineks0_0.luminaweave.platform.rememberFileWriter
-import io.github.kineks0_0.luminaweave.ui.chat.components.ChatHint
-import io.github.kineks0_0.luminaweave.ui.chat.components.HintRow
 import io.github.kineks0_0.luminaweave.ui.components.*
+import io.github.kineks0_0.luminaweave.ui.render.ChatHint
+import io.github.kineks0_0.luminaweave.ui.render.HintRow
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.launch
 

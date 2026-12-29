@@ -15,6 +15,7 @@ import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryData
 import io.github.kineks0_0.luminaweave.domain.library.LibraryImage
+import io.github.kineks0_0.luminaweave.ui.components.CardSheet
 import io.github.kineks0_0.luminaweave.ui.components.UnsupportedRow
 import io.github.kineks0_0.luminaweave.ui.components.AppTextField
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
@@ -24,24 +25,6 @@ import io.github.kineks0_0.luminaweave.ui.components.rememberAvatarPicker
 import io.github.kineks0_0.luminaweave.ui.components.PrimaryButton
 import io.github.kineks0_0.luminaweave.ui.components.CheckRow
 import io.github.kineks0_0.luminaweave.ui.theme.*
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun CardSheet(
-    title: String, close: () -> Unit, action: @Composable () -> Unit = {},
-    content: @Composable ColumnScope.() -> Unit
-) {
-    val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    PanelSheet(onDismissRequest = close, sheetState = sheet) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = SheetInset, vertical = RowPadding)) {
-            Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                Text(title, Modifier.align(Alignment.Center), style = LocalTextStyle.current.merge(SheetTitleStyle))
-                Box(Modifier.align(Alignment.CenterEnd)) { action() }
-            }
-            content()
-        }
-    }
-}
 
 @Composable
 internal fun ProfileFields(

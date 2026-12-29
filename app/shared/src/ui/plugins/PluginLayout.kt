@@ -21,7 +21,7 @@ import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.app.plugins.PluginContext
 import io.github.kineks0_0.luminaweave.domain.plugin.*
-import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.MessageDisplay
 import io.github.kineks0_0.luminaweave.ui.components.Portrait
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.CancellationException

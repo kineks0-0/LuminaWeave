@@ -27,10 +27,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import io.github.kineks0_0.luminaweave.domain.plugin.WebDependency
 import io.github.kineks0_0.luminaweave.domain.plugin.WebPreferences
-import io.github.kineks0_0.luminaweave.ui.chat.components.MessageStats
-import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
-import io.github.kineks0_0.luminaweave.ui.components.RenderStage
-import io.github.kineks0_0.luminaweave.ui.library.CardSheet
+import io.github.kineks0_0.luminaweave.ui.components.CardSheet
+import io.github.kineks0_0.luminaweave.ui.render.LocalRenderCache
+import io.github.kineks0_0.luminaweave.ui.render.MessageStats
+import io.github.kineks0_0.luminaweave.ui.render.RenderStage
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.*

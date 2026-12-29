@@ -11,8 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.kineks0_0.luminaweave.domain.llm.ModelRequest
 import io.github.kineks0_0.luminaweave.domain.llm.RequestLog
-import io.github.kineks0_0.luminaweave.ui.chat.components.RequestContent
-import io.github.kineks0_0.luminaweave.ui.chat.components.requestDuration
+import io.github.kineks0_0.luminaweave.ui.chat.components.request.RequestContent
+import io.github.kineks0_0.luminaweave.ui.chat.components.request.requestDuration
 import io.github.kineks0_0.luminaweave.ui.components.*
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import java.text.SimpleDateFormat

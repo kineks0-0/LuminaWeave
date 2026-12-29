@@ -14,11 +14,12 @@ import androidx.webkit.WebViewOutcomeReceiver
 import androidx.webkit.WebViewStartUpConfig
 import androidx.webkit.WebViewStartUpResult
 import androidx.webkit.WebViewStartupException
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.staticPanel
+import io.github.kineks0_0.luminaweave.ui.render.ChatHint
 import kotlinx.coroutines.asExecutor
 import io.github.kineks0_0.luminaweave.app.plugins.PluginLog
 import io.github.kineks0_0.luminaweave.sdk.RenderCachePolicy
 import io.github.kineks0_0.luminaweave.sdk.RenderPoint
-import io.github.kineks0_0.luminaweave.ui.chat.components.staticPanel
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernSession
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernSnapshot
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernRequests
@@ -41,7 +42,6 @@ import io.github.kineks0_0.luminaweave.domain.regex.applies
 import io.github.kineks0_0.luminaweave.ui.theme.LocalDarkTheme
 import io.github.kineks0_0.luminaweave.ui.chat.LocalChatSettled
 import io.github.kineks0_0.luminaweave.ui.chat.LocalChatVisible
-import io.github.kineks0_0.luminaweave.ui.chat.components.ChatHint
 import io.github.kineks0_0.luminaweave.ui.theme.ChatStyles
 import io.github.kineks0_0.luminaweave.ui.theme.wrapReply
 import androidx.compose.foundation.layout.*

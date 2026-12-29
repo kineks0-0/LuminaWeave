@@ -14,11 +14,29 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import io.github.kineks0_0.luminaweave.ui.library.CardSheet
 import io.github.kineks0_0.luminaweave.ui.theme.*
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CardSheet(
+    title: String, close: () -> Unit, action: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    PanelSheet(onDismissRequest = close, sheetState = sheet) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = SheetInset, vertical = RowPadding)) {
+            Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                Text(title, Modifier.align(Alignment.Center), style = LocalTextStyle.current.merge(SheetTitleStyle))
+                Box(Modifier.align(Alignment.CenterEnd)) { action() }
+            }
+            content()
+        }
+    }
+}
 
 private class SheetPage(val back: () -> Unit, val body: @Composable () -> Unit)
 private val LocalPages = staticCompositionLocalOf<MutableList<SheetPage>?> { null }

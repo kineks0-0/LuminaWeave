@@ -13,13 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.SendAnimation
-import io.github.kineks0_0.luminaweave.ui.chat.components.SendAnimationHost
-import io.github.kineks0_0.luminaweave.ui.chat.components.optionsOrigin
-import io.github.kineks0_0.luminaweave.ui.chat.components.sendButtonOrigin
-import io.github.kineks0_0.luminaweave.ui.chat.components.sendBarOrigin
-import io.github.kineks0_0.luminaweave.ui.chat.components.sendTextOrigin
-import io.github.kineks0_0.luminaweave.ui.chat.components.userBubble
 import io.github.kineks0_0.luminaweave.ui.components.*
+import io.github.kineks0_0.luminaweave.ui.render.animation.*
+import io.github.kineks0_0.luminaweave.ui.render.replyBubble
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.delay
 

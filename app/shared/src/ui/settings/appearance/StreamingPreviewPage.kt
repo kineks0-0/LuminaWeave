@@ -19,16 +19,10 @@ import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.StreamingAnimation
 import io.github.kineks0_0.luminaweave.app.StreamingFollow
 import io.github.kineks0_0.luminaweave.ui.chat.components.FollowBottomEffect
-import io.github.kineks0_0.luminaweave.ui.chat.components.animateStreamHeight
-import io.github.kineks0_0.luminaweave.ui.chat.components.LocalSmoothStreaming
-import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingAnimation
-import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingFollow
-import io.github.kineks0_0.luminaweave.ui.chat.components.ReasoningSection
-import io.github.kineks0_0.luminaweave.ui.chat.components.StreamingReplyText
-import io.github.kineks0_0.luminaweave.ui.chat.components.LocalParagraphGap
-import io.github.kineks0_0.luminaweave.ui.chat.components.ParagraphText
-import io.github.kineks0_0.luminaweave.ui.chat.components.WaitingIndicator
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.*
 import io.github.kineks0_0.luminaweave.ui.components.*
+import io.github.kineks0_0.luminaweave.ui.render.*
+import io.github.kineks0_0.luminaweave.ui.render.animation.LocalStreamingAnimation
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlinx.coroutines.delay
 

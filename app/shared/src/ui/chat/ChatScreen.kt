@@ -1,12 +1,18 @@
 package io.github.kineks0_0.luminaweave.ui.chat
 
-import io.github.kineks0_0.luminaweave.ui.art.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.art.LocalArtState
 import io.github.kineks0_0.luminaweave.data.local.conversation.prepareTavernHistory
+import io.github.kineks0_0.luminaweave.ui.chat.components.composer.MessageComposer
 import io.github.kineks0_0.luminaweave.ui.plugins.FloatingTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.LocalTavernPanel
 import io.github.kineks0_0.luminaweave.ui.plugins.TavernPanelCard
 import io.github.kineks0_0.luminaweave.app.TavernPanelLayout
+import io.github.kineks0_0.luminaweave.ui.render.ChatHint
+import io.github.kineks0_0.luminaweave.ui.render.HintRow
+import io.github.kineks0_0.luminaweave.ui.render.LocalChatBars
+import io.github.kineks0_0.luminaweave.ui.render.ParagraphText
+import io.github.kineks0_0.luminaweave.ui.render.animation.SendAnimationHost
+import io.github.kineks0_0.luminaweave.ui.render.replyBubble
 import io.github.kineks0_0.luminaweave.ui.settings.model.TokenPrompt
 import io.github.kineks0_0.luminaweave.ui.settings.model.chatLabel
 import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
@@ -32,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import io.github.kineks0_0.luminaweave.ui.art.chatBarColors
@@ -59,11 +64,6 @@ import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.plugin.SelectedView
 import io.github.kineks0_0.luminaweave.domain.plugin.ViewSlot
 import io.github.kineks0_0.luminaweave.domain.summary.ContextBudget
-import io.github.kineks0_0.luminaweave.ui.chat.components.ChatHint
-import io.github.kineks0_0.luminaweave.ui.chat.components.HintRow
-import io.github.kineks0_0.luminaweave.ui.chat.components.SendAnimationHost
-import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
-import io.github.kineks0_0.luminaweave.ui.chat.components.ParagraphText
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
 import io.github.kineks0_0.luminaweave.ui.chat.components.displayedText
 import io.github.kineks0_0.luminaweave.ui.chat.components.pageReady

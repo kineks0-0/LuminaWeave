@@ -28,7 +28,8 @@ import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.data.local.library.libraryImageLoader
 import io.github.kineks0_0.luminaweave.ui.AppContent
-import io.github.kineks0_0.luminaweave.ui.chat.components.ChatHint
+import io.github.kineks0_0.luminaweave.ui.render.ChatHint
+import io.github.kineks0_0.luminaweave.ui.render.LocalChatBars
 import io.github.kineks0_0.luminaweave.ui.theme.Ink
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages

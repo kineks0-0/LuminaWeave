@@ -26,10 +26,10 @@ import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.HistoryStart
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
-import io.github.kineks0_0.luminaweave.ui.chat.components.MessageComposer
-import io.github.kineks0_0.luminaweave.ui.chat.components.MessageEditor
-import io.github.kineks0_0.luminaweave.ui.chat.components.PredictionLayout
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
+import io.github.kineks0_0.luminaweave.ui.chat.components.composer.MessageComposer
+import io.github.kineks0_0.luminaweave.ui.chat.components.composer.MessageEditor
+import io.github.kineks0_0.luminaweave.ui.chat.components.composer.PredictionLayout
 import io.github.kineks0_0.luminaweave.ui.theme.ComposerTextStyle
 import kotlin.test.*
 

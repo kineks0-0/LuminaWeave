@@ -17,6 +17,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Color
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.LocalSmoothStreaming
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.LocalStreamingFollow
+import io.github.kineks0_0.luminaweave.ui.render.LocalMarkdownImages
+import io.github.kineks0_0.luminaweave.ui.render.LocalRenderCache
+import io.github.kineks0_0.luminaweave.ui.render.animation.LocalStreamingAnimation
 import io.github.kineks0_0.luminaweave.ui.theme.AppIcons
 import io.github.kineks0_0.luminaweave.ui.theme.StyleColors
 import androidx.compose.ui.unit.dp
@@ -38,12 +43,7 @@ import io.github.kineks0_0.luminaweave.data.local.library.libraryImageLoader
 import io.github.kineks0_0.luminaweave.data.local.database.chatStoreFactory
 import io.github.kineks0_0.luminaweave.ui.AppContent
 import io.github.kineks0_0.luminaweave.ui.StartupRecoveryScreen
-import io.github.kineks0_0.luminaweave.ui.components.LocalRenderCache
-import io.github.kineks0_0.luminaweave.ui.components.LocalMarkdownImages
 import io.github.kineks0_0.luminaweave.ui.components.LocalLibraryImages
-import io.github.kineks0_0.luminaweave.ui.chat.components.LocalSmoothStreaming
-import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingAnimation
-import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingFollow
 import io.github.kineks0_0.luminaweave.ui.theme.LocalCompactLayout
 import org.jetbrains.compose.reload.DevelopmentEntryPoint
 

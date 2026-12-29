@@ -25,7 +25,9 @@ import io.github.kineks0_0.luminaweave.domain.regex.DisplayOffsets
 import io.github.kineks0_0.luminaweave.domain.regex.HtmlSlot
 import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.Target
-import io.github.kineks0_0.luminaweave.ui.chat.components.*
+import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.*
+import io.github.kineks0_0.luminaweave.ui.render.messageBlocks
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger

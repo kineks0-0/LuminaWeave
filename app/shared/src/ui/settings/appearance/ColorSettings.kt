@@ -17,8 +17,9 @@ import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.domain.display.Paint
-import io.github.kineks0_0.luminaweave.ui.chat.components.userBubble
 import io.github.kineks0_0.luminaweave.ui.components.*
+import io.github.kineks0_0.luminaweave.ui.render.animation.userBubble
+import io.github.kineks0_0.luminaweave.ui.render.replyBubble
 import io.github.kineks0_0.luminaweave.ui.settings.SettingsSection
 import io.github.kineks0_0.luminaweave.ui.theme.*
 import kotlin.math.roundToInt

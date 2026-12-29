@@ -1,5 +1,6 @@
 package io.github.kineks0_0.luminaweave.ui.library
 
+import io.github.kineks0_0.luminaweave.ui.render.MarkdownBody
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.*

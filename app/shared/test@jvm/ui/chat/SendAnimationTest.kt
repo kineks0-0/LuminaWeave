@@ -13,7 +13,10 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.*
-import io.github.kineks0_0.luminaweave.ui.chat.components.*
+import io.github.kineks0_0.luminaweave.ui.render.animation.SendAnimationHost
+import io.github.kineks0_0.luminaweave.ui.render.animation.sendBarOrigin
+import io.github.kineks0_0.luminaweave.ui.render.animation.sendTextOrigin
+import io.github.kineks0_0.luminaweave.ui.render.animation.userBubble
 import io.github.kineks0_0.luminaweave.ui.settings.appearance.SendPreviewPage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking

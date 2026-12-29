@@ -37,11 +37,11 @@ import io.github.kineks0_0.luminaweave.domain.regex.RegexScript
 import io.github.kineks0_0.luminaweave.domain.regex.Target
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.domain.summary.SummaryKind
-import io.github.kineks0_0.luminaweave.ui.chat.components.LocalSmoothStreaming
-import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingAnimation
-import io.github.kineks0_0.luminaweave.ui.chat.components.LocalStreamingFollow
 import io.github.kineks0_0.luminaweave.ui.chat.components.Transcript
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.LocalSmoothStreaming
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.LocalStreamingFollow
 import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPanel
+import io.github.kineks0_0.luminaweave.ui.render.animation.LocalStreamingAnimation
 import io.github.kineks0_0.luminaweave.ui.settings.appearance.StreamingPreviewPage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay

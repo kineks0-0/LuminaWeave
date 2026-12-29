@@ -16,8 +16,13 @@ import androidx.compose.ui.unit.dp
 import io.github.kineks0_0.luminaweave.app.AppState
 import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.domain.display.*
-import io.github.kineks0_0.luminaweave.ui.chat.components.*
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.webParagraph
 import io.github.kineks0_0.luminaweave.ui.components.*
+import io.github.kineks0_0.luminaweave.ui.render.LocalParagraphGap
+import io.github.kineks0_0.luminaweave.ui.render.ParagraphText
+import io.github.kineks0_0.luminaweave.ui.render.animation.userBubble
+import io.github.kineks0_0.luminaweave.ui.render.replyBubble
+import io.github.kineks0_0.luminaweave.ui.render.webReply
 import io.github.kineks0_0.luminaweave.ui.settings.SettingsSection
 import io.github.kineks0_0.luminaweave.ui.theme.*
 

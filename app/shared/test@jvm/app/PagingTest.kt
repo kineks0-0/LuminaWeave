@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.use
 import io.github.kineks0_0.luminaweave.app.navigation.Tab
 import io.github.kineks0_0.luminaweave.ui.AppContent
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.MessageDisplay
 import io.github.kineks0_0.luminaweave.ui.chatSettled
 import io.github.kineks0_0.luminaweave.ui.components.TabPages
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
@@ -19,7 +20,6 @@ import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.MessageBody
 import io.github.kineks0_0.luminaweave.domain.chat.MessagePage
 import io.github.kineks0_0.luminaweave.app.plugins.tavern.TavernSession
-import io.github.kineks0_0.luminaweave.ui.chat.components.MessageDisplay
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.runBlocking

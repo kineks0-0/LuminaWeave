@@ -15,7 +15,7 @@ import io.github.kineks0_0.luminaweave.app.navigation.Panel
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.display.AppearanceSettings
 import io.github.kineks0_0.luminaweave.domain.llm.RequestTrace
-import io.github.kineks0_0.luminaweave.ui.chat.components.RequestContent
+import io.github.kineks0_0.luminaweave.ui.chat.components.request.RequestContent
 import io.github.kineks0_0.luminaweave.ui.chat.panels.ChatPanel
 import io.github.kineks0_0.luminaweave.ui.theme.LuminaTheme
 import kotlinx.coroutines.*

@@ -13,6 +13,7 @@ import io.github.kineks0_0.luminaweave.domain.chat.BranchTree
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
 import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.ui.components.Glyph
+import io.github.kineks0_0.luminaweave.ui.render.HintRow
 import io.github.kineks0_0.luminaweave.ui.theme.*
 
 @Composable

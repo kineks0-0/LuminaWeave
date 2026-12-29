@@ -10,8 +10,8 @@ import io.github.kineks0_0.luminaweave.domain.llm.ImageRatio
 import io.github.kineks0_0.luminaweave.domain.summary.MemorySummary
 import io.github.kineks0_0.luminaweave.ui.art.displayAspect
 import io.github.kineks0_0.luminaweave.ui.chat.components.MemoryEntry
-import io.github.kineks0_0.luminaweave.ui.chat.components.ReasoningSection
-import io.github.kineks0_0.luminaweave.ui.components.RenderCache
+import io.github.kineks0_0.luminaweave.ui.chat.components.message.ReasoningSection
+import io.github.kineks0_0.luminaweave.ui.render.RenderCache
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout

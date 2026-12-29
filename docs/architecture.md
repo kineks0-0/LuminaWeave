@@ -294,7 +294,7 @@ flowchart TD
 
 一条模型回复可以同时包含正文和多段 HTML。变量替换和显示正则处理完成后，[TavernFrontend](../app/shared/src/app/plugins/tavern/TavernFrontend.kt) 调用插件的 `onTavernPages`，获取每段网页在显示文本中的起止位置和 HTML。
 
-[TavernMessage](../app/shared/src/ui/chat/components/TavernMessage.kt) 按原顺序交替展示正文和网页。例如，消息包含「正文 1 → HTML → 正文 2」时，两段正文由 Compose 绘制，中间的网页由 Android WebView 渲染。页面离屏后的处理见 [WebView 与前端卡优化](#webview-与前端卡优化)。
+[TavernMessage](../app/shared/src/ui/chat/components/message/TavernMessage.kt) 按原顺序交替展示正文和网页。例如，消息包含「正文 1 → HTML → 正文 2」时，两段正文由 Compose 绘制，中间的网页由 Android WebView 渲染。页面离屏后的处理见 [WebView 与前端卡优化](#webview-与前端卡优化)。
 
 ### 酒馆助手与脚本运行环境
 
@@ -377,7 +377,7 @@ flowchart TD
 
 ### 长消息与渲染缓存
 
-[MessageItem](../app/shared/src/ui/chat/components/MessageItem.kt) 根据消息状态和内容选择渲染方式。下图展示默认消息界面处理一条回复的过程。只有启用酒馆兼容且可能包含 HTML 的完整模型回复才需要识别网页。
+[MessageItem](../app/shared/src/ui/chat/components/message/MessageItem.kt) 根据消息状态和内容选择渲染方式。下图展示默认消息界面处理一条回复的过程。只有启用酒馆兼容且可能包含 HTML 的完整模型回复才需要识别网页。
 
 ```mermaid
 flowchart TD
@@ -391,16 +391,16 @@ flowchart TD
     Format -->|否| Plain["普通文本 · 长文分段绘制"]
 ```
 
-[RenderCache](../app/shared/src/ui/components/RenderCache.kt) 将正则处理、网页识别、Markdown 检测与解析、排版尺寸分别缓存。各阶段独立限制条目数和容量，超出限制时优先淘汰最近最少使用的结果。
+[RenderCache](../app/shared/src/ui/render/RenderCache.kt) 将正则处理、网页识别、Markdown 检测与解析、排版尺寸分别缓存。各阶段独立限制条目数和容量，超出限制时优先淘汰最近最少使用的结果。
 
 - **复用计算**　相同输入同时请求网页识别或 Markdown 解析时，后续请求等待已有任务。任务失败时不缓存失败结果。
-- **复用布局**　[长文本](../app/shared/src/ui/chat/components/LongMessage.kt)按换行分段，先测量各段尺寸以确定占用空间，绘制时跳过不可见段落。宽度或文字样式变化后，按新条件获取排版尺寸。
+- **复用布局**　[长文本](../app/shared/src/ui/render/LongMessage.kt)按换行分段，先测量各段尺寸以确定占用空间，绘制时跳过不可见段落。宽度或文字样式变化后，按新条件获取排版尺寸。
 - **持久化缓存**　[RenderStore](../app/shared/src/data/local/render/RenderStore.kt) 可持久化长消息的显示处理结果和网页识别结果。读取时核对该阶段的输入，写入时核对消息版本。例如，修改适配脚本后，即使正文相同，也要重新识别网页。
-- **尺寸占位**　[正文尺寸](../app/shared/src/ui/components/MessageHeight.kt)和 Android 内嵌网页的[混排高度](../app/shared/src/app/plugins/render/TavernPageSizes.kt)共用消息渲染缓存的 `height` 阶段。显示文本、排版参数和气泡内可用宽度匹配时，网页识别和 Markdown 排版期间按正文上次的实测宽高占位。内嵌网页铺满可用宽度，混排回复合并保存整条回复与各页的高度，动画期间记录目标高度。复用混排记录时还会核对分支、正文版本和适配脚本。识别前按整条回复占位，识别后按各页高度布局，正文片段排版完成后再更新总高度。关闭或清理网页快照不影响这些记录。
+- **尺寸占位**　[正文尺寸](../app/shared/src/ui/render/MessageHeight.kt)和 Android 内嵌网页的[混排高度](../app/shared/src/app/plugins/render/TavernPageSizes.kt)共用消息渲染缓存的 `height` 阶段。显示文本、排版参数和气泡内可用宽度匹配时，网页识别和 Markdown 排版期间按正文上次的实测宽高占位。内嵌网页铺满可用宽度，混排回复合并保存整条回复与各页的高度，动画期间记录目标高度。复用混排记录时还会核对分支、正文版本和适配脚本。识别前按整条回复占位，识别后按各页高度布局，正文片段排版完成后再更新总高度。关闭或清理网页快照不影响这些记录。
 
 ### 流式输出与滚动跟随
 
-**平滑输出控制文字出现的速度。** 模型返回的分片大小和间隔不固定。开启[平滑输出](../app/shared/src/ui/chat/components/StreamingAnimation.kt)后，界面逐帧显示已收到的文字。积压文字越多，显示速度越快。已完成的段落在换行处固定，渐显和光标动画集中在末段。
+**平滑输出控制文字出现的速度。** 模型返回的分片大小和间隔不固定。开启[平滑输出](../app/shared/src/ui/chat/components/message/StreamingAnimation.kt)后，界面逐帧显示已收到的文字。积压文字越多，显示速度越快。已完成的段落在换行处固定，渐显和光标动画集中在末段。
 
 **滚动跟随控制阅读位置。** [Transcript](../app/shared/src/ui/chat/components/Transcript.kt) 在用户向上回看时暂停自动跟随，滚回底部附近或点击回到底部按钮后恢复。跟随期间有三种策略。
 
