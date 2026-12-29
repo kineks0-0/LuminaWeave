@@ -102,7 +102,7 @@ LuminaWeave 把提示词组合分成两个步骤。**组件决定产生哪些内
 | 匹配后移除历史输出（`omitHistory = true`） | 扫描时仍能读到关键词 K，保留条目 A | 无 |
 | 不提供历史作为输入（`recent = 0`） | 只扫描用户输入 2A，未命中条目 A | 无 |
 
-相关行为见[组合测试](../app/shared/test@jvm/domain/prompt/PromptCompositionTest.kt)和[预览测试](../app/shared/test@jvm/app/PromptPreviewTest.kt)。
+相关行为见[组合测试](../app/shared/test@jvm/domain/prompt/PromptCompositionTest.kt)和[预览测试](../app/shared/test@jvm/app/prompt/PromptPreviewTest.kt)。
 
 ### 组合的确定性、扩展与缓存
 
@@ -332,7 +332,7 @@ flowchart TD
 
 两条回复都从分叉点的 10 开始计算。切换到分支 A 时读到 7，切换到分支 B 时读到 9。回看「用户输入 1」时，两条路径都还没有应用回复中的更新，因此读到 10。
 
-如果把回复 1A 中的更新改为减 2，重新计算后分支 A 的值为 8，分支 B 仍为 9。若编辑的是分叉前的共享消息，经过该消息的分支都会以更新后的历史为基础重算。相关用例见 [MVU 分支与消息编辑测试](../app/shared/test@jvm/app/TavernMvuTest.kt)。
+如果把回复 1A 中的更新改为减 2，重新计算后分支 A 的值为 8，分支 B 仍为 9。若编辑的是分叉前的共享消息，经过该消息的分支都会以更新后的历史为基础重算。相关用例见 [MVU 分支与消息编辑测试](../app/shared/test@jvm/app/plugins/mvu/TavernMvuTest.kt)。
 
 #### 初始化、重放与校验
 
@@ -340,7 +340,7 @@ flowchart TD
 
 1. **初始化**　宿主从角色世界书读取标题包含 `[initvar]` 的条目。引擎也可以读取开场白中的 `<initvar>`，生成初始的 `stat_data`。
 2. **重放更新**　引擎沿当前路径处理模型回复中的 `<UpdateVariable>`，支持旧版命令和 JSON Patch。例如，图中回复 1A 的更新可以写成 `<UpdateVariable>_.add('power', -3);</UpdateVariable>`。用户输入和已标记为停止生成的回复中的更新指令会被跳过。
-3. **校验变更**　角色脚本可通过 `registerMvuSchema` 注册 Zod 校验规则。网页提交的楼层变量未通过校验时，宿主保留原值。支持范围见 [Zod 兼容测试](../app/shared/test@jvm/app/TavernZodTest.kt)。
+3. **校验变更**　角色脚本可通过 `registerMvuSchema` 注册 Zod 校验规则。网页提交的楼层变量未通过校验时，宿主保留原值。支持范围见 [Zod 兼容测试](../app/shared/test@jvm/app/plugins/mvu/TavernZodTest.kt)。
 4. **定位状态**　每条分支持有自己的 [TavernFrames](../app/shared/src/domain/plugin/tavern/TavernVariables.kt)，按消息 ID 和正文版本定位楼层状态。没有变更的楼层可以沿用上一层的值。编辑消息后，新的正文版本会参与后续重放。
 
 #### 变量作用域

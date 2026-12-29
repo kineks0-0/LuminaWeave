@@ -9,6 +9,7 @@ import io.github.kineks0_0.luminaweave.domain.character.CharacterDraft
 import io.github.kineks0_0.luminaweave.domain.character.Role
 import io.github.kineks0_0.luminaweave.domain.chat.Branch
 import io.github.kineks0_0.luminaweave.domain.chat.ChatMessage
+import io.github.kineks0_0.luminaweave.domain.chat.Conversation
 import io.github.kineks0_0.luminaweave.domain.library.Kind
 import io.github.kineks0_0.luminaweave.domain.library.LibraryItem
 import io.github.kineks0_0.luminaweave.domain.persona.Persona
@@ -48,6 +49,23 @@ internal fun sampleState() = AppState(false).apply {
     sample(Role.Lan, "末班渡船", "周日", "我上船了。", "船缓缓离了岸。")
     sample(Role.Assistant, "周末计划", "周六", "周末去哪儿？", "沿海岸走到旧灯塔。")
     sample(Role.Yuan, "旧书修复", "12/10")
+}
+
+internal fun AppState.harbor(): Conversation {
+    fun row(n: Int, id: Int = n, parent: Int = id - 1) = ChatMessage(id, parent, n % 2 == 0, when (n) {
+        20 -> "周五见。"
+        40 -> "明天到东码头来好吗？"
+        41 -> "好，我会去的。"
+        62 -> "你还带着银钥匙吗？"
+        63 -> "在东码头把银钥匙还给了阿遥。<状态>仅展示</状态>\n```openui-lang\nroot = Text(\"已归还\")\n```\n<UpdateVariable>_.set('keys',0)</UpdateVariable>"
+        64 -> "收到了，谢谢。"
+        110 -> if (id == n) "改到周日。" else "还是周五。"
+        else -> "对话 $n"
+    })
+    val shared = (1..100).map { row(it) }
+    val a = Branch(1, shared + (101..140).map { row(it) })
+    val b = Branch(2, shared + (101..140).map { row(it, it + 40, if (it == 101) 100 else it + 39) })
+    return createChat(Role.Assistant, "东码头", "", listOf(a, b))
 }
 
 internal suspend fun installSampleData(path: String) {
