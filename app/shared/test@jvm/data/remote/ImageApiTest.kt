@@ -232,7 +232,7 @@ class ImageApiTest {
             assertEquals(listOf("/v1/images/generations", "/v1/images/edits", "/image"), calls.drop(7).map { it.first })
             assertEquals("Bearer images-key", calls[7].second)
             assertContains(calls[7].third, "\"size\":\"1024x1536\"")
-            assertContains(calls[8].third, "name=size")
+            assertContains(calls[8].third, "name=\"size\"")
             assertContains(calls[8].third, "1024x1536")
             assertNull(calls.last().second)
             assertTrue(cropAvatar(image, .5f).isNotEmpty())
